@@ -62,6 +62,12 @@ pub fn get(db: &Db) -> nemora_core::Result<Value> {
     Ok(out)
 }
 
+/// Local-only UI keys proven independent of every library order and derived cache
+/// (`orders`, `search`, `albums_index`, `shuffle`, `guessr`).
+pub fn is_quiet_key(key: &str) -> bool {
+    matches!(key, "recentSearches" | "windowPositions" | "windowDiamensions" | "windowState")
+}
+
 /// Replaces one top-level key. Music folders change through their own commands.
 pub fn set(db: &Db, key: &str, value: &Value) -> nemora_core::Result<()> {
     match key {
@@ -69,6 +75,17 @@ pub fn set(db: &Db, key: &str, value: &Value) -> nemora_core::Result<()> {
         _ if SHARED_KEYS.contains(&key) => set_shared_setting(db, key, value),
         _ => settings::set_device(db, key, value),
     }
+}
+
+/// Writes a quiet local key only if its stored value actually differs from `value`.
+pub fn set_quiet_if_changed(db: &Db, key: &str, value: &Value) -> nemora_core::Result<bool> {
+    let default_map = defaults();
+    let current = settings::device(db, key)?.or_else(|| default_map.get(key).cloned());
+    if current.as_ref() == Some(value) {
+        return Ok(false);
+    }
+    settings::set_device(db, key, value)?;
+    Ok(true)
 }
 
 /// The music folders as 1.x `FolderStructure`s, with every subfolder that holds songs.

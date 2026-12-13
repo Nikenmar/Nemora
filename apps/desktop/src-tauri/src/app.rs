@@ -40,6 +40,12 @@ pub struct PartialScanNotice {
     pub folder_name: String,
 }
 
+struct DerivedState {
+    rev: u64,
+    entries: HashMap<&'static str, (u64, Arc<dyn Any + Send + Sync>)>,
+    builds: HashMap<&'static str, u64>,
+}
+
 pub struct App {
     pub profile: PathBuf,
     pub covers: CoverStore,
@@ -50,9 +56,9 @@ pub struct App {
     pub defaults: OnceLock<DefaultArtwork>,
     /// A first-start import of 1.x is running.
     importing: AtomicBool,
-    /// Things derived from the whole library (the search corpus, the Song Guessr index), built on
-    /// first use after a write and dropped by the next one.
-    derived: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
+    /// Things derived from the whole library (the search corpus, albums index, shuffle, guessr),
+    /// tagged with the library revision they were built against so a stale build is never published.
+    derived: Mutex<DerivedState>,
     /// Monotonic revision bumped by every non-quiet write so paged views and compact key lists can
     /// detect concurrent mutations without locking the writer.
     library_rev: AtomicU64,
@@ -79,7 +85,7 @@ impl App {
             write: Mutex::new(write),
             defaults: OnceLock::new(),
             importing: AtomicBool::new(false),
-            derived: Mutex::new(HashMap::new()),
+            derived: Mutex::new(DerivedState { rev: 1, entries: HashMap::new(), builds: HashMap::new() }),
             library_rev: AtomicU64::new(1),
             quiet_writes: AtomicU64::new(0),
             last_partial_scan_key: Mutex::new(None),
@@ -135,7 +141,13 @@ impl App {
             (result, next_rev)
         };
         self.read().sync_generation(next_rev);
-        self.derived.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        {
+            let mut state = self.derived.lock().unwrap_or_else(|e| e.into_inner());
+            if next_rev > state.rev {
+                state.rev = next_rev;
+            }
+            state.entries.clear();
+        }
         result
     }
 
@@ -148,20 +160,74 @@ impl App {
         result
     }
 
-    /// `build`'s result, kept until the next write.
+    /// Total number of times a derived cache entry was built (diagnostics & tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn derived_build_count(&self, key: &'static str) -> u64 {
+        self.derived.lock().unwrap_or_else(|e| e.into_inner()).builds.get(key).copied().unwrap_or(0)
+    }
+
+    /// `build`'s result, kept until a non-quiet write advances the library revision.
+    ///
+    /// Lock order: never holds `derived` and `read` simultaneously. Attaches the snapshot revision
+    /// before releasing `read`, re-checks under `derived` before publishing, and retries cleanly
+    /// if a write landed during build so a stale object is never published or returned.
     pub fn derived<T: Any + Send + Sync>(
         &self,
         key: &'static str,
-        build: impl FnOnce(&Db) -> nemora_core::Result<T>,
+        build: impl FnMut(&Db) -> nemora_core::Result<T>,
     ) -> nemora_core::Result<Arc<T>> {
-        if let Some(found) = self.derived.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
-            && let Ok(found) = found.downcast::<T>()
-        {
-            return Ok(found);
+        self.derived_with_after_read_hook(key, build, || {})
+    }
+
+    fn derived_with_after_read_hook<T: Any + Send + Sync>(
+        &self,
+        key: &'static str,
+        mut build: impl FnMut(&Db) -> nemora_core::Result<T>,
+        mut after_read_hook: impl FnMut(),
+    ) -> nemora_core::Result<Arc<T>> {
+        const MAX_ATTEMPTS: usize = 4;
+        for attempt in 0..MAX_ATTEMPTS {
+            {
+                let mut state = self.derived.lock().unwrap_or_else(|e| e.into_inner());
+                let live_rev = self.library_rev.load(Ordering::Acquire).max(state.rev);
+                if state.rev < live_rev {
+                    state.rev = live_rev;
+                    state.entries.clear();
+                }
+                if let Some((entry_rev, found)) = state.entries.get(key)
+                    && *entry_rev == live_rev
+                    && let Ok(typed) = Arc::clone(found).downcast::<T>()
+                {
+                    return Ok(typed);
+                }
+            }
+
+            // Build under a consistent read snapshot without holding `derived`.
+            let (built_rev, built_val) = self.read_snapshot(|db| build(db))?;
+            let built = Arc::new(built_val);
+            after_read_hook();
+
+            {
+                let mut state = self.derived.lock().unwrap_or_else(|e| e.into_inner());
+                *state.builds.entry(key).or_insert(0) += 1;
+                let live_rev = self.library_rev.load(Ordering::Acquire).max(state.rev);
+                if state.rev < live_rev {
+                    state.rev = live_rev;
+                    state.entries.clear();
+                }
+                if built_rev == live_rev {
+                    state.entries.insert(key, (built_rev, built.clone()));
+                    return Ok(built);
+                }
+            }
+
+            // A concurrent write invalidated `built_rev`; retry up to MAX_ATTEMPTS - 1 without
+            // publishing the stale value. On the final attempt return without polluting the cache.
+            if attempt + 1 == MAX_ATTEMPTS {
+                return Ok(built);
+            }
         }
-        let built = Arc::new(build(&self.read())?);
-        self.derived.lock().unwrap_or_else(|e| e.into_inner()).insert(key, built.clone());
-        Ok(built)
+        unreachable!("MAX_ATTEMPTS >= 1")
     }
 
     pub fn corpus(&self) -> nemora_core::Result<Arc<Corpus>> {
@@ -373,6 +439,83 @@ mod tests {
         assert!(attempts >= 2, "read_snapshot should detect concurrent write and retry cleanly");
         assert!(final_rev > rev0);
         assert_eq!(seen_val, Some(serde_json::json!(2)));
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d5_derived_publication_race_with_two_barriers_never_publishes_stale() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = std::env::temp_dir().join(format!("nemora-d5-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = Arc::new(App::open(&dir).unwrap());
+        app.write(|db| nemora_core::settings::set_device(db, "d5.val", &serde_json::json!("v1"))).unwrap();
+
+        let after_read_released = Arc::new(Barrier::new(2));
+        let after_write_done = Arc::new(Barrier::new(2));
+
+        let app_w = Arc::clone(&app);
+        let b1 = Arc::clone(&after_read_released);
+        let b2 = Arc::clone(&after_write_done);
+        let writer = std::thread::spawn(move || {
+            // Wait until reader has finished building "v1" AND released the read lock!
+            b1.wait();
+            app_w.write(|db| nemora_core::settings::set_device(db, "d5.val", &serde_json::json!("v2"))).unwrap();
+            b2.wait();
+        });
+
+        let mut hook_runs = 0usize;
+        let result = app
+            .derived_with_after_read_hook(
+                "d5_test",
+                |db| {
+                    let val = nemora_core::settings::device(db, "d5.val")?
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    Ok(val)
+                },
+                || {
+                    hook_runs += 1;
+                    if hook_runs == 1 {
+                        // Pause strictly AFTER releasing `read`, BEFORE publishing into `derived`:
+                        after_read_released.wait();
+                        after_write_done.wait();
+                    }
+                },
+            )
+            .unwrap();
+
+        writer.join().unwrap();
+
+        // Reader must NOT have returned or published stale "v1"; it retried and published "v2"!
+        assert_eq!(&*result, "v2");
+        assert_eq!(hook_runs, 2);
+
+        // Subsequent cache read sees "v2" from cache without another rebuild.
+        let builds_before = app.derived_build_count("d5_test");
+        let cached = app.derived("d5_test", |_| Ok("should_not_run".to_owned())).unwrap();
+        assert_eq!(&*cached, "v2");
+        assert_eq!(app.derived_build_count("d5_test"), builds_before);
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d5_derived_error_does_not_poison_cache_and_retry_succeeds() {
+        let dir = std::env::temp_dir().join(format!("nemora-d5-err-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::open(&dir).unwrap();
+
+        let err = app.derived::<String>("d5_err", |_| Err(nemora_core::Error::Io(std::io::Error::other("boom"))));
+        assert!(err.is_err());
+        assert_eq!(app.derived_build_count("d5_err"), 0);
+
+        let ok = app.derived("d5_err", |_| Ok("healthy".to_owned())).unwrap();
+        assert_eq!(&*ok, "healthy");
+        assert_eq!(app.derived_build_count("d5_err"), 1);
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);

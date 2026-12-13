@@ -398,5 +398,24 @@ describe('S2: search lifecycle, debounce cancellation and history', () => {
     runtime.cancelPendingSearchHistory();
     vi.advanceTimersByTime(3000);
     expect(savedHistory).toHaveLength(countBeforeCancel);
+
+    // D5: redundant clearSearchHistory([sentinel]) after confirmed save suppresses IPC;
+    // a failed write is NOT considered confirmed so the retry still fires.
+    await Promise.resolve();
+    const countAfterConfirm = savedHistory.length;
+    await runtime.clearSearchHistory(['non-existent-sentinel']);
+    expect(savedHistory).toHaveLength(countAfterConfirm);
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    invokeMock.mockRejectedValueOnce(new Error('IO_ERR'));
+    runtime.saveUserData('recentSearches', ['retry-me']);
+    await Promise.resolve();
+    await Promise.resolve();
+    const countAfterFail = savedHistory.length;
+    // Retrying the same value after failure MUST still hit IPC
+    runtime.saveUserData('recentSearches', ['retry-me']);
+    await Promise.resolve();
+    expect(savedHistory.length).toBe(countAfterFail + 1);
+    errSpy.mockRestore();
   });
 });

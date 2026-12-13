@@ -177,6 +177,12 @@ const migrateLegacyLocalStorage = async (): Promise<void> => {
 
 export class NemoraRuntime {
   private userData: UserData | undefined;
+  private confirmedUserDataJson = new Map<string, string>();
+  private userDataInFlight = new Map<string, number>();
+
+  private rememberConfirmedUserData(data: UserData): void {
+    this.confirmedUserDataJson.set('recentSearches', JSON.stringify(data.recentSearches ?? []));
+  }
 
   async hydrate(): Promise<void> {
     await migrateLegacyLocalStorage();
@@ -195,6 +201,7 @@ export class NemoraRuntime {
         rediscover: rediscoverCover
       }
     });
+    this.rememberConfirmedUserData(this.userData);
     // The core says what changed; the view expects 1.x's batched data events.
     await listen<DataUpdateEventTypes[]>('nemora://data-updated', ({ payload }) => {
       if (payload.includes('userData')) void this.refreshUserData();
@@ -216,6 +223,7 @@ export class NemoraRuntime {
 
   private async refreshUserData(): Promise<void> {
     this.userData = await call<'user_data_get', UserData>('user_data_get');
+    this.rememberConfirmedUserData(this.userData);
   }
 
   /**
@@ -249,9 +257,34 @@ export class NemoraRuntime {
     this.userData = next;
 
     const key = segments[0];
-    void call('user_data_set', { key, value: next[key] }).catch((error: unknown) =>
-      console.error(`Saving the user data "${key}" failed.`, error)
-    );
+    const serialized = key === 'recentSearches' ? JSON.stringify(next[key]) : null;
+    const isRedundantConfirmedWrite =
+      serialized !== null &&
+      (this.userDataInFlight.get(key) ?? 0) === 0 &&
+      this.confirmedUserDataJson.get(key) === serialized;
+
+    if (!isRedundantConfirmedWrite) {
+      if (serialized !== null) {
+        this.userDataInFlight.set(key, (this.userDataInFlight.get(key) ?? 0) + 1);
+      }
+      void call('user_data_set', { key, value: next[key] })
+        .then(() => {
+          if (serialized !== null && JSON.stringify((this.userData as Record<string, unknown> | undefined)?.[key]) === serialized) {
+            this.confirmedUserDataJson.set(key, serialized);
+          }
+        })
+        .catch((error: unknown) => {
+          if (serialized !== null) this.confirmedUserDataJson.delete(key);
+          console.error(`Saving the user data "${key}" failed.`, error);
+        })
+        .finally(() => {
+          if (serialized !== null) {
+            const left = (this.userDataInFlight.get(key) ?? 1) - 1;
+            if (left <= 0) this.userDataInFlight.delete(key);
+            else this.userDataInFlight.set(key, left);
+          }
+        });
+    }
     if (dataType === 'preferences.enableDiscordRPC' && data === false) {
       void this.disconnectDiscord().catch(() => undefined);
     }

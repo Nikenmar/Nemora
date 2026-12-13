@@ -44,10 +44,18 @@ pub fn user_data_get(app: State<'_, App>) -> Res<Value> {
     user_data::get(&app.read()).map_err(fail)
 }
 
+pub(crate) fn user_data_set_inner(app: &App, key: &str, value: &Value) -> Res<()> {
+    if user_data::is_quiet_key(key) {
+        app.write_quiet(|db| user_data::set_quiet_if_changed(db, key, value).map(|_| ())).map_err(fail)
+    } else {
+        app.write(|db| user_data::set(db, key, value)).map_err(fail)
+    }
+}
+
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn user_data_set(app: State<'_, App>, key: String, value: Value) -> Res<()> {
-    app.write(|db| user_data::set(db, &key, &value)).map_err(fail)
+    user_data_set_inner(&app, &key, &value)
 }
 
 /// Whether the first-start import of 1.x is still running, and once it ran, old song id to new
@@ -2190,6 +2198,58 @@ mod tests {
         assert!(genres_of(&db, &v, &["Unknown Genre".into()], None).unwrap().is_empty());
 
         drop(db);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d5_recent_searches_keeps_caches_warm_while_real_mutations_invalidate() {
+        let dir = std::env::temp_dir().join(format!("nemora-d5-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        write_minimal_wav(&music.join("mgmt_track.wav"), 9);
+
+        let app = App::open(&dir).unwrap();
+        app.write(|db| {
+            nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+            Ok(())
+        })
+        .unwrap();
+
+        // Warm search corpus + song order + albums index
+        let rev0 = app.revision();
+        let before = library_search_inner(&app, "Songs", "mgmt").unwrap();
+        let _ = library_songs_inner(&app, Some("aToZ"), None, Some(0), Some(50), "2026-12-13").unwrap();
+        let _ = app.albums_index().unwrap();
+        assert_eq!(app.derived_build_count("search"), 1);
+        assert_eq!(app.derived_build_count("albums_index"), 1);
+
+        // Identical recentSearches write (default []) -> quiet no-op, caches stay warm
+        user_data_set_inner(&app, "recentSearches", &json!([])).unwrap();
+        // New recentSearches value -> quiet write, caches STILL stay warm!
+        user_data_set_inner(&app, "recentSearches", &json!(["mgmt"])).unwrap();
+        // Window geometry quiet write -> caches stay warm!
+        user_data_set_inner(&app, "windowState", &json!("maximized")).unwrap();
+
+        assert_eq!(app.revision(), rev0);
+        let after = library_search_inner(&app, "Songs", "mgmt").unwrap();
+        assert_eq!(after, before);
+        assert_eq!(app.derived_build_count("search"), 1, "search corpus must NOT rebuild on recentSearches");
+        assert_eq!(app.derived_build_count("albums_index"), 1);
+        assert_eq!(user_data::get(&app.read()).unwrap()["recentSearches"], json!(["mgmt"]));
+
+        // Real library mutation (e.g. creating a playlist or recording a play) MUST invalidate & rebuild!
+        app.write(|db| {
+            playlists::create(db, "New Mgmt Mix")?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(app.revision() > rev0);
+        let after_mutation = library_search_inner(&app, "All", "mgmt").unwrap();
+        assert_eq!(after_mutation["playlists"].as_array().unwrap().len(), 1);
+        assert_eq!(app.derived_build_count("search"), 2, "real library mutation must rebuild search corpus");
+
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
