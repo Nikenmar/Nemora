@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 
@@ -21,35 +21,30 @@ const SearchStartPlaceholder = (props: Props) => {
 
   const [recentSearchResults, setRecentSearchResults] = useState([] as string[]);
 
-  const fetchRecentSearchResults = useCallback(() => {
-    window.api.userData
-      .getUserData()
-      .then((data) => {
-        if (data && Array.isArray(data.recentSearches))
-          return setRecentSearchResults(data.recentSearches);
-        return undefined;
-      })
-      .catch((err) => console.error(err));
-  }, []);
-
   useEffect(() => {
-    fetchRecentSearchResults();
+    let isLive = true;
+    const loadRecent = () => {
+      window.api.userData
+        .getUserData()
+        .then((data) => {
+          if (isLive && data && Array.isArray(data.recentSearches))
+            setRecentSearchResults(data.recentSearches);
+        })
+        .catch((err) => console.error(err));
+    };
+    loadRecent();
     const manageSearchResultsUpdatesInSearchPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'userData/recentSearches') fetchRecentSearchResults();
-        }
+        if (dataEvents.some((event) => event.dataType === 'userData/recentSearches')) loadRecent();
       }
     };
     document.addEventListener('app/dataUpdates', manageSearchResultsUpdatesInSearchPage);
     return () => {
+      isLive = false;
       document.removeEventListener('app/dataUpdates', manageSearchResultsUpdatesInSearchPage);
     };
-  }, [fetchRecentSearchResults]);
-
-  useEffect(() => fetchRecentSearchResults(), [fetchRecentSearchResults]);
+  }, []);
 
   const recentSearchResultComponents = useMemo(
     () =>

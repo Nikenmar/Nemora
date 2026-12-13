@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 import log from '../../utils/log';
@@ -48,14 +48,23 @@ const AllSearchResultsPage = () => {
     return undefined;
   }, [data.searchFilter]);
 
+  const latestRequestRef = useRef(0);
+  const searchQuery = data.searchQuery;
+  const searchFilter = data.searchFilter;
+
   const fetchSearchResults = useCallback(() => {
-    if (data.searchQuery.trim() !== '') {
+    const requestId = ++latestRequestRef.current;
+    if (searchQuery.trim() !== '') {
       window.api.search
-        .search(data.searchFilter, data.searchQuery, false)
+        .search(searchFilter, searchQuery, false)
         .then((results) => {
-          return setSearchResults(results);
+          if (latestRequestRef.current !== requestId) return;
+          setSearchResults(results);
         })
-        .catch((err) => log(err, undefined, 'WARN'));
+        .catch((err) => {
+          if (latestRequestRef.current !== requestId) return;
+          log(err, undefined, 'WARN');
+        });
     } else
       setSearchResults({
         albums: [],
@@ -65,31 +74,32 @@ const AllSearchResultsPage = () => {
         genres: [],
         availableResults: []
       });
-  }, [data]);
+  }, [searchFilter, searchQuery]);
 
   useEffect(() => {
     fetchSearchResults();
     const manageSearchResultsUpdatesInAllSearchResultsPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (
-            event.dataType === 'songs' ||
-            event.dataType === 'artists' ||
-            event.dataType === 'albums' ||
-            event.dataType === 'playlists/newPlaylist' ||
-            event.dataType === 'playlists/deletedPlaylist' ||
-            event.dataType === 'genres/newGenre' ||
-            event.dataType === 'genres/deletedGenre' ||
-            event.dataType === 'blacklist/songBlacklist'
+        if (
+          dataEvents.some(
+            (event) =>
+              event.dataType === 'songs' ||
+              event.dataType === 'artists' ||
+              event.dataType === 'albums' ||
+              event.dataType === 'playlists/newPlaylist' ||
+              event.dataType === 'playlists/deletedPlaylist' ||
+              event.dataType === 'genres/newGenre' ||
+              event.dataType === 'genres/deletedGenre' ||
+              event.dataType === 'blacklist/songBlacklist'
           )
-            fetchSearchResults();
-        }
+        )
+          fetchSearchResults();
       }
     };
     document.addEventListener('app/dataUpdates', manageSearchResultsUpdatesInAllSearchResultsPage);
     return () => {
+      latestRequestRef.current += 1;
       document.removeEventListener(
         'app/dataUpdates',
         manageSearchResultsUpdatesInAllSearchResultsPage

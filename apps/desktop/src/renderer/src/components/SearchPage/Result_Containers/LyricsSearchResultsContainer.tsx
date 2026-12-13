@@ -48,6 +48,7 @@ const LyricsSearchResultsContainer = ({ searchInput }: { searchInput: string }) 
     const timer = setTimeout(() => {
       ipc('lyrics_search', { query, limit: 6 })
         .then(async (found) => {
+          if (!isLive) return;
           const songs = found.length > 0 ? await window.api.audioLibraryControls.getSongInfo(found.map((h) => h.songId)) : [];
           if (!isLive) return;
           setHits(found.map((h) => ({ ...h, song: songs?.find((s) => s.songId === h.songId) })).filter((h) => h.song));

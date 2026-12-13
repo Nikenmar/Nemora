@@ -36,6 +36,28 @@ const ALBUM_WIDTH = 210;
 const PLAYLIST_WIDTH = 160;
 const GENRE_WIDTH = 300;
 
+const EMPTY_SEARCH_RESULTS: SearchResult = {
+  albums: [],
+  artists: [],
+  songs: [],
+  playlists: [],
+  genres: [],
+  availableResults: []
+};
+
+const SEARCH_UPDATE_TYPES = new Set<DataUpdateEvent['dataType']>([
+  'songs',
+  'artists',
+  'albums',
+  'playlists/newPlaylist',
+  'playlists/deletedPlaylist',
+  'genres/newGenre',
+  'genres/deletedGenre',
+  'blacklist/songBlacklist'
+]);
+
+type SearchStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 const SearchPage = () => {
   const currentlyActivePage = useStore(store, (state) => state.currentlyActivePage);
 
@@ -53,14 +75,10 @@ const SearchPage = () => {
   const searchContainerRef = useRef(null);
   const { width } = useResizeObserver(searchContainerRef);
 
-  const [searchResults, setSearchResults] = useState({
-    albums: [],
-    artists: [],
-    songs: [],
-    playlists: [],
-    genres: [],
-    availableResults: []
-  } as SearchResult);
+  const [searchResults, setSearchResults] = useState<SearchResult>(EMPTY_SEARCH_RESULTS);
+  const [searchStatus, setSearchStatus] = useState<SearchStatus>(() =>
+    ((currentlyActivePage?.data?.keyword as string) || '').trim() !== '' ? 'loading' : 'idle'
+  );
   const [activeFilter, setActiveFilter] = useState('All' as SearchFilters);
 
   const { noOfArtists, noOfPlaylists, noOfAlbums, noOfGenres } = useMemo(() => {
@@ -90,54 +108,65 @@ const SearchPage = () => {
     );
   });
 
-  const timeOutIdRef = useRef(undefined as ReturnType<typeof setTimeout> | undefined);
-  const fetchSearchResults = useCallback(() => {
-    if (searchInput.trim() !== '') {
-      if (timeOutIdRef.current) clearTimeout(timeOutIdRef.current);
-      timeOutIdRef.current = setTimeout(
-        () =>
-          window.api.search.search(activeFilter, searchInput, true).then((results) => {
-            return setSearchResults(results);
-          }),
-        250
-      );
-    } else
-      setSearchResults({
-        albums: [],
-        artists: [],
-        songs: [],
-        playlists: [],
-        genres: [],
-        availableResults: []
-      });
-  }, [activeFilter, searchInput, timeOutIdRef]);
+  const timeOutIdRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latestRequestRef = useRef(0);
+
+  const cancelPendingSearch = useCallback(() => {
+    latestRequestRef.current += 1;
+    if (timeOutIdRef.current !== undefined) {
+      clearTimeout(timeOutIdRef.current);
+      timeOutIdRef.current = undefined;
+    }
+    window.api.search.cancelPendingSearchHistory?.();
+  }, []);
+
+  const fetchSearchResults = useCallback(
+    (updateHistory = true) => {
+      cancelPendingSearch();
+      const requestId = latestRequestRef.current;
+      const query = searchInput;
+      if (query.trim() === '') {
+        setSearchResults(EMPTY_SEARCH_RESULTS);
+        setSearchStatus('idle');
+        return;
+      }
+      setSearchStatus('loading');
+      timeOutIdRef.current = setTimeout(() => {
+        timeOutIdRef.current = undefined;
+        window.api.search
+          .search(activeFilter, query, updateHistory)
+          .then((results) => {
+            if (latestRequestRef.current !== requestId) return;
+            setSearchResults(results);
+            setSearchStatus('ready');
+          })
+          .catch((err) => {
+            if (latestRequestRef.current !== requestId) return;
+            console.error(err);
+            setSearchResults(EMPTY_SEARCH_RESULTS);
+            setSearchStatus('error');
+          });
+      }, 250);
+    },
+    [activeFilter, cancelPendingSearch, searchInput]
+  );
 
   useEffect(() => {
-    fetchSearchResults();
+    fetchSearchResults(true);
     const manageSearchResultsUpdatesInSearchPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (
-            event.dataType === 'songs' ||
-            event.dataType === 'artists' ||
-            event.dataType === 'albums' ||
-            event.dataType === 'playlists/newPlaylist' ||
-            event.dataType === 'playlists/deletedPlaylist' ||
-            event.dataType === 'genres/newGenre' ||
-            event.dataType === 'genres/deletedGenre' ||
-            event.dataType === 'blacklist/songBlacklist'
-          )
-            fetchSearchResults();
+        if (dataEvents.some((event) => SEARCH_UPDATE_TYPES.has(event.dataType))) {
+          fetchSearchResults(false);
         }
       }
     };
     document.addEventListener('app/dataUpdates', manageSearchResultsUpdatesInSearchPage);
     return () => {
+      cancelPendingSearch();
       document.removeEventListener('app/dataUpdates', manageSearchResultsUpdatesInSearchPage);
     };
-  }, [fetchSearchResults]);
+  }, [cancelPendingSearch, fetchSearchResults]);
 
   // A recent search or a suggestion fills the top bar's field through the page's keyword.
   const updateSearchInput = useCallback(
@@ -211,11 +240,13 @@ const SearchPage = () => {
           noOfVisibleGenres={noOfGenres}
         />
         {/* NO SEARCH RESULTS PLACEHOLDER */}
-        <NoSearchResultsContainer
-          searchInput={searchInput}
-          searchResults={searchResults}
-          updateSearchInput={updateSearchInput}
-        />
+        {searchStatus === 'ready' && (
+          <NoSearchResultsContainer
+            searchInput={searchInput}
+            searchResults={searchResults}
+            updateSearchInput={updateSearchInput}
+          />
+        )}
         {/* SEARCH START PLACEHOLDER */}
         <SearchStartPlaceholder
           searchResults={searchResults}

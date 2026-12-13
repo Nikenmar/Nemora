@@ -521,13 +521,29 @@ export class NemoraRuntime {
   // ----- search ----------------------------------------------------------------------------------
 
   private historyTimer: ReturnType<typeof setTimeout> | undefined;
+  private historySeq = 0;
+
+  cancelPendingSearchHistory(): void {
+    this.historySeq += 1;
+    if (this.historyTimer !== undefined) {
+      clearTimeout(this.historyTimer);
+      this.historyTimer = undefined;
+    }
+  }
 
   async search(filter: SearchFilters, value: string, updateHistory = true): Promise<SearchResult> {
+    let seq = 0;
+    if (updateHistory) {
+      this.cancelPendingSearchHistory();
+      seq = this.historySeq;
+    }
     const result: SearchResult = await call('library_search', { filter, value });
     // As 1.x: a query that stays put for two seconds goes to the top of the recent searches.
-    if (updateHistory) {
+    if (updateHistory && seq === this.historySeq && value.trim() !== '') {
       clearTimeout(this.historyTimer);
       this.historyTimer = setTimeout(() => {
+        this.historyTimer = undefined;
+        if (seq !== this.historySeq) return;
         const recent = this.getUserData().recentSearches.filter((entry) => entry !== value);
         this.saveUserData('recentSearches', [value, ...recent].slice(0, 11));
       }, 2000);
@@ -536,6 +552,7 @@ export class NemoraRuntime {
   }
 
   async clearSearchHistory(searchText: string[] = []): Promise<boolean> {
+    this.cancelPendingSearchHistory();
     const recent = this.getUserData().recentSearches;
     this.saveUserData(
       'recentSearches',
