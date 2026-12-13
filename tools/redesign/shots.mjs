@@ -81,6 +81,8 @@ const DUMP_LAYOUT = process.argv.includes('--dump-layout')
   : '';
 const FIXED_NOW = option('fixed-now', '');
 const SEED = option('seed', '');
+/** Shots that never held still for two shots in a row (`shootSteady`); listed at the end. */
+const unsteady = [];
 const REPEATABLE_HOOK = FIXED_NOW || SEED ? `(() => {
   const NOW = ${FIXED_NOW ? Number(FIXED_NOW) : 'null'};
   const SEED = ${SEED ? Number(SEED) >>> 0 : 'null'};
@@ -498,6 +500,29 @@ class Cdp {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(file, Buffer.from(data, 'base64'));
   }
+  /**
+   * The repeatable frame's shot (--fixed-now/--seed): waits for the player's Up next line, which
+   * a timer shows for 10 s in every 40, to close; for every image to be decoded; then shoots
+   * until two shots in a row are the same bytes, so an image Chromium first drew with its fast
+   * filter is shot after the fine one replaced it. Returns how many shots that took.
+   */
+  async shootSteady(file) {
+    await this.eval(`for (let i = 0; i < 60 && document.querySelector('.next-song'); i++) await new Promise((r) => setTimeout(r, 250));
+      await Promise.all([...document.images].filter((i) => i.complete && i.naturalWidth).map((i) => i.decode().catch(() => {})));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`);
+    let last = '';
+    for (let tries = 1; tries <= 8; tries++) {
+      const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+      if (data === last) {
+        writeFileSync(file, Buffer.from(data, 'base64'));
+        return tries;
+      }
+      last = data;
+      await sleep(250);
+    }
+    writeFileSync(file, Buffer.from(last, 'base64'));
+    return 0;
+  }
   close() {
     this.ws.close();
   }
@@ -596,8 +621,8 @@ function seedReadmePlays(db) {
     WHERE v.title = ? AND a.name = ? AND a.position = 0 LIMIT 1`);
   const add = db.prepare(`INSERT OR REPLACE INTO play_events (event_id, device_id, seq, song_id, started_at, ended_at,
     utc_offset_min, heard_ms, duration_ms, max_position_ms, end_reason) VALUES (?, 'readme', ?, ?, ?, ?, ?, 180000, 180000, 180000, 'finished')`);
-  const now = Date.now();
-  const offset = -new Date().getTimezoneOffset();
+  const now = FIXED_NOW ? Number(FIXED_NOW) : Date.now();
+  const offset = -new Date(now).getTimezoneOffset();
   README_PLAYED.forEach(([title, artist], i) => {
     const row = find.get(title, artist);
     if (!row) return console.warn(`[readme] not in the library: ${title} - ${artist}`);
@@ -772,7 +797,9 @@ async function runOne(name, shots, copyFrom) {
           if (shot.view) await cdp.view(shot.view);
           await cdp.eval(shot.setup);
           await sleep(shot.settle ?? 1200);
-          await cdp.shoot(file);
+          if (REPEATABLE_HOOK) {
+            if ((await cdp.shootSteady(file)) === 0) unsteady.push(`${shot.id}.${theme}`);
+          } else await cdp.shoot(file);
           if (DUMP_LAYOUT) {
             mkdirSync(join(OUT, 'layout'), { recursive: true });
             const layout = await cdp.eval(DUMP_LAYOUT);
@@ -831,6 +858,7 @@ const failures = [...(await runOne('library', [...SHOTS, ...EXTRA_SHOTS], SOURCE
 if (!SKIP_EMPTY) failures.push(...(await runOne('empty', EMPTY_SHOTS, null)));
 if (!PROBE && !FILM) contactSheet([{ id: '07-loading', surface: 'Loading (first frame)', themes: ['dark'] }, ...SHOTS, ...EXTRA_SHOTS, ...(SKIP_EMPTY ? [] : EMPTY_SHOTS)]);
 console.log(`Shots in ${OUT}\\index.html`);
+if (unsteady.length) console.log(`\n${unsteady.length} never held still (the last shot is kept):\n${unsteady.join('\n')}`);
 if (failures.length) {
   console.log(`\n${failures.length} failed:\n${failures.join('\n')}`);
   process.exitCode = 1;

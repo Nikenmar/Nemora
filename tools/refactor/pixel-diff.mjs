@@ -2,7 +2,13 @@
 // (E:/tmp/nemora-shots/<label>/png) pixel by pixel and reports, per shot, how many pixels differ
 // and where (their bounding box); a shot missing on either side is a difference too.
 //
-//   node tools/refactor/pixel-diff.mjs <before-label> <after-label> [--out <dir>] [--stable]
+//   node tools/refactor/pixel-diff.mjs <before-label> <after-label> [--out <dir>] [--stable] [--root <dir>]
+//
+// --root is the folder the labels live in (default E:/tmp/nemora-shots, the stand's own).
+//
+// Each differing shot also reports the share of its pixels whose largest channel difference is over
+// 8 and the largest difference: the GPUI parity threshold (docs/gpui/03-parity.md) holds 99% of a
+// shot's pixels within 8.
 //
 // With --stable, only the shots in stable-shots.txt (identical across three runs of one build) must
 // match; a difference elsewhere is reported as a note and never fails the run.
@@ -16,8 +22,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(resolve(import.meta.dirname, '../../apps/desktop/package.json'));
 const { PNG } = require('pngjs');
 
-const ROOT = 'E:/tmp/nemora-shots';
-const [before, after] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--out');
+const rootAt = process.argv.indexOf('--root');
+const ROOT = rootAt > 0 ? process.argv[rootAt + 1] : 'E:/tmp/nemora-shots';
+const [before, after] = process.argv
+  .slice(2)
+  .filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--out' && all[i - 1] !== '--root');
 const outAt = process.argv.indexOf('--out');
 const STABLE = process.argv.includes('--stable')
   ? new Set(
@@ -61,6 +70,8 @@ for (const name of [...names].sort()) {
     continue;
   }
   let count = 0;
+  let over8 = 0;
+  let worst = 0;
   let [x0, y0, x1, y1] = [Infinity, Infinity, -1, -1];
   const mark = out ? new PNG({ width: pb.width, height: pb.height }) : null;
   for (let y = 0; y < pa.height; y++) {
@@ -75,6 +86,14 @@ for (const name of [...names].sort()) {
         mark.data[i + 3] = 255;
       }
       if (!same) {
+        const delta = Math.max(
+          Math.abs(pa.data[i] - pb.data[i]),
+          Math.abs(pa.data[i + 1] - pb.data[i + 1]),
+          Math.abs(pa.data[i + 2] - pb.data[i + 2]),
+          Math.abs(pa.data[i + 3] - pb.data[i + 3])
+        );
+        if (delta > 8) over8 += 1;
+        worst = Math.max(worst, delta);
         count += 1;
         x0 = Math.min(x0, x);
         y0 = Math.min(y0, y);
@@ -84,7 +103,8 @@ for (const name of [...names].sort()) {
     }
   }
   if (count > 0) {
-    fail(name, `${name}: ${count} px in [${x0},${y0}]-[${x1},${y1}]`);
+    const share = ((over8 / (pa.width * pa.height)) * 100).toFixed(3);
+    fail(name, `${name}: ${count} px in [${x0},${y0}]-[${x1},${y1}], ${share}% over 8, largest ${worst}`);
     if (mark) writeFileSync(join(out, name), PNG.sync.write(mark));
   }
 }
