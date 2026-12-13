@@ -1,6 +1,7 @@
  
 /* eslint-disable jsx-a11y/no-static-element-interactions */
 /* eslint-disable jsx-a11y/click-events-have-key-events */
+import calculateTime from '../../utils/calculateTime';
 import SoundTag from '../ui/SoundTag';
 import { versionTag } from '../../other/soundTag';
 import { songOf, songSoundStore } from '../../other/songSound';
@@ -40,6 +41,8 @@ interface SongCardProp {
   selectAllHandler?: (_upToId?: string) => void;
   /** A version's card (PLAN/18 D6): the tag under the title's line. */
   version?: SongVersion | null;
+  /** On Home, new arrivals are short rows with a running time. */
+  compactDuration?: number;
 }
 
 const SongCard = (props: SongCardProp) => {
@@ -535,13 +538,31 @@ const SongCard = (props: SongCardProp) => {
       : isBlacklisted
         ? t('song.blacklisted')
         : undefined;
+  const isCompact = props.compactDuration !== undefined;
+  const duration = isCompact ? calculateTime(props.compactDuration) : null;
+  const favoriteButton = (
+    <button
+      type="button"
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none ${isCompact ? 'hover:bg-line/60 text-ink-dim' : 'absolute right-2 top-2 bg-shade/50 text-on-media backdrop-blur-sm'} transition-opacity duration-150 focus-visible:opacity-100 group-hover/songCard:opacity-100 ${
+        isSongAFavorite ? 'opacity-100' : 'opacity-0'
+      }`}
+      aria-label={isSongAFavorite ? t('song.likedThisSong') : t('song.dislikedThisSong')}
+      aria-pressed={isSongAFavorite}
+      onClick={(e) => {
+        e.stopPropagation();
+        handleLikeButtonClick();
+      }}
+    >
+      <span className={`ms-icon text-[16px] ${isSongAFavorite ? 'ms-icon-filled' : ''}`}>favorite</span>
+    </button>
+  );
   const isSelectable = isMultipleSelectionEnabled && multipleSelectionsData.selectionType === 'songs';
 
   return (
     <div
       className={`song song-card ${songId} ${isCurrent && 'current-song'} ${
         isSongPlaying && 'playing'
-      } group/songCard relative flex min-w-0 cursor-pointer flex-col gap-2 rounded-cover outline-none ${
+      } group/songCard relative flex min-w-0 cursor-pointer rounded-cover outline-none ${isCompact ? 'items-center gap-3 py-1.5 pr-2 hover:bg-glass-hover' : 'flex-col gap-2'} ${
         className || ''
       }`}
       data-song-id={songId}
@@ -561,7 +582,7 @@ const SongCard = (props: SongCardProp) => {
       title={isBlacklisted ? `'${title}' is blacklisted.` : undefined}
     >
       <div
-        className={`song-card-cover relative aspect-square w-full overflow-hidden rounded-cover bg-surface-2 ${
+        className={`song-card-cover relative aspect-square overflow-hidden rounded-cover bg-surface-2 ${isCompact ? 'w-12 shrink-0' : 'w-full'} ${
           isAMultipleSelection ? 'ring-2 ring-echo ring-offset-2 ring-offset-canvas' : ''
         }`}
       >
@@ -574,25 +595,12 @@ const SongCard = (props: SongCardProp) => {
           }`}
           enableImgFadeIns={!isMultipleSelectionEnabled}
         />
-        {badge && (
+        {badge && !isCompact && (
           <span className="absolute left-2 top-2 rounded-full bg-shade/60 px-2 py-0.5 text-micro font-medium text-on-media backdrop-blur-sm">
             {badge}
           </span>
         )}
-        <button
-          type="button"
-          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-shade/50 text-on-media outline-none backdrop-blur-sm transition-opacity duration-150 focus-visible:opacity-100 group-hover/songCard:opacity-100 ${
-            isSongAFavorite ? 'opacity-100' : 'opacity-0'
-          }`}
-          aria-label={isSongAFavorite ? t('song.likedThisSong') : t('song.dislikedThisSong')}
-          aria-pressed={isSongAFavorite}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLikeButtonClick();
-          }}
-        >
-          <span className={`ms-icon text-[16px] ${isSongAFavorite ? 'ms-icon-filled' : ''}`}>favorite</span>
-        </button>
+        {!isCompact && favoriteButton}
         {isSelectable ? (
           <div className="absolute bottom-2 right-2">
             <MultipleSelectionCheckbox id={songId} selectionType="songs" className="!mr-0" />
@@ -600,7 +608,7 @@ const SongCard = (props: SongCardProp) => {
         ) : (
           <button
             type="button"
-            className={`absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-on-accent shadow-[0_6px_18px_rgb(0_0_0/0.4)] outline-none transition-[opacity,transform] duration-200 ease-out hover:scale-105 focus-visible:opacity-100 group-hover/songCard:translate-y-0 group-hover/songCard:opacity-100 ${
+            className={`absolute ${isCompact ? 'bottom-1 right-1' : 'bottom-2 right-2'} flex h-10 w-10 items-center justify-center rounded-full bg-accent text-on-accent shadow-[0_6px_18px_rgb(0_0_0/0.4)] outline-none transition-[opacity,transform] duration-200 ease-out hover:scale-105 focus-visible:opacity-100 group-hover/songCard:translate-y-0 group-hover/songCard:opacity-100 ${
               isSongPlaying ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
             }`}
             aria-label={isSongPlaying ? t('player.pause', 'Pause') : t('player.play', 'Play')}
@@ -613,7 +621,7 @@ const SongCard = (props: SongCardProp) => {
           </button>
         )}
       </div>
-      <div className="song-info-container min-w-0 px-0.5">
+      <div className={`song-info-container min-w-0 px-0.5 ${isCompact ? 'flex-1' : ''}`}>
         <div
           className={`song-title truncate text-body font-medium outline-none hover:underline focus-visible:underline ${
             isCurrent ? 'text-echo' : 'text-ink'
@@ -637,6 +645,14 @@ const SongCard = (props: SongCardProp) => {
           {songArtistComponents}
         </div>
       </div>
+      {duration && (
+        <>
+          {favoriteButton}
+          <span className="shrink-0 text-small tabular-nums text-ink-dim">
+            {duration.minutes}:{duration.seconds}
+          </span>
+        </>
+      )}
     </div>
   );
 };

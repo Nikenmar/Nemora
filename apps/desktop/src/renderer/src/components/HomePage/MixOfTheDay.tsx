@@ -67,42 +67,37 @@ const MixOfTheDay = () => {
 
   return (
     <section
-      className="mix-of-the-day relative flex min-w-[19rem] flex-1 cursor-pointer items-center gap-5 overflow-hidden rounded-panel bg-surface-1 p-5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-2 focus-visible:outline-echo"
+      className="mix-of-the-day relative flex min-w-0 items-center rounded-panel bg-surface-1 transition-colors duration-150 hover:bg-surface-2/60"
       aria-label={t('forYou.mixTitle')}
-      role="link"
-      tabIndex={0}
-      onClick={open}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') open();
-      }}
     >
-      <div className="grid h-[9.5rem] w-[9.5rem] shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-cover-lg shadow-[0_14px_34px_rgb(0_0_0/0.35)]">
-        {tiles.map((src, i) => (
-          <Img key={i} src={src} fallbackSrc={DefaultSongCover} alt="" className="h-full w-full object-cover" />
-        ))}
-      </div>
-      <div className="min-w-0">
+      <div className="mix-copy min-w-0 flex-1">
         <p className="text-small text-ink-dim">{t('forYou.madeToday')}</p>
-        <h2 className="mt-1 truncate text-title font-semibold text-ink">{t('forYou.mixTitle')}</h2>
-        <p className="mt-1 line-clamp-2 text-small text-ink-dim">{mixSummary(mix, t)}</p>
+        <h2 className="mt-1 text-title font-semibold text-ink">
+          <button type="button" className="mix-open text-left after:absolute after:inset-0 after:rounded-panel" onClick={open}>
+            {t('forYou.mixTitle')}
+          </button>
+        </h2>
+        <p className="mt-2 line-clamp-2 text-body text-ink-dim">{mixSummary(mix, t)}</p>
         <p className="mt-1 text-small text-ink-dim">
           {t('forYou.songCount', { count: ids.length })}
           {seconds > 0 && ` · ${formatLength(seconds, t)}`}
         </p>
-        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops the card's click under its buttons; the buttons are the controls */}
-        <div className="mt-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="mix-actions mt-4 flex items-center gap-2">
           <Button
             label={t('forYou.play')}
             iconName="play_arrow"
             variant="primary"
-            className="!mr-0"
+            size="lg"
+            className="mix-play !mr-0"
             clickHandler={() => createQueue(ids, 'songs', false, undefined, true)}
           />
           <Button
             tooltipLabel={t('forYou.newMix')}
             iconName="autorenew"
             variant="ghost"
+            size="lg"
             className="!mr-0"
+            iconClassName={isMaking ? 'animate-spin-ease' : ''}
             isDisabled={isMaking}
             clickHandler={() => {
               setIsMaking(true);
@@ -112,6 +107,11 @@ const MixOfTheDay = () => {
             }}
           />
         </div>
+      </div>
+      <div className="mix-covers grid aspect-square shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-cover-lg shadow-[0_14px_34px_rgb(0_0_0/0.35)]">
+        {tiles.map((src, i) => (
+          <Img key={i} src={src} fallbackSrc={DefaultSongCover} alt="" className="h-full w-full object-cover" />
+        ))}
       </div>
     </section>
   );

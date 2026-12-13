@@ -1,0 +1,131 @@
+/* The content pane changes width when the sidebar collapses. */
+.home-page {
+  container: home / inline-size;
+}
+
+.home-page .today-row:empty {
+  display: none;
+}
+
+.home-page .continue-hero {
+  flex: 1.95 1 0;
+  gap: clamp(22px, 2.6cqw, 48px);
+  padding: clamp(20px, 2.2cqw, 40px);
+}
+
+.home-page .home-cover {
+  width: clamp(136px, 15cqw, 238px);
+}
+
+.home-page .continue-hero h2 {
+  font-size: clamp(26px, 2.8cqw, 46px);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.home-page .mix-of-the-day {
+  flex: 1 1 0;
+  gap: clamp(14px, 1.4cqw, 24px);
+  padding: clamp(18px, 1.8cqw, 32px);
+}
+
+.home-page .mix-copy h2 {
+  font-size: clamp(20px, 1.9cqw, 32px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.home-page .mix-covers {
+  width: min(36%, 178px);
+  pointer-events: none;
+}
+
+/* The title opens the entire card, except the independent play and refresh buttons. */
+.home-page .mix-open::after {
+  cursor: pointer;
+}
+
+.home-page .mix-actions button {
+  z-index: 1;
+}
+
+.home-page .secondary-container {
+  padding-bottom: 0;
+  margin-bottom: 32px;
+}
+
+@container home (max-width: 1320px) {
+  .home-queue.button,
+  .mix-play.button {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  .home-queue .button-label-text,
+  .mix-play .button-label-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+
+@container home (max-width: 980px) {
+  .home-page .today-row {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .home-page .continue-hero,
+  .home-page .mix-of-the-day {
+    flex: none;
+  }
+
+  .home-page .mix-of-the-day {
+    padding-block: 12px;
+  }
+
+  .home-page .mix-covers {
+    order: -1;
+    width: 56px;
+  }
+
+  .mix-copy {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .mix-copy > p {
+    display: none;
+  }
+
+  .mix-copy h2,
+  .mix-copy .mix-actions {
+    margin-top: 0;
+  }
+
+  .mix-copy .mix-actions {
+    margin-left: auto;
+  }
+}
+
+@container home (max-width: 850px) {
+  .for-you-container .title-container {
+    align-items: start;
+  }
+
+  .for-you-container .title-container > div,
+  .for-you-container [role='tablist'] {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+@media (max-height: 720px) {
+  .home-page .today-row,
+  .home-page .secondary-container {
+    margin-bottom: 22px;
+  }
+}

@@ -1,4 +1,5 @@
 import { lazy, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import './home.css';
 import ContinueHero from './ContinueHero';
 import ForYouShelf from './ForYouShelf';
 import MixOfTheDay from './MixOfTheDay';
@@ -97,24 +98,24 @@ const HomePage = () => {
   const SONG_CARD_MIN_WIDTH = 176;
   const ARTIST_WIDTH = 175;
 
-  const recentlyAddedSongsContainerRef = useRef<HTMLDivElement>(null);
-  const recentlyAddedSongsContainerDiamensions = useResizeObserver(recentlyAddedSongsContainerRef);
-  const { noOfRecentlyAddedSongCards, noOfRecentandLovedArtists, noOfRecentandLovedSongCards } =
+  const homeRef = useRef<HTMLDivElement>(null);
+  const homeSize = useResizeObserver(homeRef);
+  const { recentColumns, noOfRecentandLovedArtists, noOfRecentandLovedSongCards } =
     useMemo(() => {
-      const { width } = recentlyAddedSongsContainerDiamensions;
+      const { width } = homeSize;
 
       return {
-        noOfRecentlyAddedSongCards: Math.floor(width / SONG_CARD_MIN_WIDTH) || 5,
+        recentColumns: width >= 1200 ? 3 : width >= 600 ? 2 : 1,
         noOfRecentandLovedSongCards: Math.floor(width / SONG_CARD_MIN_WIDTH) || 5,
         noOfRecentandLovedArtists: Math.floor(width / ARTIST_WIDTH) || 5
       };
-    }, [recentlyAddedSongsContainerDiamensions]);
+    }, [homeSize]);
 
   const fetchLatestSongs = useCallback(() => {
     window.api.audioLibraryControls
       .getAllSongs('dateAddedAscending', undefined, {
         start: 0,
-        end: noOfRecentlyAddedSongCards
+        end: 9 // Three rows of up to three tracks. Resize only changes the visible slice.
       })
       .then((audioData) => {
         if (!audioData || audioData.data.length === 0)
@@ -127,7 +128,7 @@ const HomePage = () => {
         return undefined;
       })
       .catch((err) => console.error(err));
-  }, [noOfRecentlyAddedSongCards]);
+  }, []);
 
   const fetchRecentlyPlayedSongs = useCallback(async () => {
     const recentSongs = await window.api.playlistsData
@@ -380,15 +381,15 @@ const HomePage = () => {
         if (homePageContextMenus.length > 0)
           updateContextMenuData(true, homePageContextMenus, e.pageX, e.pageY);
       }}
-      ref={recentlyAddedSongsContainerRef}
+      ref={homeRef}
     >
       <>
-        {recentlyAddedSongsContainerRef.current && (
+        {homeRef.current && (
           <>
             {content.latestSongs[0] !== null && (
               // Today (PLAN/19 D1): what to resume and what to start fresh, side by side.
-              <div className="today-row mb-8 mr-4 flex items-stretch gap-5 xl:flex-col">
-                <ContinueHero lastPlayed={content.recentlyPlayedSongs[0]} isInRow />
+              <div className="today-row mb-8 mr-4 flex shrink-0 gap-5">
+                <ContinueHero lastPlayed={content.recentlyPlayedSongs[0]} />
                 <MixOfTheDay />
               </div>
             )}
@@ -399,7 +400,7 @@ const HomePage = () => {
             {content.latestSongs[0] !== null && (
               <RecentlyAddedSongs
                 latestSongs={content.latestSongs as AudioInfo[]}
-                noOfVisibleSongs={noOfRecentlyAddedSongCards}
+                columns={recentColumns}
               />
             )}
             <RecentlyPlayedSongs
