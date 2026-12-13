@@ -28,6 +28,18 @@ pub(crate) fn view(app: &App) -> View<'_> {
     View { covers: &app.covers, defaults: app.defaults() }
 }
 
+/// Runs a blocking DB/JSON/scan command on Tokio's blocking pool so it neither stalls Tauri's main
+/// UI thread nor occupies async worker threads while another short command (such as `getSong`) runs.
+async fn run_blocking<T, F>(handle: AppHandle, f: F) -> Res<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&App) -> Res<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || f(&handle.state::<App>()))
+        .await
+        .map_err(|e| format!("worker join error: {e}"))?
+}
+
 // ----- app ------------------------------------------------------------------------------------
 
 /// The first call of the view: hands over the bundled default pictures, returns the user data.
@@ -183,28 +195,34 @@ pub(crate) fn library_song_keys_inner(
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_songs(
-    app: State<'_, App>,
+pub async fn library_songs(
+    handle: AppHandle,
     sort_type: Option<String>,
     filter_type: Option<String>,
     start: Option<i64>,
     end: Option<i64>,
     today: String,
 ) -> Res<Value> {
-    library_songs_inner(&app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
+    run_blocking(handle, move |app| {
+        library_songs_inner(app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
+    })
+    .await
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_song_keys(
-    app: State<'_, App>,
+pub async fn library_song_keys(
+    handle: AppHandle,
     sort_type: Option<String>,
     filter_type: Option<String>,
     start: Option<i64>,
     end: Option<i64>,
     today: String,
 ) -> Res<OrderedSongKeys> {
-    library_song_keys_inner(&app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
+    run_blocking(handle, move |app| {
+        library_song_keys_inner(app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
+    })
+    .await
 }
 
 /// Rows for view ids, in the given order; ids whose song has no file present are left out.
@@ -263,10 +281,38 @@ fn sort_rows(rows: &mut [SongRow], sort: &SongSort) {
     }
 }
 
+pub(crate) fn library_song_info_inner(
+    app: &App,
+    song_ids: &[String],
+    sort_type: Option<&str>,
+    filter_type: Option<&str>,
+    limit: Option<usize>,
+    preserve_id_order: Option<bool>,
+    today: &str,
+) -> Res<Vec<Value>> {
+    let mut rows = {
+        let db = app.read();
+        rows_for(&db, song_ids).map_err(fail)?
+    };
+    match song_scope(filter_type, None) {
+        SongScope::Blacklisted => rows.retain(|r| r.is_blacklisted),
+        SongScope::NotBlacklisted => rows.retain(|r| !r.is_blacklisted),
+        _ => {}
+    }
+    if sort_type.is_some() && !preserve_id_order.unwrap_or(false) {
+        sort_rows(&mut rows, &song_sort(sort_type, &month_start(today)));
+    }
+    if let Some(limit) = limit.filter(|&l| l > 0) {
+        rows.truncate(limit);
+    }
+    let v = view(app);
+    Ok(rows.iter().map(|r| v.song_data(r)).collect())
+}
+
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_song_info(
-    app: State<'_, App>,
+pub async fn library_song_info(
+    handle: AppHandle,
     song_ids: Vec<String>,
     sort_type: Option<String>,
     filter_type: Option<String>,
@@ -274,30 +320,33 @@ pub fn library_song_info(
     preserve_id_order: Option<bool>,
     today: String,
 ) -> Res<Vec<Value>> {
-    let db = app.read();
-    let mut rows = rows_for(&db, &song_ids).map_err(fail)?;
-    match song_scope(filter_type.as_deref(), None) {
-        SongScope::Blacklisted => rows.retain(|r| r.is_blacklisted),
-        SongScope::NotBlacklisted => rows.retain(|r| !r.is_blacklisted),
-        _ => {}
-    }
-    if sort_type.is_some() && !preserve_id_order.unwrap_or(false) {
-        sort_rows(&mut rows, &song_sort(sort_type.as_deref(), &month_start(&today)));
-    }
-    if let Some(limit) = limit.filter(|&l| l > 0) {
-        rows.truncate(limit);
-    }
-    let v = view(&app);
-    Ok(rows.iter().map(|r| v.song_data(r)).collect())
+    run_blocking(handle, move |app| {
+        library_song_info_inner(
+            app,
+            &song_ids,
+            sort_type.as_deref(),
+            filter_type.as_deref(),
+            limit,
+            preserve_id_order,
+            &today,
+        )
+    })
+    .await
+}
+
+pub(crate) fn library_song_for_playback_inner(app: &App, song_id: &str) -> Res<Value> {
+    let row = {
+        let db = app.read();
+        rows_for(&db, &[song_id.to_owned()]).map_err(fail)?.into_iter().next()
+    };
+    let row = row.filter(|r| r.path.is_some()).ok_or("SONG_NOT_FOUND")?;
+    Ok(view(app).player_data(&row))
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_song_for_playback(app: State<'_, App>, song_id: String) -> Res<Value> {
-    let db = app.read();
-    let row = rows_for(&db, std::slice::from_ref(&song_id)).map_err(fail)?.into_iter().next();
-    let row = row.filter(|r| r.path.is_some()).ok_or("SONG_NOT_FOUND")?;
-    Ok(view(&app).player_data(&row))
+pub async fn library_song_for_playback(handle: AppHandle, song_id: String) -> Res<Value> {
+    run_blocking(handle, move |app| library_song_for_playback_inner(app, &song_id)).await
 }
 
 // ----- artists, albums, genres ----------------------------------------------------------------
@@ -340,6 +389,109 @@ fn pick<T: Clone>(rows: Vec<T>, wanted: &[String], key: impl Fn(&T) -> Vec<&str>
     out
 }
 
+struct RawArtists {
+    rows: Vec<library::NamedRow>,
+    members: HashMap<String, Vec<library::Member>>,
+    liked: std::collections::HashSet<String>,
+    online: Value,
+    hearts: Option<std::collections::HashSet<String>>,
+}
+
+fn read_raw_artists(
+    db: &Db,
+    wanted: &[String],
+    sort: Option<&str>,
+    limit: usize,
+    need_hearts: bool,
+) -> nemora_core::Result<RawArtists> {
+    let mut rows = if wanted.is_empty() {
+        library::artists(db, name_sort(sort))?
+    } else {
+        pick(library::artists_by_names(db, wanted)?, wanted, |r| vec![r.name.as_str()])
+    };
+    if limit > 0 {
+        rows.truncate(limit);
+    }
+    if rows.is_empty() {
+        return Ok(RawArtists {
+            rows,
+            members: HashMap::new(),
+            liked: std::collections::HashSet::new(),
+            online: Value::Null,
+            hearts: None,
+        });
+    }
+    let members = if wanted.is_empty() {
+        library::members(db, Group::Artist)?
+    } else {
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        library::members_for_artists(db, &names)?
+    };
+    let liked = liked_artists(db)?;
+    let online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_default();
+    let hearts = if need_hearts { Some(playlists::favorites(db)?.into_iter().collect()) } else { None };
+    Ok(RawArtists { rows, members, liked, online, hearts })
+}
+
+fn format_artists(
+    v: &View,
+    idx: &library::AlbumsIndex,
+    raw: RawArtists,
+    filter_type: Option<&str>,
+    sort_type: Option<&str>,
+    final_limit: Option<usize>,
+) -> Vec<Value> {
+    if raw.rows.is_empty() {
+        return Vec::new();
+    }
+    let mut artists: Vec<Value> = raw
+        .rows
+        .iter()
+        .map(|r| {
+            let mut artist = v.artist(r, raw.members.get(&r.name).map_or(&[], Vec::as_slice));
+            let artist_albums: Vec<Value> = idx
+                .by_artist
+                .get(&r.name)
+                .into_iter()
+                .flatten()
+                .map(|&i| {
+                    let a = &idx.rows[i];
+                    json!({ "albumId": a.key, "title": a.title })
+                })
+                .collect();
+            artist["albums"] = json!(artist_albums);
+            artist["isAFavorite"] = json!(raw.liked.contains(&r.name));
+            if let Some(artworks) = raw.online.get(&r.name).filter(|a| a.is_object()) {
+                artist["onlineArtworkPaths"] = artworks.clone();
+            }
+            artist
+        })
+        .collect();
+    if filter_type == Some("favorites") {
+        artists.retain(|a| a["isAFavorite"] == true);
+    }
+    if let Some(hearts) = raw.hearts.as_ref()
+        && matches!(sort_type, Some("mostLovedAscending" | "mostLovedDescending"))
+    {
+        let loved = |a: &Value| {
+            a["songs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| s["songId"].as_str().is_some_and(|id| hearts.contains(parse_view_id(id).0)))
+                .count()
+        };
+        artists.sort_by_cached_key(|a| loved(a));
+        if sort_type == Some("mostLovedDescending") {
+            artists.reverse();
+        }
+    }
+    if let Some(limit) = final_limit.filter(|&l| l > 0) {
+        artists.truncate(limit);
+    }
+    artists
+}
+
 pub(crate) fn artists_of(
     db: &Db,
     v: &View,
@@ -358,26 +510,10 @@ fn artists_of_indexed(
     sort: Option<&str>,
     limit: usize,
 ) -> nemora_core::Result<Vec<Value>> {
-    let mut rows = if wanted.is_empty() {
-        library::artists(db, name_sort(sort))?
-    } else {
-        pick(library::artists_by_names(db, wanted)?, wanted, |r| vec![r.name.as_str()])
-    };
-    if limit > 0 {
-        rows.truncate(limit);
-    }
-    if rows.is_empty() {
+    let raw = read_raw_artists(db, wanted, sort, limit, false)?;
+    if raw.rows.is_empty() {
         return Ok(Vec::new());
     }
-    let members = if wanted.is_empty() {
-        library::members(db, Group::Artist)?
-    } else {
-        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-        library::members_for_artists(db, &names)?
-    };
-    let liked = liked_artists(db)?;
-    let online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_default();
-
     let owned_idx;
     let idx = match albums_idx {
         Some(i) => i,
@@ -386,29 +522,7 @@ fn artists_of_indexed(
             &owned_idx
         }
     };
-
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let mut artist = v.artist(r, members.get(&r.name).map_or(&[], Vec::as_slice));
-            let artist_albums: Vec<Value> = idx
-                .by_artist
-                .get(&r.name)
-                .into_iter()
-                .flatten()
-                .map(|&i| {
-                    let a = &idx.rows[i];
-                    json!({ "albumId": a.key, "title": a.title })
-                })
-                .collect();
-            artist["albums"] = json!(artist_albums);
-            artist["isAFavorite"] = json!(liked.contains(&r.name));
-            if let Some(artworks) = online.get(&r.name).filter(|a| a.is_object()) {
-                artist["onlineArtworkPaths"] = artworks.clone();
-            }
-            artist
-        })
-        .collect())
+    Ok(format_artists(v, idx, raw, None, None, None))
 }
 
 /// Hearted artists: a shared document, so it syncs like song hearts.
@@ -483,27 +597,14 @@ pub fn artist_set_online_artworks(
     Ok(())
 }
 
-pub(crate) fn albums_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
-    albums_of_indexed(db, v, None, wanted, sort)
+struct RawAlbums {
+    selected_indices: Vec<usize>,
+    member_map: HashMap<i64, library::Member>,
 }
 
-fn albums_of_indexed(
-    db: &Db,
-    v: &View,
-    albums_idx: Option<&library::AlbumsIndex>,
-    wanted: &[String],
-    sort: Option<&str>,
-) -> nemora_core::Result<Vec<Value>> {
-    let owned_idx;
-    let idx = match albums_idx {
-        Some(i) => i,
-        None => {
-            owned_idx = library::albums_index(db)?;
-            &owned_idx
-        }
-    };
+fn select_album_indices(idx: &library::AlbumsIndex, wanted: &[String], sort: Option<&str>) -> Vec<usize> {
     let sort_order = name_sort(sort);
-    let selected_indices: Vec<usize> = if wanted.is_empty() {
+    if wanted.is_empty() {
         let mut all: Vec<usize> = (0..idx.rows.len()).collect();
         if sort_order != NameSort::NameAsc {
             let mut rows = idx.rows.clone();
@@ -533,34 +634,71 @@ fn albums_of_indexed(
             chosen.extend(matches);
         }
         chosen
-    };
-
-    if selected_indices.is_empty() {
-        return Ok(Vec::new());
     }
+}
 
+fn read_raw_albums(
+    db: &Db,
+    idx: &library::AlbumsIndex,
+    selected_indices: Vec<usize>,
+) -> nemora_core::Result<RawAlbums> {
+    if selected_indices.is_empty() {
+        return Ok(RawAlbums { selected_indices, member_map: HashMap::new() });
+    }
     let needed_variants: Vec<i64> = selected_indices.iter().flat_map(|&i| idx.variant_ids[i].iter().copied()).collect();
     let member_map = library::members_by_variant_ids(db, &needed_variants)?;
+    Ok(RawAlbums { selected_indices, member_map })
+}
 
-    Ok(selected_indices
+fn format_albums(v: &View, idx: &library::AlbumsIndex, raw: RawAlbums) -> Vec<Value> {
+    raw.selected_indices
         .iter()
         .map(|&i| {
             let row = &idx.rows[i];
             let album_members: Vec<library::Member> =
-                idx.variant_ids[i].iter().filter_map(|vid| member_map.get(vid).cloned()).collect();
+                idx.variant_ids[i].iter().filter_map(|vid| raw.member_map.get(vid).cloned()).collect();
             v.album(row, &album_members)
         })
-        .collect())
+        .collect()
 }
 
-pub(crate) fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+pub(crate) fn albums_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+    albums_of_indexed(db, v, None, wanted, sort)
+}
+
+fn albums_of_indexed(
+    db: &Db,
+    v: &View,
+    albums_idx: Option<&library::AlbumsIndex>,
+    wanted: &[String],
+    sort: Option<&str>,
+) -> nemora_core::Result<Vec<Value>> {
+    let owned_idx;
+    let idx = match albums_idx {
+        Some(i) => i,
+        None => {
+            owned_idx = library::albums_index(db)?;
+            &owned_idx
+        }
+    };
+    let selected_indices = select_album_indices(idx, wanted, sort);
+    let raw = read_raw_albums(db, idx, selected_indices)?;
+    Ok(format_albums(v, idx, raw))
+}
+
+struct RawGenres {
+    rows: Vec<library::NamedRow>,
+    members: HashMap<String, Vec<library::Member>>,
+}
+
+fn read_raw_genres(db: &Db, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<RawGenres> {
     let rows = if wanted.is_empty() {
         library::genres(db, name_sort(sort))?
     } else {
         pick(library::genres_by_names(db, wanted)?, wanted, |r| vec![r.name.as_str()])
     };
     if rows.is_empty() {
-        return Ok(Vec::new());
+        return Ok(RawGenres { rows, members: HashMap::new() });
     }
     let members = if wanted.is_empty() {
         library::members(db, Group::Genre)?
@@ -568,80 +706,76 @@ pub(crate) fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>
         let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
         library::members_for_genres(db, &names)?
     };
-    Ok(rows.iter().map(|r| v.genre(r, members.get(&r.name).map_or(&[], Vec::as_slice))).collect())
+    Ok(RawGenres { rows, members })
+}
+
+fn format_genres(v: &View, raw: RawGenres) -> Vec<Value> {
+    raw.rows.iter().map(|r| v.genre(r, raw.members.get(&r.name).map_or(&[], Vec::as_slice))).collect()
+}
+
+pub(crate) fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+    let raw = read_raw_genres(db, wanted, sort)?;
+    Ok(format_genres(v, raw))
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_artists(
-    app: State<'_, App>,
+pub async fn library_artists(
+    handle: AppHandle,
     ids_or_names: Option<Vec<String>>,
     sort_type: Option<String>,
     filter_type: Option<String>,
     limit: Option<usize>,
 ) -> Res<Vec<Value>> {
-    let albums_idx = app.albums_index().map_err(fail)?;
-    let db = app.read();
-    let mut artists = artists_of_indexed(
-        &db,
-        &view(&app),
-        Some(&albums_idx),
-        &ids_or_names.unwrap_or_default(),
-        sort_type.as_deref(),
-        0,
-    )
-    .map_err(fail)?;
-    if filter_type.as_deref() == Some("favorites") {
-        artists.retain(|a| a["isAFavorite"] == true);
-    }
-    // "Most loved" orders by hearted songs, as 1.x did.
-    if matches!(sort_type.as_deref(), Some("mostLovedAscending" | "mostLovedDescending")) {
-        let hearts: std::collections::HashSet<String> = playlists::favorites(&db).map_err(fail)?.into_iter().collect();
-        let loved = |a: &Value| {
-            a["songs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|s| s["songId"].as_str().is_some_and(|id| hearts.contains(parse_view_id(id).0)))
-                .count()
+    run_blocking(handle, move |app| {
+        let albums_idx = app.albums_index().map_err(fail)?;
+        let wanted = ids_or_names.unwrap_or_default();
+        let need_hearts = matches!(sort_type.as_deref(), Some("mostLovedAscending" | "mostLovedDescending"));
+        let raw = {
+            let db = app.read();
+            read_raw_artists(&db, &wanted, sort_type.as_deref(), 0, need_hearts).map_err(fail)?
         };
-        artists.sort_by_cached_key(|a| loved(a));
-        if sort_type.as_deref() == Some("mostLovedDescending") {
-            artists.reverse();
-        }
-    }
-    if let Some(limit) = limit.filter(|&l| l > 0) {
-        artists.truncate(limit);
-    }
-    Ok(artists)
+        Ok(format_artists(&view(app), &albums_idx, raw, filter_type.as_deref(), sort_type.as_deref(), limit))
+    })
+    .await
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_albums(
-    app: State<'_, App>,
+pub async fn library_albums(
+    handle: AppHandle,
     ids_or_titles: Option<Vec<String>>,
     sort_type: Option<String>,
 ) -> Res<Vec<Value>> {
-    let albums_idx = app.albums_index().map_err(fail)?;
-    albums_of_indexed(
-        &app.read(),
-        &view(&app),
-        Some(&albums_idx),
-        &ids_or_titles.unwrap_or_default(),
-        sort_type.as_deref(),
-    )
-    .map_err(fail)
+    run_blocking(handle, move |app| {
+        let albums_idx = app.albums_index().map_err(fail)?;
+        let wanted = ids_or_titles.unwrap_or_default();
+        let selected_indices = select_album_indices(&albums_idx, &wanted, sort_type.as_deref());
+        let raw = {
+            let db = app.read();
+            read_raw_albums(&db, &albums_idx, selected_indices).map_err(fail)?
+        };
+        Ok(format_albums(&view(app), &albums_idx, raw))
+    })
+    .await
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_genres(
-    app: State<'_, App>,
+pub async fn library_genres(
+    handle: AppHandle,
     ids_or_names: Option<Vec<String>>,
     sort_type: Option<String>,
 ) -> Res<Vec<Value>> {
-    genres_of(&app.read(), &view(&app), &ids_or_names.unwrap_or_default(), sort_type.as_deref()).map_err(fail)
+    run_blocking(handle, move |app| {
+        let wanted = ids_or_names.unwrap_or_default();
+        let raw = {
+            let db = app.read();
+            read_raw_genres(&db, &wanted, sort_type.as_deref()).map_err(fail)?
+        };
+        Ok(format_genres(&view(app), raw))
+    })
+    .await
 }
 
 // ----- playlists ------------------------------------------------------------------------------
@@ -652,20 +786,22 @@ fn present_ids(db: &Db, songs: Vec<String>) -> nemora_core::Result<Vec<String>> 
     Ok(songs.into_iter().filter(|s| primary.contains_key(s)).collect())
 }
 
-fn playlists_of(
-    db: &Db,
-    v: &View,
-    wanted: &[String],
-    sort: Option<&str>,
-    mutable_only: bool,
-) -> nemora_core::Result<Vec<Value>> {
+struct RawPlaylist {
+    id: String,
+    name: String,
+    songs: Vec<String>,
+    created_at: i64,
+    cover: Option<String>,
+}
+
+fn read_raw_playlists(db: &Db, wanted: &[String], mutable_only: bool) -> nemora_core::Result<Vec<RawPlaylist>> {
     let is_system_id = |id: &str| matches!(id, "Favorites" | "History" | "Rediscover");
     let wanted_set: Option<std::collections::HashSet<&str>> =
         if wanted.is_empty() { None } else { Some(wanted.iter().map(String::as_str).collect()) };
     let need_system = |id: &str| !mutable_only && wanted_set.as_ref().is_none_or(|s| s.contains(id));
     let need_custom = wanted_set.as_ref().is_none_or(|s| s.iter().any(|id| !is_system_id(id)));
 
-    let mut out: Vec<(String, i64, Value)> = Vec::new();
+    let mut out = Vec::new();
     let any_system = need_system("Favorites") || need_system("History") || need_system("Rediscover");
     if any_system {
         // 1.x's creation dates when the profile came from it, else this library's.
@@ -674,7 +810,7 @@ fn playlists_of(
         let mut push_system = |id: &str, raw: Vec<String>| -> nemora_core::Result<()> {
             let songs = present_ids(db, raw)?;
             let since = created[id].as_i64().unwrap_or(library_created);
-            out.push((id.to_owned(), songs.len() as i64, v.playlist(id, id, songs, since, None)));
+            out.push(RawPlaylist { id: id.to_owned(), name: id.to_owned(), songs, created_at: since, cover: None });
             Ok(())
         };
         if need_system("Favorites") {
@@ -703,11 +839,22 @@ fn playlists_of(
                     })
                 })
                 .collect();
-            let count = songs.len() as i64;
-            let cover = row.custom_cover.as_deref().or(row.covers.first().map(String::as_str));
-            out.push((row.name.clone(), count, v.playlist(&row.id, &row.name, songs, row.created_at, cover)));
+            let cover = row.custom_cover.or_else(|| row.covers.into_iter().next());
+            out.push(RawPlaylist { id: row.id, name: row.name, songs, created_at: row.created_at, cover });
         }
     }
+    Ok(out)
+}
+
+fn format_playlists(v: &View, raw: Vec<RawPlaylist>, wanted: &[String], sort: Option<&str>) -> Vec<Value> {
+    let mut out: Vec<(String, i64, Value)> = raw
+        .into_iter()
+        .map(|p| {
+            let count = p.songs.len() as i64;
+            let val = v.playlist(&p.id, &p.name, p.songs, p.created_at, p.cover.as_deref());
+            (p.name, count, val)
+        })
+        .collect();
     if wanted.is_empty() {
         use nemora_core::search::fold::normalize;
         match sort {
@@ -720,7 +867,7 @@ fn playlists_of(
             Some("noOfSongsDescending") => out.sort_by_key(|(_, c, _)| std::cmp::Reverse(*c)),
             _ => {}
         }
-        return Ok(out.into_iter().map(|(_, _, p)| p).collect());
+        return out.into_iter().map(|(_, _, p)| p).collect();
     }
     // Index by playlistId (first match per id) and emit in exact `wanted` order.
     let mut by_id: HashMap<String, Value> = HashMap::with_capacity(out.len());
@@ -729,25 +876,37 @@ fn playlists_of(
             by_id.entry(id.to_owned()).or_insert(p);
         }
     }
-    Ok(wanted.iter().filter_map(|w| by_id.get(w).cloned()).collect())
+    wanted.iter().filter_map(|w| by_id.get(w).cloned()).collect()
+}
+
+fn playlists_of(
+    db: &Db,
+    v: &View,
+    wanted: &[String],
+    sort: Option<&str>,
+    mutable_only: bool,
+) -> nemora_core::Result<Vec<Value>> {
+    let raw = read_raw_playlists(db, wanted, mutable_only)?;
+    Ok(format_playlists(v, raw, wanted, sort))
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_playlists(
-    app: State<'_, App>,
+pub async fn library_playlists(
+    handle: AppHandle,
     ids: Option<Vec<String>>,
     sort_type: Option<String>,
     mutable_only: Option<bool>,
 ) -> Res<Vec<Value>> {
-    playlists_of(
-        &app.read(),
-        &view(&app),
-        &ids.unwrap_or_default(),
-        sort_type.as_deref(),
-        mutable_only.unwrap_or(false),
-    )
-    .map_err(fail)
+    run_blocking(handle, move |app| {
+        let wanted = ids.unwrap_or_default();
+        let raw = {
+            let db = app.read();
+            read_raw_playlists(&db, &wanted, mutable_only.unwrap_or(false)).map_err(fail)?
+        };
+        Ok(format_playlists(&view(app), raw, &wanted, sort_type.as_deref()))
+    })
+    .await
 }
 
 // ----- search ---------------------------------------------------------------------------------
@@ -789,27 +948,46 @@ pub(crate) fn library_search_inner(app: &App, filter: &str, value: &str) -> Res<
     } else {
         None
     };
-    let db = app.read();
-    let v = view(app);
     let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
-    let songs: Vec<Value> = library::rows_by_id(&db, &variants).map_err(fail)?.iter().map(|r| v.song_data(r)).collect();
-    let artists = if found.artists.is_empty() {
-        Vec::new()
-    } else {
-        artists_of_indexed(&db, &v, albums_idx.as_deref(), &found.artists, None, 0).map_err(fail)?
+    let album_indices = match albums_idx.as_deref() {
+        Some(idx) if !found.albums.is_empty() => select_album_indices(idx, &found.albums, None),
+        _ => Vec::new(),
     };
-    let albums = if found.albums.is_empty() {
-        Vec::new()
-    } else {
-        albums_of_indexed(&db, &v, albums_idx.as_deref(), &found.albums, None).map_err(fail)?
+
+    let (song_rows, raw_artists, raw_albums, raw_genres, raw_playlists) = {
+        let db = app.read();
+        let song_rows = library::rows_by_id(&db, &variants).map_err(fail)?;
+        let raw_artists = if found.artists.is_empty() {
+            None
+        } else {
+            Some(read_raw_artists(&db, &found.artists, None, 0, false).map_err(fail)?)
+        };
+        let raw_albums = match albums_idx.as_deref() {
+            Some(idx) if !album_indices.is_empty() => Some(read_raw_albums(&db, idx, album_indices).map_err(fail)?),
+            _ => None,
+        };
+        let raw_genres =
+            if found.genres.is_empty() { None } else { Some(read_raw_genres(&db, &found.genres, None).map_err(fail)?) };
+        let raw_playlists = if found.playlists.is_empty() {
+            None
+        } else {
+            Some(read_raw_playlists(&db, &found.playlists, true).map_err(fail)?)
+        };
+        (song_rows, raw_artists, raw_albums, raw_genres, raw_playlists)
     };
-    let genres =
-        if found.genres.is_empty() { Vec::new() } else { genres_of(&db, &v, &found.genres, None).map_err(fail)? };
-    let playlists = if found.playlists.is_empty() {
-        Vec::new()
-    } else {
-        playlists_of(&db, &v, &found.playlists, None, true).map_err(fail)?
+
+    let v = view(app);
+    let songs: Vec<Value> = song_rows.iter().map(|r| v.song_data(r)).collect();
+    let artists = match (albums_idx.as_deref(), raw_artists) {
+        (Some(idx), Some(raw)) => format_artists(&v, idx, raw, None, None, None),
+        _ => Vec::new(),
     };
+    let albums = match (albums_idx.as_deref(), raw_albums) {
+        (Some(idx), Some(raw)) => format_albums(&v, idx, raw),
+        _ => Vec::new(),
+    };
+    let genres = raw_genres.map_or_else(Vec::new, |raw| format_genres(&v, raw));
+    let playlists = raw_playlists.map_or_else(Vec::new, |raw| format_playlists(&v, raw, &found.playlists, None));
     Ok(json!({
         "songs": songs, "artists": artists, "albums": albums, "playlists": playlists, "genres": genres,
         "availableResults": found.suggestions, "didYouMean": found.did_you_mean,
@@ -818,8 +996,8 @@ pub(crate) fn library_search_inner(app: &App, filter: &str, value: &str) -> Res<
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_search(app: State<'_, App>, filter: String, value: String) -> Res<Value> {
-    library_search_inner(&app, &filter, &value)
+pub async fn library_search(handle: AppHandle, filter: String, value: String) -> Res<Value> {
+    run_blocking(handle, move |app| library_search_inner(app, &filter, &value)).await
 }
 
 /// Preview search for the first screen: runs the exact same full ranking, returns true full totals
@@ -846,11 +1024,19 @@ pub(crate) fn library_search_preview_inner(
     } else {
         None
     };
+    let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
+    let song_total = variants.len();
+    let artist_slice = &found.artists[..artist_cap.min(found.artists.len())];
+    let album_slice = &found.albums[..album_cap.min(found.albums.len())];
+    let genre_slice = &found.genres[..genre_cap.min(found.genres.len())];
+    let playlist_slice = &found.playlists[..playlist_cap.min(found.playlists.len())];
+    let album_indices = match albums_idx.as_deref() {
+        Some(idx) if !album_slice.is_empty() => select_album_indices(idx, album_slice, None),
+        _ => Vec::new(),
+    };
 
-    let (revision, (songs, song_total, artists, albums, playlists, genres)) = app
+    let (revision, (song_rows, raw_artists, raw_albums, raw_genres, raw_playlists)) = app
         .read_snapshot(|db| {
-            let v = view(app);
-            let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
             let mut song_rows = Vec::new();
             if song_cap > 0 && !variants.is_empty() {
                 let mut cursor = 0usize;
@@ -858,7 +1044,7 @@ pub(crate) fn library_search_preview_inner(
                     let take = (song_cap - song_rows.len()).max(8);
                     let end = (cursor + take).min(variants.len());
                     for row in library::rows_by_id(db, &variants[cursor..end])? {
-                        song_rows.push(v.song_data(&row));
+                        song_rows.push(row);
                         if song_rows.len() >= song_cap {
                             break;
                         }
@@ -866,35 +1052,31 @@ pub(crate) fn library_search_preview_inner(
                     cursor = end;
                 }
             }
-            let song_total = variants.len();
-
-            let artists = if found.artists.is_empty() || artist_cap == 0 {
-                Vec::new()
-            } else {
-                let slice = &found.artists[..artist_cap.min(found.artists.len())];
-                artists_of_indexed(db, &v, albums_idx.as_deref(), slice, None, 0)?
+            let raw_artists =
+                if artist_slice.is_empty() { None } else { Some(read_raw_artists(db, artist_slice, None, 0, false)?) };
+            let raw_albums = match albums_idx.as_deref() {
+                Some(idx) if !album_indices.is_empty() => Some(read_raw_albums(db, idx, album_indices.clone())?),
+                _ => None,
             };
-            let albums = if found.albums.is_empty() || album_cap == 0 {
-                Vec::new()
-            } else {
-                let slice = &found.albums[..album_cap.min(found.albums.len())];
-                albums_of_indexed(db, &v, albums_idx.as_deref(), slice, None)?
-            };
-            let genres = if found.genres.is_empty() || genre_cap == 0 {
-                Vec::new()
-            } else {
-                let slice = &found.genres[..genre_cap.min(found.genres.len())];
-                genres_of(db, &v, slice, None)?
-            };
-            let playlists = if found.playlists.is_empty() || playlist_cap == 0 {
-                Vec::new()
-            } else {
-                let slice = &found.playlists[..playlist_cap.min(found.playlists.len())];
-                playlists_of(db, &v, slice, None, true)?
-            };
-            Ok((song_rows, song_total, artists, albums, playlists, genres))
+            let raw_genres = if genre_slice.is_empty() { None } else { Some(read_raw_genres(db, genre_slice, None)?) };
+            let raw_playlists =
+                if playlist_slice.is_empty() { None } else { Some(read_raw_playlists(db, playlist_slice, true)?) };
+            Ok((song_rows, raw_artists, raw_albums, raw_genres, raw_playlists))
         })
         .map_err(fail)?;
+
+    let v = view(app);
+    let songs: Vec<Value> = song_rows.iter().map(|r| v.song_data(r)).collect();
+    let artists = match (albums_idx.as_deref(), raw_artists) {
+        (Some(idx), Some(raw)) => format_artists(&v, idx, raw, None, None, None),
+        _ => Vec::new(),
+    };
+    let albums = match (albums_idx.as_deref(), raw_albums) {
+        (Some(idx), Some(raw)) => format_albums(&v, idx, raw),
+        _ => Vec::new(),
+    };
+    let genres = raw_genres.map_or_else(Vec::new, |raw| format_genres(&v, raw));
+    let playlists = raw_playlists.map_or_else(Vec::new, |raw| format_playlists(&v, raw, playlist_slice, None));
 
     Ok(json!({
         "songs": songs,
@@ -917,13 +1099,13 @@ pub(crate) fn library_search_preview_inner(
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_search_preview(
-    app: State<'_, App>,
+pub async fn library_search_preview(
+    handle: AppHandle,
     filter: String,
     value: String,
     limits: SearchPreviewLimits,
 ) -> Res<Value> {
-    library_search_preview_inner(&app, &filter, &value, limits)
+    run_blocking(handle, move |app| library_search_preview_inner(app, &filter, &value, limits)).await
 }
 
 /// Compact ordered song keys for a search query (exact same order as `library_search().songs`),
@@ -949,8 +1131,8 @@ pub(crate) fn library_search_song_keys_inner(app: &App, filter: &str, value: &st
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_search_song_keys(app: State<'_, App>, filter: String, value: String) -> Res<OrderedSongKeys> {
-    library_search_song_keys_inner(&app, &filter, &value)
+pub async fn library_search_song_keys(handle: AppHandle, filter: String, value: String) -> Res<OrderedSongKeys> {
+    run_blocking(handle, move |app| library_search_song_keys_inner(app, &filter, &value)).await
 }
 
 /// When the user last cleared the history; sessions before it stay in the statistics.
@@ -1363,102 +1545,107 @@ pub fn lyrics_save(handle: AppHandle, app: State<'_, App>, path: String, text: S
 /// only the calendar is the trailing 53 weeks by definition.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn stats_dashboard(app: State<'_, App>, time_range: String, today: String) -> Res<Value> {
-    use nemora_core::elo::Winner;
-    use nemora_core::stats::{Range, dashboard};
-    let range = match time_range.as_str() {
-        "last12Months" => Range::Last12Months,
-        "last30Days" => Range::Last30Days,
-        other => other.strip_prefix("year:").and_then(|y| y.parse().ok()).map_or(Range::AllTime, Range::Year),
-    };
-    let db = app.read();
-    let v = view(&app);
-    let d = dashboard(&db, range, &today).map_err(fail)?;
-    let cover = |hash: &Option<String>| v.artwork(hash.as_deref(), &v.defaults.song)["artworkPath"].clone();
-    let song_entry = |e: &nemora_core::stats::SongEntry| {
-        json!({
-            "songId": e.song_id, "title": e.title, "artists": e.artists, "artworkPath": cover(&e.cover_hash),
-            "listensInRange": e.plays, "skips": e.skips,
-        })
-    };
-    let names = |list: &[nemora_core::stats::NameEntry], artist: bool| -> Vec<Value> {
-        list.iter()
-            .map(|n| {
-                let mut entry = json!({ "name": n.name, "listens": n.plays });
-                if artist {
-                    entry["artistId"] = json!(n.name);
-                }
-                entry
-            })
-            .collect()
-    };
-    let day = |b: &nemora_core::stats::Bucket| json!({ "date": b.label, "listens": b.plays });
-
-    // The ELO block: best rated songs and the latest duels, with titles from the library.
-    let (standings, _) = nemora_core::elo::standings(&db, 10, 0).map_err(fail)?;
-    let recent = nemora_core::elo::recent_duels(&db, 10).map_err(fail)?;
-    let mut wanted: Vec<String> = standings.iter().map(|s| s.song_id.clone()).collect();
-    wanted.extend(recent.iter().flat_map(|d| [d.a.clone(), d.b.clone()]));
-    let rows: HashMap<String, SongRow> =
-        rows_for(&db, &wanted).map_err(fail)?.into_iter().map(|r| (r.song_id.clone(), r)).collect();
-    let title = |id: &str| rows.get(id).map_or_else(String::new, |r| r.title.clone());
-    let top_rated: Vec<Value> = standings
-        .iter()
-        .filter_map(|s| {
-            let r = rows.get(&s.song_id)?;
-            Some(json!({
-                "songId": s.song_id, "title": r.title, "artists": r.artists,
-                "artworkPath": cover(&r.cover_hash), "listensInRange": 0,
-                "rating": s.rating.rating, "effectiveRating": s.effective, "isProvisional": s.provisional,
-                "games": s.rating.games, "wins": s.rating.wins, "losses": s.rating.losses, "draws": s.rating.draws,
-            }))
-        })
-        .collect();
-    let recent_duels: Vec<Value> = recent
-        .iter()
-        .map(|d| {
+pub async fn stats_dashboard(handle: AppHandle, time_range: String, today: String) -> Res<Value> {
+    run_blocking(handle, move |app| {
+        use nemora_core::elo::Winner;
+        use nemora_core::stats::{Range, dashboard};
+        let range = match time_range.as_str() {
+            "last12Months" => Range::Last12Months,
+            "last30Days" => Range::Last30Days,
+            other => other.strip_prefix("year:").and_then(|y| y.parse().ok()).map_or(Range::AllTime, Range::Year),
+        };
+        let (d, standings, recent, rows, total_duels) = {
+            let db = app.read();
+            let d = dashboard(&db, range, &today).map_err(fail)?;
+            let (standings, _) = nemora_core::elo::standings(&db, 10, 0).map_err(fail)?;
+            let recent = nemora_core::elo::recent_duels(&db, 10).map_err(fail)?;
+            let mut wanted: Vec<String> = standings.iter().map(|s| s.song_id.clone()).collect();
+            wanted.extend(recent.iter().flat_map(|d| [d.a.clone(), d.b.clone()]));
+            let rows: HashMap<String, SongRow> =
+                rows_for(&db, &wanted).map_err(fail)?.into_iter().map(|r| (r.song_id.clone(), r)).collect();
+            let total_duels = nemora_core::elo::total_duels(&db).map_err(fail)?;
+            (d, standings, recent, rows, total_duels)
+        };
+        let v = view(app);
+        let cover = |hash: &Option<String>| v.artwork(hash.as_deref(), &v.defaults.song)["artworkPath"].clone();
+        let song_entry = |e: &nemora_core::stats::SongEntry| {
             json!({
-                "at": d.at, "titleA": title(&d.a), "titleB": title(&d.b), "winner": match d.winner { Winner::A => "A", Winner::B => "B", Winner::Draw => "draw" },
-                "deltaA": d.delta_a, "deltaB": d.delta_b,
+                "songId": e.song_id, "title": e.title, "artists": e.artists, "artworkPath": cover(&e.cover_hash),
+                "listensInRange": e.plays, "skips": e.skips,
             })
-        })
-        .collect();
-    let range_scope = "range";
-    Ok(json!({
-        "timeRange": time_range,
-        "scopes": {
-            "totalListens": range_scope, "fullListens": range_scope, "skips": range_scope,
-            "distinctSongsPlayed": range_scope, "approxListeningTimeSec": range_scope, "favorites": "allTime",
-            "activity": range_scope, "calendar": "allTime", "topSongs": range_scope, "topArtists": range_scope,
-            "topAlbums": range_scope, "topGenres": range_scope, "mostSkipped": range_scope, "elo": "allTime",
-        },
-        "availableYears": d.available_years,
-        "hourHistogram": d.hours,
-        "weekdayHistogram": d.weekdays,
-        "hourDataSince": d.hours_since.as_deref().and_then(nemora_core::time::parse_day).map(|days| days * 86_400_000),
-        "totals": {
-            "distinctSongsPlayed": d.totals.distinct_songs, "totalListens": d.totals.plays,
-            "fullListens": d.totals.full, "skips": d.totals.skips,
-            "approxListeningTimeSec": d.totals.listening_ms / 1000, "favorites": d.totals.favorites,
-        },
-        "activity": d.activity.iter().map(|b| json!({ "label": b.label, "listens": b.plays })).collect::<Vec<_>>(),
-        "calendar": {
-            "days": d.calendar.days.iter().map(day).collect::<Vec<_>>(),
-            "currentStreak": d.calendar.current_streak,
-            "longestStreak": d.calendar.longest_streak,
-            "mostActiveDay": d.calendar.most_active_day.as_ref().map(day),
-        },
-        "topSongs": d.top_songs.iter().map(song_entry).collect::<Vec<_>>(),
-        "topArtists": names(&d.top_artists, true),
-        "topAlbums": names(&d.top_albums, false),
-        "topGenres": names(&d.top_genres, false),
-        "mostSkipped": d.most_skipped.iter().map(song_entry).collect::<Vec<_>>(),
-        "elo": {
-            "totalDuels": nemora_core::elo::total_duels(&db).map_err(fail)?,
-            "topRated": top_rated,
-            "recentDuels": recent_duels,
-        },
-    }))
+        };
+        let names = |list: &[nemora_core::stats::NameEntry], artist: bool| -> Vec<Value> {
+            list.iter()
+                .map(|n| {
+                    let mut entry = json!({ "name": n.name, "listens": n.plays });
+                    if artist {
+                        entry["artistId"] = json!(n.name);
+                    }
+                    entry
+                })
+                .collect()
+        };
+        let day = |b: &nemora_core::stats::Bucket| json!({ "date": b.label, "listens": b.plays });
+        let title = |id: &str| rows.get(id).map_or_else(String::new, |r| r.title.clone());
+        let top_rated: Vec<Value> = standings
+            .iter()
+            .filter_map(|s| {
+                let r = rows.get(&s.song_id)?;
+                Some(json!({
+                    "songId": s.song_id, "title": r.title, "artists": r.artists,
+                    "artworkPath": cover(&r.cover_hash), "listensInRange": 0,
+                    "rating": s.rating.rating, "effectiveRating": s.effective, "isProvisional": s.provisional,
+                    "games": s.rating.games, "wins": s.rating.wins, "losses": s.rating.losses, "draws": s.rating.draws,
+                }))
+            })
+            .collect();
+        let recent_duels: Vec<Value> = recent
+            .iter()
+            .map(|d| {
+                json!({
+                    "at": d.at, "titleA": title(&d.a), "titleB": title(&d.b), "winner": match d.winner { Winner::A => "A", Winner::B => "B", Winner::Draw => "draw" },
+                    "deltaA": d.delta_a, "deltaB": d.delta_b,
+                })
+            })
+            .collect();
+        let range_scope = "range";
+        Ok(json!({
+            "timeRange": time_range,
+            "scopes": {
+                "totalListens": range_scope, "fullListens": range_scope, "skips": range_scope,
+                "distinctSongsPlayed": range_scope, "approxListeningTimeSec": range_scope, "favorites": "allTime",
+                "activity": range_scope, "calendar": "allTime", "topSongs": range_scope, "topArtists": range_scope,
+                "topAlbums": range_scope, "topGenres": range_scope, "mostSkipped": range_scope, "elo": "allTime",
+            },
+            "availableYears": d.available_years,
+            "hourHistogram": d.hours,
+            "weekdayHistogram": d.weekdays,
+            "hourDataSince": d.hours_since.as_deref().and_then(nemora_core::time::parse_day).map(|days| days * 86_400_000),
+            "totals": {
+                "distinctSongsPlayed": d.totals.distinct_songs, "totalListens": d.totals.plays,
+                "fullListens": d.totals.full, "skips": d.totals.skips,
+                "approxListeningTimeSec": d.totals.listening_ms / 1000, "favorites": d.totals.favorites,
+            },
+            "activity": d.activity.iter().map(|b| json!({ "label": b.label, "listens": b.plays })).collect::<Vec<_>>(),
+            "calendar": {
+                "days": d.calendar.days.iter().map(day).collect::<Vec<_>>(),
+                "currentStreak": d.calendar.current_streak,
+                "longestStreak": d.calendar.longest_streak,
+                "mostActiveDay": d.calendar.most_active_day.as_ref().map(day),
+            },
+            "topSongs": d.top_songs.iter().map(song_entry).collect::<Vec<_>>(),
+            "topArtists": names(&d.top_artists, true),
+            "topAlbums": names(&d.top_albums, false),
+            "topGenres": names(&d.top_genres, false),
+            "mostSkipped": d.most_skipped.iter().map(song_entry).collect::<Vec<_>>(),
+            "elo": {
+                "totalDuels": total_duels,
+                "topRated": top_rated,
+                "recentDuels": recent_duels,
+            },
+        }))
+    })
+    .await
 }
 
 // ----- stats files and recap -------------------------------------------------------------------
@@ -1702,37 +1889,43 @@ pub fn library_folder_structures(app: State<'_, App>) -> Res<Vec<Value>> {
 /// 1.x `MusicFolder`s: all music folders, or the asked ones wherever they are in the trees.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_folders(
-    app: State<'_, App>,
+pub async fn library_folders(
+    handle: AppHandle,
     folder_paths: Option<Vec<String>>,
     sort_type: Option<String>,
 ) -> Res<Vec<Value>> {
-    let db = app.read();
-    let trees = crate::folders::trees(&db).map_err(fail)?;
-    let blacklisted = nemora_core::settings::excluded_folders(&db).map_err(fail)?;
-    let wanted = folder_paths.unwrap_or_default();
-    let mut nodes: Vec<&crate::folders::Node> = Vec::new();
-    if wanted.is_empty() {
-        nodes.extend(trees.iter());
-    } else {
-        crate::folders::select(trees.iter(), &wanted, &mut nodes);
-    }
-    let mut out: Vec<Value> = nodes.into_iter().map(|n| crate::folders::music_folder(n, &blacklisted)).collect();
-    use nemora_core::search::fold::normalize;
-    let count = |f: &Value| f["noOfSongs"].as_u64().unwrap_or(0);
-    match sort_type.as_deref() {
-        Some("aToZ") => out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or(""))),
-        Some("zToA") => {
-            out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or("")));
-            out.reverse();
+    run_blocking(handle, move |app| {
+        let (trees, blacklisted) = {
+            let db = app.read();
+            let trees = crate::folders::trees(&db).map_err(fail)?;
+            let blacklisted = nemora_core::settings::excluded_folders(&db).map_err(fail)?;
+            (trees, blacklisted)
+        };
+        let wanted = folder_paths.unwrap_or_default();
+        let mut nodes: Vec<&crate::folders::Node> = Vec::new();
+        if wanted.is_empty() {
+            nodes.extend(trees.iter());
+        } else {
+            crate::folders::select(trees.iter(), &wanted, &mut nodes);
         }
-        Some("noOfSongsAscending") => out.sort_by_key(count),
-        Some("noOfSongsDescending") => out.sort_by_key(|f| std::cmp::Reverse(count(f))),
-        Some("blacklistedFolders") => out.retain(|f| f["isBlacklisted"] == true),
-        Some("whitelistedFolders") => out.retain(|f| f["isBlacklisted"] == false),
-        _ => {}
-    }
-    Ok(out)
+        let mut out: Vec<Value> = nodes.into_iter().map(|n| crate::folders::music_folder(n, &blacklisted)).collect();
+        use nemora_core::search::fold::normalize;
+        let count = |f: &Value| f["noOfSongs"].as_u64().unwrap_or(0);
+        match sort_type.as_deref() {
+            Some("aToZ") => out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or(""))),
+            Some("zToA") => {
+                out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or("")));
+                out.reverse();
+            }
+            Some("noOfSongsAscending") => out.sort_by_key(count),
+            Some("noOfSongsDescending") => out.sort_by_key(|f| std::cmp::Reverse(count(f))),
+            Some("blacklistedFolders") => out.retain(|f| f["isBlacklisted"] == true),
+            Some("whitelistedFolders") => out.retain(|f| f["isBlacklisted"] == false),
+            _ => {}
+        }
+        Ok(out)
+    })
+    .await
 }
 
 /// Adds music folders and scans them; answers with the songs found in them.
@@ -1744,9 +1937,26 @@ pub async fn folders_add(handle: AppHandle, app: State<'_, App>, paths: Vec<Stri
         .iter()
         .map(|p| std::path::Path::new(p).components().collect::<std::path::PathBuf>().to_string_lossy().into_owned())
         .collect();
-    app.write(|db| roots.iter().try_for_each(|p| nemora_core::settings::add_music_folder(db, std::path::Path::new(p))))
+    let scan_roots = roots.clone();
+    let (report, rows) = run_blocking(handle.clone(), move |app| {
+        app.write(|db| {
+            scan_roots.iter().try_for_each(|p| nemora_core::settings::add_music_folder(db, std::path::Path::new(p)))
+        })
         .map_err(fail)?;
-    let report = app.scan().map_err(fail)?;
+        let report = app.scan().map_err(fail)?;
+        let rows = {
+            let db = app.read();
+            let ids: Vec<i64> = library::files(&db)
+                .map_err(fail)?
+                .into_iter()
+                .filter(|f| scan_roots.iter().any(|p| f.path.starts_with(p.as_str())))
+                .map(|f| f.variant_id)
+                .collect();
+            library::rows_by_id(&db, &ids).map_err(fail)?
+        };
+        Ok((report, rows))
+    })
+    .await?;
     report_partial_scan(&handle, &app, &report, false);
     // songs/newSong too: the song lists listen for it, not for plain `songs` (as watch.rs tells them).
     notify(
@@ -1754,15 +1964,8 @@ pub async fn folders_add(handle: AppHandle, app: State<'_, App>, paths: Vec<Stri
         &["songs", "songs/newSong", "artists", "albums", "genres", "genres/newGenre", "userData/musicFolder"],
     );
     crate::watch::sync(&handle);
-    let db = app.read();
-    let ids: Vec<i64> = library::files(&db)
-        .map_err(fail)?
-        .into_iter()
-        .filter(|f| roots.iter().any(|p| f.path.starts_with(p.as_str())))
-        .map(|f| f.variant_id)
-        .collect();
     let v = view(&app);
-    Ok(library::rows_by_id(&db, &ids).map_err(fail)?.iter().map(|r| v.song_data(r)).collect())
+    Ok(rows.iter().map(|r| v.song_data(r)).collect())
 }
 
 #[tauri::command]
@@ -1783,17 +1986,25 @@ pub async fn songs_delete_files(
     paths: Vec<String>,
     permanent: bool,
 ) -> Res<Outcome> {
-    for path in &paths {
-        let result = if permanent {
-            std::fs::remove_file(path).map_err(fail)
-        } else {
-            crate::shellops::trash_item(path.clone())
-        };
-        if let Err(error) = result {
-            return Ok(Outcome { message: Some(error), success: false });
+    let outcome = run_blocking(handle.clone(), move |app| {
+        for path in &paths {
+            let result = if permanent {
+                std::fs::remove_file(path).map_err(fail)
+            } else {
+                crate::shellops::trash_item(path.clone())
+            };
+            if let Err(error) = result {
+                return Ok(Err(error));
+            }
         }
-    }
-    let report = app.scan().map_err(fail)?;
+        let report = app.scan().map_err(fail)?;
+        Ok(Ok(report))
+    })
+    .await?;
+    let report = match outcome {
+        Ok(report) => report,
+        Err(error) => return Ok(Outcome { message: Some(error), success: false }),
+    };
     report_partial_scan(&handle, &app, &report, false);
     notify(&handle, &["songs/deletedSong", "songs", "artists", "albums", "genres"]);
     Ok(Outcome { message: None, success: true })
@@ -1803,7 +2014,7 @@ pub async fn songs_delete_files(
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn library_rescan(handle: AppHandle, app: State<'_, App>) -> Res<Value> {
-    let report = app.scan().map_err(fail)?;
+    let report = run_blocking(handle.clone(), |app| app.scan().map_err(fail)).await?;
     let partial = report_partial_scan(&handle, &app, &report, false);
     let changed = report.added + report.updated + report.restored + report.missing > 0;
     if changed {
@@ -1821,31 +2032,41 @@ pub async fn library_rescan(handle: AppHandle, app: State<'_, App>) -> Res<Value
 /// Per-song listening data in the 1.x shape: totals and day counts grouped by year.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
-pub fn library_listening(app: State<'_, App>, song_ids: Vec<String>) -> Res<Vec<Value>> {
-    let db = app.read();
-    let mut out = Vec::with_capacity(song_ids.len());
-    for id in song_ids {
-        let song = parse_view_id(&id).0;
-        let days = nemora_core::stats::song_days(&db, song).map_err(fail)?;
-        let totals = nemora_core::stats::song_totals(&db, song).map_err(fail)?;
-        let mut by_year: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
-        for (day, plays) in days {
-            let Some(d) = nemora_core::time::parse_day(&day) else { continue };
-            let (y, _, _) = nemora_core::time::civil_from_days(d);
-            by_year.entry(y).or_default().push((d * 86_400_000, plays));
+pub async fn library_listening(handle: AppHandle, song_ids: Vec<String>) -> Res<Vec<Value>> {
+    run_blocking(handle, move |app| {
+        let raw = {
+            let db = app.read();
+            let mut entries = Vec::with_capacity(song_ids.len());
+            for id in song_ids {
+                let song = parse_view_id(&id).0;
+                let days = nemora_core::stats::song_days(&db, song).map_err(fail)?;
+                let totals = nemora_core::stats::song_totals(&db, song).map_err(fail)?;
+                entries.push((id, days, totals));
+            }
+            entries
+        };
+        let mut out = Vec::with_capacity(raw.len());
+        for (id, days, totals) in raw {
+            let mut by_year: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+            for (day, plays) in days {
+                let Some(d) = nemora_core::time::parse_day(&day) else { continue };
+                let (y, _, _) = nemora_core::time::civil_from_days(d);
+                by_year.entry(y).or_default().push((d * 86_400_000, plays));
+            }
+            let mut years: Vec<_> = by_year.into_iter().collect();
+            years.sort_by_key(|(y, _)| *y);
+            out.push(json!({
+                "songId": id,
+                "skips": totals.skips,
+                "fullListens": totals.full,
+                "inNoOfPlaylists": 0,
+                "listens": years.into_iter().map(|(year, listens)| json!({ "year": year, "listens": listens })).collect::<Vec<_>>(),
+                "seeks": [],
+            }));
         }
-        let mut years: Vec<_> = by_year.into_iter().collect();
-        years.sort_by_key(|(y, _)| *y);
-        out.push(json!({
-            "songId": id,
-            "skips": totals.skips,
-            "fullListens": totals.full,
-            "inNoOfPlaylists": 0,
-            "listens": years.into_iter().map(|(year, listens)| json!({ "year": year, "listens": listens })).collect::<Vec<_>>(),
-            "seeks": [],
-        }));
-    }
-    Ok(out)
+        Ok(out)
+    })
+    .await
 }
 
 #[cfg(test)]
