@@ -38,8 +38,33 @@ type ViewSends<T> = IsJson<T> extends true
 export type IpcArgs<K extends Command> = { [P in keyof IpcCommands[K]['args']]: ViewSends<IpcCommands[K]['args'][P]> };
 export type ArgList<K extends Command> = Record<string, never> extends IpcArgs<K> ? [args?: IpcArgs<K>] : [args: IpcArgs<K>];
 
+/**
+ * The calls in flight, kept only while the startup reveal watches (`watchCalls`): the window is
+ * uncloaked once the first page's own calls have answered, not while its rows are still on the way.
+ * Each call is kept with its command's name, for the bench's account of what the reveal waited on.
+ */
+let watched: Map<Promise<unknown>, string> | undefined;
+
+/** Starts a fresh watch; calls made from now on are counted until `stopWatchingCalls`. */
+export const watchCalls = (): ReadonlyMap<Promise<unknown>, string> => (watched = new Map());
+
+export const stopWatchingCalls = (): void => {
+  watched = undefined;
+};
+
+/** Counts a command call while a watch is on; the call itself is returned unchanged. */
+export const tracked = <T>(command: string, call: Promise<T>): Promise<T> => {
+  const calls = watched;
+  if (calls) {
+    calls.set(call, command);
+    const done = (): void => void calls.delete(call);
+    void call.then(done, done);
+  }
+  return call;
+};
+
 export function ipc<K extends TypedCommand>(command: K, ...args: ArgList<K>): Promise<IpcAnswer<K>>;
 export function ipc<K extends JsonAnswerCommand, T>(command: K, ...args: ArgList<K>): Promise<T>;
 export function ipc(command: Command, args?: Record<string, unknown>): Promise<unknown> {
-  return invoke(command, args);
+  return tracked(command, invoke(command, args));
 }

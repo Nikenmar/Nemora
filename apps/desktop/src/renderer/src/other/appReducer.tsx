@@ -509,6 +509,13 @@ export const USER_DATA_TEMPLATE: UserData = {
 
 const localStorage = storage.getLocalStorage();
 
+/**
+ * The page the app opens on (Settings > Default page). The stores are hydrated before this module
+ * loads, so the app starts there: starting on Home and moving to it after mount loaded and drew
+ * Home for nothing, and held the window's reveal (index.tsx) on a page change in flight.
+ */
+const startPage: PageTitles = localStorage.preferences?.defaultPageOnStartUp || 'Home';
+
 export const DEFAULT_REDUCER_DATA: AppReducer = {
   isDarkMode: false,
   playerType: 'normal',
@@ -530,13 +537,13 @@ export const DEFAULT_REDUCER_DATA: AppReducer = {
     pageHistoryIndex: 0,
     history: [
       {
-        pageTitle: 'Home',
+        pageTitle: startPage,
         data: undefined
       }
     ]
   },
   currentlyActivePage: {
-    pageTitle: 'Home',
+    pageTitle: startPage,
     data: undefined
   },
   contextMenuData: {

@@ -46,6 +46,7 @@ mod watch;
 mod widget_server;
 #[allow(unsafe_op_in_unsafe_fn)]
 mod window_backdrop;
+mod window_reveal;
 #[allow(unsafe_op_in_unsafe_fn)]
 mod window_state;
 
@@ -127,6 +128,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             window_backdrop::window_backdrop_set,
+            window_reveal::window_conceal,
             bench::bench_background,
             commands::app_hydrate,
             commands::user_data_get,

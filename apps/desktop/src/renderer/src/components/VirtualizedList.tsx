@@ -2,9 +2,11 @@ import {
   type CSSProperties,
   type ReactNode,
   forwardRef,
+  useCallback,
   useContext,
   useEffect,
-  useRef
+  useRef,
+  useState
 } from 'react';
 import { Virtuoso, type Components, type VirtuosoHandle } from 'react-virtuoso';
 import { AppUpdateContext } from '../contexts/AppUpdateContext';
@@ -64,6 +66,19 @@ const List = <T extends object>(props: Props<T>, ref: React.ForwardedRef<Virtuos
   } = props;
 
   const itemCount = props.data !== undefined ? props.data.length : props.totalCount;
+
+  // Busy from having items to the first frame that draws them: Virtuoso draws nothing until a
+  // ResizeObserver has measured its viewport, so a list with its count known stands empty for a
+  // frame or more (~120 ms while the app starts). The window's first reveal waits on this
+  // (other/firstContent.ts) instead of showing a header over an empty list.
+  const [drawn, setDrawn] = useState(false);
+  const drawnRef = useRef(false);
+  const handleItemsRendered = useCallback((items: unknown[]) => {
+    if (drawnRef.current || items.length === 0) return;
+    drawnRef.current = true;
+    setDrawn(true);
+  }, []);
+  const busy = itemCount > 0 && !drawn;
   const clampedInitialIndex =
     itemCount > 0 ? Math.min(Math.max(0, scrollTopOffset ?? 0), itemCount - 1) : 0;
 
@@ -109,6 +124,8 @@ const List = <T extends object>(props: Props<T>, ref: React.ForwardedRef<Virtuos
         scrollerRef={scrollerRef}
         increaseViewportBy={increaseViewportBy}
         rangeChanged={handleRangeChanged}
+        itemsRendered={handleItemsRendered}
+        aria-busy={busy || undefined}
         itemContent={props.itemContent}
       />
     );
@@ -128,6 +145,8 @@ const List = <T extends object>(props: Props<T>, ref: React.ForwardedRef<Virtuos
       scrollerRef={scrollerRef}
       increaseViewportBy={increaseViewportBy}
       rangeChanged={handleRangeChanged}
+      itemsRendered={handleItemsRendered}
+      aria-busy={busy || undefined}
       itemContent={(index) => props.itemContent(index)}
     />
   );

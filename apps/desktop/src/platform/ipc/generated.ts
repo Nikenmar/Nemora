@@ -1281,6 +1281,7 @@ export interface IpcCommands {
   widget_set_enabled: { args: { enabled: boolean; }; ret: null };
   widget_set_state: { args: { state: WidgetStateInput_Deserialize; }; ret: null };
   window_backdrop_set: { args: { isDark: boolean; }; ret: null };
+  window_conceal: { args: { concealed: boolean; }; ret: null };
 }
 
 /** Commands whose answer Rust gives as any JSON (`serde_json::Value`): the view states its shape. */

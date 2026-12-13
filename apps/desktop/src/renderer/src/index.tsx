@@ -34,13 +34,10 @@ const root = createRoot(container);
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 /**
- * The window starts hidden and is revealed once there is something to show.
- *
- * `transparent: true` is what stops WebView2 from leaving black or white bars
- * along the edges during a resize - the webview surface is anchored top-left
- * and repaints asynchronously, so the right and bottom always trail the drag,
- * whichever edge is being pulled. The cost of that flag is a flash on the very
- * first paint, and hiding the window until the app has painted is what pays it.
+ * The window starts hidden (`visible: false` in tauri.conf.json) and is revealed
+ * once its first page is finished, so it opens on that page as it will stay:
+ * no white window, no shell without its page, no list without its rows
+ * (`revealWindowWithFirstContent`).
  *
  * REVEALING MUST NOT DEPEND ON STARTUP SUCCEEDING. A window that is never shown
  * is an app that did not start, with no error on screen to say so - which is
@@ -81,23 +78,122 @@ const startupArgsPromise: Promise<string[]> = isTauri
       })
   : Promise.resolve([]);
 
-const revealWindow = (): void => {
+/** A point in the start for the bench (`--bench`); without the flag the command does nothing. */
+const benchMark = (name: string, data?: Record<string, unknown>): void => {
+  if (!isTauri) return;
+  void import('@platform/ipc')
+    .then(({ ipc }) => ipc('bench_mark', { name, at: Date.now(), data: data ?? null }))
+    .catch(() => undefined);
+};
+
+const REVEAL_MARK = 'nemora-reveal';
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Resolves once a frame drawn after this call has been presented, not merely drawn: Element
+ * Timing reports the presentation time of the frame that first paints an element, so a mark
+ * painted now is reported once the page as it stands now is on the window's surface. Without
+ * Element Timing, three frames; without any report, `deadlineMs`.
+ */
+const framePresented = (deadlineMs = 250): Promise<{ via: string; ms: number }> =>
+  new Promise((resolve) => {
+    const started = performance.now();
+    const mark = document.createElement('span');
+    const observer = new PerformanceObserver((list) => {
+      const entries = list.getEntries() as (PerformanceEntry & { identifier?: string })[];
+      if (entries.some((entry) => entry.identifier === REVEAL_MARK)) done('element-timing');
+    });
+    let settled = false;
+    const done = (via: string): void => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      clearTimeout(deadline);
+      mark.remove();
+      resolve({ via, ms: Math.round(performance.now() - started) });
+    };
+    const deadline = setTimeout(() => done('deadline'), deadlineMs);
+    if (!PerformanceObserver.supportedEntryTypes?.includes('element')) {
+      void nextFrame()
+        .then(nextFrame)
+        .then(nextFrame)
+        .then(() => done('frames'));
+      return;
+    }
+    observer.observe({ type: 'element', buffered: false });
+    // A full stop in the window's top-left corner, in the frame's own colour: it has to be painted
+    // to be reported (text a pixel high never is), and is removed as soon as it is.
+    mark.setAttribute('elementtiming', REVEAL_MARK);
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '.';
+    mark.style.cssText =
+      'position:fixed;left:0;top:0;z-index:2147483647;font-size:12px;line-height:12px;pointer-events:none;color:rgb(var(--chrome));';
+    document.body.append(mark);
+  });
+
+/**
+ * Shows the window; with `whenReady`, shows it concealed and lifts that once `whenReady` resolves.
+ *
+ * A hidden window is not composited, so waiting while hidden cannot produce the page: the frames
+ * only exist once the window is shown. Concealed (a DWM cloak, window_reveal.rs), the window is
+ * shown to Windows and to WebView2, which lays out and paints into it, and to nobody on screen.
+ * If concealing fails the window is shown at once, as before.
+ */
+const revealWindow = (whenReady?: () => Promise<void>): void => {
   if (!isTauri || windowRevealed) return;
   windowRevealed = true;
-  void import('@tauri-apps/api/window')
-    .then(async ({ getCurrentWindow }) => {
-      const appWindow = getCurrentWindow();
+  void (async () => {
+    const [{ getCurrentWindow }, { ipc, stopWatchingCalls }] = await Promise.all([
+      import('@tauri-apps/api/window'),
+      import('@platform/ipc')
+    ]);
+    const appWindow = getCurrentWindow();
+    const concealed = whenReady
+      ? await ipc('window_conceal', { concealed: true }).then(
+          () => true,
+          () => false
+        )
+      : false;
+    try {
       await appWindow.show();
-      // The redesign's screenshot stand runs in the background and must not take the focus.
-      const { invoke } = await import('@tauri-apps/api/core');
-      if (!(await invoke<boolean>('bench_background').catch(() => false))) await appWindow.setFocus();
-    })
-    .catch((error: unknown) => console.error('Failed to reveal the window', error));
+      benchMark('window-shown', { concealed });
+      if (concealed && whenReady) {
+        await whenReady();
+        // The frame with the finished page has to reach the window before it is revealed. A frame
+        // drawn on the main thread is not yet a frame presented: the covers were still being
+        // rasterised, and the window showed the list's header alone for 30-80 ms.
+        benchMark('frame-presented', await framePresented());
+      }
+    } finally {
+      stopWatchingCalls();
+      delete document.documentElement.dataset.unrevealed;
+      // Never left concealed: a concealed window is a window nobody can see.
+      if (concealed) await ipc('window_conceal', { concealed: false }).catch(() => undefined);
+      benchMark('window-revealed');
+    }
+    // The redesign's screenshot stand runs in the background and must not take the focus.
+    if (!(await ipc('bench_background').catch(() => false))) await appWindow.setFocus();
+  })().catch((error: unknown) => console.error('Failed to reveal the window', error));
 };
 
 /** Reveals after the frame that actually paints, not the one that schedules it. */
 const revealWindowAfterPaint = (): void => {
-  requestAnimationFrame(() => requestAnimationFrame(revealWindow));
+  requestAnimationFrame(() => requestAnimationFrame(() => revealWindow()));
+};
+
+/**
+ * Reveals once the first page is finished (`./other/firstContent`): its loaders gone, the calls it
+ * made answered and rendered, its covers loaded and decoded, and that frame presented. The window
+ * appears with the page as it will stay, where it used to show white, then the shell, then the
+ * page's header, then its rows (~400 ms of half-built frames).
+ */
+const revealWindowWithFirstContent = (pendingCalls: ReadonlyMap<Promise<unknown>, string>): void => {
+  revealWindow(async () => {
+    const { waitForFirstContent } = await import('./other/firstContent');
+    const report = await waitForFirstContent(container, pendingCalls);
+    benchMark('first-content', { ...report });
+  });
 };
 
 if (isTauri)
@@ -385,12 +481,20 @@ ${reason.stack ?? ''}`
       .catch((error: unknown) => console.warn('[persist shadow] not started', error));
   }
 
+  // The calls the first page makes are what its rows wait for; counted from here until the reveal.
+  const { watchCalls, stopWatchingCalls } = await import('@platform/ipc');
+  const pendingCalls = watchCalls();
+  // Motion is held until the reveal (styles.css, viewTransition.ts). Not when the safety reveal
+  // already showed the window, which would leave it held for the whole session.
+  if (revealWindowOnSuccessfulMount && !windowRevealed) document.documentElement.dataset.unrevealed = '';
+  benchMark('view-render');
   root.render(
     <StrictMode>
       <App />
     </StrictMode>
   );
-  if (revealWindowOnSuccessfulMount) revealWindowAfterPaint();
+  if (revealWindowOnSuccessfulMount) revealWindowWithFirstContent(pendingCalls);
+  else stopWatchingCalls();
 }
 
 mount().catch((error: unknown) => {

@@ -187,6 +187,17 @@ html[lang='ar'] body * {
     --cover-glow-2 600ms ease;
 }
 
+/* Until the window is first shown (index.tsx sets the attribute, the reveal removes it) every
+   change lands at once: the window waits for the page to settle before anyone sees it, and a
+   600 ms cover-glow crossfade or a cover's fade-in would only hold it back. Lifting the attribute
+   starts no transition, so nothing replays after the reveal. */
+html[data-unrevealed],
+html[data-unrevealed] *,
+html[data-unrevealed] *::before,
+html[data-unrevealed] *::after {
+  transition: none !important;
+}
+
 /* ? BASE */
 /* The window never scrolls; each page scrolls inside its own panel. `overflow-x: hidden` alone
    made the vertical axis `auto`, so anything laid out past the bottom edge (the context menu,

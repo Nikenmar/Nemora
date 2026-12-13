@@ -29,7 +29,7 @@ import historyCover from '../../renderer/src/assets/images/webp/history-playlist
 import playlistCover from '../../renderer/src/assets/images/webp/playlist_cover_default.webp';
 import rediscoverCover from '../../renderer/src/assets/images/webp/rediscover-playlist-icon.webp';
 import songCover from '../../renderer/src/assets/images/webp/song_cover_default.webp';
-import type { ArgList, Command, IpcAnswer, JsonAnswerCommand, TypedCommand } from '../ipc';
+import { tracked, type ArgList, type Command, type IpcAnswer, type JsonAnswerCommand, type TypedCommand } from '../ipc';
 import { NotPortedYetError } from '../api/errors';
 import { runFlushHooks } from './flush';
 export { registerFlush } from './flush';
@@ -90,7 +90,7 @@ export interface PlayEvaluation {
 function call<K extends TypedCommand>(command: K, ...args: ArgList<K>): Promise<IpcAnswer<K>>;
 function call<K extends JsonAnswerCommand, T>(command: K, ...args: ArgList<K>): Promise<T>;
 function call(command: Command, args?: Record<string, unknown>): Promise<unknown> {
-  return invoke(command, args).catch((error: unknown) => {
+  return tracked(command, invoke(command, args)).catch((error: unknown) => {
     throw error instanceof Error ? error : new Error(String(error));
   });
 }

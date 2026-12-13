@@ -21,6 +21,7 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
     collect_functions![
         crate::core_info,
         crate::window_backdrop::window_backdrop_set,
+        crate::window_reveal::window_conceal,
         crate::bench::bench_background,
         crate::commands::app_hydrate,
         crate::commands::user_data_get,

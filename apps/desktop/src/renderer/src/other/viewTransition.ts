@@ -41,7 +41,10 @@ export function withViewTransition(
   /** Class-held names the new view must contain before it is captured (a lazily loaded view). */
   landings: string[] = []
 ): void {
-  if (isMotionReduced() || typeof document.startViewTransition !== 'function') {
+  // Before the window is first shown (index.tsx) nobody sees the motion, and waiting it out
+  // would only keep the window hidden longer: the page the app opens on arrives as a cut.
+  const unrevealed = document.documentElement.hasAttribute('data-unrevealed');
+  if (unrevealed || isMotionReduced() || typeof document.startViewTransition !== 'function') {
     for (const element of pending) element.style.viewTransitionName = '';
     pending = [];
     update();
