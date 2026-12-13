@@ -108,7 +108,8 @@
     "details": "Details",
     "restartApp": "Restart app",
     "ok": "Okay",
-    "loading": "Loading"
+    "loading": "Loading",
+    "retry": "Retry"
   },
   "titleBar": {
     "clearSearch": "Clear search",
@@ -317,7 +318,8 @@
   },
   "songsPage": {
     "loading": "Hold on. We are getting everything ready for you...",
-    "empty": "There's nothing here.."
+    "empty": "There's nothing here..",
+    "pageLoadFailed": "Could not load this part of the list."
   },
   "artistsPage": {
     "empty": "There's nothing here..."

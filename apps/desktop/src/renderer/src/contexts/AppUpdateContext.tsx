@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from 'react';
+import type { PlaybackIntent } from '../other/playbackIntent';
 
 export interface AppUpdateContextType {
   updateUserData: (callback: (prevState: UserData) => UserData | Promise<UserData> | void) => void;
@@ -24,6 +25,7 @@ export interface AppUpdateContextType {
   updatePageHistoryIndex: (type: 'increment' | 'decrement' | 'home', pageIndex?: number) => void;
   updateCurrentlyActivePageData: (callback: (currentPageData: PageData) => PageData) => void;
   playSong: (songId: string, isStartPlay?: boolean) => void;
+  playbackIntent?: PlaybackIntent;
   updateCurrentSongPlaybackState: (isPlaying: boolean) => void;
   handleSkipBackwardClick: () => void;
   handleSkipForwardClick: (reason: SongSkipReason) => void;

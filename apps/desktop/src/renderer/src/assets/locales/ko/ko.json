@@ -93,7 +93,8 @@
     "details": "세부 정보",
     "restartApp": "앱 다시 시작",
     "ok": "확인",
-    "loading": "로드 중"
+    "loading": "로드 중",
+    "retry": "다시 시도"
   },
   "titleBar": {
     "clearSearch": "검색 지우기",
@@ -295,7 +296,8 @@
   },
   "songsPage": {
     "loading": "잠시만요. 모든 것을 준비하고 있습니다...",
-    "empty": "여기에는 아무것도 없습니다.."
+    "empty": "여기에는 아무것도 없습니다..",
+    "pageLoadFailed": "목록의 이 부분을 불러오지 못했습니다."
   },
   "artistsPage": {
     "empty": "여기에는 아무것도 없습니다..."

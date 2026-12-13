@@ -93,7 +93,8 @@
     "details": "详情",
     "restartApp": "重启应用",
     "ok": "好的",
-    "loading": "正在加载"
+    "loading": "正在加载",
+    "retry": "重试"
   },
   "titleBar": {
     "clearSearch": "清除搜索",
@@ -295,7 +296,8 @@
   },
   "songsPage": {
     "loading": "请稍候，我们正在为你准备...",
-    "empty": "这里什么都没有.."
+    "empty": "这里什么都没有..",
+    "pageLoadFailed": "无法加载列表的这一部分。"
   },
   "artistsPage": {
     "empty": "这里什么都没有..."

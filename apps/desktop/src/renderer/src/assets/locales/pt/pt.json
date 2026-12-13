@@ -123,7 +123,8 @@
     "details": "Detalhes",
     "restartApp": "Reiniciar o aplicativo",
     "ok": "OK",
-    "loading": "Carregando"
+    "loading": "Carregando",
+    "retry": "Tentar novamente"
   },
   "titleBar": {
     "clearSearch": "Limpar pesquisa",
@@ -341,7 +342,8 @@
   },
   "songsPage": {
     "loading": "Aguarde. Estamos preparando tudo para você...",
-    "empty": "Não há nada aqui.."
+    "empty": "Não há nada aqui..",
+    "pageLoadFailed": "Não foi possível carregar esta parte da lista."
   },
   "artistsPage": {
     "empty": "Não há nada aqui..."

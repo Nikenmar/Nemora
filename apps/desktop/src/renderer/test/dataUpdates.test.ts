@@ -20,15 +20,21 @@ vi.mock('react-i18next', () => ({
 vi.mock('../src/components/VirtualizedList', () => ({
   default: ({
     data,
+    totalCount,
     itemContent
   }: {
-    data: unknown[];
-    itemContent: (index: number, item: unknown) => React.ReactNode;
+    data?: unknown[];
+    totalCount?: number;
+    itemContent: (index: number, item?: unknown) => React.ReactNode;
   }) =>
     createElement(
       'div',
       { className: 'mock-virtualized-list' },
-      data.map((item, idx) => createElement('div', { key: idx }, itemContent(idx, item)))
+      data !== undefined
+        ? data.map((item, idx) => createElement('div', { key: idx }, itemContent(idx, item)))
+        : Array.from({ length: totalCount ?? 0 }, (_, idx) =>
+            createElement('div', { key: idx }, itemContent(idx))
+          )
     )
 }));
 

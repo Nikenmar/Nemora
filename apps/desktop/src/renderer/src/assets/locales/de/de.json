@@ -108,7 +108,8 @@
     "details": "Details",
     "restartApp": "App neu starten",
     "ok": "OK",
-    "loading": "Wird geladen"
+    "loading": "Wird geladen",
+    "retry": "Erneut versuchen"
   },
   "titleBar": {
     "clearSearch": "Suche löschen",
@@ -318,7 +319,8 @@
   },
   "songsPage": {
     "loading": "Einen Moment. Wir bereiten alles für dich vor...",
-    "empty": "Hier ist nichts.."
+    "empty": "Hier ist nichts..",
+    "pageLoadFailed": "Dieser Teil der Liste konnte nicht geladen werden."
   },
   "artistsPage": {
     "empty": "Hier ist nichts..."
