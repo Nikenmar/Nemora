@@ -1,5 +1,5 @@
 import { isSelectAll } from '@renderer/utils/shortcutKey';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 import useSelectAllHandler from '../../hooks/useSelectAllHandler';
@@ -13,6 +13,11 @@ import Button from '../Button';
 
 import VirtualizedGrid from '../VirtualizedGrid';
 import { store } from '@renderer/store';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshAlbumsPage
+} from '../../other/dataUpdateBatches';
 import { useStore } from '@tanstack/react-store';
 import EmptyState from '../ui/EmptyState';
 
@@ -50,35 +55,29 @@ const AlbumsPage = () => {
       'aToZ'
   );
 
-  const fetchAlbumData = useCallback(
-    () =>
-      window.api.albumsData.getAlbumData([], sortingOrder).then((res) => {
-        if (res && Array.isArray(res)) {
-          if (res.length > 0) setAlbumsData(res);
-          else setAlbumsData([]);
-        }
-        return undefined;
-      }),
-    [sortingOrder]
-  );
-
   useEffect(() => {
-    fetchAlbumData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.albumsData.getAlbumData([], sortingOrder);
+      if (isCurrent() && Array.isArray(res)) {
+        setAlbumsData(res);
+      }
+    });
+    loader.restart();
+
     const manageDataUpdatesInAlbumsPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'albums/newAlbum') fetchAlbumData();
-          if (event.dataType === 'albums/deletedAlbum') fetchAlbumData();
+        if (shouldRefreshAlbumsPage(parseDataUpdateBatch(dataEvents))) {
+          loader.trigger();
         }
       }
     };
     document.addEventListener('app/dataUpdates', manageDataUpdatesInAlbumsPage);
     return () => {
+      loader.dispose();
       document.removeEventListener('app/dataUpdates', manageDataUpdatesInAlbumsPage);
     };
-  }, [fetchAlbumData]);
+  }, [sortingOrder]);
 
   useEffect(() => {
     storage.sortingStates.setSortingStates('albumsPage', sortingOrder);

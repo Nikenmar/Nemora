@@ -18,6 +18,12 @@ import { songSortOptions, songFilterOptions } from './SongOptions';
 import { useStore } from '@tanstack/react-store';
 import { store } from '@renderer/store';
 import { SONG_ROW_HEIGHT } from './songRowHeight';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshSongsPage,
+  type CoalescedLoader
+} from '../../other/dataUpdateBatches';
 
 interface SongPageReducer {
   loading: boolean;
@@ -78,39 +84,40 @@ const SongsPage = () => {
     filteringOrder: 'notSelected'
   });
 
-  const latestRequest = useRef(0);
-  const fetchSongsData = useCallback(() => {
-    const request = ++latestRequest.current;
-    window.api.audioLibraryControls
-      .getAllSongs(content.sortingOrder, content.filteringOrder)
-      .then(({ data }) => {
-        if (request === latestRequest.current) dispatch({ type: 'SONGS_DATA', data });
-      })
-      .catch((err) => console.error(err));
-  }, [content.filteringOrder, content.sortingOrder]);
+  const loaderRef = useRef<CoalescedLoader | null>(null);
+  const triggerSongsFetch = useCallback(() => {
+    loaderRef.current?.restart();
+  }, []);
 
   useEffect(() => {
-    fetchSongsData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.audioLibraryControls.getAllSongs(
+        content.sortingOrder,
+        content.filteringOrder
+      );
+      if (isCurrent() && res && Array.isArray(res.data)) {
+        dispatch({ type: 'SONGS_DATA', data: res.data });
+      }
+    });
+    loaderRef.current = loader;
+    loader.restart();
+
     const manageSongsDataUpdatesInSongsPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (
-            event.dataType === 'songs/deletedSong' ||
-            event.dataType === 'songs/newSong' ||
-            event.dataType === 'blacklist/songBlacklist' ||
-            (event.dataType === 'songs/likes' && event.eventData.length > 1)
-          )
-            fetchSongsData();
+        const batch = parseDataUpdateBatch(dataEvents);
+        if (shouldRefreshSongsPage(batch, content.sortingOrder)) {
+          loader.trigger();
         }
       }
     };
     document.addEventListener('app/dataUpdates', manageSongsDataUpdatesInSongsPage);
     return () => {
+      loader.dispose();
+      if (loaderRef.current === loader) loaderRef.current = null;
       document.removeEventListener('app/dataUpdates', manageSongsDataUpdatesInSongsPage);
     };
-  }, [fetchSongsData]);
+  }, [content.filteringOrder, content.sortingOrder]);
 
   useEffect(() => {
     storage.sortingStates.setSortingStates('songsPage', content.sortingOrder);
@@ -134,7 +141,7 @@ const SongsPage = () => {
   if (!hasSongs && !filtered) {
     return (
       <MainContainer className="songs-list-container !h-full overflow-y-auto [scrollbar-gutter:stable]">
-        {content.loading ? <SkeletonRows count={10} /> : <LibraryWelcome onImported={fetchSongsData} />}
+        {content.loading ? <SkeletonRows count={10} /> : <LibraryWelcome onImported={triggerSongsFetch} />}
       </MainContainer>
     );
   }

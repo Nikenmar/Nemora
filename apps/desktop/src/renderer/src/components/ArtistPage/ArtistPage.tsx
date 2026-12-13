@@ -1,5 +1,5 @@
 import { isSelectAll } from '@renderer/utils/shortcutKey';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 import useSelectAllHandler from '../../hooks/useSelectAllHandler';
@@ -14,6 +14,11 @@ import Button from '../Button';
 import VirtualizedGrid from '../VirtualizedGrid';
 import { useStore } from '@tanstack/react-store';
 import { store } from '@renderer/store';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshArtistsPage
+} from '../../other/dataUpdateBatches';
 import EmptyState from '../ui/EmptyState';
 
 const artistSortOptions: DropdownOption<ArtistSortTypes>[] = [
@@ -65,35 +70,29 @@ const ArtistPage = () => {
   );
   const [filteringOrder, setFilteringOrder] = useState<ArtistFilterTypes>('notSelected');
 
-  const fetchArtistsData = useCallback(
-    () =>
-      window.api.artistsData.getArtistData([], sortingOrder, filteringOrder).then((res) => {
-        if (res && Array.isArray(res)) {
-          if (res.length > 0) return setArtistsData(res);
-          return setArtistsData([]);
-        }
-        return undefined;
-      }),
-    [filteringOrder, sortingOrder]
-  );
-
   useEffect(() => {
-    fetchArtistsData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.artistsData.getArtistData([], sortingOrder, filteringOrder);
+      if (isCurrent() && Array.isArray(res)) {
+        setArtistsData(res);
+      }
+    });
+    loader.restart();
+
     const manageArtistDataUpdatesInArtistsPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'artists/likes' && event.dataType.length > 1) fetchArtistsData();
-          if (event.dataType === 'artists') fetchArtistsData();
+        if (shouldRefreshArtistsPage(parseDataUpdateBatch(dataEvents))) {
+          loader.trigger();
         }
       }
     };
     document.addEventListener('app/dataUpdates', manageArtistDataUpdatesInArtistsPage);
     return () => {
+      loader.dispose();
       document.removeEventListener('app/dataUpdates', manageArtistDataUpdatesInArtistsPage);
     };
-  }, [fetchArtistsData]);
+  }, [filteringOrder, sortingOrder]);
 
   useEffect(() => {
     storage.sortingStates.setSortingStates('artistsPage', sortingOrder);

@@ -1207,7 +1207,7 @@ pub fn favorites_toggle(
         Ok(())
     })
     .map_err(fail)?;
-    notify(&handle, &["songs/likes", "playlists"]);
+    notify(&handle, &["songs/likes", "playlists", "playlists/favorites"]);
     Ok(LikesChanged { dislikes, likes })
 }
 
@@ -1226,7 +1226,7 @@ pub fn library_blacklist(app: State<'_, App>) -> Res<Value> {
 pub fn blacklist_songs(handle: AppHandle, app: State<'_, App>, song_ids: Vec<String>, value: bool) -> Res<()> {
     app.write(|db| song_ids.iter().try_for_each(|id| playlists::set_blacklisted(db, parse_view_id(id).0, value)))
         .map_err(fail)?;
-    notify(&handle, &["blacklist", "songs"]);
+    notify(&handle, &["blacklist", "blacklist/songBlacklist", "songs"]);
     Ok(())
 }
 
@@ -1253,7 +1253,7 @@ pub fn blacklist_folders(
         Ok(())
     })
     .map_err(fail)?;
-    notify(&handle, &["blacklist", "songs"]);
+    notify(&handle, &["blacklist", "blacklist/folderBlacklist", "songs"]);
     Ok(())
 }
 

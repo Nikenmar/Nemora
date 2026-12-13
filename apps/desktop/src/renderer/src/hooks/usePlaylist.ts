@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@tanstack/react-store';
 import { store } from '../store';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshPlaylist
+} from '../other/dataUpdateBatches';
 
 export const useDefaultPlaylistOrder = () =>
   useStore(store, (state) => state.localStorage.sortingStates?.songsPage || 'addedOrder');
@@ -10,40 +15,33 @@ export const usePlaylist = (playlistId?: string) => {
   const [playlist, setPlaylist] = useState<Playlist>();
 
   useEffect(() => {
-    if (!playlistId) return;
-    let request = 0;
-    const load = () => {
-      const current = ++request;
-      window.api.playlistsData
-        .getPlaylistData([playlistId])
-        .then(([result]) => {
-          if (current === request) setPlaylist(result);
-        })
-        .catch((err) => console.error(err));
-    };
+    if (!playlistId) {
+      setPlaylist(undefined);
+      return;
+    }
+    setPlaylist((prev) => (prev?.playlistId === playlistId ? prev : undefined));
+
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.playlistsData.getPlaylistData([playlistId]);
+      if (!isCurrent()) return;
+      if (Array.isArray(res)) {
+        // Explicit empty result (e.g. playlist deleted) resets state; errors never reach here.
+        setPlaylist(res[0]);
+      }
+    });
+
     const onChange = (event: Event) => {
       const { detail } = event as CustomEvent<DataUpdateEvent[]>;
-      if (
-        detail?.some(
-          ({ dataType, eventData }) =>
-            dataType === 'playlists' ||
-            (playlistId === 'Rediscover' && dataType === 'playlists/rediscover') ||
-            dataType === 'playlists/newSong' ||
-            dataType === 'playlists/deletedSong' ||
-            dataType === 'songs/deletedSong' ||
-            dataType === 'songs/newSong' ||
-            dataType === 'blacklist/songBlacklist' ||
-            (dataType === 'songs/likes' && eventData.length > 1)
-        )
-      ) {
-        load();
+      const batch = parseDataUpdateBatch(detail);
+      if (shouldRefreshPlaylist(batch, playlistId)) {
+        loader.trigger();
       }
     };
 
     document.addEventListener('app/dataUpdates', onChange);
-    load();
+    loader.restart();
     return () => {
-      request++;
+      loader.dispose();
       document.removeEventListener('app/dataUpdates', onChange);
     };
   }, [playlistId]);
@@ -71,10 +69,10 @@ export const usePlaylistSongs = (
     window.api.audioLibraryControls
       .getSongInfo(requested, order, filter, limit, preserveOrder)
       .then((rows) => {
-        if (!stale) setSongs(rows ?? []);
+        if (!stale && Array.isArray(rows)) setSongs(rows);
       })
       .catch((error) => {
-        if (!stale) setSongs([]);
+        // Distinguish request failure from an authentic empty result.
         console.error(error);
       });
     return () => {

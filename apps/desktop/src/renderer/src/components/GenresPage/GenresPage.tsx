@@ -1,5 +1,5 @@
 import { isSelectAll } from '@renderer/utils/shortcutKey';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 import useSelectAllHandler from '../../hooks/useSelectAllHandler';
@@ -13,6 +13,11 @@ import Button from '../Button';
 
 import VirtualizedGrid from '../VirtualizedGrid';
 import { store } from '@renderer/store';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshGenresPage
+} from '../../other/dataUpdateBatches';
 import { useStore } from '@tanstack/react-store';
 import EmptyState from '../ui/EmptyState';
 
@@ -50,33 +55,29 @@ const GenresPage = () => {
       'aToZ'
   );
 
-  const fetchGenresData = useCallback(() => {
-    window.api.genresData
-      .getGenresData([], sortingOrder)
-      .then((genres) => {
-        if (genres && genres.length > 0) return setGenresData(genres);
-        return setGenresData(null);
-      })
-
-      .catch((err) => console.error(err));
-  }, [sortingOrder]);
-
   useEffect(() => {
-    fetchGenresData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const genres = await window.api.genresData.getGenresData([], sortingOrder);
+      if (isCurrent() && Array.isArray(genres)) {
+        setGenresData(genres.length > 0 ? genres : null);
+      }
+    });
+    loader.restart();
+
     const manageGenreDataUpdatesInGenresPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'genres') fetchGenresData();
+        if (shouldRefreshGenresPage(parseDataUpdateBatch(dataEvents))) {
+          loader.trigger();
         }
       }
     };
     document.addEventListener('app/dataUpdates', manageGenreDataUpdatesInGenresPage);
     return () => {
+      loader.dispose();
       document.removeEventListener('app/dataUpdates', manageGenreDataUpdatesInGenresPage);
     };
-  }, [fetchGenresData]);
+  }, [sortingOrder]);
 
   useEffect(
     () => storage.sortingStates.setSortingStates('genresPage', sortingOrder),

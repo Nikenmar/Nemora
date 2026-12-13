@@ -18,6 +18,12 @@ import RecentlyPlayedSongs from './RecentlyPlayedSongs';
 import RecentlyPlayedArtists from './RecentlyPlayedArtists';
 import MostLovedSongs from './MostLovedSongs';
 import MostLovedArtists from './MostLovedArtists';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  planHomePageRefresh,
+  type CoalescedLoader
+} from '../../other/dataUpdateBatches';
 
 const ErrorPrompt = lazy(() => import('../ErrorPrompt'));
 
@@ -109,190 +115,183 @@ const HomePage = () => {
       };
     }, [homeSize]);
 
-  const fetchLatestSongs = useCallback(() => {
-    window.api.audioLibraryControls
-      .getAllSongs('dateAddedAscending', undefined, {
-        start: 0,
-        end: 9 // Three rows of up to three tracks. Resize only changes the visible slice.
-      })
-      .then((audioData) => {
-        if (!audioData || audioData.data.length === 0)
-          return dispatch({ type: 'SONGS_DATA', data: [null] });
+  const recentCardsCountRef = useRef(noOfRecentandLovedSongCards);
+  recentCardsCountRef.current = noOfRecentandLovedSongCards;
+  const recentArtistsCountRef = useRef(noOfRecentandLovedArtists);
+  recentArtistsCountRef.current = noOfRecentandLovedArtists;
+  const recentlyPlayedRef = useRef(content.recentlyPlayedSongs);
+  recentlyPlayedRef.current = content.recentlyPlayedSongs;
+  const mostLovedRef = useRef(content.mostLovedSongs);
+  mostLovedRef.current = content.mostLovedSongs;
 
-        dispatch({
-          type: 'SONGS_DATA',
-          data: audioData.data
-        });
-        return undefined;
-      })
-      .catch((err) => console.error(err));
+  const latestLoaderRef = useRef<CoalescedLoader | null>(null);
+  const recentLoaderRef = useRef<CoalescedLoader | null>(null);
+  const lovedLoaderRef = useRef<CoalescedLoader | null>(null);
+  const recentArtistsLoaderRef = useRef<CoalescedLoader | null>(null);
+  const lovedArtistsLoaderRef = useRef<CoalescedLoader | null>(null);
+
+  const fetchLatestSongs = useCallback(() => {
+    latestLoaderRef.current?.restart();
   }, []);
 
-  const fetchRecentlyPlayedSongs = useCallback(async () => {
-    const recentSongs = await window.api.playlistsData
-      .getPlaylistData(['History'])
-      .catch((err) => console.error(err));
-    if (
-      Array.isArray(recentSongs) &&
-      recentSongs.length > 0 &&
-      Array.isArray(recentSongs[0].songs) &&
-      recentSongs[0].songs.length > 0
-    )
-      window.api.audioLibraryControls
-        .getSongInfo(
-          recentSongs[0].songs,
-          undefined,
-          undefined,
-          noOfRecentandLovedSongCards + 5,
-          true
-        )
-        .then(
-          (res) =>
-            Array.isArray(res) &&
-            dispatch({
-              type: 'RECENTLY_PLAYED_SONGS_DATA',
-              data: res
-            })
-        )
-        .catch((err) => console.error(err));
-  }, [noOfRecentandLovedSongCards]);
-
-  const fetchRecentArtistsData = useCallback(() => {
-    if (content.recentlyPlayedSongs.length > 0) {
-      const artistIds = [
-        ...new Set(
-          content.recentlyPlayedSongs
-            .map((song) => (song.artists ? song.artists.map((artist) => artist.artistId) : []))
-            .flat()
-        )
-      ];
-
-      if (artistIds.length > 0)
-        window.api.artistsData
-          .getArtistData(artistIds, undefined, undefined, noOfRecentandLovedArtists)
-          .then(
-            (res) =>
-              Array.isArray(res) &&
-              dispatch({
-                type: 'RECENT_SONGS_ARTISTS',
-                data: res
-              })
-          )
-          .catch((err) => console.error(err));
-    }
-  }, [content.recentlyPlayedSongs, noOfRecentandLovedArtists]);
-
-  // ? Most loved songs are fetched after the user have made at least one favorite song from the library.
-  const fetchMostLovedSongs = useCallback(() => {
-    window.api.playlistsData
-      .getPlaylistData(['Favorites'])
-      .then((res) => {
-        if (Array.isArray(res) && res.length > 0) {
-          return window.api.audioLibraryControls.getSongInfo(
-            res[0].songs,
-            'allTimeMostListened',
-            undefined,
-            noOfRecentandLovedSongCards + 5,
-            true
-          );
+  useEffect(() => {
+    const latestLoader = createCoalescedLoader(async (isCurrent) => {
+      const audioData = await window.api.audioLibraryControls.getAllSongs(
+        'dateAddedAscending',
+        undefined,
+        {
+          start: 0,
+          end: 9 // Three rows of up to three tracks. Resize only changes the visible slice.
         }
-        return undefined;
-      })
-      .then(
-        (lovedSongs) =>
-          Array.isArray(lovedSongs) &&
-          lovedSongs.length > 0 &&
-          dispatch({ type: 'MOST_LOVED_SONGS', data: lovedSongs })
-      )
-      .catch((err) => console.error(err));
-  }, [noOfRecentandLovedSongCards]);
+      );
+      if (!isCurrent()) return;
+      if (!audioData || audioData.data.length === 0) {
+        dispatch({ type: 'SONGS_DATA', data: [null] });
+        return;
+      }
+      dispatch({ type: 'SONGS_DATA', data: audioData.data });
+    });
 
-  const fetchMostLovedArtists = useCallback(() => {
-    if (content.mostLovedSongs.length > 0) {
+    const recentArtistsLoader = createCoalescedLoader(async (isCurrent) => {
+      const songs = recentlyPlayedRef.current;
       const artistIds = [
         ...new Set(
-          content.mostLovedSongs
+          songs
             .map((song) => (song.artists ? song.artists.map((artist) => artist.artistId) : []))
             .flat()
         )
       ];
-      window.api.artistsData
-        .getArtistData(artistIds, undefined, undefined, noOfRecentandLovedArtists)
-        .then(
-          (res) =>
-            Array.isArray(res) &&
-            dispatch({
-              type: 'MOST_LOVED_ARTISTS',
-              data: res
-            })
+      if (artistIds.length === 0) {
+        if (isCurrent()) dispatch({ type: 'RECENT_SONGS_ARTISTS', data: [] });
+        return;
+      }
+      const res = await window.api.artistsData.getArtistData(
+        artistIds,
+        undefined,
+        undefined,
+        recentArtistsCountRef.current
+      );
+      if (isCurrent() && Array.isArray(res)) {
+        dispatch({ type: 'RECENT_SONGS_ARTISTS', data: res });
+      }
+    });
+
+    const lovedArtistsLoader = createCoalescedLoader(async (isCurrent) => {
+      const songs = mostLovedRef.current;
+      const artistIds = [
+        ...new Set(
+          songs
+            .map((song) => (song.artists ? song.artists.map((artist) => artist.artistId) : []))
+            .flat()
         )
-        .catch((err) => console.error(err));
-    }
-  }, [content.mostLovedSongs, noOfRecentandLovedArtists]);
+      ];
+      if (artistIds.length === 0) {
+        if (isCurrent()) dispatch({ type: 'MOST_LOVED_ARTISTS', data: [] });
+        return;
+      }
+      const res = await window.api.artistsData.getArtistData(
+        artistIds,
+        undefined,
+        undefined,
+        recentArtistsCountRef.current
+      );
+      if (isCurrent() && Array.isArray(res)) {
+        dispatch({ type: 'MOST_LOVED_ARTISTS', data: res });
+      }
+    });
 
-  useEffect(() => {
-    fetchLatestSongs();
-  }, [fetchLatestSongs]);
+    const recentLoader = createCoalescedLoader(async (isCurrent) => {
+      const recentSongs = await window.api.playlistsData.getPlaylistData(['History']);
+      if (!isCurrent()) return;
+      if (!Array.isArray(recentSongs)) return;
+      const songIds = recentSongs[0]?.songs;
+      if (!Array.isArray(songIds) || songIds.length === 0) {
+        recentlyPlayedRef.current = [];
+        dispatch({ type: 'RECENTLY_PLAYED_SONGS_DATA', data: [] });
+        recentArtistsLoader.restart();
+        return;
+      }
+      const res = await window.api.audioLibraryControls.getSongInfo(
+        songIds,
+        undefined,
+        undefined,
+        recentCardsCountRef.current + 5,
+        true
+      );
+      if (!isCurrent() || !Array.isArray(res)) return;
+      recentlyPlayedRef.current = res;
+      dispatch({ type: 'RECENTLY_PLAYED_SONGS_DATA', data: res });
+      if (res.length === 0) recentArtistsLoader.restart();
+    });
 
-  useEffect(() => {
-    console.log('fetchRecentlyPlayedSongs');
-    fetchRecentlyPlayedSongs();
-  }, [fetchRecentlyPlayedSongs]);
+    // ? Most loved songs are fetched after the user have made at least one favorite song from the library.
+    const lovedLoader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.playlistsData.getPlaylistData(['Favorites']);
+      if (!isCurrent()) return;
+      if (!Array.isArray(res)) return;
+      const songIds = res[0]?.songs;
+      if (!Array.isArray(songIds) || songIds.length === 0) {
+        mostLovedRef.current = [];
+        dispatch({ type: 'MOST_LOVED_SONGS', data: [] });
+        lovedArtistsLoader.restart();
+        return;
+      }
+      const lovedSongs = await window.api.audioLibraryControls.getSongInfo(
+        songIds,
+        'allTimeMostListened',
+        undefined,
+        recentCardsCountRef.current + 5,
+        true
+      );
+      if (!isCurrent() || !Array.isArray(lovedSongs)) return;
+      mostLovedRef.current = lovedSongs;
+      dispatch({ type: 'MOST_LOVED_SONGS', data: lovedSongs });
+      if (lovedSongs.length === 0) lovedArtistsLoader.restart();
+    });
 
-  useEffect(() => {
-    console.log('fetchMostLovedSongs');
-    fetchMostLovedSongs();
-  }, [fetchMostLovedSongs]);
+    latestLoaderRef.current = latestLoader;
+    recentLoaderRef.current = recentLoader;
+    lovedLoaderRef.current = lovedLoader;
+    recentArtistsLoaderRef.current = recentArtistsLoader;
+    lovedArtistsLoaderRef.current = lovedArtistsLoader;
 
-  useEffect(() => {
+    latestLoader.restart();
+
     const manageDataUpdatesInHomePage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (const event of dataEvents) {
-          if (event.dataType === 'playlists/history') fetchRecentlyPlayedSongs();
-          else if (
-            event.dataType === 'songs/deletedSong' ||
-            event.dataType === 'songs/updatedSong' ||
-            event.dataType === 'songs/newSong' ||
-            event.dataType === 'songs/palette' ||
-            event.dataType === 'blacklist/songBlacklist' ||
-            (event.dataType === 'songs/likes' && event.eventData.length > 1)
-          ) {
-            fetchLatestSongs();
-            fetchRecentlyPlayedSongs();
-            fetchMostLovedSongs();
-          } else if (
-            event.dataType === 'artists/artworks' ||
-            event.dataType === 'artists/deletedArtist' ||
-            event.dataType === 'artists/updatedArtist' ||
-            event.dataType === 'artists/newArtist' ||
-            (event.dataType === 'artists/likes' && event.eventData.length > 1)
-          ) {
-            fetchRecentArtistsData();
-            fetchMostLovedArtists();
-          } else if (
-            event.dataType === 'songs/likes' ||
-            event.dataType === 'songs/listeningData/listens'
-          )
-            fetchMostLovedSongs();
-        }
+        const plan = planHomePageRefresh(parseDataUpdateBatch(dataEvents));
+        if (plan.latest) latestLoader.trigger();
+        if (plan.recent) recentLoader.trigger();
+        if (plan.loved) lovedLoader.trigger();
+        if (plan.recentArtistsOnly) recentArtistsLoader.trigger();
+        if (plan.lovedArtistsOnly) lovedArtistsLoader.trigger();
       }
     };
 
     document.addEventListener('app/dataUpdates', manageDataUpdatesInHomePage);
     return () => {
+      latestLoader.dispose();
+      recentLoader.dispose();
+      lovedLoader.dispose();
+      recentArtistsLoader.dispose();
+      lovedArtistsLoader.dispose();
       document.removeEventListener('app/dataUpdates', manageDataUpdatesInHomePage);
     };
-  }, [
-    fetchLatestSongs,
-    fetchMostLovedArtists,
-    fetchMostLovedSongs,
-    fetchRecentArtistsData,
-    fetchRecentlyPlayedSongs
-  ]);
+  }, []);
 
-  useEffect(() => fetchRecentArtistsData(), [fetchRecentArtistsData]);
-  useEffect(() => fetchMostLovedArtists(), [fetchMostLovedArtists]);
+  useEffect(() => {
+    recentLoaderRef.current?.restart();
+    lovedLoaderRef.current?.restart();
+  }, [noOfRecentandLovedSongCards]);
+
+  useEffect(() => {
+    recentArtistsLoaderRef.current?.restart();
+  }, [content.recentlyPlayedSongs, noOfRecentandLovedArtists]);
+
+  useEffect(() => {
+    lovedArtistsLoaderRef.current?.restart();
+  }, [content.mostLovedSongs, noOfRecentandLovedArtists]);
 
   const homePageContextMenus: ContextMenuItem[] = useMemo(
     () =>

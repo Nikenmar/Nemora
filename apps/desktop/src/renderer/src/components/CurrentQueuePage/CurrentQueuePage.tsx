@@ -33,6 +33,12 @@ import SteeringBar from "./SteeringBar";
 import { useShuffleReasonsShown } from "../ui/ShuffleReason";
 import VirtualizedList from "../VirtualizedList";
 import { type VirtuosoHandle } from "react-virtuoso";
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshCurrentQueue,
+  type CoalescedLoader,
+} from "../../other/dataUpdateBatches";
 import { useStore } from "@tanstack/react-store";
 import { store } from "@renderer/store";
 import { SONG_ROW_HEIGHT } from "../SongsPage/songRowHeight";
@@ -89,32 +95,41 @@ const CurrentQueuePage = () => {
   //   return isSameQueue;
   // }, []);
 
+  const loaderRef = useRef<CoalescedLoader | null>(null);
   const fetchAllSongsData = useCallback(() => {
-    window.api.audioLibraryControls
-      .getSongInfo(currentQueue, "addedOrder", undefined, undefined, true)
-      .then((res) => {
-        if (res) {
-          setQueuedSongs(res);
-          previousQueueRef.current = currentQueue.slice();
-        }
-      });
-  }, [currentQueue]);
+    loaderRef.current?.restart();
+  }, []);
 
   useEffect(() => {
-    fetchAllSongsData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      if (currentQueue.length === 0) {
+        if (isCurrent()) {
+          setQueuedSongs([]);
+          previousQueueRef.current = [];
+        }
+        return;
+      }
+      const res = await window.api.audioLibraryControls.getSongInfo(
+        currentQueue,
+        "addedOrder",
+        undefined,
+        undefined,
+        true,
+      );
+      if (isCurrent() && Array.isArray(res)) {
+        setQueuedSongs(res);
+        previousQueueRef.current = currentQueue.slice();
+      }
+    });
+    loaderRef.current = loader;
+    loader.restart();
+
     const manageSongUpdatesInCurrentQueue = (e: Event) => {
       if ("detail" in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>)
           .detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (
-            event.dataType.includes("songs") ||
-            event.dataType === "userData/queue" ||
-            event.dataType === "blacklist/songBlacklist" ||
-            event.dataType === "songs/likes"
-          )
-            fetchAllSongsData();
+        if (shouldRefreshCurrentQueue(parseDataUpdateBatch(dataEvents))) {
+          loader.trigger();
         }
       }
     };
@@ -123,12 +138,14 @@ const CurrentQueuePage = () => {
       manageSongUpdatesInCurrentQueue,
     );
     return () => {
+      loader.dispose();
+      if (loaderRef.current === loader) loaderRef.current = null;
       document.removeEventListener(
         "app/dataUpdates",
         manageSongUpdatesInCurrentQueue,
       );
     };
-  }, [fetchAllSongsData]);
+  }, [currentQueue]);
 
   useEffect(() => {
     if (queue.queueType) {

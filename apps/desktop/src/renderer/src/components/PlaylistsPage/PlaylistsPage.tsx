@@ -14,6 +14,11 @@ import Dropdown, { type DropdownOption } from '../Dropdown';
 import VirtualizedGrid from '../VirtualizedGrid';
 import { useStore } from '@tanstack/react-store';
 import { store } from '@renderer/store';
+import {
+  createCoalescedLoader,
+  parseDataUpdateBatch,
+  shouldRefreshPlaylistsPage
+} from '../../other/dataUpdateBatches';
 
 const NewPlaylistPrompt = lazy(() => import('./NewPlaylistPrompt'));
 const SpotifyImportPrompt = lazy(() => import('./SpotifyImportPrompt'));
@@ -58,31 +63,30 @@ const PlaylistsPage = () => {
       'aToZ'
   );
 
-  const fetchPlaylistData = useCallback(
-    () =>
-      window.api.playlistsData.getPlaylistData([], sortingOrder).then((res) => {
-        if (res && res.length > 0) setPlaylists(res);
-        return undefined;
-      }),
-    [sortingOrder]
-  );
-
   useEffect(() => {
-    fetchPlaylistData();
+    const loader = createCoalescedLoader(async (isCurrent) => {
+      const res = await window.api.playlistsData.getPlaylistData([], sortingOrder);
+      if (isCurrent() && Array.isArray(res)) {
+        setPlaylists(res);
+      }
+    });
+    loader.restart();
+
     const managePlaylistDataUpdatesInPlaylistsPage = (e: Event) => {
       if ('detail' in e) {
         const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'playlists') fetchPlaylistData();
+        const batch = parseDataUpdateBatch(dataEvents);
+        if (shouldRefreshPlaylistsPage(batch)) {
+          loader.trigger();
         }
       }
     };
     document.addEventListener('app/dataUpdates', managePlaylistDataUpdatesInPlaylistsPage);
     return () => {
+      loader.dispose();
       document.removeEventListener('app/dataUpdates', managePlaylistDataUpdatesInPlaylistsPage);
     };
-  }, [fetchPlaylistData]);
+  }, [sortingOrder]);
 
   useEffect(() => {
     storage.sortingStates.setSortingStates('playlistsPage', sortingOrder);
