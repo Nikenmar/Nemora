@@ -168,6 +168,8 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
         crate::widget_server::widget_set_state,
         crate::widget_server::widget_set_enabled,
         crate::persist::persist_write,
+        crate::persist::persist_queue_full,
+        crate::persist::persist_queue_position,
         crate::persist::persist_read,
         crate::order::mega_order,
         crate::sounds::song_sounds,

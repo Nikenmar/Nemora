@@ -1,6 +1,24 @@
-import '@renderer/store';
-import { describe, expect, it } from 'vitest';
-import { LAST_WRITE_SLICE, SLICES, canonical, compareSlices, slicesToRestore, withLastWrite } from '@renderer/other/persistShadow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ipcMock = vi.fn();
+vi.mock('@platform/ipc', () => ({
+  ipc: (...args: unknown[]) => ipcMock(...args)
+}));
+
+import { store } from '@renderer/store';
+import {
+  LAST_WRITE_SLICE,
+  SLICES,
+  canonical,
+  compareSlices,
+  flushPersistShadow,
+  isSameQueueComposition,
+  resetPersistShadowForTest,
+  slicesToRestore,
+  snapshotQueueComposition,
+  withLastWrite,
+  writeNow
+} from '@renderer/other/persistShadow';
 
 /** PLAN/21 P21.4: the shadow read's comparison of the core's copy with the view's blob. */
 const blob = () =>
@@ -67,5 +85,206 @@ describe('persist shadow', () => {
       { slice: LAST_WRITE_SLICE, detail: '2023-11-14T22:13:20.000Z' }
     ]);
     expect(withLastWrite([difference], null)[1].detail).toBe('not recorded');
+  });
+});
+
+describe('Q1: split queue composition vs position persistence', () => {
+  const setStoreQueueAndPlayback = (queue: Queue, stoppedPosition: number, songId?: string) => {
+    store.setState((state) => ({
+      ...state,
+      localStorage: {
+        ...state.localStorage,
+        queue,
+        playback: {
+          ...state.localStorage.playback,
+          currentSong: {
+            songId: songId ?? queue.queue[queue.currentSongIndex ?? 0] ?? '',
+            stoppedPosition
+          }
+        }
+      }
+    }));
+  };
+
+  beforeEach(() => {
+    ipcMock.mockReset();
+    resetPersistShadowForTest();
+    (window as unknown as { api: unknown }).api = {
+      properties: { isInDevelopment: false }
+    };
+  });
+
+  afterEach(() => {
+    resetPersistShadowForTest();
+    vi.restoreAllMocks();
+  });
+
+  it('sends compact position checkpoints without ID array on Next and seek/pause, and full writes on composition changes', async () => {
+    let revCounter = 0;
+    ipcMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'persist_queue_full') {
+        revCounter += 1;
+        return { queueRev: `rev-${revCounter}` };
+      }
+      if (cmd === 'persist_queue_position') {
+        return { ok: true, needsFull: false, queueRev: `rev-${revCounter}` };
+      }
+      return undefined;
+    });
+
+    const ids = Array.from({ length: 50 }, (_, i) => `song-${i}`);
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ids, queueType: 'songs' }, 0.0, 'song-0');
+    await writeNow();
+    expect(ipcMock).toHaveBeenCalledTimes(1);
+    expect(ipcMock.mock.calls[0][0]).toBe('persist_queue_full');
+
+    // Next -> index 1, then Next -> index 2: compact checkpoints ONLY, zero ID array sent!
+    ipcMock.mockClear();
+    setStoreQueueAndPlayback({ currentSongIndex: 1, queue: [...ids], queueType: 'songs' }, 1.25, 'song-1');
+    await writeNow();
+    setStoreQueueAndPlayback({ currentSongIndex: 2, queue: [...ids], queueType: 'songs' }, 5.5, 'song-2');
+    await writeNow();
+
+    expect(ipcMock).toHaveBeenCalledTimes(2);
+    expect(ipcMock.mock.calls[0][0]).toBe('persist_queue_position');
+    expect(ipcMock.mock.calls[0][1].checkpoint.queueRev).toBe('rev-1');
+    expect(ipcMock.mock.calls[0][1].checkpoint.currentSongIndex).toBe(1);
+    expect(ipcMock.mock.calls[0][1].checkpoint.currentSongId).toBe('song-1');
+    expect(ipcMock.mock.calls[1][0]).toBe('persist_queue_position');
+    expect(ipcMock.mock.calls[1][1].checkpoint.currentSongIndex).toBe(2);
+    expect(JSON.stringify(ipcMock.mock.calls[1][1])).not.toContain('song-49');
+
+    // Seek / pause at the same index 2: compact checkpoint updates playback only, no full write.
+    ipcMock.mockClear();
+    setStoreQueueAndPlayback({ currentSongIndex: 2, queue: [...ids], queueType: 'songs' }, 33.75, 'song-2');
+    await writeNow();
+    expect(ipcMock).toHaveBeenCalledTimes(1);
+    expect(ipcMock.mock.calls[0][0]).toBe('persist_queue_position');
+    expect(ipcMock.mock.calls[0][1].checkpoint.currentSongIndex).toBe(2);
+    expect(ipcMock.mock.calls[0][1].checkpoint.playback).toContain('33.75');
+
+    // Composition changes: reorder same length, shuffle, source change, unknown field, clear -> ALL trigger full write!
+    const reordered = [...ids];
+    [reordered[0], reordered[1]] = [reordered[1], reordered[0]];
+    const mutations: Queue[] = [
+      { currentSongIndex: 2, queue: reordered, queueType: 'songs' },
+      { currentSongIndex: 2, queue: reordered, queueType: 'songs', queueBeforeShuffle: [1, 0] },
+      { currentSongIndex: 2, queue: reordered, queueType: 'playlist', queueId: 'pl-1', queueBeforeShuffle: [1, 0] },
+      {
+        ...({ currentSongIndex: 2, queue: reordered, queueType: 'playlist', queueId: 'pl-1', queueBeforeShuffle: [1, 0], customFlag: true } as unknown as Queue)
+      },
+      { currentSongIndex: null, queue: [], queueType: 'songs' }
+    ];
+    for (const nextQ of mutations) {
+      ipcMock.mockClear();
+      setStoreQueueAndPlayback(nextQ, 0, '');
+      await writeNow();
+      expect(ipcMock).toHaveBeenCalledTimes(1);
+      expect(ipcMock.mock.calls[0][0]).toBe('persist_queue_full');
+    }
+  });
+
+  it('serializes in-flight writes, collapses intermediate positions, recovers from needsFull and failure without losing new snapshots', async () => {
+    let resolveFirstFull!: (v: { queueRev: string }) => void;
+    let fullCalls = 0;
+    let positionCalls = 0;
+
+    ipcMock.mockImplementation((cmd: string) => {
+      if (cmd === 'persist_queue_full') {
+        fullCalls += 1;
+        if (fullCalls === 1) {
+          return new Promise<{ queueRev: string }>((resolve) => {
+            resolveFirstFull = resolve;
+          });
+        }
+        return Promise.resolve({ queueRev: `rev-${fullCalls}` });
+      }
+      if (cmd === 'persist_queue_position') {
+        positionCalls += 1;
+        // First checkpoint returns needsFull -> must auto-fallback to full write!
+        if (positionCalls === 1) {
+          return Promise.resolve({ ok: false, needsFull: true, queueRev: null });
+        }
+        return Promise.resolve({ ok: true, needsFull: false, queueRev: `rev-${fullCalls}` });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const ids = ['a', 'b', 'c', 'd'];
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ids, queueType: 'songs' }, 0, 'a');
+    const p1 = writeNow();
+    expect(fullCalls).toBe(1);
+
+    // While first full write is still in flight, user presses Next twice (0 -> 1 -> 2).
+    setStoreQueueAndPlayback({ currentSongIndex: 1, queue: [...ids], queueType: 'songs' }, 2, 'b');
+    void writeNow();
+    setStoreQueueAndPlayback({ currentSongIndex: 2, queue: [...ids], queueType: 'songs' }, 4, 'c');
+    void writeNow();
+    // Strictly 1 in-flight write until the first completes!
+    expect(fullCalls).toBe(1);
+    expect(positionCalls).toBe(0);
+
+    resolveFirstFull({ queueRev: 'rev-1' });
+    await p1;
+
+    // Only ONE position checkpoint (for the latest index 2) was sent, got needsFull, and triggered 1 fallback full write!
+    expect(positionCalls).toBe(1);
+    expect(fullCalls).toBe(2);
+
+    // Next position checkpoint now uses rev-2 and succeeds cleanly.
+    setStoreQueueAndPlayback({ currentSongIndex: 3, queue: [...ids], queueType: 'songs' }, 9, 'd');
+    await writeNow();
+    expect(positionCalls).toBe(2);
+    expect(fullCalls).toBe(2);
+
+    // Failed write on Q1 while Q2 arrives must NOT lose Q2 and must retry Q2!
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let rejectOld!: (err: Error) => void;
+    ipcMock.mockReset();
+    ipcMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectOld = reject;
+          })
+      )
+      .mockResolvedValueOnce({ queueRev: 'rev-q2' });
+
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ['q1'], queueType: 'songs' }, 0, 'q1');
+    const pFail = writeNow();
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ['q2'], queueType: 'songs' }, 0, 'q2');
+    void writeNow();
+    rejectOld(new Error('transient io error'));
+    await pFail;
+
+    expect(ipcMock).toHaveBeenCalledTimes(2);
+    expect(ipcMock.mock.calls[1][0]).toBe('persist_queue_full');
+    expect(ipcMock.mock.calls[1][1].slices.queue).toContain('q2');
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('flushPersistShadow returns false on timeout without marking unconfirmed data saved, and snapshot ignores in-place array mutations', async () => {
+    const arr = ['x', 'y'];
+    const snap = snapshotQueueComposition({ currentSongIndex: 0, queue: arr, queueType: 'songs' });
+    arr.push('z');
+    const mutated = snapshotQueueComposition({ currentSongIndex: 0, queue: arr, queueType: 'songs' });
+    expect(isSameQueueComposition(snap, mutated)).toBe(false);
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let resolveSlow!: (v: { queueRev: string }) => void;
+    ipcMock.mockImplementationOnce(
+      () =>
+        new Promise<{ queueRev: string }>((resolve) => {
+          resolveSlow = resolve;
+        })
+    );
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ['slow-1'], queueType: 'songs' }, 1, 'slow-1');
+    const ok = await flushPersistShadow(25);
+    expect(ok).toBe(false);
+    expect(warnSpy).toHaveBeenCalled();
+
+    // Clean up pending promise
+    resolveSlow({ queueRev: 'rev-slow' });
+    await Promise.resolve();
   });
 });

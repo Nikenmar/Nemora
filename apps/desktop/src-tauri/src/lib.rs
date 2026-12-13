@@ -275,6 +275,8 @@ pub fn run() {
             widget_server::widget_set_state,
             widget_server::widget_set_enabled,
             persist::persist_write,
+            persist::persist_queue_full,
+            persist::persist_queue_position,
             persist::persist_read,
             order::mega_order,
             sounds::song_sounds,

@@ -498,6 +498,8 @@ export type Persisted_Deserialize = {
 	coreQueue?: CoreQueue | null,
 	/**  Milliseconds since the epoch; `None` before the first write that recorded it. */
 	writtenAt?: number | null,
+	/**  Composition revision of the stored queue, if written by Q1+. */
+	queueRev?: string | null,
 };
 
 /**  What the core keeps of the view's state: each slice's JSON text as written, and the queue. */
@@ -506,6 +508,8 @@ export type Persisted_Serialize = {
 	coreQueue: CoreQueue | null,
 	/**  Milliseconds since the epoch; `None` before the first write that recorded it. */
 	writtenAt: number | null,
+	/**  Composition revision of the stored queue, if written by Q1+. */
+	queueRev: string | null,
 };
 
 /**  Result of adding songs to a playlist (S3). */
@@ -606,6 +610,49 @@ export type Profile_Serialize = {
 	filters: Filter[],
 	/**  Lines the parser did not take (types it does not run, such as LP or HP), for the user to see. */
 	skipped: string[],
+};
+
+/**  Result of a full queue composition write (Q1). */
+export type QueueFullResult = {
+	queueRev: string,
+};
+
+/**  Compact position checkpoint sent on Next / Previous / seek / pause without resending the ID list. */
+export type QueuePositionCheckpoint = QueuePositionCheckpoint_Serialize | QueuePositionCheckpoint_Deserialize;
+
+/**  Compact position checkpoint sent on Next / Previous / seek / pause without resending the ID list. */
+export type QueuePositionCheckpoint_Deserialize = {
+	queueRev: string,
+	currentSongIndex?: number | null,
+	currentSongId?: string | null,
+	playback?: string | null,
+	extraSlices?: { [key in string]: string },
+};
+
+/**  Compact position checkpoint sent on Next / Previous / seek / pause without resending the ID list. */
+export type QueuePositionCheckpoint_Serialize = {
+	queueRev: string,
+	currentSongIndex: number | null,
+	currentSongId: string | null,
+	playback: string | null,
+	extraSlices: { [key in string]: string },
+};
+
+/**  Result of a compact position checkpoint write (Q1). */
+export type QueuePositionResult = QueuePositionResult_Serialize | QueuePositionResult_Deserialize;
+
+/**  Result of a compact position checkpoint write (Q1). */
+export type QueuePositionResult_Deserialize = {
+	ok: boolean,
+	needsFull: boolean,
+	queueRev?: string | null,
+};
+
+/**  Result of a compact position checkpoint write (Q1). */
+export type QueuePositionResult_Serialize = {
+	ok: boolean,
+	needsFull: boolean,
+	queueRev: string | null,
 };
 
 /**  Why a song is in a list or the mix: a key for the view's sentence and its numbers. */
@@ -1162,6 +1209,8 @@ export interface IpcCommands {
   open_devtools: { args: Record<string, never>; ret: null };
   open_log_file: { args: Record<string, never>; ret: null };
   paths_share_volume: { args: { first: string; second: string; }; ret: boolean };
+  persist_queue_full: { args: { slices: { [key in string]: string }; }; ret: QueueFullResult };
+  persist_queue_position: { args: { checkpoint: QueuePositionCheckpoint_Deserialize; }; ret: QueuePositionResult_Serialize };
   persist_read: { args: Record<string, never>; ret: Persisted_Serialize };
   persist_write: { args: { slices: { [key in string]: string }; }; ret: null };
   play_record: { args: { session: SessionInput_Deserialize; }; ret: Value };

@@ -103,43 +103,269 @@ const appendLog = (entries: Omit<ShadowEntry, 'at'>[]) => {
   for (const entry of entries) console.warn(`[persist shadow] ${entry.slice}: ${entry.detail}`);
 };
 
-const written = new Map<string, string>();
+export interface QueueCompositionSnapshot {
+  ids: string[];
+  queueType: string | undefined;
+  queueId: string | undefined;
+  queueBeforeShuffle: number[] | undefined;
+  /** Canonical JSON of any unknown extra properties on Queue (treated conservatively as composition). */
+  extraJson: string;
+}
+
+const KNOWN_QUEUE_KEYS = new Set([
+  'currentSongIndex',
+  'queue',
+  'queueType',
+  'queueId',
+  'queueBeforeShuffle'
+]);
+
+/** Captures an immutable snapshot of queue composition (everything except `currentSongIndex`). */
+export const snapshotQueueComposition = (queue: Queue | undefined | null): QueueCompositionSnapshot => {
+  const raw = (queue ?? {}) as unknown as Record<string, unknown>;
+  const ids = Array.isArray(queue?.queue) ? [...queue.queue] : [];
+  const queueBeforeShuffle = Array.isArray(queue?.queueBeforeShuffle)
+    ? [...queue.queueBeforeShuffle]
+    : undefined;
+  const extraEntries: [string, unknown][] = [];
+  for (const key of Object.keys(raw).sort()) {
+    if (!KNOWN_QUEUE_KEYS.has(key) && raw[key] !== undefined) {
+      extraEntries.push([key, raw[key]]);
+    }
+  }
+  return {
+    ids,
+    queueType: queue?.queueType,
+    queueId: queue?.queueId,
+    queueBeforeShuffle,
+    extraJson: extraEntries.length === 0 ? '' : canonical(Object.fromEntries(extraEntries))
+  };
+};
+
+/** Exact structural comparison of two queue compositions without stringifying the full ID array. */
+export const isSameQueueComposition = (
+  a: QueueCompositionSnapshot,
+  b: QueueCompositionSnapshot
+): boolean => {
+  if (a.queueType !== b.queueType || a.queueId !== b.queueId || a.extraJson !== b.extraJson) {
+    return false;
+  }
+  if (a.ids.length !== b.ids.length) return false;
+  const aShuf = a.queueBeforeShuffle;
+  const bShuf = b.queueBeforeShuffle;
+  if ((aShuf === undefined) !== (bShuf === undefined)) return false;
+  if (aShuf && bShuf) {
+    if (aShuf.length !== bShuf.length) return false;
+    for (let i = 0; i < aShuf.length; i += 1) {
+      if (aShuf[i] !== bShuf[i]) return false;
+    }
+  }
+  for (let i = 0; i < a.ids.length; i += 1) {
+    if (a.ids[i] !== b.ids[i]) return false;
+  }
+  return true;
+};
+
+interface ConfirmedQueueState {
+  rev: string;
+  composition: QueueCompositionSnapshot;
+  index: number | null;
+}
+
+const confirmedNonQueue = new Map<string, string>();
+let confirmedQueue: ConfirmedQueueState | null = null;
+let inFlight: Promise<void> | null = null;
+let dirty = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writeFailureLogged = false;
 
-/** The slices that changed since the last write go to the core now; resolves when written. */
-const writeNow = (): Promise<void> => {
+/** Test-only reset of module-level persistence shadow state. */
+export const resetPersistShadowForTest = () => {
   if (timer) clearTimeout(timer);
   timer = undefined;
+  confirmedNonQueue.clear();
+  confirmedQueue = null;
+  inFlight = null;
+  dirty = false;
+  writeFailureLogged = false;
+  started = false;
+};
+
+const logWriteFailureOnce = (error: unknown) => {
+  console.warn('[persist shadow] write failed', error);
+  if (!writeFailureLogged) {
+    writeFailureLogged = true;
+    appendLog([{ slice: 'write failed', detail: String(error).slice(0, 200) }]);
+  }
+};
+
+/** Performs one serialized write step against the latest consistent snapshot in `store`. */
+const writeSinglePass = async (): Promise<'idle' | 'written' | 'needs_full' | 'failed'> => {
+  // Capture one consistent pair (queue + playback + all slices) from a single store state.
   const storage = store.state.localStorage;
-  const slices: Record<string, string> = {};
+  const changedNonQueue: Record<string, string> = {};
   for (const slice of SLICES) {
-    // As JSON text: the core keeps it as written, so it comes back exactly.
+    if (slice === 'queue') continue;
     const text = JSON.stringify(storage[slice]) ?? 'null';
-    if (written.get(slice) !== text) {
-      slices[slice] = text;
-      written.set(slice, text);
+    if (confirmedNonQueue.get(slice) !== text) {
+      changedNonQueue[slice] = text;
     }
   }
-  // The core's queue takes its position from the playback slice: they go together.
-  if ('queue' in slices && !('playback' in slices)) slices.playback = JSON.stringify(storage.playback) ?? 'null';
-  if (Object.keys(slices).length === 0) return Promise.resolve();
-  return ipc('persist_write', { slices }).catch((error: unknown) => {
-    // Written again with the next change.
-    for (const slice of Object.keys(slices)) written.delete(slice);
-    console.warn('[persist shadow] write failed', error);
-    // Once a session in the log: it says why the core's copy fell behind, if that is why.
-    if (!writeFailureLogged) {
-      writeFailureLogged = true;
-      appendLog([{ slice: 'write failed', detail: String(error).slice(0, 200) }]);
+
+  const queue = storage.queue;
+  const currentComp = snapshotQueueComposition(queue);
+  const currentIndex = queue?.currentSongIndex ?? null;
+  const compositionChanged =
+    confirmedQueue === null || !isSameQueueComposition(confirmedQueue.composition, currentComp);
+  const indexChanged = confirmedQueue !== null && confirmedQueue.index !== currentIndex;
+  const playbackChanged = 'playback' in changedNonQueue;
+
+  if (compositionChanged) {
+    const queueText = JSON.stringify(queue) ?? 'null';
+    const playbackText = changedNonQueue.playback ?? JSON.stringify(storage.playback) ?? 'null';
+    const slices: Record<string, string> = {
+      ...changedNonQueue,
+      queue: queueText,
+      playback: playbackText
+    };
+    try {
+      const res = await ipc('persist_queue_full', { slices });
+      confirmedQueue = { rev: res.queueRev, composition: currentComp, index: currentIndex };
+      for (const [slice, text] of Object.entries(slices)) {
+        if (slice !== 'queue') confirmedNonQueue.set(slice, text);
+      }
+      return 'written';
+    } catch (error) {
+      logWriteFailureOnce(error);
+      return 'failed';
     }
+  }
+
+  const baseConfirmed = confirmedQueue;
+  if (baseConfirmed && (indexChanged || playbackChanged)) {
+    const extraSlices: Record<string, string> = {};
+    for (const [slice, text] of Object.entries(changedNonQueue)) {
+      if (slice !== 'playback') extraSlices[slice] = text;
+    }
+    const currentSongId =
+      currentIndex !== null && currentIndex >= 0 && currentIndex < currentComp.ids.length
+        ? currentComp.ids[currentIndex]
+        : null;
+    try {
+      const res = await ipc('persist_queue_position', {
+        checkpoint: {
+          queueRev: baseConfirmed.rev,
+          currentSongIndex: currentIndex,
+          currentSongId,
+          playback: playbackChanged ? changedNonQueue.playback : null,
+          extraSlices
+        }
+      });
+      if (res.ok) {
+        confirmedQueue = { ...baseConfirmed, index: currentIndex };
+        for (const [slice, text] of Object.entries(changedNonQueue)) {
+          confirmedNonQueue.set(slice, text);
+        }
+        return 'written';
+      }
+      if (res.needsFull) {
+        confirmedQueue = null;
+        return 'needs_full';
+      }
+      return 'failed';
+    } catch (error) {
+      logWriteFailureOnce(error);
+      return 'failed';
+    }
+  }
+
+  if (Object.keys(changedNonQueue).length > 0) {
+    try {
+      await ipc('persist_write', { slices: changedNonQueue });
+      for (const [slice, text] of Object.entries(changedNonQueue)) {
+        confirmedNonQueue.set(slice, text);
+      }
+      return 'written';
+    } catch (error) {
+      logWriteFailureOnce(error);
+      return 'failed';
+    }
+  }
+
+  return 'idle';
+};
+
+/**
+ * Serialized drain loop: at most one IPC write in flight at a time.
+ * While a write is running, new store changes set `dirty = true` and are sent once the current
+ * write confirms (discarding intermediate stale positions and preserving the newest snapshot).
+ */
+export const writeNow = (): Promise<void> => {
+  if (timer) clearTimeout(timer);
+  timer = undefined;
+  dirty = true;
+  if (inFlight) return inFlight;
+
+  const run = (async () => {
+    let needsFullRetries = 0;
+    let failedNewSnapshotRetries = 0;
+    while (dirty) {
+      dirty = false;
+      const outcome = await writeSinglePass();
+      if (outcome === 'needs_full') {
+        if (needsFullRetries < 1) {
+          needsFullRetries += 1;
+          dirty = true;
+          continue;
+        }
+        break;
+      }
+      if (outcome === 'failed') {
+        // If a newer snapshot arrived while the failed request was in flight, try it once.
+        if (dirty && failedNewSnapshotRetries < 1) {
+          failedNewSnapshotRetries += 1;
+          continue;
+        }
+        dirty = false;
+        break;
+      }
+      needsFullRetries = 0;
+      failedNewSnapshotRetries = 0;
+    }
+  })().finally(() => {
+    inFlight = null;
   });
+
+  inFlight = run;
+  return run;
 };
 
 /** ...a moment after the last change. */
 const scheduleWrite = () => {
+  dirty = true;
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => void writeNow(), WRITE_DELAY_MS);
+};
+
+/** Flushes pending state on quit with a bounded wait; never pretends a timeout succeeded. */
+export const flushPersistShadow = async (timeoutMs = FLUSH_TIMEOUT_MS): Promise<boolean> => {
+  let timedOut = false;
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      writeNow(),
+      new Promise<void>((resolve) => {
+        timerId = setTimeout(() => {
+          timedOut = true;
+          console.warn(`[persist shadow] flush timed out after ${timeoutMs}ms`);
+          resolve();
+        }, timeoutMs);
+      })
+    ]);
+    return !timedOut;
+  } finally {
+    if (timerId !== undefined) clearTimeout(timerId);
+  }
 };
 
 /**
@@ -211,9 +437,7 @@ export const startPersistShadow = async (): Promise<void> => {
   store.subscribe(scheduleWrite);
   // A change in the last moment before a quit, a reload or a relaunch (the app writes playback
   // as it quits) is written before it goes; a window torn down otherwise, as it goes.
-  registerFlush(() =>
-    Promise.race([writeNow(), new Promise<void>((resolve) => setTimeout(resolve, FLUSH_TIMEOUT_MS))])
-  );
+  registerFlush(() => flushPersistShadow(FLUSH_TIMEOUT_MS).then(() => undefined));
   window.addEventListener('pagehide', () => void writeNow());
   scheduleWrite();
 };

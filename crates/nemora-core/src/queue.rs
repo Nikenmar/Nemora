@@ -31,30 +31,47 @@ pub struct Queue {
     pub position_ms: i64,
 }
 
-/// Replaces the queue, its index and position in one transaction.
+/// Replaces the queue, its index and position in one transaction (composable with an outer `with_write_tx`).
 pub fn save(db: &mut Db, queue: &Queue) -> Result<()> {
-    let tx = db.conn_mut().transaction()?;
-    tx.execute("DELETE FROM queue_items", [])?;
-    for (position, item) in queue.items.iter().enumerate() {
-        tx.execute(
+    db.with_write_tx(|db| {
+        let conn = db.conn();
+        conn.execute("DELETE FROM queue_items", [])?;
+        let mut insert = conn.prepare_cached(
             "INSERT INTO queue_items (position, song_id, variant_hint, source_kind, source_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![position as i64, item.song_id, item.variant_hint, item.source_kind, item.source_id],
         )?;
-    }
-    for (key, value) in [(INDEX, json!(queue.index)), (POSITION, json!(queue.position_ms))] {
-        tx.execute(
-            "INSERT INTO settings_device (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value.to_string()],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
+        for (position, item) in queue.items.iter().enumerate() {
+            insert.execute(params![
+                position as i64,
+                item.song_id,
+                item.variant_hint,
+                item.source_kind,
+                item.source_id
+            ])?;
+        }
+        for (key, value) in [(INDEX, json!(queue.index)), (POSITION, json!(queue.position_ms))] {
+            conn.execute(
+                "INSERT INTO settings_device (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value.to_string()],
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// Where playback stands, without touching the items: the checkpoint written while playing.
 pub fn save_position(db: &Db, index: usize, position_ms: i64) -> Result<()> {
     settings::set_device(db, INDEX, &json!(index))?;
+    settings::set_device(db, POSITION, &json!(position_ms))
+}
+
+/// Atomically updates the current index and position inside one transaction without touching `queue_items`.
+pub fn save_position_atomic(db: &mut Db, index: usize, position_ms: i64) -> Result<()> {
+    db.with_write_tx(|db| save_position(db, index, position_ms))
+}
+
+/// Updates only the playback position (ms) without touching the index or `queue_items`.
+pub fn save_playback_ms(db: &Db, position_ms: i64) -> Result<()> {
     settings::set_device(db, POSITION, &json!(position_ms))
 }
 
@@ -81,11 +98,25 @@ pub fn known_songs<'a>(
     db: &Db,
     song_ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<std::collections::HashSet<String>> {
-    let mut stmt = db.conn().prepare_cached("SELECT 1 FROM tracks WHERE song_id = ?1")?;
-    let mut known = std::collections::HashSet::new();
-    for id in song_ids {
-        if stmt.exists([id])? {
-            known.insert(id.to_owned());
+    let mut unique: Vec<&'a str> = song_ids.into_iter().collect();
+    if unique.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    unique.sort_unstable();
+    unique.dedup();
+    let mut known = std::collections::HashSet::with_capacity(unique.len());
+    for chunk in unique.chunks(500) {
+        let mut ph = String::with_capacity(chunk.len() * 2 - 1);
+        for i in 0..chunk.len() {
+            if i > 0 {
+                ph.push(',');
+            }
+            ph.push('?');
+        }
+        let sql = format!("SELECT song_id FROM tracks WHERE song_id IN ({ph})");
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt.query_map(rusqlite::params_from_iter(chunk.iter().copied()), |r| r.get::<_, String>(0))? {
+            known.insert(row?);
         }
     }
     Ok(known)
@@ -209,5 +240,77 @@ mod tests {
             [Some(a_single), Some(a_album), Some(b_here), Some(c_gone), Some(a_album)]
         );
         assert_ne!(b_gone, b_here);
+    }
+
+    #[test]
+    fn q1_batched_known_songs_and_atomic_position_checkpoint_hold_at_scale() {
+        let mut db = Db::open_in_memory().unwrap();
+        let ids: Vec<String> = (0..1800).map(|i| format!("song-{i:05}")).collect();
+        db.with_write_tx(|db| {
+            let mut stmt =
+                db.conn().prepare("INSERT INTO tracks VALUES (?1, 'flac', 44100, 16, 2, 1000, NULL, 0, 0)")?;
+            for id in &ids {
+                stmt.execute([id])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
+        let mut query: Vec<&str> = ids.iter().map(String::as_str).collect();
+        query.push("missing-song");
+        query.push(ids[0].as_str()); // duplicate
+        let known = known_songs(&db, query).unwrap();
+        assert_eq!(known.len(), ids.len());
+        assert!(!known.contains("missing-song"));
+
+        let items: Vec<QueueItem> = ids.iter().map(|id| item(id, None)).collect();
+        save(&mut db, &Queue { items, index: 0, position_ms: 0 }).unwrap();
+        save_position_atomic(&mut db, 1234, 56_789).unwrap();
+        let loaded = load(&db).unwrap().unwrap();
+        assert_eq!(loaded.items.len(), 1800);
+        assert_eq!((loaded.index, loaded.position_ms), (1234, 56_789));
+    }
+
+    #[test]
+    #[ignore]
+    fn q1_measure_full_vs_position_1795() {
+        let dir = std::env::temp_dir().join(format!("nemora-q1-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut db = Db::open(&dir.join("bench.db")).unwrap();
+        let ids: Vec<String> = (0..1795).map(|i| format!("s{i:04}")).collect();
+        db.with_write_tx(|db| {
+            let mut stmt =
+                db.conn().prepare("INSERT INTO tracks VALUES (?1, 'flac', 44100, 16, 2, 1000, NULL, 0, 0)")?;
+            for id in &ids {
+                stmt.execute([id])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let items: Vec<QueueItem> = ids.iter().map(|id| item(id, None)).collect();
+        save(&mut db, &Queue { items: items.clone(), index: 0, position_ms: 0 }).unwrap();
+
+        let mut full_us = Vec::with_capacity(21);
+        let mut pos_us = Vec::with_capacity(21);
+        for i in 1..=21usize {
+            let t0 = std::time::Instant::now();
+            let known = known_songs(&db, ids.iter().map(String::as_str)).unwrap();
+            assert_eq!(known.len(), 1795);
+            save(&mut db, &Queue { items: items.clone(), index: i, position_ms: (i * 1000) as i64 }).unwrap();
+            full_us.push(t0.elapsed().as_micros());
+
+            let t1 = std::time::Instant::now();
+            save_position_atomic(&mut db, i + 1, ((i + 1) * 1000) as i64).unwrap();
+            pos_us.push(t1.elapsed().as_micros());
+        }
+        full_us.sort_unstable();
+        pos_us.sort_unstable();
+        println!(
+            "Q1 SQLite 1795 (21 iters median): known_songs+save={}us, save_position_atomic={}us",
+            full_us[10], pos_us[10]
+        );
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

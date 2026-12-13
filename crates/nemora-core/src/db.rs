@@ -184,6 +184,48 @@ impl Db {
         f()
     }
 
+    /// Runs `f` atomically inside a SQLite write transaction (`BEGIN IMMEDIATE` at the top level,
+    /// or a nested `SAVEPOINT` when already inside a transaction). Rolls back cleanly on error or panic.
+    pub fn with_write_tx<T>(&mut self, f: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
+        let nested = !self.conn.is_autocommit();
+        if nested {
+            self.conn.execute_batch("SAVEPOINT nemora_write_tx")?;
+        } else {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        }
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        match outcome {
+            Ok(Ok(value)) => {
+                if nested {
+                    self.conn.execute_batch("RELEASE SAVEPOINT nemora_write_tx")?;
+                } else {
+                    self.conn.execute_batch("COMMIT")?;
+                }
+                Ok(value)
+            }
+            Ok(Err(err)) => {
+                if nested {
+                    let _ = self
+                        .conn
+                        .execute_batch("ROLLBACK TO SAVEPOINT nemora_write_tx; RELEASE SAVEPOINT nemora_write_tx");
+                } else {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                }
+                Err(err)
+            }
+            Err(payload) => {
+                if nested {
+                    let _ = self
+                        .conn
+                        .execute_batch("ROLLBACK TO SAVEPOINT nemora_write_tx; RELEASE SAVEPOINT nemora_write_tx");
+                } else {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                }
+                std::panic::resume_unwind(payload);
+            }
+        }
+    }
+
     /// The cached order for `key`, or `compute`'s result, cached for the current generation.
     pub(crate) fn cached_order(
         &self,
