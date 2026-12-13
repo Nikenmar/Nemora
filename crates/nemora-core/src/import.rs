@@ -370,9 +370,12 @@ pub fn import_nemora_1x(db: &mut Db, profile: &Path) -> Result<ImportReport> {
     }
 
     // Old id -> new id (null while the song is pending), for what 1.x kept outside its stores: the
-    // desktop renderer's local storage holds the queue and the current song by old id.
+    // desktop renderer's local storage holds the queue and the current song by old id. Sorted by
+    // old id, so the same profile always writes the same text.
     let ids: serde_json::Map<String, Value> = targets
         .iter()
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
         .map(|(old, t)| {
             let new = match t {
                 Target::Song(id) => json!(id),
