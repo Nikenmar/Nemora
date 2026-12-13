@@ -290,7 +290,7 @@ const SongInfoPage = () => {
                         songInfo.isAFavorite
                           ? 'ms-icon ms-icon-filled'
                           : 'ms-icon'
-                      } icon ${songInfo.isAFavorite && 'liked'} text-[3.5rem] font-semibold`}
+                      } icon ${songInfo.isAFavorite && 'liked'}`}
                     >
                       favorite
                     </span>

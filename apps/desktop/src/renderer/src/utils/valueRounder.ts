@@ -9,17 +9,17 @@ export const valueRounder = (val: number, precision = 2) => {
     if (value >= 0 && value < 1_000) {
       return value;
     }
-    if (value > 1_000 && value < 1_000_000) {
-      return `${round(value / 1_000, precision)} K`;
+    if (value >= 1_000 && value < 1_000_000) {
+      return `${round(value / 1_000, precision)}\u202fK`;
     }
-    if (value > 1_000_000 && value < 1_000_000_000) {
-      return `${round(value / 1_000_000, precision)} M`;
+    if (value >= 1_000_000 && value < 1_000_000_000) {
+      return `${round(value / 1_000_000, precision)}\u202fM`;
     }
-    if (value > 1_000_000_000 && value < 1_000_000_000_000) {
-      return `${round(value / 1_000_000_000, precision)} B`;
+    if (value >= 1_000_000_000 && value < 1_000_000_000_000) {
+      return `${round(value / 1_000_000_000, precision)}\u202fB`;
     }
-    if (value > 1_000_000_000_000 && value < 1_000_000_000_000_000) {
-      return `${round(value / 1_000_000_000_000, precision)} T`;
+    if (value >= 1_000_000_000_000 && value < 1_000_000_000_000_000) {
+      return `${round(value / 1_000_000_000_000, precision)}\u202fT`;
     }
     return value.toString();
   }
