@@ -1348,12 +1348,30 @@ declare global {
 
   type SearchFilters = 'All' | 'Artists' | 'Albums' | 'Songs' | 'Playlists' | 'Genres';
 
+  interface SearchPreviewLimits {
+    songs: number;
+    artists: number;
+    albums: number;
+    playlists: number;
+    genres: number;
+  }
+
+  interface SearchResultTotals {
+    songs: number;
+    artists: number;
+    albums: number;
+    playlists: number;
+    genres: number;
+  }
+
   interface SearchResult {
     songs: SongData[];
     artists: Artist[];
     albums: Album[];
     playlists: Playlist[];
     genres: Genre[];
+    totals?: SearchResultTotals;
+    revision?: number;
     availableResults: string[];
     /** PLAN/20 D1: the spelling the best song matched, when only typos matched. */
     didYouMean?: string | null;

@@ -143,6 +143,8 @@ pub fn run() {
             commands::library_genres,
             commands::library_playlists,
             commands::library_search,
+            commands::library_search_preview,
+            commands::library_search_song_keys,
             commands::playlist_create,
             commands::playlist_add_songs,
             commands::playlist_rename,

@@ -11,6 +11,7 @@ import { store } from '@renderer/store';
 
 type Props = {
   genres: Genre[];
+  totalCount?: number;
   searchInput: string;
   noOfVisibleGenres?: number;
 };
@@ -24,7 +25,7 @@ const GenreSearchResultsContainer = (props: Props) => {
   const { toggleMultipleSelections, changeCurrentActivePage } = useContext(AppUpdateContext);
   const { t } = useTranslation();
 
-  const { genres, searchInput, noOfVisibleGenres = 3 } = props;
+  const { genres, totalCount = genres.length, searchInput, noOfVisibleGenres = 3 } = props;
 
   const selectAllHandler = useSelectAllHandler(genres, 'genre', 'genreId');
 
@@ -71,13 +72,13 @@ const GenreSearchResultsContainer = (props: Props) => {
           <div className="container flex">
             {t('common.genre_other')}
             <div className="other-stats-container ml-12 flex items-center text-xs">
-              {genres.length > 0 && (
+              {totalCount > 0 && (
                 <div className="no-of-genres">
                   {t(
                     `searchPage.${
-                      genres.length > noOfVisibleGenres ? 'resultAndVisibleCount' : 'resultCount'
+                      totalCount > noOfVisibleGenres ? 'resultAndVisibleCount' : 'resultCount'
                     }`,
-                    { count: genres.length, noVisible: noOfVisibleGenres }
+                    { count: totalCount, noVisible: noOfVisibleGenres }
                   )}
                 </div>
               )}
@@ -104,7 +105,7 @@ const GenreSearchResultsContainer = (props: Props) => {
               }
               tooltipLabel={t(`common.${isMultipleSelectionEnabled ? 'unselectAll' : 'select'}`)}
             />
-            {genres.length > noOfVisibleGenres && (
+            {totalCount > noOfVisibleGenres && (
               <Button
                 label={t('common.showAll')}
                 iconName="apps"
@@ -112,8 +113,7 @@ const GenreSearchResultsContainer = (props: Props) => {
                 clickHandler={() =>
                   changeCurrentActivePage('AllSearchResults', {
                     searchQuery: searchInput,
-                    searchFilter: 'Genres' as SearchFilters,
-                    searchResults: genres
+                    searchFilter: 'Genres' as SearchFilters
                   })
                 }
               />

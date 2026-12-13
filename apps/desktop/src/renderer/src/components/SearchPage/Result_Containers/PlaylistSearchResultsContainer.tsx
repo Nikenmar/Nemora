@@ -11,12 +11,18 @@ import { store } from '@renderer/store';
 
 type Props = {
   playlists: Playlist[];
+  totalCount?: number;
   searchInput: string;
   noOfVisiblePlaylists?: number;
 };
 
 const PlaylistSearchResultsContainer = (props: Props) => {
-  const { playlists, searchInput, noOfVisiblePlaylists = 4 } = props;
+  const {
+    playlists,
+    totalCount = playlists.length,
+    searchInput,
+    noOfVisiblePlaylists = 4
+  } = props;
   const multipleSelectionsData = useStore(store, (state) => state.multipleSelectionsData);
   const isMultipleSelectionEnabled = useStore(
     store,
@@ -71,16 +77,16 @@ const PlaylistSearchResultsContainer = (props: Props) => {
           <div className="container flex">
             Playlists{' '}
             <div className="other-stats-container ml-12 flex items-center text-xs">
-              {playlists && playlists.length > 0 && (
+              {totalCount > 0 && (
                 <span className="no-of-songs">
                   {t(
                     `searchPage.${
-                      playlists.length > noOfVisiblePlaylists
+                      totalCount > noOfVisiblePlaylists
                         ? 'resultAndVisibleCount'
                         : 'resultCount'
                     }`,
                     {
-                      count: playlists.length,
+                      count: totalCount,
                       noVisible: noOfVisiblePlaylists
                     }
                   )}
@@ -109,7 +115,7 @@ const PlaylistSearchResultsContainer = (props: Props) => {
               }
               tooltipLabel={t(`common.${isMultipleSelectionEnabled ? 'unselectAll' : 'select'}`)}
             />
-            {playlists.length > noOfVisiblePlaylists && (
+            {totalCount > noOfVisiblePlaylists && (
               <Button
                 label={t('common.showAll')}
                 iconName="apps"
@@ -117,8 +123,7 @@ const PlaylistSearchResultsContainer = (props: Props) => {
                 clickHandler={() =>
                   changeCurrentActivePage('AllSearchResults', {
                     searchQuery: searchInput,
-                    searchFilter: 'Playlists' as SearchFilters,
-                    searchResults: playlists
+                    searchFilter: 'Playlists' as SearchFilters
                   })
                 }
               />

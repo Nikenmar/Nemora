@@ -37,6 +37,8 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
         crate::commands::library_genres,
         crate::commands::library_playlists,
         crate::commands::library_search,
+        crate::commands::library_search_preview,
+        crate::commands::library_search_song_keys,
         crate::commands::playlist_create,
         crate::commands::playlist_add_songs,
         crate::commands::playlist_rename,

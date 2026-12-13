@@ -11,13 +11,14 @@ import { useStore } from '@tanstack/react-store';
 
 type Props = {
   artists: Artist[];
+  totalCount?: number;
   searchInput: string;
 
   noOfVisibleArtists?: number;
 };
 
 const ArtistsSearchResultsContainer = (props: Props) => {
-  const { artists, searchInput, noOfVisibleArtists = 5 } = props;
+  const { artists, totalCount = artists.length, searchInput, noOfVisibleArtists = 5 } = props;
   const multipleSelectionsData = useStore(store, (state) => state.multipleSelectionsData);
   const isMultipleSelectionEnabled = useStore(
     store,
@@ -77,13 +78,13 @@ const ArtistsSearchResultsContainer = (props: Props) => {
           <div className="container flex">
             Artists{' '}
             <div className="other-stats-container ml-12 flex items-center text-xs">
-              {artists && artists.length > 0 && (
+              {totalCount > 0 && (
                 <span className="no-of-songs">
                   {t(
                     `searchPage.${
-                      artists.length > noOfVisibleArtists ? 'resultAndVisibleCount' : 'resultCount'
+                      totalCount > noOfVisibleArtists ? 'resultAndVisibleCount' : 'resultCount'
                     }`,
-                    { count: artists.length, noVisible: noOfVisibleArtists }
+                    { count: totalCount, noVisible: noOfVisibleArtists }
                   )}
                 </span>
               )}
@@ -110,7 +111,7 @@ const ArtistsSearchResultsContainer = (props: Props) => {
               }
               tooltipLabel={t(`common.${isMultipleSelectionEnabled ? 'unselectAll' : 'select'}`)}
             />
-            {artists.length > noOfVisibleArtists && (
+            {totalCount > noOfVisibleArtists && (
               <Button
                 label={t('common.showAll')}
                 iconName="apps"
@@ -118,8 +119,7 @@ const ArtistsSearchResultsContainer = (props: Props) => {
                 clickHandler={() =>
                   changeCurrentActivePage('AllSearchResults', {
                     searchQuery: searchInput,
-                    searchFilter: 'Artists' as SearchFilters,
-                    searchResults: artists
+                    searchFilter: 'Artists' as SearchFilters
                   })
                 }
               />

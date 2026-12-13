@@ -275,8 +275,11 @@ const MostRelevantSearchResultsContainer = (props: Props) => {
             label: t('common.addToQueue'),
             iconName: 'queue',
             handlerFunction: () => {
-              queue.queue.push(...firstResult.songs.map((song) => song.songId));
-              updateQueueData(undefined, queue.queue, false);
+              updateQueueData(
+                undefined,
+                [...queue.queue, ...firstResult.songs.map((song) => song.songId)],
+                false
+              );
               addNewNotifications([
                 {
                   id: 'addedToQueue',

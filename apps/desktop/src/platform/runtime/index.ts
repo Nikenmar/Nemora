@@ -545,15 +545,9 @@ export class NemoraRuntime {
     }
   }
 
-  async search(filter: SearchFilters, value: string, updateHistory = true): Promise<SearchResult> {
-    let seq = 0;
-    if (updateHistory) {
-      this.cancelPendingSearchHistory();
-      seq = this.historySeq;
-    }
-    const result: SearchResult = await call('library_search', { filter, value });
+  private scheduleSearchHistory(seq: number, value: string): void {
     // As 1.x: a query that stays put for two seconds goes to the top of the recent searches.
-    if (updateHistory && seq === this.historySeq && value.trim() !== '') {
+    if (seq === this.historySeq && value.trim() !== '') {
       clearTimeout(this.historyTimer);
       this.historyTimer = setTimeout(() => {
         this.historyTimer = undefined;
@@ -562,7 +556,37 @@ export class NemoraRuntime {
         this.saveUserData('recentSearches', [value, ...recent].slice(0, 11));
       }, 2000);
     }
+  }
+
+  async search(filter: SearchFilters, value: string, updateHistory = true): Promise<SearchResult> {
+    let seq = 0;
+    if (updateHistory) {
+      this.cancelPendingSearchHistory();
+      seq = this.historySeq;
+    }
+    const result: SearchResult = await call('library_search', { filter, value });
+    if (updateHistory) this.scheduleSearchHistory(seq, value);
     return result;
+  }
+
+  async searchPreview(
+    filter: SearchFilters,
+    value: string,
+    limits: SearchPreviewLimits,
+    updateHistory = true
+  ): Promise<SearchResult> {
+    let seq = 0;
+    if (updateHistory) {
+      this.cancelPendingSearchHistory();
+      seq = this.historySeq;
+    }
+    const result: SearchResult = await call('library_search_preview', { filter, value, limits });
+    if (updateHistory) this.scheduleSearchHistory(seq, value);
+    return result;
+  }
+
+  getSearchSongKeys(filter: SearchFilters, value: string): Promise<OrderedSongKeys> {
+    return call('library_search_song_keys', { filter, value });
   }
 
   async clearSearchHistory(searchText: string[] = []): Promise<boolean> {

@@ -1,20 +1,29 @@
-import { useCallback, useContext, useMemo } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "../../Button";
 import SecondaryContainer from "../../SecondaryContainer";
 import Song from "../../SongsPage/Song";
+import { playableSongIdsFromKeys } from "../../SongsPage/songSelection";
 import { AppUpdateContext } from "../../../contexts/AppUpdateContext";
 import { useStore } from "@tanstack/react-store";
 import { store } from "@renderer/store";
 
 type Props = {
   songs: SongData[];
+  totalCount?: number;
+  activeFilter?: SearchFilters;
   searchInput: string;
   noOfVisibleSongs?: number;
 };
 
 const SongSearchResultsContainer = (props: Props) => {
-  const { searchInput, songs, noOfVisibleSongs = 5 } = props;
+  const {
+    searchInput,
+    songs,
+    totalCount = songs.length,
+    activeFilter = "All",
+    noOfVisibleSongs = 5,
+  } = props;
   const multipleSelectionsData = useStore(
     store,
     (state) => state.multipleSelectionsData,
@@ -33,18 +42,64 @@ const SongSearchResultsContainer = (props: Props) => {
     changeCurrentActivePage,
     createQueue,
     playSong,
+    playbackIntent,
   } = useContext(AppUpdateContext);
   const { t } = useTranslation();
 
+  const mountedRef = useRef(true);
+  const playSeqRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleSongPlayBtnClick = useCallback(
     (currSongId: string) => {
-      const queueSongIds = songs
-        .filter((song) => !song.isBlacklisted)
-        .map((song) => song.songId);
-      createQueue(queueSongIds, "songs", false, undefined, false);
-      playSong(currSongId, true);
+      if (
+        totalCount <= songs.length ||
+        typeof window.api.search.getSearchSongKeys !== "function"
+      ) {
+        const queueSongIds = songs
+          .filter((song) => !song.isBlacklisted)
+          .map((song) => song.songId);
+        createQueue(queueSongIds, "songs", false, undefined, false);
+        playSong(currSongId, true);
+        return;
+      }
+
+      // Reserve S1 intent before fetching the full compact search key order.
+      const intentToken = playbackIntent?.begin();
+      const seq = ++playSeqRef.current;
+      void window.api.search
+        .getSearchSongKeys(activeFilter, searchInput)
+        .then((keys) => {
+          if (
+            !mountedRef.current ||
+            playSeqRef.current !== seq ||
+            (playbackIntent &&
+              intentToken !== undefined &&
+              !playbackIntent.isCurrent(intentToken))
+          ) {
+            return;
+          }
+          const queueSongIds = playableSongIdsFromKeys(keys);
+          if (!queueSongIds.includes(currSongId)) return;
+          createQueue(queueSongIds, "songs", false, undefined, false);
+          playSong(currSongId, true);
+        })
+        .catch((err) => console.error(err));
     },
-    [createQueue, playSong, songs],
+    [
+      activeFilter,
+      createQueue,
+      playSong,
+      playbackIntent,
+      searchInput,
+      songs,
+      totalCount,
+    ],
   );
 
   const songResults = useMemo(
@@ -101,15 +156,15 @@ const SongSearchResultsContainer = (props: Props) => {
           <div className="container flex">
             Songs{" "}
             <div className="other-stats-container ml-12 flex items-center text-xs">
-              {songs && songs.length > 0 && (
+              {totalCount > 0 && (
                 <span className="no-of-songs">
                   {t(
                     `searchPage.${
-                      songs.length > noOfVisibleSongs
+                      totalCount > noOfVisibleSongs
                         ? "resultAndVisibleCount"
                         : "resultCount"
                     }`,
-                    { count: songs.length, noVisible: noOfVisibleSongs },
+                    { count: totalCount, noVisible: noOfVisibleSongs },
                   )}
                 </span>
               )}
@@ -143,7 +198,7 @@ const SongSearchResultsContainer = (props: Props) => {
                 `common.${isMultipleSelectionEnabled ? "unselectAll" : "select"}`,
               )}
             />
-            {songs.length > noOfVisibleSongs && (
+            {totalCount > noOfVisibleSongs && (
               <Button
                 label={t("common.showAll")}
                 iconName="apps"
@@ -152,7 +207,6 @@ const SongSearchResultsContainer = (props: Props) => {
                   changeCurrentActivePage("AllSearchResults", {
                     searchQuery: searchInput,
                     searchFilter: "Songs" as SearchFilters,
-                    searchResults: songs,
                   })
                 }
               />

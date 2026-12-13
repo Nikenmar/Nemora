@@ -31,6 +31,7 @@ const searchFilter: SearchResultFilter[] = [
   },
   { label: i18n.t('common.genre_other'), icon: 'queue_music', value: 'Genres' }
 ];
+const VISIBLE_SONGS_PREVIEW = 5;
 const ARTIST_WIDTH = 175;
 const ALBUM_WIDTH = 210;
 const PLAYLIST_WIDTH = 160;
@@ -108,8 +109,22 @@ const SearchPage = () => {
     );
   });
 
+  const previewLimits = useMemo<SearchPreviewLimits>(
+    () => ({
+      songs: VISIBLE_SONGS_PREVIEW,
+      artists: noOfArtists,
+      albums: noOfAlbums,
+      playlists: noOfPlaylists,
+      genres: noOfGenres
+    }),
+    [noOfAlbums, noOfArtists, noOfGenres, noOfPlaylists]
+  );
+  const previewLimitsRef = useRef<SearchPreviewLimits>(previewLimits);
+  previewLimitsRef.current = previewLimits;
+
   const timeOutIdRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latestRequestRef = useRef(0);
+  const loadedQueryKeyRef = useRef<string | null>(null);
 
   const cancelPendingSearch = useCallback(() => {
     latestRequestRef.current += 1;
@@ -120,12 +135,42 @@ const SearchPage = () => {
     window.api.search.cancelPendingSearchHistory?.();
   }, []);
 
+  const runSearchRequest = useCallback(
+    (
+      filter: SearchFilters,
+      query: string,
+      limits: SearchPreviewLimits,
+      updateHistory: boolean,
+      requestId: number
+    ) => {
+      const req =
+        typeof window.api.search.searchPreview === 'function'
+          ? window.api.search.searchPreview(filter, query, limits, updateHistory)
+          : window.api.search.search(filter, query, updateHistory);
+      req
+        .then((results) => {
+          if (latestRequestRef.current !== requestId) return;
+          loadedQueryKeyRef.current = `${filter}\0${query}`;
+          setSearchResults(results);
+          setSearchStatus('ready');
+        })
+        .catch((err) => {
+          if (latestRequestRef.current !== requestId) return;
+          console.error(err);
+          setSearchResults(EMPTY_SEARCH_RESULTS);
+          setSearchStatus('error');
+        });
+    },
+    []
+  );
+
   const fetchSearchResults = useCallback(
     (updateHistory = true) => {
       cancelPendingSearch();
       const requestId = latestRequestRef.current;
       const query = searchInput;
       if (query.trim() === '') {
+        loadedQueryKeyRef.current = null;
         setSearchResults(EMPTY_SEARCH_RESULTS);
         setSearchStatus('idle');
         return;
@@ -133,23 +178,36 @@ const SearchPage = () => {
       setSearchStatus('loading');
       timeOutIdRef.current = setTimeout(() => {
         timeOutIdRef.current = undefined;
-        window.api.search
-          .search(activeFilter, query, updateHistory)
-          .then((results) => {
-            if (latestRequestRef.current !== requestId) return;
-            setSearchResults(results);
-            setSearchStatus('ready');
-          })
-          .catch((err) => {
-            if (latestRequestRef.current !== requestId) return;
-            console.error(err);
-            setSearchResults(EMPTY_SEARCH_RESULTS);
-            setSearchStatus('error');
-          });
+        runSearchRequest(activeFilter, query, previewLimitsRef.current, updateHistory, requestId);
       }, 250);
     },
-    [activeFilter, cancelPendingSearch, searchInput]
+    [activeFilter, cancelPendingSearch, runSearchRequest, searchInput]
   );
+
+  // When the viewport widens, top up only if a category actually has more matches on the server
+  // than are currently loaded. Shrinking the viewport or already-complete categories cost 0 IPC.
+  useEffect(() => {
+    const query = searchInput;
+    if (searchStatus !== 'ready' || query.trim() === '') return;
+    if (loadedQueryKeyRef.current !== `${activeFilter}\0${query}`) return;
+    const totals = searchResults.totals;
+    if (!totals) return;
+
+    const needsMore =
+      (searchResults.artists.length < totals.artists &&
+        searchResults.artists.length < previewLimits.artists) ||
+      (searchResults.albums.length < totals.albums &&
+        searchResults.albums.length < previewLimits.albums) ||
+      (searchResults.playlists.length < totals.playlists &&
+        searchResults.playlists.length < previewLimits.playlists) ||
+      (searchResults.genres.length < totals.genres &&
+        searchResults.genres.length < previewLimits.genres);
+
+    if (!needsMore) return;
+
+    const requestId = ++latestRequestRef.current;
+    runSearchRequest(activeFilter, query, previewLimits, false, requestId);
+  }, [activeFilter, previewLimits, runSearchRequest, searchInput, searchResults, searchStatus]);
 
   useEffect(() => {
     fetchSearchResults(true);
@@ -210,7 +268,13 @@ const SearchPage = () => {
         {/* MOST RELEVANT SEARCH RESULTS */}
         <MostRelevantSearchResultsContainer searchResults={searchResults} />
         {/* SONG SEARCH RESULTS */}
-        <SongSearchResultsContainer songs={searchResults.songs} searchInput={searchInput} />
+        <SongSearchResultsContainer
+          songs={searchResults.songs}
+          totalCount={searchResults.totals?.songs}
+          activeFilter={activeFilter}
+          searchInput={searchInput}
+          noOfVisibleSongs={VISIBLE_SONGS_PREVIEW}
+        />
         {/* LYRICS: songs with a matching line (PLAN/19 D6) */}
         {(activeFilter === 'All' || activeFilter === 'Songs') && (
           <LyricsSearchResultsContainer searchInput={searchInput} />
@@ -218,24 +282,28 @@ const SearchPage = () => {
         {/* ARTIST SEARCH RESULTS */}
         <ArtistsSearchResultsContainer
           artists={searchResults.artists}
+          totalCount={searchResults.totals?.artists}
           searchInput={searchInput}
           noOfVisibleArtists={noOfArtists}
         />
         {/* ALBUM SEARCH RESULTS */}
         <AlbumSearchResultsContainer
           albums={searchResults.albums}
+          totalCount={searchResults.totals?.albums}
           searchInput={searchInput}
           noOfVisibleAlbums={noOfAlbums}
         />
         {/* PLAYLIST SEARCH RESULTS */}
         <PlaylistSearchResultsContainer
           playlists={searchResults.playlists}
+          totalCount={searchResults.totals?.playlists}
           searchInput={searchInput}
           noOfVisiblePlaylists={noOfPlaylists}
         />
         {/* GENRE SEARCH RESULTS */}
         <GenreSearchResultsContainer
           genres={searchResults.genres}
+          totalCount={searchResults.totals?.genres}
           searchInput={searchInput}
           noOfVisibleGenres={noOfGenres}
         />

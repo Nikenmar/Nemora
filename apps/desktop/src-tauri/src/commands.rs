@@ -577,24 +577,40 @@ pub fn library_playlists(
 
 // ----- search ---------------------------------------------------------------------------------
 
-/// Ranked search over the present library, as 1.1.9's search page reads it. The search history is
-/// the view's (it lives in the user data).
-#[tauri::command]
-#[cfg_attr(test, specta::specta)]
-pub fn library_search(app: State<'_, App>, filter: String, value: String) -> Res<Value> {
-    use nemora_core::search::{Filter, search};
-    let filter = match filter.as_str() {
+fn parse_search_filter(filter: &str) -> nemora_core::search::Filter {
+    use nemora_core::search::Filter;
+    match filter {
         "Songs" => Filter::Songs,
         "Artists" => Filter::Artists,
         "Albums" => Filter::Albums,
         "Playlists" => Filter::Playlists,
         "Genres" => Filter::Genres,
         _ => Filter::All,
-    };
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct SearchPreviewLimits {
+    pub songs: usize,
+    pub artists: usize,
+    pub albums: usize,
+    pub playlists: usize,
+    pub genres: usize,
+}
+
+const MAX_PREVIEW_LIMIT: usize = 200;
+
+/// Ranked search over the present library, as 1.1.9's search page reads it. The search history is
+/// the view's (it lives in the user data).
+pub(crate) fn library_search_inner(app: &App, filter: &str, value: &str) -> Res<Value> {
+    use nemora_core::search::search;
+    let filter = parse_search_filter(filter);
     let corpus = app.corpus().map_err(fail)?;
-    let found = search(&corpus, filter, &value);
+    let found = search(&corpus, filter, value);
     let db = app.read();
-    let v = view(&app);
+    let v = view(app);
     let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
     let songs: Vec<Value> = library::rows_by_id(&db, &variants).map_err(fail)?.iter().map(|r| v.song_data(r)).collect();
     let artists = if found.artists.is_empty() {
@@ -615,6 +631,137 @@ pub fn library_search(app: State<'_, App>, filter: String, value: String) -> Res
         "songs": songs, "artists": artists, "albums": albums, "playlists": playlists, "genres": genres,
         "availableResults": found.suggestions, "didYouMean": found.did_you_mean,
     }))
+}
+
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub fn library_search(app: State<'_, App>, filter: String, value: String) -> Res<Value> {
+    library_search_inner(&app, &filter, &value)
+}
+
+/// Preview search for the first screen: runs the exact same full ranking, returns true full totals
+/// per category, but materializes only the requested visible prefix of each category.
+pub(crate) fn library_search_preview_inner(
+    app: &App,
+    filter: &str,
+    value: &str,
+    limits: SearchPreviewLimits,
+) -> Res<Value> {
+    use nemora_core::search::search;
+    let filter = parse_search_filter(filter);
+    let corpus = app.corpus().map_err(fail)?;
+    let found = search(&corpus, filter, value);
+
+    let song_cap = limits.songs.min(MAX_PREVIEW_LIMIT);
+    let artist_cap = limits.artists.min(MAX_PREVIEW_LIMIT);
+    let album_cap = limits.albums.min(MAX_PREVIEW_LIMIT);
+    let playlist_cap = limits.playlists.min(MAX_PREVIEW_LIMIT);
+    let genre_cap = limits.genres.min(MAX_PREVIEW_LIMIT);
+
+    let (revision, (songs, song_total, artists, albums, playlists, genres)) = app
+        .read_snapshot(|db| {
+            let v = view(app);
+            let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
+            let mut song_rows = Vec::new();
+            if song_cap > 0 && !variants.is_empty() {
+                let mut cursor = 0usize;
+                while song_rows.len() < song_cap && cursor < variants.len() {
+                    let take = (song_cap - song_rows.len()).max(8);
+                    let end = (cursor + take).min(variants.len());
+                    for row in library::rows_by_id(db, &variants[cursor..end])? {
+                        song_rows.push(v.song_data(&row));
+                        if song_rows.len() >= song_cap {
+                            break;
+                        }
+                    }
+                    cursor = end;
+                }
+            }
+            let song_total = variants.len();
+
+            let artists = if found.artists.is_empty() || artist_cap == 0 {
+                Vec::new()
+            } else {
+                let slice = &found.artists[..artist_cap.min(found.artists.len())];
+                artists_of(db, &v, slice, None, 0)?
+            };
+            let albums = if found.albums.is_empty() || album_cap == 0 {
+                Vec::new()
+            } else {
+                let slice = &found.albums[..album_cap.min(found.albums.len())];
+                albums_of(db, &v, slice, None)?
+            };
+            let genres = if found.genres.is_empty() || genre_cap == 0 {
+                Vec::new()
+            } else {
+                let slice = &found.genres[..genre_cap.min(found.genres.len())];
+                genres_of(db, &v, slice, None)?
+            };
+            let playlists = if found.playlists.is_empty() || playlist_cap == 0 {
+                Vec::new()
+            } else {
+                let slice = &found.playlists[..playlist_cap.min(found.playlists.len())];
+                playlists_of(db, &v, slice, None, true)?
+            };
+            Ok((song_rows, song_total, artists, albums, playlists, genres))
+        })
+        .map_err(fail)?;
+
+    Ok(json!({
+        "songs": songs,
+        "artists": artists,
+        "albums": albums,
+        "playlists": playlists,
+        "genres": genres,
+        "totals": {
+            "songs": song_total,
+            "artists": found.artists.len(),
+            "albums": found.albums.len(),
+            "playlists": found.playlists.len(),
+            "genres": found.genres.len(),
+        },
+        "availableResults": found.suggestions,
+        "didYouMean": found.did_you_mean,
+        "revision": revision,
+    }))
+}
+
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub fn library_search_preview(
+    app: State<'_, App>,
+    filter: String,
+    value: String,
+    limits: SearchPreviewLimits,
+) -> Res<Value> {
+    library_search_preview_inner(&app, &filter, &value, limits)
+}
+
+/// Compact ordered song keys for a search query (exact same order as `library_search().songs`),
+/// avoiding full `AudioInfo` materialization when clicking a track from search preview.
+pub(crate) fn library_search_song_keys_inner(app: &App, filter: &str, value: &str) -> Res<OrderedSongKeys> {
+    use nemora_core::search::search;
+    let filter = parse_search_filter(filter);
+    let corpus = app.corpus().map_err(fail)?;
+    let found = search(&corpus, filter, value);
+    let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
+    let (revision, key_rows) = app.read_snapshot(|db| library::keys_by_id(db, &variants)).map_err(fail)?;
+    let total = key_rows.len() as i64;
+    let mut ids = Vec::with_capacity(key_rows.len());
+    let mut blocked_indices = Vec::new();
+    for (idx, row) in key_rows.iter().enumerate() {
+        ids.push(crate::view::key_view_id(row));
+        if row.is_blacklisted {
+            blocked_indices.push(idx);
+        }
+    }
+    Ok(OrderedSongKeys { revision, total, start: 0, end: total, ids, blocked_indices })
+}
+
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub fn library_search_song_keys(app: State<'_, App>, filter: String, value: String) -> Res<OrderedSongKeys> {
+    library_search_song_keys_inner(&app, &filter, &value)
 }
 
 /// When the user last cleared the history; sessions before it stay in the statistics.
@@ -1690,6 +1837,71 @@ mod tests {
         app.write_quiet(|db| nemora_core::settings::set_device(db, "test.quiet", &json!(123))).unwrap();
         let keys_quiet = library_song_keys_inner(&app, Some("aToZ"), None, None, None, "2026-12-13").unwrap();
         assert_eq!(keys_quiet.revision, stable_rev);
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d3_search_preview_and_song_keys_match_full_search_across_filters_and_limits() {
+        let dir = std::env::temp_dir().join(format!("nemora-d3-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        for i in 0..10usize {
+            write_minimal_wav(&music.join(format!("alpha_track_{i:02}.wav")), 5 + i * 3);
+        }
+
+        let app = App::open(&dir).unwrap();
+        app.write(|db| {
+            nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+            let page = library::songs(db, &SongScope::All, &SongSort::TitleAsc, 0, 20)?;
+            assert_eq!(page.total, 10);
+            playlists::set_blacklisted(db, &page.rows[2].song_id, true)?;
+            let pl1 = playlists::create(db, "Alpha Mix 1")?;
+            let pl2 = playlists::create(db, "Alpha Mix 2")?;
+            playlists::add(db, &pl1, &[(page.rows[0].song_id.clone(), None)], None)?;
+            playlists::add(db, &pl2, &[(page.rows[1].song_id.clone(), None)], None)?;
+            Ok(())
+        })
+        .unwrap();
+
+        for filter in ["All", "Songs", "Artists", "Albums", "Playlists", "Genres"] {
+            for query in ["alpha", "alhpa", "zzzz_no_match"] {
+                let full = library_search_inner(&app, filter, query).unwrap();
+                for limits in [
+                    SearchPreviewLimits { songs: 5, artists: 2, albums: 2, playlists: 1, genres: 1 },
+                    SearchPreviewLimits { songs: 5, artists: 5, albums: 4, playlists: 4, genres: 3 },
+                    SearchPreviewLimits { songs: 20, artists: 12, albums: 10, playlists: 10, genres: 8 },
+                ] {
+                    let preview = library_search_preview_inner(&app, filter, query, limits.clone()).unwrap();
+                    let full_songs = full["songs"].as_array().unwrap();
+                    let prev_songs = preview["songs"].as_array().unwrap();
+                    assert_eq!(preview["totals"]["songs"].as_u64().unwrap() as usize, full_songs.len());
+                    assert_eq!(prev_songs, &full_songs[..limits.songs.min(full_songs.len())]);
+
+                    let full_pl = full["playlists"].as_array().unwrap();
+                    let prev_pl = preview["playlists"].as_array().unwrap();
+                    assert_eq!(preview["totals"]["playlists"].as_u64().unwrap() as usize, full_pl.len());
+                    assert_eq!(prev_pl, &full_pl[..limits.playlists.min(full_pl.len())]);
+
+                    assert_eq!(preview["availableResults"], full["availableResults"]);
+                    assert_eq!(preview["didYouMean"], full["didYouMean"]);
+                    assert!(preview["revision"].as_u64().unwrap() >= 1);
+                }
+
+                // Compact search song keys match full search songs 1:1 in IDs, order, and blacklist flags
+                let keys = library_search_song_keys_inner(&app, filter, query).unwrap();
+                let full_songs = full["songs"].as_array().unwrap();
+                assert_eq!(keys.total as usize, full_songs.len());
+                let expected_ids: Vec<String> =
+                    full_songs.iter().map(|s| s["songId"].as_str().unwrap().to_owned()).collect();
+                let expected_blocked: Vec<usize> =
+                    full_songs.iter().enumerate().filter(|(_, s)| s["isBlacklisted"] == true).map(|(i, _)| i).collect();
+                assert_eq!(keys.ids, expected_ids);
+                assert_eq!(keys.blocked_indices, expected_blocked);
+            }
+        }
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);

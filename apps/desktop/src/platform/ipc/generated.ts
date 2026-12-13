@@ -634,6 +634,14 @@ export type Saved = {
 	overs: number,
 };
 
+export type SearchPreviewLimits = {
+	songs: number,
+	artists: number,
+	albums: number,
+	playlists: number,
+	genres: number,
+};
+
 export type SessionInput = SessionInput_Serialize | SessionInput_Deserialize;
 
 export type SessionInput_Deserialize = {
@@ -1129,6 +1137,8 @@ export interface IpcCommands {
   library_playlists: { args: { ids?: string[] | null; sortType?: string | null; mutableOnly?: boolean | null; }; ret: Value[] };
   library_rescan: { args: Record<string, never>; ret: Value };
   library_search: { args: { filter: string; value: string; }; ret: Value };
+  library_search_preview: { args: { filter: string; value: string; limits: SearchPreviewLimits; }; ret: Value };
+  library_search_song_keys: { args: { filter: string; value: string; }; ret: OrderedSongKeys };
   library_song_for_playback: { args: { songId: string; }; ret: Value };
   library_song_info: { args: { songIds: string[]; sortType?: string | null; filterType?: string | null; limit?: number | null; preserveIdOrder?: boolean | null; today: string; }; ret: Value[] };
   library_song_keys: { args: { sortType?: string | null; filterType?: string | null; start?: number | null; end?: number | null; today: string; }; ret: OrderedSongKeys };
@@ -1241,6 +1251,7 @@ export type JsonAnswerCommand =
   | 'library_playlists'
   | 'library_rescan'
   | 'library_search'
+  | 'library_search_preview'
   | 'library_song_for_playback'
   | 'library_song_info'
   | 'library_songs'

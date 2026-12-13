@@ -11,12 +11,13 @@ import { useStore } from '@tanstack/react-store';
 
 type Props = {
   albums: Album[];
+  totalCount?: number;
   searchInput: string;
   noOfVisibleAlbums?: number;
 };
 
 const AlbumSearchResultsContainer = (props: Props) => {
-  const { albums, searchInput, noOfVisibleAlbums = 4 } = props;
+  const { albums, totalCount = albums.length, searchInput, noOfVisibleAlbums = 4 } = props;
   const multipleSelectionsData = useStore(store, (state) => state.multipleSelectionsData);
   const isMultipleSelectionEnabled = useStore(
     store,
@@ -71,13 +72,13 @@ const AlbumSearchResultsContainer = (props: Props) => {
           <div className="container flex">
             Albums{' '}
             <div className="other-stats-container ml-12 flex items-center text-xs">
-              {albums && albums.length > 0 && (
+              {totalCount > 0 && (
                 <span className="no-of-songs">
                   {t(
                     `searchPage.${
-                      albums.length > noOfVisibleAlbums ? 'resultAndVisibleCount' : 'resultCount'
+                      totalCount > noOfVisibleAlbums ? 'resultAndVisibleCount' : 'resultCount'
                     }`,
-                    { count: albums.length, noVisible: noOfVisibleAlbums }
+                    { count: totalCount, noVisible: noOfVisibleAlbums }
                   )}
                 </span>
               )}
@@ -104,7 +105,7 @@ const AlbumSearchResultsContainer = (props: Props) => {
               }
               tooltipLabel={t(`common.${isMultipleSelectionEnabled ? 'unselectAll' : 'select'}`)}
             />
-            {albums.length > noOfVisibleAlbums && (
+            {totalCount > noOfVisibleAlbums && (
               <Button
                 label={t('common.showAll')}
                 iconName="apps"
@@ -112,8 +113,7 @@ const AlbumSearchResultsContainer = (props: Props) => {
                 clickHandler={() =>
                   changeCurrentActivePage('AllSearchResults', {
                     searchQuery: searchInput,
-                    searchFilter: 'Albums' as SearchFilters,
-                    searchResults: albums
+                    searchFilter: 'Albums' as SearchFilters
                   })
                 }
               />
