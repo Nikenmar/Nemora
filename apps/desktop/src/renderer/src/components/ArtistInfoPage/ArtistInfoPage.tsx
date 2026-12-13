@@ -538,7 +538,7 @@ const ArtistInfoPage = () => {
               titleClassName="!text-2xl text-ink"
               className={`title-container ${
                 bodyBackgroundImage ? "text-on-media" : "text-ink"
-              } mb-4 mt-1 pr-4 text-2xl`}
+              } mb-4 mt-1 flex-row flex-wrap items-center justify-between pr-4 text-2xl [&>.other-controls-container]:ml-auto`}
               otherItems={[
                 <p className="text-sm opacity-70">
                   {isMultipleSelectionEnabled &&
@@ -556,14 +556,20 @@ const ArtistInfoPage = () => {
               ]}
               buttons={[
                 {
-                  tooltipLabel: t("common.moreOptions"),
-                  className:
-                    "more-options-btn text-sm md:text-lg md:[&>.button-label-text]:hidden md:[&>.icon]:mr-0 !bg-canvas/40",
+                  label: t("common.showAll"),
+                  iconName: "apps",
+                  className: "show-all-btn",
+                  clickHandler: () => setIsAllSongsVisible(true),
+                  isVisible: songs.length > 5 && !isAllSongsVisible,
+                },
+                {
+                  label: t("common.moreOptions"),
+                  className: "more-options-btn",
+                  variant: "secondary",
                   iconName: "more_horiz",
                   clickHandler: (e) => {
                     e.stopPropagation();
-                    const button = e.currentTarget;
-                    const { x, y } = button.getBoundingClientRect();
+                    const { right, bottom } = e.currentTarget.getBoundingClientRect();
                     updateContextMenuData(
                       true,
                       [
@@ -609,17 +615,10 @@ const ArtistInfoPage = () => {
                           ),
                         },
                       ],
-                      x + 10,
-                      y + 50,
+                      right,
+                      bottom + 6,
                     );
                   },
-                },
-                {
-                  label: t("common.showAll"),
-                  iconName: "apps",
-                  className: "show-all-btn text-sm font-normal !bg-canvas/40",
-                  clickHandler: () => setIsAllSongsVisible(true),
-                  isVisible: songs.length > 5 && !isAllSongsVisible,
                 },
               ]}
               dropdowns={[
