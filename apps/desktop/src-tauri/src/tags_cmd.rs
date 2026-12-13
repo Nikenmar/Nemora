@@ -223,7 +223,8 @@ pub async fn tags_update(
             }
         }
     }
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    crate::commands::report_partial_scan(&handle, &app, &report, false);
     notify(&handle, &["songs/updatedSong", "songs", "artists", "albums", "genres", "songs/lyrics"]);
     let updated = match &row {
         Some(r) => {
@@ -239,7 +240,8 @@ pub async fn tags_update(
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn song_reparse(handle: AppHandle, app: State<'_, App>, path: String) -> Res<Value> {
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    crate::commands::report_partial_scan(&handle, &app, &report, false);
     notify(&handle, &["songs/updatedSong"]);
     let db = app.read();
     let Some(song) = library::song_at(&db, &path).map_err(fail)? else { return Ok(Value::Null) };
@@ -321,7 +323,8 @@ fn rewrite(handle: &AppHandle, app: &App, files: &[String], change: impl Fn(&mut
             return Ok(json!({ "success": false, "reason": error.to_string() }));
         }
     }
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    crate::commands::report_partial_scan(handle, app, &report, false);
     notify(handle, &["songs/updatedSong", "songs", "artists", "albums"]);
     Ok(json!({ "success": true }))
 }

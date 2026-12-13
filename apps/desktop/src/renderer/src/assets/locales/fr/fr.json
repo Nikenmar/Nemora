@@ -1563,7 +1563,8 @@
     "PLAYLIST_RENAME_SUCCESS": "Playlist renommée.",
     "PLAYLIST_NOT_FOUND": "Playlist introuvable.",
     "SONG_REPARSE_SUCCESS": "`{{title}}` relu.",
-    "SONG_REPARSE_FAILED": "Erreur lors de la relecture du morceau."
+    "SONG_REPARSE_FAILED": "Erreur lors de la relecture du morceau.",
+    "RESYNC_PARTIAL": "Certains dossiers de musique n’ont pas pu être lus ({{folderCount}}). Les pistes déjà analysées ont été conservées."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora sur GitHub",

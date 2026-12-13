@@ -562,8 +562,31 @@ fn find_playlist(db: &Db, id: &str) -> nemora_core::Result<Option<playlists::Pla
     Ok(playlists::list(db)?.into_iter().find(|p| p.id == id))
 }
 
-fn message(handle: &AppHandle, code: &str, data: Value) {
+pub(crate) fn message(handle: &AppHandle, code: &str, data: Value) {
     let _ = handle.emit("nemora://message", json!({ "code": code, "data": data }));
+}
+
+/// Emits a localized partial-scan warning (without leaking full private paths) when a scan
+/// encountered unreadable roots or directories. Returns true when the report was partial.
+pub(crate) fn report_partial_scan(
+    handle: &AppHandle,
+    app: &App,
+    report: &nemora_core::scan::ScanReport,
+    background: bool,
+) -> bool {
+    if let Some(notice) = app.evaluate_partial_scan(report, background) {
+        message(
+            handle,
+            "RESYNC_PARTIAL",
+            json!({
+                "folderCount": notice.folder_count,
+                "issueCount": notice.issue_count,
+                "reason": notice.reason,
+                "folderName": notice.folder_name,
+            }),
+        );
+    }
+    report.is_partial()
 }
 
 #[tauri::command]
@@ -1312,7 +1335,8 @@ pub async fn folders_add(handle: AppHandle, app: State<'_, App>, paths: Vec<Stri
         .collect();
     app.write(|db| roots.iter().try_for_each(|p| nemora_core::settings::add_music_folder(db, std::path::Path::new(p))))
         .map_err(fail)?;
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    report_partial_scan(&handle, &app, &report, false);
     // songs/newSong too: the song lists listen for it, not for plain `songs` (as watch.rs tells them).
     notify(
         &handle,
@@ -1358,7 +1382,8 @@ pub async fn songs_delete_files(
             return Ok(Outcome { message: Some(error), success: false });
         }
     }
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    report_partial_scan(&handle, &app, &report, false);
     notify(&handle, &["songs/deletedSong", "songs", "artists", "albums", "genres"]);
     Ok(Outcome { message: None, success: true })
 }
@@ -1368,13 +1393,17 @@ pub async fn songs_delete_files(
 #[cfg_attr(test, specta::specta)]
 pub async fn library_rescan(handle: AppHandle, app: State<'_, App>) -> Res<Value> {
     let report = app.scan().map_err(fail)?;
+    let partial = report_partial_scan(&handle, &app, &report, false);
     let changed = report.added + report.updated + report.restored + report.missing > 0;
     if changed {
         notify(&handle, &["songs", "artists", "albums", "genres", "playlists", "userData/musicFolder"]);
     }
+    // Re-sync the OS watcher so a folder that came back online is watched again.
+    crate::watch::sync(&handle);
     Ok(json!({
         "files": report.files, "added": report.added, "updated": report.updated,
         "restored": report.restored, "missing": report.missing, "failed": report.failed.len(),
+        "partial": partial, "issues": report.issues.len(),
     }))
 }
 

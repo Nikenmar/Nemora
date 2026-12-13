@@ -1628,7 +1628,8 @@
     "PLAYLIST_RENAME_SUCCESS": "Плейлист перейменовано.",
     "PLAYLIST_NOT_FOUND": "Плейлист не знайдено.",
     "SONG_REPARSE_SUCCESS": "`{{title}}` прочитано заново.",
-    "SONG_REPARSE_FAILED": "Помилка під час повторного читання пісні."
+    "SONG_REPARSE_FAILED": "Помилка під час повторного читання пісні.",
+    "RESYNC_PARTIAL": "Не вдалося прочитати частину папок із музикою ({{folderCount}}). Раніше знайдені треки збережено."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora на GitHub",

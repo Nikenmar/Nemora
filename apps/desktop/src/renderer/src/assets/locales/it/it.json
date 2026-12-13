@@ -1563,7 +1563,8 @@
     "PLAYLIST_RENAME_SUCCESS": "Playlist rinominata.",
     "PLAYLIST_NOT_FOUND": "Playlist non trovata.",
     "SONG_REPARSE_SUCCESS": "`{{title}}` rianalizzato.",
-    "SONG_REPARSE_FAILED": "Errore durante la rianalisi del brano."
+    "SONG_REPARSE_FAILED": "Errore durante la rianalisi del brano.",
+    "RESYNC_PARTIAL": "Impossibile leggere alcune cartelle musicali ({{folderCount}}). I brani già scansionati sono stati mantenuti."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora su GitHub",

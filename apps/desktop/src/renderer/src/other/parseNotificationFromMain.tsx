@@ -127,6 +127,21 @@ const notificationsFromMainConfig: AppNotificationConfig[] = [
     iconClassName: 'ms-icon'
   },
   {
+    trigger: ['RESYNC_PARTIAL'],
+    id: 'RESYNC_PARTIAL',
+    duration: 15000,
+    iconName: 'warning',
+    iconClassName: 'ms-icon',
+    buttons: [
+      {
+        label: i18n.t('settingsPage.resyncLibrary'),
+        iconClassName: 'sync',
+        className: defaultButtonStyles,
+        clickHandler: () => window.api.audioLibraryControls.resyncSongsLibrary()
+      }
+    ]
+  },
+  {
     trigger: ['PARSE_FAILED'],
     duration: 15000,
     buttons: [

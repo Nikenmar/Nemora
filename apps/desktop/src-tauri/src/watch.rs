@@ -55,15 +55,22 @@ fn changed_kinds(report: &nemora_core::scan::ScanReport) -> Vec<&'static str> {
 }
 
 /// Rescans after each burst of changes, once it has gone quiet.
+///
+/// Limitation: OS directory watchers cannot subscribe to a root that is currently offline.
+/// When a disconnected drive or renamed root returns, running a manual rescan (`library_rescan`)
+/// rescans the tree and calls [`sync`] to re-attach the watcher.
 fn debounce(handle: AppHandle, changes: Receiver<()>) {
     while changes.recv().is_ok() {
         while changes.recv_timeout(QUIET).is_ok() {}
         let app = handle.state::<App>();
         match app.scan() {
-            Ok(report) if report.added + report.updated + report.restored + report.missing > 0 => {
-                crate::commands::notify(&handle, &changed_kinds(&report));
+            Ok(report) => {
+                // Deliver deduplicated partial-scan warnings even when no rows changed.
+                crate::commands::report_partial_scan(&handle, &app, &report, true);
+                if report.added + report.updated + report.restored + report.missing > 0 {
+                    crate::commands::notify(&handle, &changed_kinds(&report));
+                }
             }
-            Ok(_) => {}
             Err(error) => eprintln!("[nemora] rescan after a folder change failed: {error}"),
         }
     }
@@ -97,15 +104,25 @@ pub fn sync(handle: &AppHandle) {
     let mut guard = state.watcher.lock().unwrap_or_else(|e| e.into_inner());
     let Some(watcher) = guard.as_mut() else { return };
     let mut watched = state.watched.lock().unwrap_or_else(|e| e.into_inner());
-    for gone in watched.iter().filter(|w| !roots.contains(w)) {
-        let _ = watcher.unwatch(gone);
-    }
-    for root in roots.iter().filter(|r| !watched.contains(r)) {
-        if let Err(error) = watcher.watch(root, RecursiveMode::Recursive) {
-            eprintln!("[nemora] {} cannot be watched: {error}", root.display());
+    // Unwatch removed roots or roots that disappeared so a future sync re-attaches when they return.
+    let mut still_watched = Vec::new();
+    for existing in watched.iter() {
+        if roots.contains(existing) && existing.exists() {
+            still_watched.push(existing.clone());
+        } else {
+            let _ = watcher.unwatch(existing);
         }
     }
-    *watched = roots;
+    for root in &roots {
+        if still_watched.contains(root) {
+            continue;
+        }
+        match watcher.watch(root, RecursiveMode::Recursive) {
+            Ok(()) => still_watched.push(root.clone()),
+            Err(error) => eprintln!("[nemora] music folder cannot be watched: {error}"),
+        }
+    }
+    *watched = still_watched;
 }
 
 #[cfg(test)]

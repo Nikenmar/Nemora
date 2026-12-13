@@ -1758,7 +1758,8 @@
     "PLAYLIST_RENAME_SUCCESS": "تمت إعادة تسمية قائمة التشغيل.",
     "PLAYLIST_NOT_FOUND": "لم يتم العثور على قائمة التشغيل.",
     "SONG_REPARSE_SUCCESS": "تمت إعادة تحليل `{{title}}`.",
-    "SONG_REPARSE_FAILED": "حدث خطأ عند إعادة تحليل الأغنية."
+    "SONG_REPARSE_FAILED": "حدث خطأ عند إعادة تحليل الأغنية.",
+    "RESYNC_PARTIAL": "تعذرت قراءة بعض مجلدات الموسيقى ({{folderCount}}). تم الاحتفاظ بالمقاطع الممسوحة سابقاً."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora على GitHub",

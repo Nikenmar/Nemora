@@ -1498,7 +1498,8 @@
     "PLAYLIST_RENAME_SUCCESS": "Playlist umbenannt.",
     "PLAYLIST_NOT_FOUND": "Playlist nicht gefunden.",
     "SONG_REPARSE_SUCCESS": "`{{title}}` neu eingelesen.",
-    "SONG_REPARSE_FAILED": "Fehler beim erneuten Einlesen des Songs."
+    "SONG_REPARSE_FAILED": "Fehler beim erneuten Einlesen des Songs.",
+    "RESYNC_PARTIAL": "Einige Musikordner konnten nicht gelesen werden ({{folderCount}}). Zuvor gescannte Titel wurden beibehalten."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora auf GitHub",

@@ -1433,7 +1433,8 @@
     "PLAYLIST_RENAME_SUCCESS": "プレイリスト名を変更しました。",
     "PLAYLIST_NOT_FOUND": "プレイリストが見つかりません。",
     "SONG_REPARSE_SUCCESS": "`{{title}}` を再解析しました。",
-    "SONG_REPARSE_FAILED": "曲の再解析中にエラーが発生しました。"
+    "SONG_REPARSE_FAILED": "曲の再解析中にエラーが発生しました。",
+    "RESYNC_PARTIAL": "一部の音楽フォルダを読み取れませんでした（{{folderCount}}）。以前スキャンされた曲は保持されました。"
   },
   "discordrpc": {
     "noraOnGitHub": "GitHub の Nemora",

@@ -1563,7 +1563,8 @@
     "PLAYLIST_RENAME_SUCCESS": "Playlist renomeada.",
     "PLAYLIST_NOT_FOUND": "Playlist não encontrada.",
     "SONG_REPARSE_SUCCESS": "`{{title}}` relida.",
-    "SONG_REPARSE_FAILED": "Erro ao reler a música."
+    "SONG_REPARSE_FAILED": "Erro ao reler a música.",
+    "RESYNC_PARTIAL": "Não foi possível ler algumas pastas de música ({{folderCount}}). As faixas já analisadas foram mantidas."
   },
   "discordrpc": {
     "noraOnGitHub": "Nemora no GitHub",

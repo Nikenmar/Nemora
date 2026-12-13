@@ -31,6 +31,15 @@ pub struct DefaultArtwork {
     pub rediscover: String,
 }
 
+/// Summary of a partial scan safe to pass to the view without leaking full private paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartialScanNotice {
+    pub folder_count: usize,
+    pub issue_count: usize,
+    pub reason: &'static str,
+    pub folder_name: String,
+}
+
 pub struct App {
     pub profile: PathBuf,
     pub covers: CoverStore,
@@ -44,6 +53,8 @@ pub struct App {
     /// Things derived from the whole library (the search corpus, the Song Guessr index), built on
     /// first use after a write and dropped by the next one.
     derived: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
+    /// Deduplication key for background partial-scan warnings; cleared on the next clean scan.
+    last_partial_scan_key: Mutex<Option<String>>,
 }
 
 impl App {
@@ -62,6 +73,7 @@ impl App {
             defaults: OnceLock::new(),
             importing: AtomicBool::new(false),
             derived: Mutex::new(HashMap::new()),
+            last_partial_scan_key: Mutex::new(None),
         })
     }
 
@@ -111,6 +123,46 @@ impl App {
         self.defaults.get().cloned().unwrap_or_default()
     }
 
+    /// Evaluates whether a scan report should emit a partial-scan warning.
+    /// Background scans deduplicate identical consecutive warnings; clean scans clear the state.
+    pub fn evaluate_partial_scan(
+        &self,
+        report: &nemora_core::scan::ScanReport,
+        background: bool,
+    ) -> Option<PartialScanNotice> {
+        let mut last = self.last_partial_scan_key.lock().unwrap_or_else(|e| e.into_inner());
+        if !report.is_partial() {
+            *last = None;
+            return None;
+        }
+        let affected = report.affected_roots();
+        let folder_count = affected.len().max(1);
+        let issue_count = report.issues.len();
+        let reason = report
+            .issues
+            .iter()
+            .map(|i| i.reason)
+            .min_by_key(|r| match r {
+                nemora_core::scan::ScanIssueReason::NotFound => 0,
+                nemora_core::scan::ScanIssueReason::PermissionDenied => 1,
+                nemora_core::scan::ScanIssueReason::NotADirectory => 2,
+                nemora_core::scan::ScanIssueReason::Io => 3,
+            })
+            .map_or("io", nemora_core::scan::ScanIssueReason::code);
+        let folder_name = affected
+            .first()
+            .and_then(|p| p.file_name().or_else(|| p.as_os_str().to_str().map(std::ffi::OsStr::new)))
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_owned();
+        let key = format!("{folder_count}:{issue_count}:{reason}:{folder_name}");
+        if background && last.as_deref() == Some(key.as_str()) {
+            return None;
+        }
+        *last = Some(key);
+        Some(PartialScanNotice { folder_count, issue_count, reason, folder_name })
+    }
+
     /// Scans the music folders, then gives the new covers their palettes.
     pub fn scan(&self) -> nemora_core::Result<nemora_core::scan::ScanReport> {
         let report = self.write(|db| {
@@ -145,13 +197,13 @@ impl App {
 
     /// The first start of a profile with 1.x stores: adopt 1.x's music folders, scan them, then
     /// import the history, playlists, ratings and settings.
-    pub fn first_start(&self, legacy: &Path) -> nemora_core::Result<()> {
+    pub fn first_start(&self, legacy: &Path) -> nemora_core::Result<nemora_core::scan::ScanReport> {
         let result = self.import_legacy(legacy);
         self.importing.store(false, Ordering::SeqCst);
         result
     }
 
-    fn import_legacy(&self, legacy: &Path) -> nemora_core::Result<()> {
+    fn import_legacy(&self, legacy: &Path) -> nemora_core::Result<nemora_core::scan::ScanReport> {
         self.write(|db| {
             if nemora_core::settings::music_folders(db)?.is_empty() {
                 for folder in legacy_music_folders(legacy) {
@@ -160,9 +212,9 @@ impl App {
             }
             Ok(())
         })?;
-        self.scan()?;
+        let report = self.scan()?;
         self.write(|db| nemora_core::import::import_nemora_1x(db, legacy))?;
-        Ok(())
+        Ok(report)
     }
 }
 
@@ -176,4 +228,50 @@ fn legacy_music_folders(profile: &Path) -> Vec<PathBuf> {
         .flatten()
         .filter_map(|f| f["path"].as_str().map(PathBuf::from))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nemora_core::scan::{ScanIssue, ScanIssueReason, ScanIssueStage, ScanReport};
+
+    #[test]
+    fn partial_scan_notice_deduplicates_background_and_clears_after_clean_scan() {
+        let dir = std::env::temp_dir().join(format!("nemora-s5-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::open(&dir).unwrap();
+
+        let partial = ScanReport {
+            issues: vec![ScanIssue {
+                root: PathBuf::from(r"E:\Private\MyMusic"),
+                path: PathBuf::from(r"E:\Private\MyMusic"),
+                stage: ScanIssueStage::Root,
+                reason: ScanIssueReason::NotFound,
+                detail: "not found".into(),
+            }],
+            ..Default::default()
+        };
+
+        // First background warning fires, exposing only folder name (not full private path).
+        let first = app.evaluate_partial_scan(&partial, true).expect("first warning");
+        assert_eq!(first.folder_count, 1);
+        assert_eq!(first.issue_count, 1);
+        assert_eq!(first.reason, "not_found");
+        assert_eq!(first.folder_name, "MyMusic");
+
+        // Identical consecutive background warning is deduplicated.
+        assert!(app.evaluate_partial_scan(&partial, true).is_none());
+
+        // Explicit manual rescan always reports truthfully.
+        assert!(app.evaluate_partial_scan(&partial, false).is_some());
+
+        // Clean scan clears the remembered warning state.
+        assert!(app.evaluate_partial_scan(&ScanReport::default(), true).is_none());
+
+        // Subsequent background issue fires again.
+        assert!(app.evaluate_partial_scan(&partial, true).is_some());
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

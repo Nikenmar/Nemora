@@ -1433,7 +1433,8 @@
     "PLAYLIST_RENAME_SUCCESS": "재생목록 이름을 변경했습니다.",
     "PLAYLIST_NOT_FOUND": "재생목록을 찾을 수 없습니다.",
     "SONG_REPARSE_SUCCESS": "`{{title}}`을(를) 다시 분석했습니다.",
-    "SONG_REPARSE_FAILED": "노래를 다시 분석하는 중 오류가 발생했습니다."
+    "SONG_REPARSE_FAILED": "노래를 다시 분석하는 중 오류가 발생했습니다.",
+    "RESYNC_PARTIAL": "일부 음악 폴더를 읽지 못했습니다({{folderCount}}). 이전에 스캔한 트랙은 유지되었습니다."
   },
   "discordrpc": {
     "noraOnGitHub": "GitHub의 Nemora",

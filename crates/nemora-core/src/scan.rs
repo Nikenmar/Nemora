@@ -3,12 +3,18 @@
 //! Incremental by construction: a file whose size and modification time match its location row is
 //! not opened again. New and changed files are identified, read and given cover thumbnails in
 //! parallel; the database is then updated in one transaction.
+//!
+//! Filesystem observation is separated from the missing-location decision: an unreadable root,
+//! partially failed directory listing, or failed metadata read protects previously known locations
+//! under that scope instead of marking them missing, while confirmed deletions under fully-read
+//! directories are still marked missing.
 
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -24,6 +30,56 @@ use crate::tags::{TrackTags, read_tags};
 /// The extensions 1.1.9 accepted.
 pub const SUPPORTED_EXTENSIONS: &[&str] = &["mp3", "wav", "ogg", "aac", "m4r", "m4a", "opus", "flac"];
 
+/// Where during the filesystem walk an access or I/O problem occurred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanIssueStage {
+    Root,
+    ReadDir,
+    Entry,
+    FileType,
+    Metadata,
+    ModifiedTime,
+}
+
+/// Coarse classification of a traversal error so callers do not need raw OS error strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanIssueReason {
+    NotFound,
+    PermissionDenied,
+    NotADirectory,
+    Io,
+}
+
+impl ScanIssueReason {
+    pub fn from_io_error(error: &std::io::Error) -> Self {
+        match error.kind() {
+            ErrorKind::NotFound => Self::NotFound,
+            ErrorKind::PermissionDenied => Self::PermissionDenied,
+            ErrorKind::NotADirectory => Self::NotADirectory,
+            _ => Self::Io,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::PermissionDenied => "permission_denied",
+            Self::NotADirectory => "not_a_directory",
+            Self::Io => "io",
+        }
+    }
+}
+
+/// A filesystem traversal issue encountered while scanning a music folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanIssue {
+    pub root: PathBuf,
+    pub path: PathBuf,
+    pub stage: ScanIssueStage,
+    pub reason: ScanIssueReason,
+    pub detail: String,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanReport {
     pub files: usize,
@@ -38,6 +94,216 @@ pub struct ScanReport {
     /// Imported history re-attached to songs whose files appeared.
     pub reattached: usize,
     pub failed: Vec<(String, String)>,
+    /// Traversal and filesystem access issues that prevented proving parts of a root absent.
+    pub issues: Vec<ScanIssue>,
+}
+
+impl ScanReport {
+    /// True when at least one root or directory could not be read completely.
+    pub fn is_partial(&self) -> bool {
+        !self.issues.is_empty()
+    }
+
+    /// Unique root folders that reported traversal issues, preserving first-seen order.
+    pub fn affected_roots(&self) -> Vec<&Path> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for issue in &self.issues {
+            if seen.insert(path_key(&issue.root)) {
+                out.push(issue.root.as_path());
+            }
+        }
+        out
+    }
+}
+
+/// Normalized comparison key for paths without calling `canonicalize` (which requires the path to exist).
+/// Preserves component boundaries (`Music` != `Music2`), drive prefixes, and UNC roots.
+pub(crate) fn path_key(path: &Path) -> PathBuf {
+    let normalized: PathBuf = path.components().collect();
+    #[cfg(windows)]
+    {
+        PathBuf::from(normalized.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        normalized
+    }
+}
+
+/// Compact observation collected during the filesystem walk, separated from database decisions.
+#[derive(Debug, Default, Clone)]
+pub struct WalkObservation {
+    /// Normalized keys of every root requested for this scan.
+    pub scanned_roots: Vec<PathBuf>,
+    /// Normalized keys of every usable audio file seen during the walk.
+    pub found_files: HashSet<PathBuf>,
+    /// Normalized keys of specific visible files whose metadata/mtime could not be read.
+    pub protected_files: HashSet<PathBuf>,
+    /// Normalized keys of roots, directories, or unknown-type entries whose subtree could not be proven empty.
+    pub incomplete_dirs: HashSet<PathBuf>,
+    /// Normalized keys of directories whose `read_dir` completed without entry errors.
+    pub verified_dirs: HashSet<PathBuf>,
+    /// Normalized keys of user-excluded subfolders (`settings::left_out_folders`).
+    pub left_out_dirs: HashSet<PathBuf>,
+    /// Structured traversal issues captured during the walk.
+    pub issues: Vec<ScanIssue>,
+}
+
+/// Classification of a previously known location relative to a [`WalkObservation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnownPathDecision {
+    /// The location is not under any root scanned in this run.
+    OutsideScannedRoots,
+    /// The file was seen in this run.
+    Present,
+    /// Absence could not be proven due to a root, directory, entry, or metadata error.
+    Protected,
+    /// The path falls under an explicitly excluded subfolder (`left_out_folders`).
+    Excluded,
+    /// Every covering root chain up to the path was verified without errors and the path is gone.
+    ConfirmedMissing,
+}
+
+/// Pure classifier deciding what to do with a previously known location path given a walk observation.
+///
+/// Key guarantees:
+/// - Presence beats absence across overlapping roots.
+/// - Any unreadable/partial ancestor (including the root itself) protects the subtree.
+/// - Conflicting observations across overlapping roots protect the path until the next clean scan.
+/// - Component-based prefix checks distinguish `Music` from `Music2`, drives, and UNC shares.
+/// - Explicit `left_out` subfolders remain excluded unless separately added as a deeper scanned root.
+pub fn classify_known_path(obs: &WalkObservation, known_path: &Path) -> KnownPathDecision {
+    let key = path_key(known_path);
+
+    // Presence always wins across overlapping roots.
+    if obs.found_files.contains(&key) {
+        return KnownPathDecision::Present;
+    }
+
+    // Find every scanned root covering this path (by components, never raw string prefixes).
+    let mut covering_roots: Vec<&Path> =
+        obs.scanned_roots.iter().map(PathBuf::as_path).filter(|root| key.starts_with(root)).collect();
+    if covering_roots.is_empty() {
+        return KnownPathDecision::OutsideScannedRoots;
+    }
+
+    // Visible file whose metadata/mtime failed: preserve last known good row.
+    if obs.protected_files.contains(&key) {
+        return KnownPathDecision::Protected;
+    }
+
+    // Check every ancestor from the path itself up to each covering root. If any ancestor on
+    // any covering root's path is incomplete (unreadable root, partial read_dir, failed file_type,
+    // or unreadable subdirectory), absence is unproven -> protect.
+    // Note: `Path::ancestors()` yields borrowed `&Path` slices without allocating per level.
+    let mut deepest_root: Option<&Path> = None;
+    let mut deepest_len = 0usize;
+    let mut any_verified_root = false;
+
+    for root in &covering_roots {
+        let root_len = root.components().count();
+        if root_len >= deepest_len {
+            deepest_len = root_len;
+            deepest_root = Some(root);
+        }
+        if obs.verified_dirs.contains(*root) {
+            any_verified_root = true;
+        }
+        for ancestor in key.ancestors() {
+            if obs.incomplete_dirs.contains(ancestor) {
+                return KnownPathDecision::Protected;
+            }
+            if ancestor == *root {
+                break;
+            }
+        }
+    }
+
+    // Sort/inspect user-excluded subfolders relative to the deepest covering root.
+    // A separately added nested root overrides an outer root's `left_out` entry.
+    if let Some(deepest) = deepest_root {
+        for ancestor in key.ancestors() {
+            if ancestor == deepest {
+                break;
+            }
+            if obs.left_out_dirs.contains(ancestor) && ancestor.starts_with(deepest) {
+                return KnownPathDecision::Excluded;
+            }
+        }
+    }
+
+    // If no covering root was actually verified (defensive against empty observations), protect.
+    if !any_verified_root {
+        return KnownPathDecision::Protected;
+    }
+
+    let _ = &mut covering_roots;
+    KnownPathDecision::ConfirmedMissing
+}
+
+/// Abstracted filesystem entry returned by [`ScanFs`], allowing deterministic error injection in tests.
+pub enum FsEntryKind {
+    File,
+    Dir,
+    Other,
+}
+
+pub struct FsFileMeta {
+    pub size: u64,
+    pub modified: std::io::Result<SystemTime>,
+}
+
+pub struct FsDirEntry {
+    pub path: PathBuf,
+    pub file_type: std::io::Result<FsEntryKind>,
+    pub metadata: Option<std::io::Result<FsFileMeta>>,
+}
+
+/// Filesystem adapter for the scanner walk; production uses [`StdScanFs`].
+pub trait ScanFs {
+    fn read_dir(&self, dir: &Path) -> std::io::Result<Vec<std::io::Result<FsDirEntry>>>;
+    fn metadata(&self, path: &Path) -> std::io::Result<FsFileMeta>;
+}
+
+/// Standard filesystem implementation backed by `std::fs`.
+pub struct StdScanFs;
+
+impl ScanFs for StdScanFs {
+    fn read_dir(&self, dir: &Path) -> std::io::Result<Vec<std::io::Result<FsDirEntry>>> {
+        let iter = std::fs::read_dir(dir)?;
+        let mut out = Vec::new();
+        for entry in iter {
+            match entry {
+                Ok(entry) => {
+                    let path = entry.path();
+                    let file_type = entry.file_type().map(|ft| {
+                        if ft.is_dir() {
+                            FsEntryKind::Dir
+                        } else if ft.is_file() {
+                            FsEntryKind::File
+                        } else {
+                            FsEntryKind::Other
+                        }
+                    });
+                    let metadata = match &file_type {
+                        Ok(FsEntryKind::File) if is_supported(&path) => {
+                            Some(entry.metadata().map(|m| FsFileMeta { size: m.len(), modified: m.modified() }))
+                        }
+                        _ => None,
+                    };
+                    out.push(Ok(FsDirEntry { path, file_type, metadata }));
+                }
+                Err(err) => out.push(Err(err)),
+            }
+        }
+        Ok(out)
+    }
+
+    fn metadata(&self, path: &Path) -> std::io::Result<FsFileMeta> {
+        let meta = std::fs::metadata(path)?;
+        Ok(FsFileMeta { size: meta.len(), modified: meta.modified() })
+    }
 }
 
 struct FoundFile {
@@ -93,6 +359,17 @@ pub fn scan_folders_with_progress(
     roots: &[PathBuf],
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<ScanReport> {
+    scan_folders_with_fs(db, covers, roots, &StdScanFs, progress)
+}
+
+/// [`scan_folders_with_progress`] using a custom [`ScanFs`] adapter (for deterministic traversal tests).
+pub fn scan_folders_with_fs<F: ScanFs>(
+    db: &mut Db,
+    covers: &CoverStore,
+    roots: &[PathBuf],
+    fs: &F,
+    progress: &(dyn Fn(usize, usize) + Sync),
+) -> Result<ScanReport> {
     let mut report = ScanReport::default();
     let now = now_ms();
     // One spelling per folder: `E:/Music` and `E:\Music` must give the same location uris, or a
@@ -100,20 +377,25 @@ pub fn scan_folders_with_progress(
     let roots: Vec<PathBuf> = roots.iter().map(|r| r.components().collect()).collect();
     let roots = roots.as_slice();
 
-    let left_out: HashSet<PathBuf> = settings::left_out_folders(db)?.into_iter().collect();
+    let left_out_raw = settings::left_out_folders(db)?;
+    let mut obs = WalkObservation {
+        scanned_roots: roots.iter().map(|r| path_key(r)).collect(),
+        left_out_dirs: left_out_raw.iter().map(|p| path_key(p)).collect(),
+        ..Default::default()
+    };
+
     let mut found = Vec::new();
     for root in roots {
         let folder_id = ensure_folder(db, root)?;
-        walk(root, folder_id, &left_out, &mut found);
+        walk_with_fs(fs, root, root, folder_id, &mut obs, &mut found, true);
     }
     report.files = found.len();
+    report.issues = obs.issues.clone();
 
     let known = known_locations(db)?;
     let mut to_process = Vec::new();
     let mut to_restore = Vec::new();
-    let mut seen = HashSet::with_capacity(found.len());
     for file in found {
-        seen.insert(file.uri.clone());
         match known.get(&file.uri) {
             Some(k) if k.size == file.size && k.mtime == file.mtime => {
                 if k.missing {
@@ -161,7 +443,7 @@ pub fn scan_folders_with_progress(
         tx.execute("UPDATE locations SET missing_since = NULL, scanned_at = ?2 WHERE uri = ?1", params![uri, now])?;
     }
     report.restored = to_restore.len();
-    report.missing = mark_missing(&tx, roots, &seen, now)?;
+    report.missing = mark_missing(&tx, &obs, now)?;
     drop_superseded_variants(&tx)?;
     let changed = report.added + report.updated + report.restored + report.missing > 0;
     if changed {
@@ -193,30 +475,146 @@ fn ensure_folder(db: &Db, root: &Path) -> Result<i64> {
     Ok(db.conn().query_row("SELECT folder_id FROM folders WHERE uri = ?1", [uri.as_ref()], |r| r.get(0))?)
 }
 
-fn walk(dir: &Path, folder_id: i64, left_out: &HashSet<PathBuf>, out: &mut Vec<FoundFile>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else { continue };
-        let path = entry.path();
-        if file_type.is_dir() {
-            if !left_out.contains(&path) {
-                walk(&path, folder_id, left_out, out);
+/// Walks a directory through [`ScanFs`], recording every traversal error in [`WalkObservation`]
+/// rather than silently dropping unreadable roots, entries, types, metadata, or timestamps.
+pub fn walk_with_fs_observation<F: ScanFs>(fs: &F, roots: &[PathBuf], left_out: &[PathBuf]) -> WalkObservation {
+    let normalized_roots: Vec<PathBuf> = roots.iter().map(|r| r.components().collect()).collect();
+    let mut obs = WalkObservation {
+        scanned_roots: normalized_roots.iter().map(|r| path_key(r)).collect(),
+        left_out_dirs: left_out.iter().map(|p| path_key(p)).collect(),
+        ..Default::default()
+    };
+    let mut found = Vec::new();
+    for root in &normalized_roots {
+        walk_with_fs(fs, root, root, 0, &mut obs, &mut found, true);
+    }
+    obs
+}
+
+fn walk_with_fs<F: ScanFs>(
+    fs: &F,
+    root: &Path,
+    dir: &Path,
+    folder_id: i64,
+    obs: &mut WalkObservation,
+    out: &mut Vec<FoundFile>,
+    is_root: bool,
+) {
+    let dir_key = path_key(dir);
+    let entries = match fs.read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            obs.incomplete_dirs.insert(dir_key);
+            obs.issues.push(ScanIssue {
+                root: root.to_path_buf(),
+                path: dir.to_path_buf(),
+                stage: if is_root { ScanIssueStage::Root } else { ScanIssueStage::ReadDir },
+                reason: ScanIssueReason::from_io_error(&err),
+                detail: err.to_string(),
+            });
+            return;
+        }
+    };
+
+    let mut had_entry_error = false;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(err) => {
+                had_entry_error = true;
+                obs.incomplete_dirs.insert(dir_key.clone());
+                obs.issues.push(ScanIssue {
+                    root: root.to_path_buf(),
+                    path: dir.to_path_buf(),
+                    stage: ScanIssueStage::Entry,
+                    reason: ScanIssueReason::from_io_error(&err),
+                    detail: err.to_string(),
+                });
+                continue;
             }
-            continue;
+        };
+
+        let path: PathBuf = entry.path.components().collect();
+        let entry_key = path_key(&path);
+        let file_type = match entry.file_type {
+            Ok(ft) => ft,
+            Err(err) => {
+                // We do not know whether this entry was a file or a directory -> protect both itself and any subtree.
+                obs.incomplete_dirs.insert(entry_key);
+                obs.issues.push(ScanIssue {
+                    root: root.to_path_buf(),
+                    path,
+                    stage: ScanIssueStage::FileType,
+                    reason: ScanIssueReason::from_io_error(&err),
+                    detail: err.to_string(),
+                });
+                continue;
+            }
+        };
+
+        match file_type {
+            FsEntryKind::Dir => {
+                // Skip explicitly left-out subfolders unless they are separately scanned as their own root.
+                if !obs.left_out_dirs.contains(&entry_key) {
+                    walk_with_fs(fs, root, &path, folder_id, obs, out, false);
+                }
+            }
+            FsEntryKind::File => {
+                if !is_supported(&path) {
+                    continue;
+                }
+                let meta_res = match entry.metadata {
+                    Some(res) => res,
+                    None => fs.metadata(&path),
+                };
+                let meta = match meta_res {
+                    Ok(m) => m,
+                    Err(err) => {
+                        obs.protected_files.insert(entry_key);
+                        obs.issues.push(ScanIssue {
+                            root: root.to_path_buf(),
+                            path,
+                            stage: ScanIssueStage::Metadata,
+                            reason: ScanIssueReason::from_io_error(&err),
+                            detail: err.to_string(),
+                        });
+                        continue;
+                    }
+                };
+                let modified = match meta.modified {
+                    Ok(t) => t,
+                    Err(err) => {
+                        obs.protected_files.insert(entry_key);
+                        obs.issues.push(ScanIssue {
+                            root: root.to_path_buf(),
+                            path,
+                            stage: ScanIssueStage::ModifiedTime,
+                            reason: ScanIssueReason::from_io_error(&err),
+                            detail: err.to_string(),
+                        });
+                        continue;
+                    }
+                };
+                let mtime = modified.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                // Deduplicate across overlapping roots while preserving first-seen folder binding.
+                if obs.found_files.insert(entry_key) {
+                    out.push(FoundFile {
+                        uri: path.to_string_lossy().into_owned(),
+                        path,
+                        size: meta.size as i64,
+                        mtime,
+                        folder_id,
+                    });
+                }
+            }
+            FsEntryKind::Other => {
+                // Preserve existing symlink/special-file policy: ignore.
+            }
         }
-        if !file_type.is_file() || !is_supported(&path) {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else { continue };
-        let mtime =
-            meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
-        out.push(FoundFile {
-            uri: path.to_string_lossy().into_owned(),
-            path,
-            size: meta.len() as i64,
-            mtime,
-            folder_id,
-        });
+    }
+
+    if !had_entry_error {
+        obs.verified_dirs.insert(dir_key);
     }
 }
 
@@ -382,23 +780,19 @@ fn insert_variant(
     Ok(variant_id)
 }
 
-/// Marks the locations under the scanned roots whose file was not found.
-fn mark_missing(tx: &Transaction<'_>, roots: &[PathBuf], seen: &HashSet<String>, now: i64) -> Result<usize> {
-    let prefixes: Vec<String> = roots
-        .iter()
-        .map(|r| {
-            let mut s = r.to_string_lossy().into_owned();
-            if !s.ends_with(['\\', '/']) {
-                s.push(std::path::MAIN_SEPARATOR);
-            }
-            s
-        })
-        .collect();
+/// Marks only locations whose absence is proven (or explicitly excluded) under the walked roots.
+fn mark_missing(tx: &Transaction<'_>, obs: &WalkObservation, now: i64) -> Result<usize> {
     let mut stmt = tx.prepare("SELECT location_id, uri FROM locations WHERE missing_since IS NULL")?;
-    let gone: Vec<i64> = stmt
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-        .filter_map(|row| row.ok())
-        .filter(|(_, uri)| !seen.contains(uri) && prefixes.iter().any(|p| uri.starts_with(p.as_str())))
+    let rows: Vec<(i64, String)> =
+        stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let gone: Vec<i64> = rows
+        .into_iter()
+        .filter(|(_, uri)| {
+            matches!(
+                classify_known_path(obs, Path::new(uri)),
+                KnownPathDecision::ConfirmedMissing | KnownPathDecision::Excluded
+            )
+        })
         .map(|(id, _)| id)
         .collect();
     for id in &gone {

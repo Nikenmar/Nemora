@@ -360,7 +360,8 @@ async fn edit_tags(
     }
     writable(&path)?;
     write_tags(std::path::Path::new(&path), &edit).map_err(fail)?;
-    app.scan().map_err(fail)?;
+    let report = app.scan().map_err(fail)?;
+    crate::commands::report_partial_scan(handle, app, &report, false);
     notify(handle, &["songs/updatedSong", "songs", "artists", "albums", "genres"]);
     Ok(json!({ "dryRun": false, "file": path, "written": changed }))
 }

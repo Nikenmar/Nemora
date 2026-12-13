@@ -320,8 +320,13 @@ pub fn run() {
             std::thread::spawn(move || {
                 if needs_import {
                     let state = handle.state::<app::App>();
-                    if let Err(error) = state.first_start(&legacy) {
-                        eprintln!("[nemora] importing the 1.x profile failed: {error}");
+                    match state.first_start(&legacy) {
+                        Ok(report) => {
+                            commands::report_partial_scan(&handle, &state, &report, true);
+                        }
+                        Err(error) => {
+                            eprintln!("[nemora] importing the 1.x profile failed: {error}");
+                        }
                     }
                     let _ = handle.emit("nemora://legacy-imported", ());
                     commands::notify(
