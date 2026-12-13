@@ -1,0 +1,29 @@
+# A workspace of its own, outside the root one: GPUI turns on serde_json's `preserve_order`, and
+# in a shared workspace Cargo would unify that into the web shell (root Cargo.toml, `exclude`).
+[workspace]
+
+[package]
+name = "nemora-desktop-native"
+description = "Nemora for Windows drawn with GPUI instead of a WebView (docs/gpui)"
+version = "3.0.5-stable"
+edition = "2024"
+# gpui-pre 0.3.16 uses `str::trim_prefix`; rust-toolchain.toml here pins 1.100.1.
+rust-version = "1.100"
+license = "MIT"
+authors = ["nikenmar (CMR)"]
+repository = "https://github.com/Nikenmar/Nemora"
+publish = false
+
+[[bin]]
+name = "nemora-native"
+path = "src/main.rs"
+
+[features]
+# The parity stand: frames are read back with `Window::render_to_image`, which
+# GPUI compiles only with its test support (docs/gpui/03-parity.md, section 4).
+parity = ["gpui-kit/test-support", "dep:image"]
+
+[dependencies]
+# GPUI Kit 0.13.0 sits on gpui-pre 0.3.16 (docs/gpui/README.md, decisions).
+gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
