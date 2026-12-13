@@ -524,16 +524,42 @@ pub fn variant_signature(db: &Db, variant_id: i64) -> Result<Option<String>> {
 
 /// The first present variant of each song; songs with no file present are left out.
 pub fn primary_variants(db: &Db, song_ids: &[String]) -> Result<HashMap<String, i64>> {
-    let mut out = HashMap::with_capacity(song_ids.len());
-    let mut stmt = db
-        .conn()
-        .prepare_cached(&format!("SELECT min(variant_id) FROM track_variants v WHERE v.song_id = ?1 AND {PRESENT}"))?;
-    for id in song_ids {
-        if let Some(variant) = stmt.query_row([id], |r| r.get::<_, Option<i64>>(0))? {
-            out.insert(id.clone(), variant);
+    if song_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut unique: Vec<&str> = song_ids.iter().map(String::as_str).collect();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut out = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(500) {
+        let placeholders = placeholders(chunk.len());
+        let sql = format!(
+            "SELECT v.song_id, min(v.variant_id) FROM track_variants v
+             WHERE {PRESENT} AND v.song_id IN ({placeholders}) GROUP BY v.song_id"
+        );
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt
+            .query_map(params_from_iter(chunk.iter().copied()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        {
+            let (song_id, variant_id) = row?;
+            out.insert(song_id, variant_id);
         }
     }
     Ok(out)
+}
+
+fn placeholders(count: usize) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    let mut s = String::with_capacity(count * 2 - 1);
+    for i in 0..count {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push('?');
+    }
+    s
 }
 
 fn join_ids(ids: &[i64]) -> String {
@@ -687,6 +713,190 @@ pub struct NamedRow {
     pub song_count: i64,
     pub cover_hash: Option<String>,
     pub palette: Option<String>,
+}
+
+/// Compact per-revision index of all grouped albums so small-key reads never rebuild `group_albums`.
+#[derive(Debug, Clone)]
+pub struct AlbumsIndex {
+    /// All albums in canonical `NameSort::NameAsc` order.
+    pub rows: Vec<AlbumRow>,
+    /// Ordered variant IDs per album (parallel to `rows`).
+    pub variant_ids: Vec<Vec<i64>>,
+    /// Exact album key -> index in `rows`.
+    pub by_key: HashMap<String, usize>,
+    /// Album title -> indices in `rows` (in `NameAsc` order).
+    pub by_title: HashMap<String, Vec<usize>>,
+    /// Artist name -> indices in `rows` (in `NameAsc` order).
+    pub by_artist: HashMap<String, Vec<usize>>,
+}
+
+/// Builds the full grouped album index once per revision.
+pub fn albums_index(db: &Db) -> Result<AlbumsIndex> {
+    let mut entries: Vec<(AlbumRow, Vec<i64>)> = group_albums(db)?
+        .into_iter()
+        .map(|(key, mut group)| {
+            group.sort_by_key(|m| (m.track.0.unwrap_or(i64::MAX), m.track.1.unwrap_or(i64::MAX), m.variant_id));
+            let mut artists: Vec<String> = Vec::new();
+            for name in group.iter().flat_map(|m| m.album_artists.iter()) {
+                if !artists.contains(name) {
+                    artists.push(name.clone());
+                }
+            }
+            let variant_ids: Vec<i64> = group.iter().map(|m| m.variant_id).collect();
+            let row = AlbumRow {
+                key,
+                title: group[0].title.clone(),
+                artists,
+                year: group.iter().filter_map(|m| m.year).min(),
+                song_count: group.len() as i64,
+                cover_hash: group.iter().find_map(|m| m.cover_hash.clone()),
+            };
+            (row, variant_ids)
+        })
+        .collect();
+    sort_named(&mut entries, NameSort::NameAsc, |(r, _)| (&r.title, r.song_count, &r.key));
+
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut variant_ids = Vec::with_capacity(entries.len());
+    let mut by_key = HashMap::with_capacity(entries.len());
+    let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_artist: HashMap<String, Vec<usize>> = HashMap::new();
+    for (idx, (row, vids)) in entries.into_iter().enumerate() {
+        by_key.insert(row.key.clone(), idx);
+        by_title.entry(row.title.clone()).or_default().push(idx);
+        for artist in &row.artists {
+            by_artist.entry(artist.clone()).or_default().push(idx);
+        }
+        rows.push(row);
+        variant_ids.push(vids);
+    }
+    Ok(AlbumsIndex { rows, variant_ids, by_key, by_title, by_artist })
+}
+
+/// Reorders album index entries (or cloned rows) according to `sort`.
+pub fn sort_album_rows(rows: &mut [AlbumRow], sort: NameSort) {
+    sort_named(rows, sort, |r| (&r.title, r.song_count, &r.key));
+}
+
+/// Artists matching only the requested names, batched in SQL without reading the full catalog.
+pub fn artists_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
+    named_rows_for_keys(
+        db,
+        "SELECT a.name, count(DISTINCT v.song_id), max(v.cover_hash) AS cover
+         FROM variant_artists a JOIN track_variants v USING (variant_id)",
+        "a.name",
+        names,
+    )
+}
+
+/// Genres matching only the requested names, batched in SQL without reading the full catalog.
+pub fn genres_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
+    named_rows_for_keys(
+        db,
+        "SELECT g.name, count(DISTINCT v.song_id), max(v.cover_hash) AS cover
+         FROM variant_genres g JOIN track_variants v USING (variant_id)",
+        "g.name",
+        names,
+    )
+}
+
+fn named_rows_for_keys(db: &Db, select: &str, key_col: &str, keys: &[String]) -> Result<Vec<NamedRow>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut unique: Vec<&str> = keys.iter().map(String::as_str).collect();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut rows = Vec::with_capacity(unique.len());
+    for chunk in unique.chunks(500) {
+        let ph = placeholders(chunk.len());
+        let sql = format!(
+            "SELECT n.*, (SELECT palette FROM covers c WHERE c.cover_hash = n.cover)
+             FROM ({select} WHERE {PRESENT} AND {key_col} IN ({ph}) GROUP BY {key_col}) n"
+        );
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt.query_map(params_from_iter(chunk.iter().copied()), |r| {
+            Ok(NamedRow { name: r.get(0)?, song_count: r.get(1)?, cover_hash: r.get(2)?, palette: r.get(3)? })
+        })? {
+            rows.push(row?);
+        }
+    }
+    Ok(rows)
+}
+
+/// Present members for only the requested artists, in the exact title order of [`members`].
+pub fn members_for_artists(db: &Db, names: &[String]) -> Result<HashMap<String, Vec<Member>>> {
+    members_for_named_keys(db, "variant_artists", names)
+}
+
+/// Present members for only the requested genres, in the exact title order of [`members`].
+pub fn members_for_genres(db: &Db, names: &[String]) -> Result<HashMap<String, Vec<Member>>> {
+    members_for_named_keys(db, "variant_genres", names)
+}
+
+fn members_for_named_keys(db: &Db, table: &str, names: &[String]) -> Result<HashMap<String, Vec<Member>>> {
+    if names.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut unique: Vec<&str> = names.iter().map(String::as_str).collect();
+    unique.sort_unstable();
+    unique.dedup();
+    let primary =
+        "v.variant_id = (SELECT min(w.variant_id) FROM track_variants w WHERE w.song_id = v.song_id AND w.present = 1)";
+    let mut out: HashMap<String, Vec<Member>> = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(500) {
+        let ph = placeholders(chunk.len());
+        let sql = format!(
+            "SELECT k.name, v.variant_id, v.song_id, v.title, {primary}
+             FROM {table} k JOIN track_variants v USING (variant_id)
+             WHERE {PRESENT} AND k.name IN ({ph})
+             GROUP BY k.name, v.variant_id
+             ORDER BY k.name, v.title_sort, v.variant_id"
+        );
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt.query_map(params_from_iter(chunk.iter().copied()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Member { variant_id: r.get(1)?, song_id: r.get(2)?, title: r.get(3)?, is_primary: r.get(4)? },
+            ))
+        })? {
+            let (key, member) = row?;
+            let list = out.entry(key).or_default();
+            if list.last().is_none_or(|m| m.variant_id != member.variant_id) {
+                list.push(member);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Present [`Member`] rows for only the requested `variant_id`s, batched in SQL.
+pub fn members_by_variant_ids(db: &Db, variant_ids: &[i64]) -> Result<HashMap<i64, Member>> {
+    if variant_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut unique: Vec<i64> = variant_ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let primary =
+        "v.variant_id = (SELECT min(w.variant_id) FROM track_variants w WHERE w.song_id = v.song_id AND w.present = 1)";
+    let mut out = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(500) {
+        let sql = format!(
+            "SELECT v.variant_id, v.song_id, v.title, {primary}
+             FROM track_variants v
+             WHERE {PRESENT} AND v.variant_id IN ({})",
+            join_ids(chunk)
+        );
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt.query_map([], |r| {
+            Ok(Member { variant_id: r.get(0)?, song_id: r.get(1)?, title: r.get(2)?, is_primary: r.get(3)? })
+        })? {
+            let member = row?;
+            out.insert(member.variant_id, member);
+        }
+    }
+    Ok(out)
 }
 
 /// Artists credited on present songs (track artists and album artists).

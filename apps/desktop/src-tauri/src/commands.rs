@@ -304,14 +304,32 @@ fn name_sort(sort: Option<&str>) -> NameSort {
 }
 
 /// Keeps the entries whose key is asked for, in the asked order; all of them when nothing is.
+/// Preserves multi-match ordering from `rows`, preserves intentional duplicates in `wanted`,
+/// skips unknown keys, and never duplicates a single row when multiple key aliases coincide.
 fn pick<T: Clone>(rows: Vec<T>, wanted: &[String], key: impl Fn(&T) -> Vec<&str>) -> Vec<T> {
     if wanted.is_empty() {
         return rows;
     }
-    wanted
-        .iter()
-        .flat_map(|w| rows.iter().filter(|r| key(r).contains(&w.as_str())).cloned().collect::<Vec<_>>())
-        .collect()
+    let mut index: HashMap<String, Vec<usize>> = HashMap::with_capacity(rows.len());
+    for (pos, row) in rows.iter().enumerate() {
+        let mut seen_for_row: Vec<&str> = Vec::new();
+        for k in key(row) {
+            if seen_for_row.contains(&k) {
+                continue;
+            }
+            seen_for_row.push(k);
+            index.entry(k.to_owned()).or_default().push(pos);
+        }
+    }
+    let mut out = Vec::with_capacity(wanted.len());
+    for w in wanted {
+        if let Some(positions) = index.get(w) {
+            for &pos in positions {
+                out.push(rows[pos].clone());
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn artists_of(
@@ -321,26 +339,61 @@ pub(crate) fn artists_of(
     sort: Option<&str>,
     limit: usize,
 ) -> nemora_core::Result<Vec<Value>> {
-    let mut rows = pick(library::artists(db, name_sort(sort))?, wanted, |r| vec![r.name.as_str()]);
+    artists_of_indexed(db, v, None, wanted, sort, limit)
+}
+
+fn artists_of_indexed(
+    db: &Db,
+    v: &View,
+    albums_idx: Option<&library::AlbumsIndex>,
+    wanted: &[String],
+    sort: Option<&str>,
+    limit: usize,
+) -> nemora_core::Result<Vec<Value>> {
+    let mut rows = if wanted.is_empty() {
+        library::artists(db, name_sort(sort))?
+    } else {
+        pick(library::artists_by_names(db, wanted)?, wanted, |r| vec![r.name.as_str()])
+    };
     if limit > 0 {
         rows.truncate(limit);
     }
-    let members = library::members(db, Group::Artist)?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let members = if wanted.is_empty() {
+        library::members(db, Group::Artist)?
+    } else {
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        library::members_for_artists(db, &names)?
+    };
     let liked = liked_artists(db)?;
     let online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_default();
-    // An artist's albums are the ones crediting them, as 1.x linked them: by album artist, or by
-    // track artist on an album without one (`AlbumRow::artists` follows the same rule).
-    let mut albums: HashMap<String, Vec<Value>> = HashMap::new();
-    for album in library::albums(db, NameSort::NameAsc)? {
-        for name in &album.artists {
-            albums.entry(name.clone()).or_default().push(json!({ "albumId": album.key, "title": album.title }));
+
+    let owned_idx;
+    let idx = match albums_idx {
+        Some(i) => i,
+        None => {
+            owned_idx = library::albums_index(db)?;
+            &owned_idx
         }
-    }
+    };
+
     Ok(rows
         .iter()
         .map(|r| {
             let mut artist = v.artist(r, members.get(&r.name).map_or(&[], Vec::as_slice));
-            artist["albums"] = json!(albums.get(&r.name).cloned().unwrap_or_default());
+            let artist_albums: Vec<Value> = idx
+                .by_artist
+                .get(&r.name)
+                .into_iter()
+                .flatten()
+                .map(|&i| {
+                    let a = &idx.rows[i];
+                    json!({ "albumId": a.key, "title": a.title })
+                })
+                .collect();
+            artist["albums"] = json!(artist_albums);
             artist["isAFavorite"] = json!(liked.contains(&r.name));
             if let Some(artworks) = online.get(&r.name).filter(|a| a.is_object()) {
                 artist["onlineArtworkPaths"] = artworks.clone();
@@ -423,14 +476,90 @@ pub fn artist_set_online_artworks(
 }
 
 pub(crate) fn albums_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
-    let rows = pick(library::albums(db, name_sort(sort))?, wanted, |r| vec![r.key.as_str(), r.title.as_str()]);
-    let members = library::members(db, Group::Album)?;
-    Ok(rows.iter().map(|r| v.album(r, members.get(&r.key).map_or(&[], Vec::as_slice))).collect())
+    albums_of_indexed(db, v, None, wanted, sort)
+}
+
+fn albums_of_indexed(
+    db: &Db,
+    v: &View,
+    albums_idx: Option<&library::AlbumsIndex>,
+    wanted: &[String],
+    sort: Option<&str>,
+) -> nemora_core::Result<Vec<Value>> {
+    let owned_idx;
+    let idx = match albums_idx {
+        Some(i) => i,
+        None => {
+            owned_idx = library::albums_index(db)?;
+            &owned_idx
+        }
+    };
+    let sort_order = name_sort(sort);
+    let selected_indices: Vec<usize> = if wanted.is_empty() {
+        let mut all: Vec<usize> = (0..idx.rows.len()).collect();
+        if sort_order != NameSort::NameAsc {
+            let mut rows = idx.rows.clone();
+            library::sort_album_rows(&mut rows, sort_order);
+            all = rows.iter().filter_map(|r| idx.by_key.get(&r.key).copied()).collect();
+        }
+        all
+    } else {
+        let mut chosen = Vec::with_capacity(wanted.len());
+        for w in wanted {
+            let mut matches: Vec<usize> = Vec::new();
+            if let Some(&pos) = idx.by_key.get(w) {
+                matches.push(pos);
+            }
+            if let Some(positions) = idx.by_title.get(w) {
+                for &pos in positions {
+                    if !matches.contains(&pos) {
+                        matches.push(pos);
+                    }
+                }
+            }
+            if matches.len() > 1 && sort_order != NameSort::NameAsc {
+                let mut rows: Vec<library::AlbumRow> = matches.iter().map(|&i| idx.rows[i].clone()).collect();
+                library::sort_album_rows(&mut rows, sort_order);
+                matches = rows.iter().filter_map(|r| idx.by_key.get(&r.key).copied()).collect();
+            }
+            chosen.extend(matches);
+        }
+        chosen
+    };
+
+    if selected_indices.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let needed_variants: Vec<i64> = selected_indices.iter().flat_map(|&i| idx.variant_ids[i].iter().copied()).collect();
+    let member_map = library::members_by_variant_ids(db, &needed_variants)?;
+
+    Ok(selected_indices
+        .iter()
+        .map(|&i| {
+            let row = &idx.rows[i];
+            let album_members: Vec<library::Member> =
+                idx.variant_ids[i].iter().filter_map(|vid| member_map.get(vid).cloned()).collect();
+            v.album(row, &album_members)
+        })
+        .collect())
 }
 
 pub(crate) fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
-    let rows = pick(library::genres(db, name_sort(sort))?, wanted, |r| vec![r.name.as_str()]);
-    let members = library::members(db, Group::Genre)?;
+    let rows = if wanted.is_empty() {
+        library::genres(db, name_sort(sort))?
+    } else {
+        pick(library::genres_by_names(db, wanted)?, wanted, |r| vec![r.name.as_str()])
+    };
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let members = if wanted.is_empty() {
+        library::members(db, Group::Genre)?
+    } else {
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        library::members_for_genres(db, &names)?
+    };
     Ok(rows.iter().map(|r| v.genre(r, members.get(&r.name).map_or(&[], Vec::as_slice))).collect())
 }
 
@@ -443,9 +572,17 @@ pub fn library_artists(
     filter_type: Option<String>,
     limit: Option<usize>,
 ) -> Res<Vec<Value>> {
+    let albums_idx = app.albums_index().map_err(fail)?;
     let db = app.read();
-    let mut artists =
-        artists_of(&db, &view(&app), &ids_or_names.unwrap_or_default(), sort_type.as_deref(), 0).map_err(fail)?;
+    let mut artists = artists_of_indexed(
+        &db,
+        &view(&app),
+        Some(&albums_idx),
+        &ids_or_names.unwrap_or_default(),
+        sort_type.as_deref(),
+        0,
+    )
+    .map_err(fail)?;
     if filter_type.as_deref() == Some("favorites") {
         artists.retain(|a| a["isAFavorite"] == true);
     }
@@ -478,7 +615,15 @@ pub fn library_albums(
     ids_or_titles: Option<Vec<String>>,
     sort_type: Option<String>,
 ) -> Res<Vec<Value>> {
-    albums_of(&app.read(), &view(&app), &ids_or_titles.unwrap_or_default(), sort_type.as_deref()).map_err(fail)
+    let albums_idx = app.albums_index().map_err(fail)?;
+    albums_of_indexed(
+        &app.read(),
+        &view(&app),
+        Some(&albums_idx),
+        &ids_or_titles.unwrap_or_default(),
+        sort_type.as_deref(),
+    )
+    .map_err(fail)
 }
 
 #[tauri::command]
@@ -506,55 +651,77 @@ fn playlists_of(
     sort: Option<&str>,
     mutable_only: bool,
 ) -> nemora_core::Result<Vec<Value>> {
+    let is_system_id = |id: &str| matches!(id, "Favorites" | "History" | "Rediscover");
+    let wanted_set: Option<std::collections::HashSet<&str>> =
+        if wanted.is_empty() { None } else { Some(wanted.iter().map(String::as_str).collect()) };
+    let need_system = |id: &str| !mutable_only && wanted_set.as_ref().is_none_or(|s| s.contains(id));
+    let need_custom = wanted_set.as_ref().is_none_or(|s| s.iter().any(|id| !is_system_id(id)));
+
     let mut out: Vec<(String, i64, Value)> = Vec::new();
-    if !mutable_only {
-        let system: [(&str, Vec<String>); 3] = [
-            ("Favorites", playlists::favorites(db)?),
-            ("History", nemora_core::plays::history(db, 500, history_cleared_at(db))?),
-            ("Rediscover", stored_rediscover(db)),
-        ];
+    let any_system = need_system("Favorites") || need_system("History") || need_system("Rediscover");
+    if any_system {
         // 1.x's creation dates when the profile came from it, else this library's.
         let created = nemora_core::settings::device(db, nemora_core::import::SYSTEM_CREATED)?.unwrap_or_default();
         let library_created = db.meta("created_at")?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-        for (id, songs) in system {
-            let songs = present_ids(db, songs)?;
+        let mut push_system = |id: &str, raw: Vec<String>| -> nemora_core::Result<()> {
+            let songs = present_ids(db, raw)?;
             let since = created[id].as_i64().unwrap_or(library_created);
             out.push((id.to_owned(), songs.len() as i64, v.playlist(id, id, songs, since, None)));
+            Ok(())
+        };
+        if need_system("Favorites") {
+            push_system("Favorites", playlists::favorites(db)?)?;
+        }
+        if need_system("History") {
+            push_system("History", nemora_core::plays::history(db, 500, history_cleared_at(db))?)?;
+        }
+        if need_system("Rediscover") {
+            push_system("Rediscover", stored_rediscover(db))?;
         }
     }
-    let show_missing = playlists::show_missing_in_playlists(db)?;
-    for row in playlists::list(db)? {
-        let songs: Vec<String> = playlists::items(db, &row.id, show_missing)?
-            .into_iter()
-            .filter_map(|i| {
-                let song = i.song_id.as_deref()?;
-                Some(match i.version_id {
-                    Some(version) => format!("{song}:v{version}"),
-                    None => view_id(song, i.variant_id?, true),
+    if need_custom {
+        let show_missing = playlists::show_missing_in_playlists(db)?;
+        for row in playlists::list(db)? {
+            if wanted_set.as_ref().is_some_and(|s| !s.contains(row.id.as_str())) {
+                continue;
+            }
+            let songs: Vec<String> = playlists::items(db, &row.id, show_missing)?
+                .into_iter()
+                .filter_map(|i| {
+                    let song = i.song_id.as_deref()?;
+                    Some(match i.version_id {
+                        Some(version) => format!("{song}:v{version}"),
+                        None => view_id(song, i.variant_id?, true),
+                    })
                 })
-            })
-            .collect();
-        let count = songs.len() as i64;
-        let cover = row.custom_cover.as_deref().or(row.covers.first().map(String::as_str));
-        out.push((row.name.clone(), count, v.playlist(&row.id, &row.name, songs, row.created_at, cover)));
-    }
-    use nemora_core::search::fold::normalize;
-    match sort {
-        Some("aToZ") => out.sort_by_cached_key(|(n, _, _)| normalize(n)),
-        Some("zToA") => {
-            out.sort_by_cached_key(|(n, _, _)| normalize(n));
-            out.reverse();
+                .collect();
+            let count = songs.len() as i64;
+            let cover = row.custom_cover.as_deref().or(row.covers.first().map(String::as_str));
+            out.push((row.name.clone(), count, v.playlist(&row.id, &row.name, songs, row.created_at, cover)));
         }
-        Some("noOfSongsAscending") => out.sort_by_key(|(_, c, _)| *c),
-        Some("noOfSongsDescending") => out.sort_by_key(|(_, c, _)| std::cmp::Reverse(*c)),
-        _ => {}
     }
-    // In the asked order when ids are given, as 1.x returned them.
-    let all: Vec<Value> = out.into_iter().map(|(_, _, p)| p).collect();
     if wanted.is_empty() {
-        return Ok(all);
+        use nemora_core::search::fold::normalize;
+        match sort {
+            Some("aToZ") => out.sort_by_cached_key(|(n, _, _)| normalize(n)),
+            Some("zToA") => {
+                out.sort_by_cached_key(|(n, _, _)| normalize(n));
+                out.reverse();
+            }
+            Some("noOfSongsAscending") => out.sort_by_key(|(_, c, _)| *c),
+            Some("noOfSongsDescending") => out.sort_by_key(|(_, c, _)| std::cmp::Reverse(*c)),
+            _ => {}
+        }
+        return Ok(out.into_iter().map(|(_, _, p)| p).collect());
     }
-    Ok(wanted.iter().filter_map(|w| all.iter().find(|p| p["playlistId"] == w.as_str()).cloned()).collect())
+    // Index by playlistId (first match per id) and emit in exact `wanted` order.
+    let mut by_id: HashMap<String, Value> = HashMap::with_capacity(out.len());
+    for (_, _, p) in out {
+        if let Some(id) = p["playlistId"].as_str() {
+            by_id.entry(id.to_owned()).or_insert(p);
+        }
+    }
+    Ok(wanted.iter().filter_map(|w| by_id.get(w).cloned()).collect())
 }
 
 #[tauri::command]
@@ -609,6 +776,11 @@ pub(crate) fn library_search_inner(app: &App, filter: &str, value: &str) -> Res<
     let filter = parse_search_filter(filter);
     let corpus = app.corpus().map_err(fail)?;
     let found = search(&corpus, filter, value);
+    let albums_idx = if !found.artists.is_empty() || !found.albums.is_empty() {
+        Some(app.albums_index().map_err(fail)?)
+    } else {
+        None
+    };
     let db = app.read();
     let v = view(app);
     let variants: Vec<i64> = found.songs.iter().filter_map(|id| id.parse().ok()).collect();
@@ -616,10 +788,13 @@ pub(crate) fn library_search_inner(app: &App, filter: &str, value: &str) -> Res<
     let artists = if found.artists.is_empty() {
         Vec::new()
     } else {
-        artists_of(&db, &v, &found.artists, None, 0).map_err(fail)?
+        artists_of_indexed(&db, &v, albums_idx.as_deref(), &found.artists, None, 0).map_err(fail)?
     };
-    let albums =
-        if found.albums.is_empty() { Vec::new() } else { albums_of(&db, &v, &found.albums, None).map_err(fail)? };
+    let albums = if found.albums.is_empty() {
+        Vec::new()
+    } else {
+        albums_of_indexed(&db, &v, albums_idx.as_deref(), &found.albums, None).map_err(fail)?
+    };
     let genres =
         if found.genres.is_empty() { Vec::new() } else { genres_of(&db, &v, &found.genres, None).map_err(fail)? };
     let playlists = if found.playlists.is_empty() {
@@ -658,6 +833,12 @@ pub(crate) fn library_search_preview_inner(
     let playlist_cap = limits.playlists.min(MAX_PREVIEW_LIMIT);
     let genre_cap = limits.genres.min(MAX_PREVIEW_LIMIT);
 
+    let albums_idx = if (!found.artists.is_empty() && artist_cap > 0) || (!found.albums.is_empty() && album_cap > 0) {
+        Some(app.albums_index().map_err(fail)?)
+    } else {
+        None
+    };
+
     let (revision, (songs, song_total, artists, albums, playlists, genres)) = app
         .read_snapshot(|db| {
             let v = view(app);
@@ -683,13 +864,13 @@ pub(crate) fn library_search_preview_inner(
                 Vec::new()
             } else {
                 let slice = &found.artists[..artist_cap.min(found.artists.len())];
-                artists_of(db, &v, slice, None, 0)?
+                artists_of_indexed(db, &v, albums_idx.as_deref(), slice, None, 0)?
             };
             let albums = if found.albums.is_empty() || album_cap == 0 {
                 Vec::new()
             } else {
                 let slice = &found.albums[..album_cap.min(found.albums.len())];
-                albums_of(db, &v, slice, None)?
+                albums_of_indexed(db, &v, albums_idx.as_deref(), slice, None)?
             };
             let genres = if found.genres.is_empty() || genre_cap == 0 {
                 Vec::new()
@@ -1903,6 +2084,112 @@ mod tests {
             }
         }
 
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d4_pick_preserves_order_duplicates_multi_match_and_dedups_aliases() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct Item(&'static str, &'static str);
+        let rows = vec![Item("k1", "Alpha"), Item("k2", "Shared"), Item("k3", "Shared"), Item("same", "same")];
+        // [B, A, B, unknown] preserves intentional duplicates and skips unknown
+        let wanted = vec!["k2".into(), "k1".into(), "k2".into(), "missing".into()];
+        assert_eq!(
+            pick(rows.clone(), &wanted, |r| vec![r.0, r.1]),
+            vec![Item("k2", "Shared"), Item("k1", "Alpha"), Item("k2", "Shared")]
+        );
+        // Multiple rows matching one title keep original row order
+        assert_eq!(
+            pick(rows.clone(), &["Shared".into()], |r| vec![r.0, r.1]),
+            vec![Item("k2", "Shared"), Item("k3", "Shared")]
+        );
+        // When key == title on a single row, that row is emitted once (not twice)
+        assert_eq!(pick(rows, &["same".into()], |r| vec![r.0, r.1]), vec![Item("same", "same")]);
+    }
+
+    #[test]
+    fn d4_targeted_group_and_playlist_reads_match_full_catalog_byte_for_byte() {
+        let dir = std::env::temp_dir().join(format!("nemora-d4-reads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let a = music.join("a.wav");
+        let b = music.join("b.wav");
+        let c = music.join("c.wav");
+        write_minimal_wav(&a, 7);
+        write_minimal_wav(&b, 11);
+        write_minimal_wav(&c, 19);
+
+        let app = App::open(&dir).unwrap();
+        let (s1, s2, pl_a, pl_b) = app
+            .write(|db| {
+                nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+                let page = library::songs(db, &SongScope::All, &SongSort::TitleAsc, 0, 10)?;
+                let s1 = page.rows[0].song_id.clone();
+                let s2 = page.rows[1].song_id.clone();
+                playlists::set_favorite(db, &s1, true)?;
+                let pl_a = playlists::create(db, "Playlist A")?;
+                let pl_b = playlists::create(db, "Playlist B")?;
+                playlists::add(db, &pl_a, &[(s1.clone(), None)], None)?;
+                playlists::add(db, &pl_b, &[(s2.clone(), None)], None)?;
+                nemora_core::settings::set_device(db, "playlists.rediscover", &json!([s1]))?;
+                Ok((s1, s2, pl_a, pl_b))
+            })
+            .unwrap();
+        let _ = (s1, s2);
+
+        let albums_idx = app.albums_index().unwrap();
+        let db = app.read();
+        let v = view(&app);
+
+        // Full vs targeted playlists: exact JSON parity for Rediscover, Favorites, History, custom, duplicates & unknown
+        let full_pl = playlists_of(&db, &v, &[], None, false).unwrap();
+        for key in ["Rediscover", "Favorites", "History", pl_a.as_str(), pl_b.as_str()] {
+            let expected: Vec<Value> = full_pl.iter().filter(|p| p["playlistId"] == key).cloned().collect();
+            let got = playlists_of(&db, &v, &[key.to_owned()], None, false).unwrap();
+            assert_eq!(got, expected, "playlist mismatch for {key}");
+        }
+        // Duplicate wanted + unknown key
+        let dup_pl =
+            playlists_of(&db, &v, &[pl_b.clone(), "Rediscover".into(), pl_b.clone(), "nope".into()], None, false)
+                .unwrap();
+        assert_eq!(dup_pl.len(), 3);
+        assert_eq!(dup_pl[0]["playlistId"], pl_b);
+        assert_eq!(dup_pl[1]["playlistId"], "Rediscover");
+        assert_eq!(dup_pl[2]["playlistId"], pl_b);
+
+        // mutable_only skips system playlists even if explicitly asked
+        assert!(playlists_of(&db, &v, &["Rediscover".into()], None, true).unwrap().is_empty());
+
+        // Full vs targeted artists & genres & albums (including empty / unknown)
+        let full_artists = artists_of_indexed(&db, &v, Some(&albums_idx), &[], Some("aToZ"), 0).unwrap();
+        for artist in &full_artists {
+            let name = artist["name"].as_str().unwrap().to_owned();
+            let one = artists_of_indexed(&db, &v, Some(&albums_idx), std::slice::from_ref(&name), None, 0).unwrap();
+            assert_eq!(one, vec![artist.clone()]);
+        }
+        assert!(
+            artists_of_indexed(&db, &v, Some(&albums_idx), &["Unknown Artist".into()], None, 0).unwrap().is_empty()
+        );
+
+        let full_albums = albums_of_indexed(&db, &v, Some(&albums_idx), &[], Some("aToZ")).unwrap();
+        for album in &full_albums {
+            let id = album["albumId"].as_str().unwrap().to_owned();
+            let one = albums_of_indexed(&db, &v, Some(&albums_idx), std::slice::from_ref(&id), None).unwrap();
+            assert_eq!(one, vec![album.clone()]);
+        }
+        assert!(albums_of_indexed(&db, &v, Some(&albums_idx), &["nope".into()], None).unwrap().is_empty());
+
+        let full_genres = genres_of(&db, &v, &[], Some("aToZ")).unwrap();
+        for genre in &full_genres {
+            let name = genre["name"].as_str().unwrap().to_owned();
+            let one = genres_of(&db, &v, std::slice::from_ref(&name), None).unwrap();
+            assert_eq!(one, vec![genre.clone()]);
+        }
+        assert!(genres_of(&db, &v, &["Unknown Genre".into()], None).unwrap().is_empty());
+
+        drop(db);
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }

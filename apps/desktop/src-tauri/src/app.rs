@@ -168,6 +168,10 @@ impl App {
         self.derived("search", nemora_core::library::search_corpus)
     }
 
+    pub fn albums_index(&self) -> nemora_core::Result<Arc<nemora_core::library::AlbumsIndex>> {
+        self.derived("albums_index", nemora_core::library::albums_index)
+    }
+
     pub fn defaults(&self) -> DefaultArtwork {
         self.defaults.get().cloned().unwrap_or_default()
     }
