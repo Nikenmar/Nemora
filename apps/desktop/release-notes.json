@@ -1,30 +1,67 @@
 {
   "latestVersion": {
-    "version": "3.0.2-stable",
-    "releaseDate": "2026-11-22T19:00:00.000Z",
+    "version": "3.0.5-stable",
+    "releaseDate": "2026-12-13T12:00:00.000Z",
     "notes": {
       "new": [
         {
-          "note": "Up next and by under the playing song take the colour of its cover whatever the accent, in the OBS widget too"
+          "note": "Nemora opens straight onto a finished page, without the white flash and the half-drawn frames before it"
         },
         {
-          "note": "Ctrl+K puts the cursor in the search field, as the hint in it says"
+          "note": "Songs, search and the library counters in Settings open many times faster in a large library"
         },
         {
-          "note": "Reever, a voice launcher, has an access level of its own in Settings › AI agents, so holding AI agents back does not silence your voice commands"
+          "note": "Home gives the playing song more room on its disc, puts the mix of the day beside it and fits recent additions in three rows"
         }
       ],
       "fixed": [
         {
-          "note": "Keyboard shortcuts work on any keyboard layout: Ctrl+A, Ctrl+H, Ctrl+S and the rest on a Russian one too"
+          "note": "A song you pick starts at once, even while a long search is running, and the last song you pick is the one that plays"
         },
         {
-          "note": "In a text field, Ctrl+arrows move and select by word and Ctrl+Y redoes, instead of skipping songs, changing the volume or the theme"
+          "note": "A music folder that cannot be read for a while, such as a drive that is not connected, no longer takes its songs out of the library"
+        },
+        {
+          "note": "Adding songs to playlists reports what was really added, and a playlist that could not be updated stays selected to try again"
+        },
+        {
+          "note": "Search shows the results of the query in the box, and a query you erase is not saved to recent searches"
         }
       ]
     }
   },
   "versions": [
+    {
+      "version": "3.0.5-stable",
+      "releaseDate": "2026-12-13T12:00:00.000Z",
+      "notes": {
+        "new": [
+          {
+            "note": "Nemora opens straight onto a finished page, without the white flash and the half-drawn frames before it"
+          },
+          {
+            "note": "Songs, search and the library counters in Settings open many times faster in a large library"
+          },
+          {
+            "note": "Home gives the playing song more room on its disc, puts the mix of the day beside it and fits recent additions in three rows"
+          }
+        ],
+        "fixed": [
+          {
+            "note": "A song you pick starts at once, even while a long search is running, and the last song you pick is the one that plays"
+          },
+          {
+            "note": "A music folder that cannot be read for a while, such as a drive that is not connected, no longer takes its songs out of the library"
+          },
+          {
+            "note": "Adding songs to playlists reports what was really added, and a playlist that could not be updated stays selected to try again"
+          },
+          {
+            "note": "Search shows the results of the query in the box, and a query you erase is not saved to recent searches"
+          }
+        ]
+      }
+    },
     {
       "version": "3.0.2-stable",
       "releaseDate": "2026-11-22T19:00:00.000Z",

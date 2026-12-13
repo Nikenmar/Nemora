@@ -2,6 +2,53 @@
 
 What changed in each Nemora release. The newest is first. Nemora shows the short version of these notes in Settings › About › What's new.
 
+## 3.0.5 · 2026-12-13
+
+- Nemora opens straight onto a finished page, without the white flash and the half-drawn frames before it
+- Songs, search and the library counters in Settings open many times faster in a large library
+- A song you pick starts at once, even while a long search is running
+- Home gives the playing song more room on its disc, puts the mix of the day beside it and fits recent additions in three rows
+- A music folder that cannot be read for a while, such as a drive that is not connected, no longer takes its songs out of the library
+- Adding songs to playlists reports what was really added, and a playlist that could not be updated stays selected to try again
+
+An update on top of 3.0.2. It installs as an update like any release.
+
+### Start
+
+- **No flash on start.** The window used to appear before the page was drawn: a white frame for about a fifth of a second, then the frame without the page, then the page header without its rows. The window now stays off the screen until the start page has its songs and the covers in view, and appears in one piece. On a library of 1,795 songs the finished page shows at the same moment as before. The wait never runs past 1.5 seconds; if the page is not finished by then, the window shows it as it is.
+- **The start page opens directly.** With a start page other than Home in Settings, Nemora loaded Home first and then moved to the chosen page. It now opens on that page and does not load Home.
+
+### Faster in a large library
+
+Measured on a library of 1,795 songs, as the median of repeated runs.
+
+- **Songs** loads its rows 50 at a time as you scroll, not the whole library at once. The first rows arrive in 2.8 ms instead of 65-91 ms, with 35 times less data. Selecting all songs and playing them still covers the whole library.
+- **Search** fetches only the results it shows, with the true total for each group. A one-letter search takes 7 ms instead of 110-146 ms. Playing a song from the results still queues every matching song.
+- **Playing during heavy work.** Library reads no longer hold up playback: starting a song while a full search runs takes 1.7 ms instead of 110-146 ms.
+- **Artist, album and Rediscover pages** read only the songs they show: an artist opens in 2.4 ms instead of 11.5-14.8 ms, an album in 1.7 ms instead of 9.2-12.9 ms.
+- **Home** makes 8 requests when it opens instead of 16-17, and after a rescan each of its parts refreshes once.
+- **Library counters** in Settings › About take one request of 68 bytes instead of five that carried about 4 MB.
+- **The queue** saves only the new position when the song changes, not the whole queue again: 31 µs instead of 3.1 ms on 1,795 songs.
+- **Reverb** no longer requests memory while the sound plays.
+
+### Home
+
+- **The playing song** has more room, with its cover on a disc. The cover opens full screen, and lyrics are one click away.
+- **Mix of the day** sits beside it, with its covers fanned out and sharper.
+- **Recently added** fits in three rows of compact song cards as the window resizes.
+- **Rediscover** on Home shows the same songs in the same order as the Rediscover playlist and follows its updates.
+- **An empty library** shows a centred welcome that asks you to choose a music folder.
+
+### Fixed
+
+- **The last song you pick plays.** When the answer for an earlier pick came late, the player could switch back to that song after starting the newer one. Each pick now cancels the ones before it, their late errors included.
+- **Search shows the query in the box.** A late answer for an earlier query could replace the results of the current one, and a query erased within the typing pause could still be saved to recent searches. Only the current query's results show, and only a query you keep for 2 seconds is saved.
+- **Adding to playlists reports the real result.** Adding songs reported success even when a playlist was gone or the write failed. Each playlist's result now counts: if some fail, Nemora says how many were updated and keeps the failed ones selected so you can try again.
+- **Lists follow changes.** After History was cleared, the open History playlist kept its songs, and a rescan or a tag edit left some pages unrefreshed or refreshed them twice. Each change now refreshes the pages it touches, once.
+- **An unreadable folder keeps its songs.** When a music folder could not be read (a drive that is not connected, a folder without access), its songs disappeared from the library until it came back. Nemora now keeps them and shows "Some music folders could not be read". Songs deleted from a folder that was read still leave the library.
+- **Play counts** in a song's statistics stay on one line, for example 1.71 K.
+- **Artist page.** The menu of the artist's songs has a label and sits beside sorting in the section header.
+
 ## 3.0.2 · 2026-11-22
 
 - Keyboard shortcuts work on any keyboard layout: Ctrl+A, Ctrl+H, Ctrl+S and the rest on a Russian one too
