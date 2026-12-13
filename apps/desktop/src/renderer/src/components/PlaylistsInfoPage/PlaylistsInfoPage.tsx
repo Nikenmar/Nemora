@@ -3,6 +3,7 @@ import { lazy, useCallback, useContext, useEffect, useMemo, useState } from 'rea
 import { useTranslation } from 'react-i18next';
 
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
+import { useDefaultPlaylistOrder, usePlaylist, usePlaylistSongs } from '../../hooks/usePlaylist';
 import useSelectAllHandler from '../../hooks/useSelectAllHandler';
 
 import Song from '../SongsPage/Song';
@@ -38,10 +39,7 @@ let rediscoverRefreshedThisSession = false;
 const PlaylistInfoPage = () => {
   const currentlyActivePage = useStore(store, (state) => state.currentlyActivePage);
   const queue = useStore(store, (state) => state.localStorage.queue);
-  const playlistSortingState = useStore(
-    store,
-    (state) => state.localStorage.sortingStates?.songsPage || 'addedOrder'
-  );
+  const playlistSortingState = useDefaultPlaylistOrder();
   const preferences = useStore(store, selectPreferences('isSongIndexingEnabled'));
   const {
     updateQueueData,
@@ -53,98 +51,25 @@ const PlaylistInfoPage = () => {
   } = useContext(AppUpdateContext);
   const { t } = useTranslation();
 
-  const [playlistData, setPlaylistData] = useState({} as Playlist);
-  const [playlistSongs, setPlaylistSongs] = useState([] as SongData[]);
+  const playlistId = currentlyActivePage.data?.playlistId as string | undefined;
+  const playlistData = usePlaylist(playlistId);
   const [sortingOrder, setSortingOrder] = useState<SongSortTypes>(
     (currentlyActivePage?.data?.sortingOrder as SongSortTypes) || playlistSortingState
   );
   const [filteringOrder, setFilteringOrder] = useState<SongFilterTypes>('notSelected');
 
-  const fetchPlaylistData = useCallback(() => {
-    if (currentlyActivePage.data?.playlistId) {
-      window.api.playlistsData
-        .getPlaylistData([currentlyActivePage.data.playlistId as string])
-        .then((res) => {
-          if (res && res.length > 0 && res[0]) setPlaylistData(res[0]);
-          return undefined;
-        })
-        .catch((err) => console.error(err));
-    }
-  }, [currentlyActivePage.data]);
-
-  const fetchPlaylistSongsData = useCallback(() => {
-    const preserveAddedOrder = sortingOrder === 'addedOrder';
-    if (playlistData.songs && playlistData.songs.length > 0) {
-      window.api.audioLibraryControls
-        .getSongInfo(
-          playlistData.songs,
-          sortingOrder,
-          filteringOrder,
-          undefined,
-          preserveAddedOrder
-        )
-        .then((songsData) => {
-          setPlaylistSongs(songsData ?? []);
-          return undefined;
-        })
-        .catch((err) => console.error(err));
-      // An empty playlist (or one just emptied) must not keep the songs of the page before it.
-    } else setPlaylistSongs([]);
-  }, [filteringOrder, playlistData.songs, sortingOrder]);
+  const playlistSongs = usePlaylistSongs(playlistData?.songs, sortingOrder, filteringOrder);
 
   useEffect(() => {
-    fetchPlaylistData();
-    const managePlaylistUpdatesInPlaylistsInfoPage = (e: Event) => {
-      if ('detail' in e) {
-        const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (event.dataType === 'playlists' || event.dataType === 'playlists/rediscover')
-            fetchPlaylistData();
-        }
-      }
-    };
-    document.addEventListener('app/dataUpdates', managePlaylistUpdatesInPlaylistsInfoPage);
-    return () => {
-      document.removeEventListener('app/dataUpdates', managePlaylistUpdatesInPlaylistsInfoPage);
-    };
-  }, [fetchPlaylistData]);
-
-  useEffect(() => {
-    if (currentlyActivePage.data?.playlistId !== 'Rediscover') return;
+    if (playlistId !== 'Rediscover') return;
     if (rediscoverRefreshedThisSession) return;
     rediscoverRefreshedThisSession = true;
 
-    // No re-fetch here: the runtime announces `playlists/rediscover`, and both
-    // effects below already listen for it.
+    // usePlaylist reads the new IDs when the runtime announces playlists/rediscover.
     window.api.playlistsData
       .refreshRediscoverPlaylist()
       .catch((err) => console.error('Rediscover could not be refreshed on open.', err));
-  }, [currentlyActivePage.data?.playlistId]);
-
-  useEffect(() => {
-    fetchPlaylistSongsData();
-    const managePlaylistSongUpdatesInPlaylistInfoPage = (e: Event) => {
-      if ('detail' in e) {
-        const dataEvents = (e as DetailAvailableEvent<DataUpdateEvent[]>).detail;
-        for (let i = 0; i < dataEvents.length; i += 1) {
-          const event = dataEvents[i];
-          if (
-            event.dataType === 'playlists/rediscover' ||
-            event.dataType === 'playlists/newSong' ||
-            event.dataType === 'playlists/deletedSong' ||
-            event.dataType === 'blacklist/songBlacklist' ||
-            (event.dataType === 'songs/likes' && event.eventData.length > 1)
-          )
-            fetchPlaylistSongsData();
-        }
-      }
-    };
-    document.addEventListener('app/dataUpdates', managePlaylistSongUpdatesInPlaylistInfoPage);
-    return () => {
-      document.removeEventListener('app/dataUpdates', managePlaylistSongUpdatesInPlaylistInfoPage);
-    };
-  }, [fetchPlaylistSongsData]);
+  }, [playlistId]);
 
   const selectAllHandler = useSelectAllHandler(playlistSongs, 'songs', 'songId');
 
@@ -153,13 +78,16 @@ const PlaylistInfoPage = () => {
       const queueSongIds = playlistSongs
         .filter((song) => !song.isBlacklisted)
         .map((song) => song.songId);
-      createQueue(queueSongIds, 'playlist', false, playlistData.playlistId, false);
+      createQueue(queueSongIds, 'playlist', false, playlistId, false);
       playSong(currSongId, true);
     },
-    [createQueue, playSong, playlistData.playlistId, playlistSongs]
+    [createQueue, playSong, playlistId, playlistSongs]
   );
 
-  const listItems = useMemo(() => [playlistData, ...playlistSongs], [playlistData, playlistSongs]);
+  const listItems = useMemo(
+    () => (playlistData ? [playlistData, ...playlistSongs] : []),
+    [playlistData, playlistSongs]
+  );
 
   const clearSongHistory = useCallback(() => {
     changePromptMenuData(
@@ -216,10 +144,10 @@ const PlaylistInfoPage = () => {
         playlistSongs.filter((song) => !song.isBlacklisted).map((song) => song.songId),
         'playlist',
         true,
-        playlistData.playlistId,
+        playlistId,
         true
       ),
-    [createQueue, playlistData.playlistId, playlistSongs]
+    [createQueue, playlistId, playlistSongs]
   );
 
   const playAllSongs = useCallback(
@@ -228,11 +156,13 @@ const PlaylistInfoPage = () => {
         playlistSongs.filter((song) => !song.isBlacklisted).map((song) => song.songId),
         'songs',
         false,
-        playlistData.playlistId,
+        playlistId,
         true
       ),
-    [createQueue, playlistData.playlistId, playlistSongs]
+    [createQueue, playlistId, playlistSongs]
   );
+
+  if (!playlistData) return null;
 
   return (
     <MainContainer

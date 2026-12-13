@@ -1,0 +1,20 @@
+.welcome-library {
+  --sleeve: clamp(110px, 19vh, 204px);
+  text-wrap: balance;
+  container-type: inline-size;
+}
+
+.welcome-library .album-jacket {
+  color: #e4fdff;
+  background:
+    radial-gradient(ellipse at 86% 94%, #55d3dc, transparent 63%),
+    linear-gradient(142deg, #10183f 8%, #2455cf 60%, #7aaaff);
+  box-shadow: 0 10px 24px -8px #0006, 4px 0 10px #0004, 0 0 100px rgb(var(--echo) / 0.26);
+}
+
+.welcome-library h1 {
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-weight: 650;
+  font-size: clamp(26px, 3cqw, 40px);
+}

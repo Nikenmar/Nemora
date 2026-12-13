@@ -8,6 +8,7 @@ import Button from '../Button';
 import Img from '../Img';
 import EqualizerBars from '../ui/EqualizerBars';
 import Icon from '../ui/Icon';
+import '../ui/albumSleeve.css';
 
 type Props = { lastPlayed?: SongData | AudioInfo };
 

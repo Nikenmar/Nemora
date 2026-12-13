@@ -26,7 +26,7 @@ const MixOfTheDay = () => {
   const { t } = useTranslation();
   const { createQueue, changeCurrentActivePage } = useContext(AppUpdateContext);
   const mix = useStore(mixStore, (s) => s);
-  const [covers, setCovers] = useState<string[]>([]);
+  const [covers, setCovers] = useState<ArtworkPaths[]>([]);
   const [seconds, setSeconds] = useState(0);
   const [isMaking, setIsMaking] = useState(false);
 
@@ -42,13 +42,14 @@ const MixOfTheDay = () => {
       .then((songs) => {
         if (!isLive || !songs) return;
         const seen = new Set<string>();
-        const art: string[] = [];
+        const art: ArtworkPaths[] = [];
         for (const song of songs) {
-          const path = song.artworkPaths?.optimizedArtworkPath;
-          if (path && !song.artworkPaths?.isDefaultArtwork && !seen.has(path) && art.length < 4) {
-            seen.add(path);
-            art.push(path);
-          }
+          const artwork = song.artworkPaths;
+          const path = artwork?.artworkPath || artwork?.optimizedArtworkPath;
+          if (!path || artwork.isDefaultArtwork || seen.has(path)) continue;
+          seen.add(path);
+          art.push(artwork);
+          if (art.length === 4) break;
         }
         setCovers(art);
         setSeconds(songs.reduce((sum, s) => sum + (s.duration || 0), 0));
@@ -62,14 +63,19 @@ const MixOfTheDay = () => {
   if (!mix || mix.songs.length === 0) return null;
 
   const ids = mix.songs.map((s) => s.songId);
-  const tiles = covers.length ? covers : [DefaultSongCover];
   const open = () => changeCurrentActivePage('SmartList', { list: 'mix' });
 
   return (
     <section className="mix-of-the-day" aria-label={t('forYou.mixTitle')}>
       <div className="mix-sleeves" aria-hidden>
-        {tiles.map((src) => (
-          <Img key={src} src={src} fallbackSrc={DefaultSongCover} alt="" />
+        {covers.length === 0 && <Img src={DefaultSongCover} alt="" />}
+        {covers.map(({ artworkPath, optimizedArtworkPath }) => (
+          <Img
+            key={artworkPath || optimizedArtworkPath}
+            src={artworkPath || optimizedArtworkPath}
+            fallbackSrc={optimizedArtworkPath || DefaultSongCover}
+            alt=""
+          />
         ))}
       </div>
       <div className="mix-copy">

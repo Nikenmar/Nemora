@@ -4,6 +4,7 @@ import { useStore } from '@tanstack/react-store';
 
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
 import { loadSmartLists, smartListsStore, type SmartListId } from '../../other/forYou';
+import { useDefaultPlaylistOrder, usePlaylist, usePlaylistSongs } from '../../hooks/usePlaylist';
 import Button from '../Button';
 import SecondaryContainer from '../SecondaryContainer';
 import SongCard from '../SongsPage/SongCard';
@@ -12,33 +13,22 @@ import DefaultSongCover from '../../assets/images/webp/song_cover_default.webp';
 
 type Props = { noOfVisibleSongs: number };
 
-/**
- * For you (PLAN/19 D1): the Rediscover shelf as it was, with the smart lists as tabs beside it.
- * Rediscover reads the system playlist exactly as before; a tab with no songs is not shown.
- */
+/** Rediscover follows the system playlist. Other tabs keep the ranking of their smart list. */
 const ForYouShelf = ({ noOfVisibleSongs }: Props) => {
   const { t } = useTranslation();
   const { changeCurrentActivePage } = useContext(AppUpdateContext);
   const lists = useStore(smartListsStore, (s) => s);
-  const [rediscover, setRediscover] = useState<string[]>([]);
+  const rediscover = usePlaylist('Rediscover')?.songs;
+  const playlistOrder = useDefaultPlaylistOrder();
   const [active, setActive] = useState<SmartListId>('rediscover');
-  const [songs, setSongs] = useState<SongData[]>([]);
 
   useEffect(() => {
-    let isCancelled = false;
-    window.api.playlistsData
-      .getPlaylistData(['Rediscover'])
-      .then(([playlist]) => !isCancelled && setRediscover(playlist?.songs ?? []))
-      .catch(() => !isCancelled && setRediscover([]));
     loadSmartLists().catch((error) => console.error(error));
-    return () => {
-      isCancelled = true;
-    };
   }, []);
 
   const tabs = useMemo(() => {
     const out: { id: SmartListId; ids: string[] }[] = [];
-    if (rediscover.length > 0) out.push({ id: 'rediscover', ids: rediscover });
+    if (rediscover?.length) out.push({ id: 'rediscover', ids: rediscover });
     for (const list of lists ?? []) {
       if (list.id !== 'rediscover') out.push({ id: list.id, ids: list.entries.map((e) => e.songId) });
     }
@@ -46,25 +36,12 @@ const ForYouShelf = ({ noOfVisibleSongs }: Props) => {
   }, [lists, rediscover]);
 
   const current = tabs.find((tab) => tab.id === active) ?? tabs[0];
-  const visibleIds = useMemo(() => current?.ids.slice(0, noOfVisibleSongs) ?? [], [current, noOfVisibleSongs]);
-  const key = visibleIds.join(',');
-
-  useEffect(() => {
-    if (visibleIds.length === 0) return setSongs([]);
-    let isCancelled = false;
-    window.api.audioLibraryControls
-      .getSongInfo(visibleIds)
-      .then((data) => {
-        if (isCancelled || !data) return;
-        setSongs(visibleIds.map((id) => data.find((s) => s.songId === id)).filter(Boolean) as SongData[]);
-      })
-      .catch(() => !isCancelled && setSongs([]));
-    return () => {
-      isCancelled = true;
-    };
-    // The ids' text is the dependency: a new array with the same songs fetches nothing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  const songs = usePlaylistSongs(
+    current?.ids,
+    current?.id === 'rediscover' ? playlistOrder : 'addedOrder',
+    'notSelected',
+    noOfVisibleSongs
+  );
 
   if (!current) return null;
 

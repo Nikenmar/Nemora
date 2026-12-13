@@ -12,7 +12,7 @@ import useResizeObserver from '../../hooks/useResizeObserver';
 import roundTo from '../../../../common/roundTo';
 
 import MainContainer from '../MainContainer';
-import Button from '../Button';
+import LibraryWelcome from '../ui/LibraryWelcome';
 import RecentlyAddedSongs from './RecentlyAddedSongs';
 import RecentlyPlayedSongs from './RecentlyPlayedSongs';
 import RecentlyPlayedArtists from './RecentlyPlayedArtists';
@@ -20,8 +20,6 @@ import MostLovedSongs from './MostLovedSongs';
 import MostLovedArtists from './MostLovedArtists';
 
 const ErrorPrompt = lazy(() => import('../ErrorPrompt'));
-const AddMusicFoldersPrompt = lazy(() => import('../MusicFoldersPage/AddMusicFoldersPrompt'));
-
 
 interface HomePageReducer {
   latestSongs: (AudioInfo | null)[];
@@ -233,7 +231,6 @@ const HomePage = () => {
   }, [content.mostLovedSongs, noOfRecentandLovedArtists]);
 
   useEffect(() => {
-    console.log('fetchLatestSongs');
     fetchLatestSongs();
   }, [fetchLatestSongs]);
 
@@ -297,32 +294,6 @@ const HomePage = () => {
   useEffect(() => fetchRecentArtistsData(), [fetchRecentArtistsData]);
   useEffect(() => fetchMostLovedArtists(), [fetchMostLovedArtists]);
 
-  const addNewSongs = useCallback(() => {
-    changePromptMenuData(
-      true,
-      <AddMusicFoldersPrompt
-        onSuccess={(songs) => {
-          const relevantSongsData: AudioInfo[] = songs.map((song) => {
-            return {
-              title: song.title,
-              songId: song.songId,
-              artists: song.artists,
-              duration: song.duration,
-              palette: song.paletteData,
-              path: song.path,
-              artworkPaths: song.artworkPaths,
-              addedDate: song.addedDate,
-              isAFavorite: song.isAFavorite,
-              isBlacklisted: song.isBlacklisted
-            };
-          });
-          dispatch({ type: 'SONGS_DATA', data: relevantSongsData });
-        }}
-        onFailure={() => dispatch({ type: 'SONGS_DATA', data: [null] })}
-      />
-    );
-  }, [changePromptMenuData]);
-
   const homePageContextMenus: ContextMenuItem[] = useMemo(
     () =>
       window.api.properties.isInDevelopment
@@ -384,25 +355,17 @@ const HomePage = () => {
       ref={homeRef}
     >
       <>
-        {homeRef.current && (
+        {content.latestSongs[0] != null && (
           <>
-            {content.latestSongs[0] !== null && (
-              // Today (PLAN/19 D1): what to resume and what to start fresh, side by side.
-              <div className="today-row mb-8 mr-4 flex shrink-0 gap-5">
-                <ContinueHero lastPlayed={content.recentlyPlayedSongs[0]} />
-                <MixOfTheDay />
-              </div>
-            )}
-            {/* For you first: what is made for the user before the lists of what happened. */}
-            {content.latestSongs[0] !== null && (
-              <ForYouShelf noOfVisibleSongs={noOfRecentandLovedSongCards} />
-            )}
-            {content.latestSongs[0] !== null && (
-              <RecentlyAddedSongs
-                latestSongs={content.latestSongs as AudioInfo[]}
-                columns={recentColumns}
-              />
-            )}
+            <div className="today-row mb-8 mr-4 flex shrink-0 gap-5">
+              <ContinueHero lastPlayed={content.recentlyPlayedSongs[0]} />
+              <MixOfTheDay />
+            </div>
+            <ForYouShelf noOfVisibleSongs={noOfRecentandLovedSongCards} />
+            <RecentlyAddedSongs
+              latestSongs={content.latestSongs as AudioInfo[]}
+              columns={recentColumns}
+            />
             <RecentlyPlayedSongs
               recentlyPlayedSongs={content.recentlyPlayedSongs.slice(
                 0,
@@ -426,35 +389,20 @@ const HomePage = () => {
         )}
 
         {content.latestSongs[0] === null && (
-          <EmptyState
-            className="no-songs-container h-full"
-            iconName="library_music"
-            title={t('homePage.empty')}
-            action={
-              <Button
-                label={t('foldersPage.addFolder')}
-                iconName="create_new_folder"
-                variant="primary"
-                className="!mr-0"
-                clickHandler={addNewSongs}
-              />
-            }
-          />
+          <LibraryWelcome onImported={fetchLatestSongs} />
         )}
         {content.recentlyPlayedSongs.length === 0 && content.latestSongs.length === 0 && (
           <div className="no-songs-container w-full pr-4 pt-2">
             <SkeletonTiles count={6} />
           </div>
         )}
-        {content.latestSongs.length > 0 &&
-          content.latestSongs[0] !== null &&
-          content.recentlyPlayedSongs.length === 0 && (
-            <EmptyState
-              className="no-songs-container py-10"
-              iconName="headphones"
-              title={t('homePage.listenMoreToShowMetrics')}
-            />
-          )}
+        {content.latestSongs[0] != null && content.recentlyPlayedSongs.length === 0 && (
+          <EmptyState
+            className="no-songs-container py-10"
+            iconName="headphones"
+            title={t('homePage.listenMoreToShowMetrics')}
+          />
+        )}
       </>
     </MainContainer>
   );

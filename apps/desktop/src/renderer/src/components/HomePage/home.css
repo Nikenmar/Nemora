@@ -51,37 +51,6 @@
   transform: scale(1.3);
 }
 
-.album-sleeve {
-  position: relative;
-  width: calc(1.36 * var(--sleeve));
-  height: var(--sleeve);
-  border-radius: 10px;
-}
-
-.album-jacket,
-.compact-disc {
-  display: block;
-  position: absolute;
-  aspect-ratio: 1;
-}
-
-.album-jacket {
-  height: 100%;
-  inset: 0 auto auto 0;
-  overflow: hidden;
-  border-radius: 4% 3% 3% 4%;
-  box-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.38), 5px 0 10px rgb(0 0 0 / 0.35);
-}
-
-.album-jacket::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #fff2, transparent 1%, #0002 2.4%, #fff2 3%, transparent 4%);
-  box-shadow: inset 0 0 0 1px #fff2;
-}
-
 .album-jacket .ms-icon {
   position: absolute;
   inset: auto 8px 8px auto;
@@ -91,21 +60,6 @@
   background: rgb(var(--shade) / 0.7);
   opacity: 0;
   transition: opacity var(--dur-1);
-}
-
-/* Static diffraction bands and the clear hub of the disc. Only the whole disc moves. */
-.compact-disc {
-  transition: transform var(--dur-4) var(--ease-spring);
-  right: 0;
-  top: 2%;
-  height: 96%;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle, #222736 8%, #c6c9d5 8.5%, #565961 9.5%, #c5c6d2 10%, #5c6470 19%, transparent 20% 23%, #5556 24% 24.8%, transparent 25% 67.4%, #fff8 67.7%, #383847 68.8%, #fffa 69.3%, transparent 70%),
-    conic-gradient(from 8deg, #9da6bd, #eef4ff 33deg, #a4a8be 48deg, #b6eddc 57deg, #e1e6ac 62deg,
-      #f9bda9 66deg, #d593c8 70deg, #9d97ea 75deg, #75c9fa 81deg, #b5c9cc 90deg,
-      #f4f9ff 115deg, #9098af 140deg, #8b94ac 158deg, #b6cdd9 164deg, #eef1ff 177deg, #9da6bd);
-  box-shadow: inset 0 0 0 1px #fff9, 0 7px 18px rgb(0 0 0 / 0.24);
 }
 
 .album-sleeve:is(:hover, :focus-visible) .album-jacket .ms-icon {
