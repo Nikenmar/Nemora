@@ -331,6 +331,10 @@ export class NemoraRuntime {
     });
   }
 
+  getLibraryCounts(): Promise<LibraryCounts> {
+    return call('library_counts');
+  }
+
   getSongInfo(
     songIds: string[],
     sortType?: SongSortTypes,

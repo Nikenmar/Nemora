@@ -918,6 +918,62 @@ pub fn genres(db: &Db, sort: NameSort) -> Result<Vec<NamedRow>> {
     )
 }
 
+/// Exact visibility-aligned totals for Settings/About (H2) without materializing entity arrays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SummaryCounts {
+    pub songs: usize,
+    pub artists: usize,
+    pub albums: usize,
+    pub genres: usize,
+    pub playlists: usize,
+}
+
+/// Counts present songs (including versions and extra variants), distinct artists/genres across
+/// present variants, grouped albums (reusing `albums_count` when provided from a same-revision
+/// [`AlbumsIndex`]), and system + live custom playlists.
+pub fn summary_counts(db: &Db, albums_count: Option<usize>) -> Result<SummaryCounts> {
+    let conn = db.conn();
+    let songs: i64 = conn.query_row(
+        &format!(
+            "SELECT
+                (SELECT count(*) FROM track_variants v WHERE {PRESENT})
+                + (SELECT count(*) FROM song_versions sv
+                   WHERE EXISTS (SELECT 1 FROM track_variants v WHERE v.song_id = sv.song_id AND {PRESENT}))"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let artists: i64 = conn.query_row(
+        &format!(
+            "SELECT count(DISTINCT a.name) FROM variant_artists a JOIN track_variants v USING (variant_id) WHERE {PRESENT}"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let genres: i64 = conn.query_row(
+        &format!(
+            "SELECT count(DISTINCT g.name) FROM variant_genres g JOIN track_variants v USING (variant_id) WHERE {PRESENT}"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let custom_playlists: i64 =
+        conn.query_row("SELECT count(*) FROM playlists WHERE deleted_at IS NULL", [], |r| r.get(0))?;
+    let albums = match albums_count {
+        Some(n) => n,
+        None => albums_index(db)?.rows.len(),
+    };
+    // Favorites, History, Rediscover are always returned by `library_playlists` even when empty.
+    const SYSTEM_PLAYLISTS: usize = 3;
+    Ok(SummaryCounts {
+        songs: songs.max(0) as usize,
+        artists: artists.max(0) as usize,
+        albums,
+        genres: genres.max(0) as usize,
+        playlists: SYSTEM_PLAYLISTS + custom_playlists.max(0) as usize,
+    })
+}
+
 fn named_rows(db: &Db, select: &str, group: &str, sort: NameSort) -> Result<Vec<NamedRow>> {
     let mut stmt = db.conn().prepare(&format!(
         "SELECT n.*, (SELECT palette FROM covers c WHERE c.cover_hash = n.cover)

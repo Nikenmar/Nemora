@@ -193,6 +193,53 @@ pub(crate) fn library_song_keys_inner(
     Ok(OrderedSongKeys { revision, total: page.total, start: actual_start, end: actual_end, ids, blocked_indices })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct LibraryCounts {
+    pub songs: usize,
+    pub artists: usize,
+    pub albums: usize,
+    pub genres: usize,
+    pub playlists: usize,
+}
+
+pub(crate) fn library_counts_inner(app: &App) -> Res<LibraryCounts> {
+    let rev_before = app.revision();
+    let albums_idx = app.albums_index().map_err(fail)?;
+    let (snap_rev, counts) = app
+        .read_snapshot(|db| {
+            let albums = if app.revision() == rev_before { Some(albums_idx.rows.len()) } else { None };
+            library::summary_counts(db, albums)
+        })
+        .map_err(fail)?;
+    let counts = if snap_rev != rev_before {
+        let fresh_rev = app.revision();
+        let fresh_albums = app.albums_index().map_err(fail)?;
+        app.read_snapshot(|db| {
+            let albums = if app.revision() == fresh_rev { Some(fresh_albums.rows.len()) } else { None };
+            library::summary_counts(db, albums)
+        })
+        .map_err(fail)?
+        .1
+    } else {
+        counts
+    };
+    Ok(LibraryCounts {
+        songs: counts.songs,
+        artists: counts.artists,
+        albums: counts.albums,
+        genres: counts.genres,
+        playlists: counts.playlists,
+    })
+}
+
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn library_counts(handle: AppHandle) -> Res<LibraryCounts> {
+    run_blocking(handle, library_counts_inner).await
+}
+
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn library_songs(
@@ -2623,6 +2670,168 @@ mod tests {
         };
         assert_eq!(chunked_rows.len(), 12);
         assert_eq!(inspected, 16, "early limit must stop after first chunk without scanning all 400 IDs");
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn h2_library_counts_matches_five_full_endpoints_across_all_edge_cases() {
+        let dir = std::env::temp_dir().join(format!("nemora-h2-counts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root_a = dir.join("root_a");
+        let root_b = dir.join("root_b");
+        let excluded_sub = root_a.join("hidden");
+        std::fs::create_dir_all(&excluded_sub).unwrap();
+        std::fs::create_dir_all(&root_b).unwrap();
+
+        let app = App::open(&dir).unwrap();
+        let assert_matches_five = |label: &str| {
+            let got = library_counts_inner(&app).unwrap();
+            let songs_val = library_songs_inner(&app, Some("aToZ"), None, None, None, "2026-12-13").unwrap();
+            let expected_songs = songs_val["data"].as_array().unwrap().len();
+            let albums_idx = app.albums_index().unwrap();
+            let db = app.read();
+            let v = view(&app);
+            let expected_artists = artists_of_indexed(&db, &v, Some(&albums_idx), &[], Some("aToZ"), 0).unwrap().len();
+            let expected_albums = albums_of_indexed(&db, &v, Some(&albums_idx), &[], Some("aToZ")).unwrap().len();
+            let expected_genres = genres_of(&db, &v, &[], Some("aToZ")).unwrap().len();
+            let expected_playlists = playlists_of(&db, &v, &[], None, false).unwrap().len();
+            drop(db);
+            assert_eq!(
+                got,
+                LibraryCounts {
+                    songs: expected_songs,
+                    artists: expected_artists,
+                    albums: expected_albums,
+                    genres: expected_genres,
+                    playlists: expected_playlists,
+                },
+                "count mismatch at stage: {label}"
+            );
+            got
+        };
+
+        // 1. Empty profile: 0/0/0/0, 3 system playlists
+        let empty = assert_matches_five("empty profile");
+        assert_eq!(empty, LibraryCounts { songs: 0, artists: 0, albums: 0, genres: 0, playlists: 3 });
+
+        // 2. Populated profile: copies, extra variants, versions, two same-title albums with
+        // different album_artists, empty custom playlist, excluded subfolder
+        let f1 = root_a.join("one.wav");
+        let f1_variant = root_a.join("one_retagged.wav");
+        let f1_copy = root_a.join("one_copy.wav");
+        let f2 = root_a.join("two.wav");
+        let f3 = excluded_sub.join("three.wav");
+        let f4 = root_b.join("four.wav");
+        write_minimal_wav(&f1, 7);
+        write_minimal_wav(&f2, 11);
+        write_minimal_wav(&f3, 17);
+        write_minimal_wav(&f4, 23);
+        std::fs::copy(&f1, &f1_variant).unwrap();
+        nemora_core::tags::write_tags(
+            &f1,
+            &nemora_core::tags::TagEdit {
+                title: "One".into(),
+                artists: vec!["Alpha".into()],
+                album_artists: vec!["Alpha".into()],
+                album: Some("Greatest Hits".into()),
+                genres: vec!["Rock".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Exact copy of f1 (same audio + same tags -> merged into 1 variant)
+        std::fs::copy(&f1, &f1_copy).unwrap();
+        // Second tag variant of f1 (same audio, different title -> separate variant row)
+        nemora_core::tags::write_tags(
+            &f1_variant,
+            &nemora_core::tags::TagEdit {
+                title: "One (Alt)".into(),
+                artists: vec!["Alpha".into()],
+                album_artists: vec!["Alpha".into()],
+                album: Some("Greatest Hits".into()),
+                genres: vec!["Rock".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Same album title "Greatest Hits" with different album_artist -> must count as 2 albums
+        nemora_core::tags::write_tags(
+            &f2,
+            &nemora_core::tags::TagEdit {
+                title: "Two".into(),
+                artists: vec!["Beta".into()],
+                album_artists: vec!["Beta".into()],
+                album: Some("Greatest Hits".into()),
+                genres: vec!["Jazz".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        app.write(|db| {
+            nemora_core::settings::add_music_folder(db, &root_a)?;
+            nemora_core::settings::add_music_folder(db, &root_b)?;
+            nemora_core::scan::scan_folders(db, &app.covers, &[root_a.clone(), root_b.clone()])?;
+            let page = library::songs(db, &SongScope::All, &SongSort::TitleAsc, 0, 20)?;
+            let s1 = page.rows.iter().find(|r| r.title == "One").expect("One track present").song_id.clone();
+            // Add a version of s1 ("One")
+            nemora_core::versions::create(
+                db,
+                &s1,
+                &nemora_core::versions::Version {
+                    id: 0,
+                    song_id: s1.clone(),
+                    name: "Slowed".into(),
+                    semitones: -2.0,
+                    keep_pitch: false,
+                    reverb: 0.1,
+                    size: "room".into(),
+                },
+            )?;
+            // Create an empty custom playlist and a deleted custom playlist
+            let _empty_pl = playlists::create(db, "Empty Custom")?;
+            let del_pl = playlists::create(db, "To Delete")?;
+            playlists::delete(db, &del_pl)?;
+            // Exclude subfolder
+            nemora_core::settings::set_folder_excluded(db, &excluded_sub.to_string_lossy(), true)?;
+            Ok(())
+        })
+        .unwrap();
+
+        let populated = assert_matches_five(
+            "populated with versions, duplicate-title albums, excluded folder, empty+deleted playlists",
+        );
+        assert_eq!(populated.albums, 2, "two same-title albums with different album_artists must count as 2");
+        assert_eq!(populated.playlists, 4, "3 system + 1 live empty custom (deleted excluded)");
+        assert_eq!(populated.songs, 6, "5 present variants (f1, f1_variant, f2, f3, f4) + 1 version");
+
+        // 3. Delete one file (f4) and rescan -> counts shrink by 1
+        std::fs::remove_file(&f4).unwrap();
+        app.scan().unwrap();
+        let after_delete = assert_matches_five("after deleting f4");
+        assert_eq!(after_delete.songs, populated.songs - 1);
+
+        // 4. S5 partial scan: rename root_b away (inaccessible) -> existing rows stay protected; restore -> still exact
+        let offline_b = dir.join("root_b_offline");
+        std::fs::rename(&root_b, &offline_b).unwrap();
+        let report_partial = app.scan().unwrap();
+        assert!(report_partial.is_partial());
+        assert_matches_five("during S5 inaccessible root");
+        std::fs::rename(&offline_b, &root_b).unwrap();
+        let report_back = app.scan().unwrap();
+        assert!(!report_back.is_partial());
+        assert_matches_five("after S5 root returns");
+
+        // 5. Delete the last remaining files of s1 ("One" + copy + alt variant) -> drops both variants AND its version
+        std::fs::remove_file(&f1).unwrap();
+        std::fs::remove_file(&f1_copy).unwrap();
+        std::fs::remove_file(&f1_variant).unwrap();
+        app.scan().unwrap();
+        let after_version_gone = assert_matches_five("after removing last files of song with version");
+        assert_eq!(after_version_gone.songs, after_delete.songs - 3);
+        assert_eq!(after_version_gone.albums, 1);
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);

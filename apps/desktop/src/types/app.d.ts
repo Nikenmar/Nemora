@@ -206,6 +206,14 @@ declare global {
     blockedIndices: number[];
   }
 
+  interface LibraryCounts {
+    songs: number;
+    artists: number;
+    albums: number;
+    genres: number;
+    playlists: number;
+  }
+
   interface ToggleLikeSongReturnValue {
     likes: string[];
     dislikes: string[];

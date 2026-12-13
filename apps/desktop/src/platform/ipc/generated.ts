@@ -254,6 +254,14 @@ export type Island_Serialize = {
 
 export type Kind = "peak" | "lowShelf" | "highShelf";
 
+export type LibraryCounts = {
+	songs: number,
+	artists: number,
+	albums: number,
+	genres: number,
+	playlists: number,
+};
+
 /**
  *  Which ids a like toggle liked and which it unliked (PLAN/21: typed; fields in the order the
  *  untyped answer's keys had).
@@ -1130,6 +1138,7 @@ export interface IpcCommands {
   library_albums: { args: { idsOrTitles?: string[] | null; sortType?: string | null; }; ret: Value[] };
   library_artists: { args: { idsOrNames?: string[] | null; sortType?: string | null; filterType?: string | null; limit?: number | null; }; ret: Value[] };
   library_blacklist: { args: Record<string, never>; ret: Value };
+  library_counts: { args: Record<string, never>; ret: LibraryCounts };
   library_folder_structures: { args: Record<string, never>; ret: Value[] };
   library_folders: { args: { folderPaths?: string[] | null; sortType?: string | null; }; ret: Value[] };
   library_genres: { args: { idsOrNames?: string[] | null; sortType?: string | null; }; ret: Value[] };

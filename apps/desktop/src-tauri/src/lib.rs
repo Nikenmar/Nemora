@@ -134,6 +134,7 @@ pub fn run() {
             commands::legacy_import_state,
             commands::library_songs,
             commands::library_song_keys,
+            commands::library_counts,
             commands::library_song_info,
             commands::library_song_for_playback,
             commands::library_artists,
