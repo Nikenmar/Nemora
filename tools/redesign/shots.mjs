@@ -5,6 +5,7 @@
  *   node tools/redesign/shots.mjs [--label before] [--only 12-songs,14-artist] [--themes dark,light]
  *                                 [--out E:\tmp\nemora-shots] [--exe target\debug\nemora.exe]
  *                                 [--source %APPDATA%\Nemora] [--skip-empty] [--port 9361]
+ *                                 [--fixed-now <unix ms>] [--seed <n>] [--dump-layout]
  *
  * Two runs: `library` starts from a copy of a real profile (the database is copied through SQLite's
  * backup, so the live one is only read; the covers are copied as files), `empty` from nothing, for
@@ -67,6 +68,40 @@ const FILM_NAME = option('film-name', FILM ? FILM.replace(/^.*[\\/]/, '').replac
  * `window.__renders.total`, `window.__renders.commits` and calls `window.__renders.reset()`.
  */
 const RENDER_COUNT = process.argv.includes('--render-count');
+/**
+ * `--fixed-now <unix ms>` and `--seed <n>`: the parity stand's repeatable frame
+ * (docs/gpui/03-parity.md, section 2). The clock is stopped and the random draws are seeded on both
+ * sides: in the shell through `NEMORA_BENCH_NOW` / `NEMORA_BENCH_SEED` (bench.rs), in the view by a
+ * script that runs before the page's own (`Date` without arguments and `Date.now()` return the
+ * fixed time, `Math.random` is a seeded mulberry32). The product's code is not changed.
+ */
+/** `--dump-layout`: after each shot, the page's layout and styles to `<out>/layout/<id>.<theme>.json` (tools/gpui-parity/dump-layout.js). */
+const DUMP_LAYOUT = process.argv.includes('--dump-layout')
+  ? readFileSync(join(ROOT, 'tools', 'gpui-parity', 'dump-layout.js'), 'utf8')
+  : '';
+const FIXED_NOW = option('fixed-now', '');
+const SEED = option('seed', '');
+const REPEATABLE_HOOK = FIXED_NOW || SEED ? `(() => {
+  const NOW = ${FIXED_NOW ? Number(FIXED_NOW) : 'null'};
+  const SEED = ${SEED ? Number(SEED) >>> 0 : 'null'};
+  if (NOW !== null) {
+    const RealDate = Date;
+    class FrozenDate extends RealDate {
+      constructor(...args) { if (args.length === 0) super(NOW); else super(...args); }
+      static now() { return NOW; }
+    }
+    globalThis.Date = FrozenDate;
+  }
+  if (SEED !== null) {
+    let state = SEED;
+    Math.random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+})();` : '';
 const RENDER_HOOK = `(() => {
   const seen = new WeakMap();
   const counter = { total: 0, commits: 0, reset() { this.total = 0; this.commits = 0; } };
@@ -584,6 +619,8 @@ async function runOne(name, shots, copyFrom) {
       // In the background (bench.rs): no focus, no taskbar button, behind every window. The window
       // is then covered, so Chromium must not stop painting it.
       NEMORA_SHOTS_BACKGROUND: '1',
+      ...(FIXED_NOW ? { NEMORA_BENCH_NOW: FIXED_NOW } : {}),
+      ...(SEED ? { NEMORA_BENCH_SEED: SEED } : {}),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
         `--remote-debugging-port=${PORT}`,
         '--disable-features=CalculateNativeWinOcclusion,msWebOOUI,msPdfOOUI,AudioServiceOutOfProcess',
@@ -600,8 +637,10 @@ async function runOne(name, shots, copyFrom) {
   try {
     cdp = await Cdp.connect(PORT);
     await cdp.send('Page.enable');
-    if (RENDER_COUNT) {
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: RENDER_HOOK });
+    // Scripts that must run before the page's own: added, then the page is reloaded once.
+    const hooks = [RENDER_COUNT ? RENDER_HOOK : '', REPEATABLE_HOOK].filter(Boolean);
+    for (const source of hooks) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source });
+    if (hooks.length) {
       await cdp.send('Page.reload', { ignoreCache: false });
       await sleep(1500);
     }
@@ -734,6 +773,11 @@ async function runOne(name, shots, copyFrom) {
           await cdp.eval(shot.setup);
           await sleep(shot.settle ?? 1200);
           await cdp.shoot(file);
+          if (DUMP_LAYOUT) {
+            mkdirSync(join(OUT, 'layout'), { recursive: true });
+            const layout = await cdp.eval(DUMP_LAYOUT);
+            writeFileSync(join(OUT, 'layout', `${shot.id}.${theme}.json`), JSON.stringify(layout));
+          }
           process.stdout.write('.');
         } catch (error) {
           failures.push(`${shot.id} (${theme}): ${error.message.split('\n')[0]}`);

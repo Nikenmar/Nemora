@@ -197,8 +197,9 @@ pub fn guessr_round(app: State<'_, App>, options: Value) -> Res<Value> {
         .collect();
     let choose: Vec<&Entry> =
         if fresh.len() >= MINIMUM_POOL { fresh.into_iter().copied().collect() } else { pool.clone() };
-    let nanos =
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+    let nanos = crate::bench::seed().map(|seed| seed as usize).unwrap_or_else(|| {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize)
+    });
     let answer = choose[nanos % choose.len()];
     Ok(json!({ "answer": entry_json(&view(&app), &answer.row), "poolSize": pool.len() }))
 }

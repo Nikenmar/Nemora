@@ -1,6 +1,28 @@
 //! Calendar arithmetic without a time-zone database: the core stores UTC milliseconds plus the
 //! device's UTC offset at the moment of a fact, which is all a day bucket needs.
 
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static FROZEN_NOW: OnceLock<i64> = OnceLock::new();
+
+/// Now, in UTC milliseconds: the one clock every "now" of the core and the shell reads.
+///
+/// It is the system clock unless [`freeze_now`] stopped it. The parity stand stops it so two runs,
+/// and the web and the native build, compute the same day's mix, insights and dates.
+pub fn now_ms() -> i64 {
+    FROZEN_NOW
+        .get()
+        .copied()
+        .unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
+}
+
+/// Stops [`now_ms`] at `ms` for the rest of the process. Only the first call counts; it returns
+/// whether this call was it.
+pub fn freeze_now(ms: i64) -> bool {
+    FROZEN_NOW.set(ms).is_ok()
+}
+
 const MS_PER_DAY: i64 = 86_400_000;
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).

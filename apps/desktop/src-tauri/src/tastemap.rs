@@ -131,7 +131,7 @@ pub async fn taste_map_rename(
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn taste_map_session(app: State<'_, App>) -> Res<Vec<String>> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     nemora_core::listening::session(&app.read(), now).map_err(fail)
 }
 

@@ -16,7 +16,7 @@ fn inputs(app: &App, cache: &TasteMapCache, options: Option<Options>, intensity:
     let prepared = app.derived("shuffle", nemora_core::shuffle::prepare).map_err(fail)?;
     let map = cache.snapshot(app);
     let db = app.read();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let weights = nemora_core::shuffle::weights_prepared(
         &db,
         &prepared,
@@ -92,7 +92,7 @@ pub async fn stats_insights(
     cache: State<'_, TasteMapCache>,
 ) -> Res<Vec<nemora_core::insights::Insight>> {
     let map = cache.snapshot(&app);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let history = nemora_core::insights::stored(&app.read(), map.as_ref(), now).map_err(fail)?;
     Ok(nemora_core::insights::all(&history))
 }

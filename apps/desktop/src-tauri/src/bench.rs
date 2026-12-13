@@ -48,10 +48,26 @@ pub fn prepare() {
     let Some(dir) = dir() else { return };
     let _ = std::fs::create_dir_all(dir);
     mark("main-start", None, None);
+    // The parity stand (docs/gpui/03-parity.md, section 2) stops the clock, so every run of the
+    // reference computes the same day's mix, insights and dates.
+    if let Some(ms) = std::env::var("NEMORA_BENCH_NOW").ok().and_then(|v| v.parse::<i64>().ok()) {
+        nemora_core::time::freeze_now(ms);
+        mark("clock-frozen", None, Some(json!({ "now": ms })));
+    }
     // WebView2 keeps the renderer's state (localStorage, caches, the session) in a folder of its own,
     // which the profile path does not move.
     // SAFETY: no other thread exists yet.
     unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview")) };
+}
+
+/// The parity stand's seed for the shell's own random draws (the duel matchmaker, Song Guessr's
+/// answer): `NEMORA_BENCH_SEED` in a bench run, otherwise none and the draws stay random.
+pub fn seed() -> Option<u64> {
+    static SEED: OnceLock<Option<u64>> = OnceLock::new();
+    *SEED.get_or_init(|| {
+        dir()?;
+        std::env::var("NEMORA_BENCH_SEED").ok()?.parse().ok()
+    })
 }
 
 /// Every location the app writes to, for the harness to check against the folder.

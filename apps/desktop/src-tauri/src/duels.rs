@@ -16,7 +16,9 @@ use crate::view::{View, asset_url, parse_view_id};
 
 /// A small xorshift generator: the matchmaker needs uniform draws, not cryptography.
 fn random_source() -> impl FnMut() -> f64 {
-    let mut state = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0x9e37_79b9, |d| d.as_nanos() as u64) | 1;
+    let mut state = crate::bench::seed()
+        .unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0x9e37_79b9, |d| d.as_nanos() as u64))
+        | 1;
     move || {
         state ^= state << 13;
         state ^= state >> 7;
@@ -88,7 +90,7 @@ pub async fn duel_pair(app: State<'_, App>, pinned_song_id: Option<String>, teac
 #[cfg_attr(test, specta::specta)]
 pub async fn skip_context(app: State<'_, App>) -> Res<SkipContext> {
     let db = app.read();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let (counted, ignored) = nemora_core::listening::summary(&db, now).map_err(fail)?;
     let current = nemora_core::listening::current(&db, now)
         .map_err(fail)?
@@ -170,7 +172,7 @@ pub fn duel_select_anchor(
         .collect();
     let excluded: HashSet<String> =
         excluded.unwrap_or_default().iter().map(|e| parse_view_id(e).0.to_owned()).collect();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let mut random = random_source();
     Ok(elo::select_anchor(&candidates, &eligible, &excluded, &ratings, now, &mut random))
 }
@@ -341,7 +343,7 @@ pub fn tierlist_add(
         .iter()
         .map(|label| json!({ "tierId": random_id(&mut random), "name": label, "items": [] }))
         .collect();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let mut doc = json!({
         "name": name,
         "createdDate": crate::view::iso(now),
@@ -473,7 +475,7 @@ pub async fn shuffle_data(
     } else if steering.as_ref().is_some_and(|s| !s.more_like.is_empty()) {
         taste_map.warm(&app);
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = nemora_core::time::now_ms();
     let held = nemora_core::shuffle::steer(
         &db,
         &mut weights,
