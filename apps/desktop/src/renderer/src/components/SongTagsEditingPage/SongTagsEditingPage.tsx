@@ -305,12 +305,11 @@ function SongTagsEditingPage() {
       .then((res) => {
         if (res.success) {
           console.log('successfully updated the song.', res);
-          if (res.updatedData && songId === currentSongData.songId) {
+          if (res.updatedData && songId === store.state.currentSongData.songId) {
             const { updatedData } = res;
-            updateCurrentSongData((prevData) => ({
-              ...prevData,
-              ...updatedData
-            }));
+            updateCurrentSongData((prevData) =>
+              prevData.songId === updatedData.songId ? { ...prevData, ...updatedData } : prevData
+            );
           }
           // addNewNotifications([
           //   {

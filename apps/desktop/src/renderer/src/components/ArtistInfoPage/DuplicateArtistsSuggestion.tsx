@@ -14,7 +14,6 @@ type Props = {
 
 const DuplicateArtistsSuggestion = (props: Props) => {
   const bodyBackgroundImage = useStore(store, (state) => state.bodyBackgroundImage);
-  const currentSongData = useStore(store, (state) => state.currentSongData);
   const currentlyActivePage = useStore(store, (state) => state.currentlyActivePage);
 
   const { addNewNotifications, changeCurrentActivePage, updateCurrentSongData } =
@@ -92,11 +91,11 @@ const DuplicateArtistsSuggestion = (props: Props) => {
       window.api.suggestions
         .resolveArtistDuplicates(selectedId, duplicateIds)
         .then((res) => {
-          if (res?.updatedData && currentSongData.songId === res.updatedData.songId) {
-            updateCurrentSongData((prevData) => ({
-              ...prevData,
-              ...res.updatedData
-            }));
+          if (res?.updatedData && store.state.currentSongData.songId === res.updatedData.songId) {
+            const { updatedData } = res;
+            updateCurrentSongData((prevData) =>
+              prevData.songId === updatedData.songId ? { ...prevData, ...updatedData } : prevData
+            );
           }
           setIsVisible(false);
           if (duplicateIds.includes(currentlyActivePage.data?.artistId as string))
@@ -119,7 +118,6 @@ const DuplicateArtistsSuggestion = (props: Props) => {
     [
       addNewNotifications,
       changeCurrentActivePage,
-      currentSongData.songId,
       currentlyActivePage.data?.artistId,
       duplicateArtists,
       t,

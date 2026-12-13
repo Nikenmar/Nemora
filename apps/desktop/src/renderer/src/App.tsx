@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useTransition
 } from 'react';
 import { useStore } from '@tanstack/react-store';
@@ -90,8 +91,9 @@ import {
 import { handleKeyboardShortcut } from './app/keyboardShortcuts';
 import { useNotifications } from './app/notifications';
 import { usePlayerListeners } from './app/usePlayerListeners';
-import { usePlaybackController } from './app/usePlaybackController';
+import { type PlaybackReasons, usePlaybackController } from './app/usePlaybackController';
 import { useQueueOperations } from './app/useQueueOperations';
+import { createPlaybackIntent } from './other/playbackIntent';
 
 // console.log('Command line args', window.api.properties.commandLineArgs);
 
@@ -107,6 +109,22 @@ export default function App() {
 
   const [, startTransition] = useTransition();
   const refStartPlay = useRef(false);
+  const [playbackIntent] = useState(createPlaybackIntent);
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    const clearRecoveryTimer = () => {
+      if (recoveryTimerRef.current !== undefined) {
+        clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = undefined;
+      }
+    };
+    const unsubscribe = playbackIntent.onInvalidate(clearRecoveryTimer);
+    return () => {
+      unsubscribe();
+      clearRecoveryTimer();
+    };
+  }, [playbackIntent]);
 
   const addSongDropPlaceholder = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -289,9 +307,12 @@ export default function App() {
       loadShuffleData().catch((err) => console.error(err));
     }
 
+    const startupToken = playbackIntent.current();
+    let cancelResumeListener: (() => void) | undefined;
     window.api.audioLibraryControls
       .checkForStartUpSongs()
       .then((startUpSongData) => {
+        if (!playbackIntent.isCurrent(startupToken)) return undefined;
         if (startUpSongData) playSongFromUnknownSource(startUpSongData, true);
         else if (playback?.currentSong.songId) {
           setStartReason('resume');
@@ -300,10 +321,14 @@ export default function App() {
           const resumeAt = rememberedPosition(songId) ?? (Number(playback.currentSong.stoppedPosition) || 0);
           // The position can only be set once the engine has the track: `playSong` loads it
           // asynchronously, and a seek before that is dropped (the old code lost it every time).
-          Promise.resolve(playSong(songId, false))
+          const loadPromise = Promise.resolve(playSong(songId, false));
+          const resumeToken = playbackIntent.current();
+          loadPromise
             .then(() => {
-              if (!(resumeAt > 1)) return;
+              if (!playbackIntent.isCurrent(resumeToken) || !(resumeAt > 1)) return;
               const seek = () => {
+                cleanup();
+                if (!playbackIntent.isCurrent(resumeToken)) return;
                 const length = player.duration;
                 // A song that was over starts again from the top.
                 if (Number.isFinite(length) && resumeAt > length - 3) return;
@@ -311,6 +336,13 @@ export default function App() {
                 dispatch({ type: 'UPDATE_SONG_POSITION', data: resumeAt });
                 document.dispatchEvent(new CustomEvent('player/positionChange', { detail: resumeAt }));
               };
+              const unsubInvalidate = playbackIntent.onInvalidate(() => cleanup());
+              const cleanup = () => {
+                player.removeEventListener('loadedmetadata', seek);
+                unsubInvalidate();
+                cancelResumeListener = undefined;
+              };
+              cancelResumeListener = cleanup;
               if (player.readyState >= 1) seek();
               else player.addEventListener('loadedmetadata', seek, { once: true });
             })
@@ -345,6 +377,7 @@ export default function App() {
     }
 
     return () => {
+      cancelResumeListener?.();
       document.removeEventListener('localStorage', syncLocalStorage);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,7 +397,7 @@ export default function App() {
     window.api.playerControls.skipBackwardToPreviousSong(handleSkipBackwardClick);
     window.api.playerControls.skipForwardToNextSong(handleSkipForwardClickListener);
     return () => {
-      window.api.unknownSource.removePlaySongFromUnknownSourceEvent(handleToggleSongPlayback);
+      window.api.unknownSource.removePlaySongFromUnknownSourceEvent(handlePlaySongFromUnknownSource);
       window.api.playerControls.removeTogglePlaybackStateEvent(handleToggleSongPlayback);
       window.api.playerControls.removeSkipBackwardToPreviousSongEvent(handleSkipBackwardClick);
       window.api.playerControls.removeSkipForwardToNextSongEvent(handleSkipForwardClickListener);
@@ -403,6 +436,7 @@ export default function App() {
    */
   const managePlaybackErrors = useCallback(
     (appError: unknown) => {
+      const intentToken = playbackIntent.current();
       const playerErrorData = player.error;
       console.error(appError, playerErrorData);
 
@@ -413,6 +447,7 @@ export default function App() {
       const positionBeforeRecovery = player.currentTime;
 
       const reload = () => {
+        if (!playbackIntent.isCurrent(intentToken)) return;
         if (!player.src) return;
         // A fresh stamp, not a bare load(): the webview can answer load() from
         // its cache with the very response that just failed, which makes every
@@ -422,7 +457,17 @@ export default function App() {
         player.currentTime = positionBeforeRecovery;
       };
 
+      const scheduleReload = (delayMs: number) => {
+        if (!playbackIntent.isCurrent(intentToken)) return;
+        if (recoveryTimerRef.current !== undefined) clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = setTimeout(() => {
+          recoveryTimerRef.current = undefined;
+          reload();
+        }, delayMs);
+      };
+
       const giveUp = (reason: string) => {
+        if (!playbackIntent.isCurrent(intentToken)) return;
         log(
           'The player could not open a track and every recovery step was spent.',
           { appError, playerErrorData, songPath, attempt, reason },
@@ -451,7 +496,7 @@ export default function App() {
           delayMs: action.delayMs,
           code: playerErrorData?.code
         });
-        window.setTimeout(reload, action.delayMs);
+        scheduleReload(action.delayMs);
         return undefined;
       }
 
@@ -459,6 +504,7 @@ export default function App() {
       void window.api.songUpdates
         .healSongForPlayback(songId || songPath)
         .then((repaired) => {
+          if (!playbackIntent.isCurrent(intentToken)) return undefined;
           if (repaired) {
             log('Repaired a track the player refused to open; retrying it.', { songPath });
             reload();
@@ -469,19 +515,20 @@ export default function App() {
           // Hand the failure back to the ladder rather than ending here; it has
           // a longer wait left and a bounded number of them.
           log('Nothing to repair in a track the player refused; waiting instead.', { songPath });
-          window.setTimeout(reload, 1000);
+          scheduleReload(1000);
           return undefined;
         })
         .catch((error: unknown) => {
+          if (!playbackIntent.isCurrent(intentToken)) return;
           // A repair that cannot even read the file is itself evidence: that is
           // what a half-copied track looks like from here. Same treatment - let
           // the ladder spend its remaining wait before anyone is told anything.
           log('Could not repair a track the player refused to open.', { error, songPath }, 'ERROR');
-          window.setTimeout(reload, 1000);
+          scheduleReload(1000);
         });
       return undefined;
     },
-    [addNewNotifications, t]
+    [addNewNotifications, playbackIntent, t]
   );
 
   // ELO duel invites: listens-driven cadence, surfaced by the persistent dock.
@@ -609,14 +656,36 @@ export default function App() {
     startReasonRef.current = { reason, at: performance.now() };
   };
 
+  const consumePlaybackReasons = useCallback((): PlaybackReasons => {
+    const endReason = endReasonRef.current;
+    endReasonRef.current = 'user_selected';
+    const pending = startReasonRef.current;
+    const startReason = performance.now() - pending.at < 10_000 ? pending.reason : 'user_selected';
+    startReasonRef.current = { reason: 'user_selected', at: 0 };
+    return { startReason, endReason };
+  }, []);
+
   const recordListeningData = useCallback(
-    (songId: string, duration: number, isRepeating = false, isKnownSource = true) => {
+    (
+      songId: string,
+      duration: number,
+      isRepeating = false,
+      isKnownSource = true,
+      reasons?: PlaybackReasons
+    ) => {
       if (recordRef?.current?.songId !== songId || isRepeating) {
-        recordRef.current?.stopRecording(endReasonRef.current);
-        endReasonRef.current = 'user_selected';
-        const pending = startReasonRef.current;
-        const startReason = performance.now() - pending.at < 10_000 ? pending.reason : 'user_selected';
-        startReasonRef.current = { reason: 'user_selected', at: 0 };
+        const endReason = reasons?.endReason ?? endReasonRef.current;
+        if (!reasons?.endReason) endReasonRef.current = 'user_selected';
+        recordRef.current?.stopRecording(endReason);
+
+        let startReason: StartReason;
+        if (reasons?.startReason) {
+          startReason = reasons.startReason;
+        } else {
+          const pending = startReasonRef.current;
+          startReason = performance.now() - pending.at < 10_000 ? pending.reason : 'user_selected';
+          startReasonRef.current = { reason: 'user_selected', at: 0 };
+        }
 
         const listeningDataSession = new ListeningDataSession(
           player,
@@ -708,7 +777,7 @@ export default function App() {
   }, [isImageBasedDynamicThemesEnabled, setDynamicThemesFromSongPalette]);
 
   // app/usePlaybackController.tsx
-  const { playSong, playSongFromUnknownSource, fetchSongFromUnknownSource, changeQueueCurrentSongIndex, handleSkipBackwardClick, handleSkipForwardClick } = usePlaybackController({ t, changePromptMenuData, endReasonRef, isImageBasedDynamicThemesEnabled, recordListeningData, refStartPlay, setDynamicThemesFromSongPalette, setStartReason, toggleSongPlayback });
+  const { playSong, playSongFromUnknownSource, fetchSongFromUnknownSource, changeQueueCurrentSongIndex, handleSkipBackwardClick, handleSkipForwardClick } = usePlaybackController({ t, changePromptMenuData, consumePlaybackReasons, endReasonRef, isImageBasedDynamicThemesEnabled, playbackIntent, recordListeningData, refStartPlay, setDynamicThemesFromSongPalette, setStartReason, toggleSongPlayback });
 
   useEffect(() => {
     let artworkPath: string | undefined;
@@ -1378,15 +1447,17 @@ export default function App() {
 
   const updateCurrentSongData = useCallback(
     (callback: (prevData: AudioPlayerData) => AudioPlayerData) => {
-      const updatedData = callback(store.state.currentSongData);
-      if (updatedData) {
-        dispatch({ type: 'CURRENT_SONG_DATA_CHANGE', data: updatedData });
-      }
+      const prevData = store.state.currentSongData;
+      const updatedData = callback(prevData);
+      if (!updatedData || updatedData === prevData) return;
+      if (prevData.songId && updatedData.songId && updatedData.songId !== prevData.songId) return;
+      dispatch({ type: 'CURRENT_SONG_DATA_CHANGE', data: updatedData });
     },
     []
   );
 
   const clearAudioPlayerData = useCallback(() => {
+    playbackIntent.invalidate();
     toggleSongPlayback(false);
 
     player.currentTime = 0;
@@ -1406,7 +1477,7 @@ export default function App() {
         content: t('notifications.playbackPausedDueToSongDeletion')
       }
     ]);
-  }, [addNewNotifications, t, toggleSongPlayback, updateQueueData]);
+  }, [addNewNotifications, playbackIntent, t, toggleSongPlayback, updateQueueData]);
 
   const updateEqualizerOptions = useCallback((options: Equalizer) => {
     storage.equalizerPreset.setEqualizerPreset(options);

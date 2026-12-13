@@ -20,7 +20,6 @@ const featArtistsRegex = /\(? ?feat.? (?<featArtists>[^\n\t()]+)\)?/gm;
 
 const SongsWithFeaturingArtistsSuggestion = (props: Props) => {
   const bodyBackgroundImage = useStore(store, (state) => state.bodyBackgroundImage);
-  const currentSongData = useStore(store, (state) => state.currentSongData);
 
   const { addNewNotifications, changeCurrentActivePage, updateCurrentSongData } =
     useContext(AppUpdateContext);
@@ -105,11 +104,12 @@ const SongsWithFeaturingArtistsSuggestion = (props: Props) => {
 
               return prevData;
             });
-            if (currentSongData.songId === res.updatedData.songId)
-              updateCurrentSongData((prevData) => ({
-                ...prevData,
-                ...res.updatedData
-              }));
+            if (store.state.currentSongData.songId === res.updatedData.songId) {
+              const { updatedData } = res;
+              updateCurrentSongData((prevData) =>
+                prevData.songId === updatedData.songId ? { ...prevData, ...updatedData } : prevData
+              );
+            }
           }
           setIsIgnored(true);
 
@@ -135,7 +135,6 @@ const SongsWithFeaturingArtistsSuggestion = (props: Props) => {
       addNewNotifications,
       t,
       updateSongInfo,
-      currentSongData.songId,
       updateCurrentSongData
     ]
   );

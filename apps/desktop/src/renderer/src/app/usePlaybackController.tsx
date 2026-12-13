@@ -1,7 +1,7 @@
 // PLAN/21 P21.5: moved from App.tsx as it was. The playback controller - playing a song (from the
 // library or an unknown file), moving through the queue, skipping back and forward; App calls the
 // hook where these were, so the hooks keep their order.
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 
 import ErrorPrompt from '../components/ErrorPrompt';
@@ -12,84 +12,152 @@ import { ownVersionOf } from '../other/songSound';
 import { setPlayingVersion } from '../other/soundEffects';
 import updateQueueOnSongPlay from '../other/updateQueueOnSongPlay';
 import type { EndReason, StartReason } from '../other/listeningDataSession';
+import { createPlaybackIntent, type PlaybackIntent } from '../other/playbackIntent';
 import { playbackRecovery, player } from './bootstrap';
 import { SongUnplayableErrorPrompt } from './lazyScreens';
+
+export type PlaybackReasons = {
+  startReason?: StartReason;
+  endReason?: EndReason;
+};
 
 export type UsePlaybackControllerDeps = {
   t: TFunction;
   changePromptMenuData: (isVisible?: boolean, prompt?: ReactNode | null, className?: string) => void;
   endReasonRef: { current: EndReason };
   isImageBasedDynamicThemesEnabled: boolean;
-  recordListeningData: (songId: string, duration: number, isRepeating?: boolean, isKnownSource?: boolean) => void;
+  recordListeningData: (
+    songId: string,
+    duration: number,
+    isRepeating?: boolean,
+    isKnownSource?: boolean,
+    reasons?: PlaybackReasons
+  ) => void;
+  consumePlaybackReasons?: () => PlaybackReasons;
+  playbackIntent?: PlaybackIntent;
   refStartPlay: { current: boolean };
   setDynamicThemesFromSongPalette: (artworkPath?: string) => void;
   setStartReason: (reason: StartReason) => void;
   toggleSongPlayback: (startPlay?: boolean) => void;
 };
 
-export const usePlaybackController = ({ t, changePromptMenuData, endReasonRef, isImageBasedDynamicThemesEnabled, recordListeningData, refStartPlay, setDynamicThemesFromSongPalette, setStartReason, toggleSongPlayback }: UsePlaybackControllerDeps) => {
+export const usePlaybackController = ({
+  t,
+  changePromptMenuData,
+  endReasonRef,
+  isImageBasedDynamicThemesEnabled,
+  recordListeningData,
+  consumePlaybackReasons,
+  playbackIntent: sharedIntent,
+  refStartPlay,
+  setDynamicThemesFromSongPalette,
+  setStartReason,
+  toggleSongPlayback
+}: UsePlaybackControllerDeps) => {
+  const [fallbackIntent] = useState(createPlaybackIntent);
+  const intent = sharedIntent ?? fallbackIntent;
+
+  useEffect(
+    () => () => {
+      intent.invalidate();
+    },
+    [intent]
+  );
+
+  const loadKnownSong = useCallback(
+    (
+      songId: string,
+      isStartPlay: boolean,
+      playAsCurrentSongIndex: boolean,
+      targetQueueIndex: number | undefined,
+      token: number
+    ) => {
+      if (!intent.isCurrent(token)) return Promise.resolve(undefined);
+      if (store.state.currentSongData.songId === songId) {
+        toggleSongPlayback();
+        return Promise.resolve(undefined);
+      }
+
+      const reasons = consumePlaybackReasons?.();
+      const startedAt = performance.now();
+
+      return window.api.audioLibraryControls
+        .getSong(songId)
+        .then((songData) => {
+          if (!intent.isCurrent(token)) return undefined;
+          console.debug('timeForSongFetch', `${(performance.now() - startedAt).toFixed(2)}ms`);
+          if (songData) {
+            console.log('playSong', songId, songData.path);
+
+            dispatch({ type: 'CURRENT_SONG_DATA_CHANGE', data: songData });
+            // A version (PLAN/18 D6) plays with its own sound, a switched song with the sound it
+            // was given; any other row with the panel's.
+            setPlayingVersion(songData.version ?? ownVersionOf(songData.songId) ?? null);
+
+            storage.playback.setCurrentSongOptions('songId', songData.songId);
+
+            player.src = `${songData.path}?ts=${Date.now()}`;
+            // Everything that follows the position (bar, lyrics) starts the new song at 0 now,
+            // not at the next report.
+            document.dispatchEvent(new CustomEvent('player/positionChange', { detail: 0 }));
+
+            const trackChangeEvent = new CustomEvent('player/trackchange', {
+              detail: songId
+            });
+            player.dispatchEvent(trackChangeEvent);
+
+            refStartPlay.current = isStartPlay;
+
+            if (isStartPlay) toggleSongPlayback();
+
+            if (isImageBasedDynamicThemesEnabled)
+              setDynamicThemesFromSongPalette(songData.artworkPath);
+
+            if (reasons) recordListeningData(songId, songData.duration, false, true, reasons);
+            else recordListeningData(songId, songData.duration);
+
+            storage.queue.setQueue(
+              updateQueueOnSongPlay(
+                store.state.localStorage.queue,
+                songData.songId,
+                playAsCurrentSongIndex,
+                targetQueueIndex
+              )
+            );
+          } else console.log(songData);
+          return undefined;
+        })
+        .catch((err) => {
+          if (!intent.isCurrent(token)) return undefined;
+          console.error(err);
+          changePromptMenuData(true, <SongUnplayableErrorPrompt err={err} />);
+          return undefined;
+        });
+    },
+    // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      changePromptMenuData,
+      consumePlaybackReasons,
+      intent,
+      isImageBasedDynamicThemesEnabled,
+      recordListeningData,
+      setDynamicThemesFromSongPalette,
+      toggleSongPlayback
+    ]
+  );
+
   const playSong = useCallback(
-    (songId: string, isStartPlay = true, playAsCurrentSongIndex = false) => {
+    (
+      songId: string,
+      isStartPlay = true,
+      playAsCurrentSongIndex = false,
+      targetQueueIndex?: number
+    ) => {
+      const token = intent.begin();
       playbackRecovery.reset();
       if (typeof songId === 'string') {
-        if (store.state.currentSongData.songId === songId) return toggleSongPlayback();
-        console.time('timeForSongFetch');
-
-        return window.api.audioLibraryControls
-          .getSong(songId)
-          .then((songData) => {
-            console.timeEnd('timeForSongFetch');
-            if (songData) {
-              console.log('playSong', songId, songData.path);
-
-              dispatch({ type: 'CURRENT_SONG_DATA_CHANGE', data: songData });
-              // A version (PLAN/18 D6) plays with its own sound, a switched song with the sound it
-              // was given; any other row with the panel's.
-              setPlayingVersion(songData.version ?? ownVersionOf(songData.songId) ?? null);
-
-              storage.playback.setCurrentSongOptions('songId', songData.songId);
-
-              player.src = `${songData.path}?ts=${Date.now()}`;
-              // Everything that follows the position (bar, lyrics) starts the new song at 0 now,
-              // not at the next report.
-              document.dispatchEvent(new CustomEvent('player/positionChange', { detail: 0 }));
-
-              const trackChangeEvent = new CustomEvent('player/trackchange', {
-                detail: songId
-              });
-              player.dispatchEvent(trackChangeEvent);
-
-              refStartPlay.current = isStartPlay;
-
-              if (isStartPlay) toggleSongPlayback();
-
-              if (isImageBasedDynamicThemesEnabled)
-                setDynamicThemesFromSongPalette(songData.artworkPath);
-
-              recordListeningData(songId, songData.duration);
-
-              // dispatch({
-              //   type: 'UPDATE_QUEUE',
-              //   data: updateQueueOnSongPlay(
-              //     store.state.localStorage.queue,
-              //     songData.songId,
-              //     playAsCurrentSongIndex
-              //   )
-              // });
-              storage.queue.setQueue(
-                updateQueueOnSongPlay(
-                  store.state.localStorage.queue,
-                  songData.songId,
-                  playAsCurrentSongIndex
-                )
-              );
-            } else console.log(songData);
-            return undefined;
-          })
-          .catch((err) => {
-            console.error(err);
-            changePromptMenuData(true, <SongUnplayableErrorPrompt err={err} />);
-          });
+        return loadKnownSong(songId, isStartPlay, playAsCurrentSongIndex, targetQueueIndex, token);
       }
       changePromptMenuData(
         true,
@@ -108,53 +176,65 @@ export const usePlaybackController = ({ t, changePromptMenuData, endReasonRef, i
         'ERROR'
       );
     },
-    // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
+    [changePromptMenuData, intent, loadKnownSong, t]
+  );
+
+  const applyUnknownSource = useCallback(
+    (audioPlayerData: AudioPlayerData, isStartPlay: boolean, token: number) => {
+      if (!audioPlayerData || !intent.isCurrent(token)) return;
+      const { isKnownSource } = audioPlayerData;
+      if (isKnownSource) {
+        void loadKnownSong(audioPlayerData.songId, isStartPlay, false, undefined, token);
+      } else {
+        const reasons = consumePlaybackReasons?.();
+        playbackRecovery.reset();
+        console.log('playSong', audioPlayerData.path);
+        dispatch({
+          type: 'CURRENT_SONG_DATA_CHANGE',
+          data: audioPlayerData
+        });
+        player.src = `${audioPlayerData.path}?ts=${Date.now()}`;
+        refStartPlay.current = isStartPlay;
+        if (isStartPlay) toggleSongPlayback();
+
+        if (reasons)
+          recordListeningData(audioPlayerData.songId, audioPlayerData.duration, undefined, false, reasons);
+        else recordListeningData(audioPlayerData.songId, audioPlayerData.duration, undefined, false);
+      }
+    },
+    // App's refs are stable; the list matches App's dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      changePromptMenuData,
-      t,
-      toggleSongPlayback,
-      isImageBasedDynamicThemesEnabled,
-      setDynamicThemesFromSongPalette,
-      recordListeningData
-    ]
+    [consumePlaybackReasons, intent, loadKnownSong, recordListeningData, toggleSongPlayback]
   );
 
   const playSongFromUnknownSource = useCallback(
     (audioPlayerData: AudioPlayerData, isStartPlay = true) => {
-      if (audioPlayerData) {
-        const { isKnownSource } = audioPlayerData;
-        if (isKnownSource) playSong(audioPlayerData.songId);
-        else {
-          console.log('playSong', audioPlayerData.path);
-          dispatch({
-            type: 'CURRENT_SONG_DATA_CHANGE',
-            data: audioPlayerData
-          });
-          player.src = `${audioPlayerData.path}?ts=${Date.now()}`;
-          refStartPlay.current = isStartPlay;
-          if (isStartPlay) toggleSongPlayback();
-
-          recordListeningData(audioPlayerData.songId, audioPlayerData.duration, undefined, false);
-        }
-      }
+      if (!audioPlayerData) return;
+      const token = intent.begin();
+      applyUnknownSource(audioPlayerData, isStartPlay, token);
     },
-    // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playSong, recordListeningData, toggleSongPlayback]
+    [applyUnknownSource, intent]
   );
 
   const fetchSongFromUnknownSource = useCallback(
     (songPath: string) => {
+      const token = intent.begin();
+      playbackRecovery.reset();
       window.api.unknownSource
         .getSongFromUnknownSource(songPath)
-        .then((res) => playSongFromUnknownSource(res, true))
+        .then((res) => {
+          if (!intent.isCurrent(token)) return undefined;
+          applyUnknownSource(res, true, token);
+          return undefined;
+        })
         .catch((err) => {
+          if (!intent.isCurrent(token)) return undefined;
           console.error(err);
           changePromptMenuData(true, <SongUnplayableErrorPrompt err={err} />);
+          return undefined;
         });
     },
-    [playSongFromUnknownSource, changePromptMenuData]
+    [applyUnknownSource, changePromptMenuData, intent]
   );
 
   const changeQueueCurrentSongIndex = useCallback(
@@ -164,7 +244,13 @@ export const usePlaybackController = ({ t, changePromptMenuData, endReasonRef, i
 
       storage.queue.setCurrentSongIndex(currentSongIndex);
 
-      if (isPlaySong) playSong(store.state.localStorage.queue.queue[currentSongIndex]);
+      if (isPlaySong)
+        playSong(
+          store.state.localStorage.queue.queue[currentSongIndex],
+          true,
+          false,
+          currentSongIndex
+        );
     },
     [playSong]
   );
@@ -183,8 +269,8 @@ export const usePlaybackController = ({ t, changePromptMenuData, endReasonRef, i
         if (queue.queue.length > 0) changeQueueCurrentSongIndex(queue.queue.length - 1);
       } else changeQueueCurrentSongIndex(currentSongIndex - 1);
     } else changeQueueCurrentSongIndex(0);
-  // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changeQueueCurrentSongIndex]);
 
   const handleSkipForwardClick = useCallback(
@@ -217,5 +303,12 @@ export const usePlaybackController = ({ t, changePromptMenuData, endReasonRef, i
     [changeQueueCurrentSongIndex, recordListeningData, toggleSongPlayback]
   );
 
-  return { playSong, playSongFromUnknownSource, fetchSongFromUnknownSource, changeQueueCurrentSongIndex, handleSkipBackwardClick, handleSkipForwardClick };
+  return {
+    playSong,
+    playSongFromUnknownSource,
+    fetchSongFromUnknownSource,
+    changeQueueCurrentSongIndex,
+    handleSkipBackwardClick,
+    handleSkipForwardClick
+  };
 };

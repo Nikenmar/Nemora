@@ -17,7 +17,12 @@ export type UseQueueOperationsDeps = {
   t: TFunction;
   addNewNotifications: (newNotifications: AppNotification[]) => void;
   changeQueueCurrentSongIndex: (currentSongIndex: number, isPlaySong?: boolean) => void;
-  playSong: (songId: string, isStartPlay?: boolean, playAsCurrentSongIndex?: boolean) => void;
+  playSong: (
+    songId: string,
+    isStartPlay?: boolean,
+    playAsCurrentSongIndex?: boolean,
+    targetQueueIndex?: number
+  ) => void;
   setStartReason: (reason: StartReason) => void;
 };
 
@@ -239,8 +244,10 @@ export const useQueueOperations = ({ t, addNewNotifications, changeQueueCurrentS
       }
 
       storage.queue.setQueue(queue);
-      if (playCurrentSongIndex && typeof currentSongIndex === 'number')
-        playSong(currentQueue.queue[currentSongIndex]);
+      if (playCurrentSongIndex && typeof currentSongIndex === 'number') {
+        const targetIndex = queue.currentSongIndex ?? currentSongIndex;
+        playSong(queue.queue[targetIndex], true, false, targetIndex);
+      }
     },
     [playSong, shuffleQueue, toggleShuffling]
   );

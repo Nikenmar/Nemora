@@ -15,7 +15,6 @@ type Props = {
 
 const SeparateArtistsSuggestion = (props: Props) => {
   const bodyBackgroundImage = useStore(store, (state) => state.bodyBackgroundImage);
-  const currentSongData = useStore(store, (state) => state.currentSongData);
 
   const { addNewNotifications, changeCurrentActivePage, updateCurrentSongData } =
     useContext(AppUpdateContext);
@@ -76,11 +75,11 @@ const SeparateArtistsSuggestion = (props: Props) => {
       window.api.suggestions
         .resolveSeparateArtists(artistId, separatedArtistsNames)
         .then((res) => {
-          if (res?.updatedData && currentSongData.songId === res.updatedData.songId) {
-            updateCurrentSongData((prevData) => ({
-              ...prevData,
-              ...res.updatedData
-            }));
+          if (res?.updatedData && store.state.currentSongData.songId === res.updatedData.songId) {
+            const { updatedData } = res;
+            updateCurrentSongData((prevData) =>
+              prevData.songId === updatedData.songId ? { ...prevData, ...updatedData } : prevData
+            );
           }
           setIsIgnored(true);
           changeCurrentActivePage('Home');
@@ -104,7 +103,6 @@ const SeparateArtistsSuggestion = (props: Props) => {
       addNewNotifications,
       artistId,
       changeCurrentActivePage,
-      currentSongData.songId,
       separatedArtistsNames,
       t,
       updateCurrentSongData
