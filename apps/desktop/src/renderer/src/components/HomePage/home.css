@@ -7,46 +7,219 @@
   display: none;
 }
 
-.home-page .continue-hero {
+.today-row > section {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(var(--ink));
+  border-radius: 20px;
+  background: rgb(var(--surface-1));
+  box-shadow: inset 0 0 0 1px rgb(var(--ink) / 0.045);
+}
+
+.continue-hero {
+  --sleeve: clamp(136px, 15cqw, 238px);
   flex: 1.95 1 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: clamp(22px, 2.6cqw, 48px);
   padding: clamp(20px, 2.2cqw, 40px);
 }
 
-.home-page .home-cover {
-  width: clamp(136px, 15cqw, 238px);
+/* Cover light can sit behind the artist and the playback state. */
+.today-row p.text-ink-dim {
+  color: color-mix(in srgb, rgb(var(--ink-dim)) 80%, rgb(var(--ink)));
 }
 
-.home-page .continue-hero h2 {
-  font-size: clamp(26px, 2.8cqw, 46px);
-  line-height: 1.12;
+.sleeve-reflection {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.68;
+  mask-image: linear-gradient(100deg, black 14%, rgb(0 0 0 / 0.19) 40%, transparent 95%);
+}
+
+.sleeve-reflection img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(34px) saturate(1.4);
+  transform: scale(1.3);
+}
+
+.album-sleeve {
+  position: relative;
+  width: calc(1.36 * var(--sleeve));
+  height: var(--sleeve);
+  border-radius: 10px;
+}
+
+.album-jacket,
+.compact-disc {
+  display: block;
+  position: absolute;
+  aspect-ratio: 1;
+}
+
+.album-jacket {
+  height: 100%;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  border-radius: 4% 3% 3% 4%;
+  box-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.38), 5px 0 10px rgb(0 0 0 / 0.35);
+}
+
+.album-jacket::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #fff2, transparent 1%, #0002 2.4%, #fff2 3%, transparent 4%);
+  box-shadow: inset 0 0 0 1px #fff2;
+}
+
+.album-jacket .ms-icon {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  padding: 7px;
+  border-radius: 50%;
+  color: rgb(var(--on-media));
+  background: rgb(var(--shade) / 0.7);
+  opacity: 0;
+  transition: opacity var(--dur-1);
+}
+
+/* Static diffraction bands and the clear hub of the disc. Only the whole disc moves. */
+.compact-disc {
+  transition: transform var(--dur-4) var(--ease-spring);
+  right: 0;
+  top: 2%;
+  height: 96%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #222736 8%, #c6c9d5 8.5%, #565961 9.5%, #c5c6d2 10%, #5c6470 19%, transparent 20% 23%, #5556 24% 24.8%, transparent 25% 67.4%, #fff8 67.7%, #383847 68.8%, #fffa 69.3%, transparent 70%),
+    conic-gradient(from 8deg, #9da6bd, #eef4ff 33deg, #a4a8be 48deg, #b6eddc 57deg, #e1e6ac 62deg,
+      #f9bda9 66deg, #d593c8 70deg, #9d97ea 75deg, #75c9fa 81deg, #b5c9cc 90deg,
+      #f4f9ff 115deg, #9098af 140deg, #8b94ac 158deg, #b6cdd9 164deg, #eef1ff 177deg, #9da6bd);
+  box-shadow: inset 0 0 0 1px #fff9, 0 7px 18px rgb(0 0 0 / 0.24);
+}
+
+.album-sleeve:is(:hover, :focus-visible) .album-jacket .ms-icon {
+  opacity: 1;
+}
+
+.sleeve-title {
+  margin-top: 10px;
+  font-size: clamp(26px, 2.9cqw, 50px);
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.09;
   text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.home-page .mix-of-the-day {
+.sleeve-actions {
+  margin-top: clamp(16px, 1.7cqw, 30px);
+}
+
+.today-row .mix-of-the-day {
   flex: 1 1 0;
-  gap: clamp(14px, 1.4cqw, 24px);
-  padding: clamp(18px, 1.8cqw, 32px);
+  display: flex;
+  align-items: center;
+  min-width: 330px;
+  background: linear-gradient(110deg, rgb(var(--surface-1)) 32%, rgb(var(--accent-soft)));
 }
 
-.home-page .mix-copy h2 {
-  font-size: clamp(20px, 1.9cqw, 32px);
-  line-height: 1.2;
+.mix-copy {
+  width: 59%;
+  padding: 20px 0 20px clamp(18px, 2cqw, 36px);
+}
+
+.mix-copy h2 {
   overflow-wrap: anywhere;
 }
 
-.home-page .mix-covers {
-  width: min(36%, 178px);
-  pointer-events: none;
+.mix-open {
+  margin-top: 6px;
+  line-height: 1.1;
+  text-align: left;
+  font-size: clamp(23px, 2.12cqw, 36px);
+  letter-spacing: -0.035em;
+  font-weight: 650;
 }
 
-/* The title opens the entire card, except the independent play and refresh buttons. */
-.home-page .mix-open::after {
+.mix-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   cursor: pointer;
+  border-radius: 20px;
 }
 
-.home-page .mix-actions button {
+.mix-open:focus-visible::after {
+  outline: 2px solid rgb(var(--echo));
+  outline-offset: -3px;
+}
+
+/* Play and refresh sit above the mix title's full-card hit area. */
+.mix-actions button {
   z-index: 1;
+}
+
+.mix-summary {
+  margin-top: 9px;
+}
+
+.mix-sleeves {
+  position: absolute;
+  left: 63%;
+  pointer-events: none;
+  width: min(34%, 196px);
+  aspect-ratio: 1;
+  z-index: -1;
+  transform: translateY(14%) rotate(12deg);
+  transition: transform var(--dur-4) var(--ease-spring);
+}
+
+.mix-sleeves img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 5%;
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.35);
+  object-fit: cover;
+}
+
+.mix-sleeves img:nth-last-child(4) { transform: translateY(-43%) rotate(-23deg); }
+
+.mix-sleeves img:nth-last-child(3) { transform: translateY(-29%) rotate(-16deg); }
+
+.mix-sleeves img:nth-last-child(2) { transform: translateY(-15%) rotate(-8deg); }
+
+.mix-sleeves img:only-child { transform: translateY(-14%); }
+
+.mix-of-the-day:only-child .mix-sleeves {
+  left: 75%;
+  width: min(25%, 160px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduced-motion) .album-sleeve:is(:hover, :focus-visible) .compact-disc {
+    transform: translateX(10%) rotate(24deg);
+  }
+
+  body:not(.reduced-motion) .mix-of-the-day:has(.mix-open:is(:hover, :focus-visible)) .mix-sleeves {
+    transform: translate(-4%, 11%) rotate(8deg);
+  }
 }
 
 .home-page .secondary-container {
@@ -54,14 +227,9 @@
   margin-bottom: 32px;
 }
 
-@container home (max-width: 1320px) {
-  .home-queue.button,
-  .mix-play.button {
-    width: 2.5rem;
-    padding: 0;
-  }
-
-  .home-queue .button-label-text,
+/* Long play labels can otherwise place refresh over the art on laptop displays. */
+@container home (min-width: 981px) and (max-width: 1320px) {
+  .mix-copy .mix-play { width: 2.5rem; padding: 0; }
   .mix-play .button-label-text {
     position: absolute;
     width: 1px;
@@ -72,43 +240,41 @@
 }
 
 @container home (max-width: 980px) {
-  .home-page .today-row {
+  .today-row {
     flex-direction: column;
     gap: 14px;
   }
-
-  .home-page .continue-hero,
-  .home-page .mix-of-the-day {
+  .today-row .continue-hero,
+  .today-row .mix-of-the-day {
     flex: none;
+    min-width: 0;
   }
-
-  .home-page .mix-of-the-day {
-    padding-block: 12px;
-  }
-
-  .home-page .mix-covers {
-    order: -1;
-    width: 56px;
-  }
-
   .mix-copy {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 18px 14px 130px;
   }
+  .mix-sleeves, .mix-of-the-day:only-child .mix-sleeves {
+    width: 78px;
+    left: 24px;
+  }
+  .mix-copy > p:not(.mix-duration) { display: none; }
+  .mix-copy h2 { min-width: 0; }
+  .mix-open, .mix-duration { margin-top: 0; }
+  .mix-copy .sleeve-actions {
+    margin: 0 0 0 auto;
+  }
+}
 
-  .mix-copy > p {
-    display: none;
-  }
-
-  .mix-copy h2,
-  .mix-copy .mix-actions {
-    margin-top: 0;
-  }
-
-  .mix-copy .mix-actions {
-    margin-left: auto;
-  }
+@container home (max-width: 785px) {
+  .mix-copy { padding-left: 94px; }
+  .mix-duration { display: none; }
+  .mix-sleeves, .mix-of-the-day:only-child .mix-sleeves { width: 55px; left: 15px; }
+  .continue-hero { --sleeve: 126px; }
+  .sleeve-title { font-size: 24px; }
+  .mix-copy { padding-block: 12px; }
 }
 
 @container home (max-width: 850px) {

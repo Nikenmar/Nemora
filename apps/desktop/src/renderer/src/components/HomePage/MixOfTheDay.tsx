@@ -62,27 +62,29 @@ const MixOfTheDay = () => {
   if (!mix || mix.songs.length === 0) return null;
 
   const ids = mix.songs.map((s) => s.songId);
-  const tiles = [0, 1, 2, 3].map((i) => covers[i % Math.max(1, covers.length)] ?? DefaultSongCover);
+  const tiles = covers.length ? covers : [DefaultSongCover];
   const open = () => changeCurrentActivePage('SmartList', { list: 'mix' });
 
   return (
-    <section
-      className="mix-of-the-day relative flex min-w-0 items-center rounded-panel bg-surface-1 transition-colors duration-150 hover:bg-surface-2/60"
-      aria-label={t('forYou.mixTitle')}
-    >
-      <div className="mix-copy min-w-0 flex-1">
-        <p className="text-small text-ink-dim">{t('forYou.madeToday')}</p>
-        <h2 className="mt-1 text-title font-semibold text-ink">
-          <button type="button" className="mix-open text-left after:absolute after:inset-0 after:rounded-panel" onClick={open}>
+    <section className="mix-of-the-day" aria-label={t('forYou.mixTitle')}>
+      <div className="mix-sleeves" aria-hidden>
+        {tiles.map((src) => (
+          <Img key={src} src={src} fallbackSrc={DefaultSongCover} alt="" />
+        ))}
+      </div>
+      <div className="mix-copy">
+        <p className="text-small font-medium text-ink-dim">{t('forYou.madeToday')}</p>
+        <h2>
+          <button type="button" className="mix-open" onClick={open}>
             {t('forYou.mixTitle')}
           </button>
         </h2>
-        <p className="mt-2 line-clamp-2 text-body text-ink-dim">{mixSummary(mix, t)}</p>
-        <p className="mt-1 text-small text-ink-dim">
+        <p className="mix-summary line-clamp-2 text-body text-ink-dim">{mixSummary(mix, t)}</p>
+        <p className="mix-duration mt-2 text-small font-medium text-ink">
           {t('forYou.songCount', { count: ids.length })}
-          {seconds > 0 && ` · ${formatLength(seconds, t)}`}
+          {seconds > 0 && <span className="ml-3">{formatLength(seconds, t)}</span>}
         </p>
-        <div className="mix-actions mt-4 flex items-center gap-2">
+        <div className="mix-actions sleeve-actions flex items-center gap-2">
           <Button
             label={t('forYou.play')}
             iconName="play_arrow"
@@ -107,11 +109,6 @@ const MixOfTheDay = () => {
             }}
           />
         </div>
-      </div>
-      <div className="mix-covers grid aspect-square shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-cover-lg shadow-[0_14px_34px_rgb(0_0_0/0.35)]">
-        {tiles.map((src, i) => (
-          <Img key={i} src={src} fallbackSrc={DefaultSongCover} alt="" className="h-full w-full object-cover" />
-        ))}
       </div>
     </section>
   );
