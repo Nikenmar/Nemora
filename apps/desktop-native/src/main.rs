@@ -1,4 +1,8 @@
-//! `nemora-native [--theme light|dark] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--capture <file.png>]`
+//!
+//! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
+//! passes a copy of the reference profile. `--playing` puts that song in the player bar, 40% in,
+//! as the stand's web run does.
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
@@ -10,7 +14,9 @@ use std::path::PathBuf;
 
 use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use nemora_desktop_native::capture;
-use nemora_desktop_native::probe::Probe;
+use nemora_desktop_native::data::{self, Library};
+use nemora_desktop_native::fonts;
+use nemora_desktop_native::shell::Shell;
 use nemora_desktop_native::theme::{Appearance, Tokens};
 
 /// The web build's default client size is 1280×800; the stand photographs at 1600×900.
@@ -20,6 +26,10 @@ const WINDOW_SIZE: (f32, f32) = (1600.0, 900.0);
 struct Args {
     appearance: Option<Appearance>,
     capture: Option<PathBuf>,
+    profile: Option<PathBuf>,
+    playing: Option<String>,
+    /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
+    snapped_layout: bool,
 }
 
 impl Args {
@@ -34,6 +44,9 @@ impl Args {
                         other => return Err(format!("--theme takes light or dark, got {other:?}")),
                     });
                 }
+                "--profile" => args.profile = Some(PathBuf::from(raw.next().ok_or("--profile takes a folder")?)),
+                "--snapped-layout" => args.snapped_layout = true,
+                "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
                 "--capture" => {
                     let path = raw.next().ok_or("--capture takes a file path")?;
                     args.capture = Some(PathBuf::from(path));
@@ -60,9 +73,28 @@ fn main() {
         std::process::exit(2);
     }
 
+    let snapped_layout = args.snapped_layout;
+    let library = match &args.profile {
+        Some(profile) => match data::load(profile, args.playing.as_deref(), 0.4) {
+            Ok(library) => library,
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        },
+        None => Library { songs: Vec::new(), now_playing: None },
+    };
+
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
-        cx.set_global(Tokens::for_appearance(appearance));
+        // Lay out in fractions of a pixel, as Chromium does (third_party/gpui-pre/NEMORA.md, F1).
+        gpui_kit::set_fractional_layout(!snapped_layout);
+        if let Err(message) = fonts::load(cx) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        let tokens = Tokens::for_appearance(appearance);
+        cx.set_global(tokens.clone());
 
         let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
         let options = WindowOptions {
@@ -78,7 +110,8 @@ fn main() {
         let capture = capture.clone();
         gpui_kit::open_window(options, cx, move |window, cx| {
             capture::arm(window, capture.clone());
-            cx.new(|_| Probe)
+            let library = library.clone();
+            cx.new(|_| Shell::new(library, &tokens))
         })
         .detach_and_log_err(cx);
     });
@@ -94,7 +127,9 @@ mod tests {
 
     #[test]
     fn reads_theme_and_capture() {
-        let args = parse("--theme light --capture out.png").unwrap();
+        let args = parse("--theme light --capture out.png --profile E:/p --playing Key").unwrap();
+        assert_eq!(args.profile, Some(PathBuf::from("E:/p")));
+        assert_eq!(args.playing.as_deref(), Some("Key"));
         assert_eq!(args.appearance, Some(Appearance::Light));
         assert_eq!(args.capture, Some(PathBuf::from("out.png")));
         assert!(parse("--theme sepia").is_err());

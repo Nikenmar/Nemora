@@ -17,7 +17,7 @@ node tools/redesign/shots.mjs --label golden --out E:\tmp\nemora-gpui \
 
 - `--fixed-now <unix ms>` stops the clock in the shell (`NEMORA_BENCH_NOW`, `bench.rs`) and in the view (a script the driver adds before the page's own: `Date` and `Date.now()` return that time);
 - `--seed <n>` seeds the shell's draws (`NEMORA_BENCH_SEED`: duel matchmaker, Song Guessr's answer) and the view's `Math.random`;
-- `--dump-layout` writes `<out>/<label>/layout/<surface>.<theme>.json` next to `<out>/<label>/png/<surface>.<theme>.png`.
+- `--dump-layout` writes `<out>/<label>/layout/<surface>.<theme>.json` next to `<out>/<label>/png/<surface>.<theme>.png`, for every shot except `07-loading` (the first frame, taken on a timer before the stand is ready, so neither it nor a dump of it repeats).
 
 All three only act in a `--bench` run of the app, which the driver always starts; the installed Nemora and its profile are never touched.
 
@@ -27,8 +27,18 @@ The native app is a Cargo workspace of its own with its own toolchain (`apps/des
 
 ```sh
 cd apps/desktop-native
+python fonts/make_fonts.py          # once: static font instances into assets/fonts (git ignores them)
 cargo build --features parity
-target\debug\nemora-native.exe --theme dark --capture E:\tmp\nemora-gpui\native\probe.dark.png
+target\debug\nemora-native.exe --theme dark --profile E:\tmp\nemora-gpui\native-run --playing "A Cruel Angel's Thesis (Director's Edit Version)" --capture E:\tmp\nemora-gpui\native\12-songs.dark.png
 ```
 
-`--capture` writes the third finished frame to the file with `Window::render_to_image` and quits.
+`--capture` writes the third finished frame to the file with `Window::render_to_image` and quits. `--profile` opens a profile folder read-only: give it a copy of the reference profile (`E:\tmp\nemora-gpui-golden\profile`), never the real one. `--playing` puts that song in the player bar 40% in, as the reference run does. `--snapped-layout` switches off the fork's fractional layout (`third_party/gpui-pre/NEMORA.md`, F1), to measure what it gives.
+
+## Compare a native shot with the reference
+
+```sh
+python tools/gpui-parity/compare.py <ref.png> <native.png> --layout <ref-layout.json> --diff <diff.png>
+python tools/gpui-parity/text_shift.py <ref.png> <native.png> <ref-layout.json>
+```
+
+`compare.py` is the pixel axis of `docs/gpui/03-parity.md`, section 5: the share of pixels within 8 per channel, 64 inside the reference's text line boxes, pass at 99.0%; exit code 0 on a pass. `--diff` draws the failing pixels red over the dimmed candidate, text boxes outlined in blue. `text_shift.py` finds, for each text line of the reference, the shift of the native shot within ±4 pixels that matches it best, and prints the lines that moved, grouped by shift: the text geometry axis until the native build writes a layout dump of its own.

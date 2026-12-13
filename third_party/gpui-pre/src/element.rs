@@ -622,6 +622,13 @@ impl<E: Element> Drawable<E> {
             _ => panic!("cannot measure after painting"),
         };
 
+        // Nemora fork (third_party/gpui-pre/NEMORA.md, F2): a measured root keeps its fractional
+        // size, so a uniform list of 49.4 px rows is laid out at a 49.4 px pitch, not 49.
+        if crate::taffy::fractional_layout() {
+            let size = window.unsnapped_layout_size(layout_id);
+            window.layout_bounds(layout_id);
+            return size;
+        }
         window.layout_bounds(layout_id).size
     }
 }

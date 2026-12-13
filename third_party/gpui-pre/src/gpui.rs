@@ -146,7 +146,7 @@ pub use style::*;
 pub use styled::*;
 pub use subscription::*;
 pub use svg_renderer::*;
-pub use taffy::{AvailableSpace, LayoutId};
+pub use taffy::{AvailableSpace, LayoutId, set_fractional_layout};
 pub use text_system::*;
 pub use util::{FutureExt, Timeout};
 pub use view::*;

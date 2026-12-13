@@ -636,6 +636,13 @@ impl TaffyLayoutEngine {
     // snapped independently, but the raw content-box origin can carry a
     // 1dp residual into descendants.
 
+    /// Nemora fork (NEMORA.md, F2): the size Taffy computed for a node, before the post-layout
+    /// edge snapping, in logical pixels.
+    pub fn unsnapped_size(&self, id: LayoutId, scale_factor: f32) -> Size<Pixels> {
+        let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
+        size(Pixels(layout.size.width / scale_factor), Pixels(layout.size.height / scale_factor))
+    }
+
     pub fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {
         if let Some(layout) = self.absolute_layout_bounds.get(&id).cloned() {
             return layout;
@@ -737,7 +744,25 @@ impl From<LayoutId> for NodeId {
     }
 }
 
+/// Nemora fork (third_party/gpui-pre/NEMORA.md, F1): when set, authored lengths and measured
+/// leaf sizes enter layout unrounded, as Chromium lays out in fractions of a pixel; only the
+/// post-layout edge snapping puts boxes on the device-pixel grid. Off by default.
+static FRACTIONAL_LAYOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lays out authored lengths (sizes, padding, margins, gaps, positions) and measured text in
+/// fractions of a device pixel instead of rounding each one first. Border widths stay snapped.
+pub fn set_fractional_layout(fractional: bool) {
+    FRACTIONAL_LAYOUT.store(fractional, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn fractional_layout() -> bool {
+    FRACTIONAL_LAYOUT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn snap_measured_size_to_device_pixels(size: Size<Pixels>, scale_factor: f32) -> Size<f32> {
+    if fractional_layout() {
+        return size.map(|d| d.0.max(0.0) * scale_factor);
+    }
     size.map(|d| ceil_to_device_pixel(d.0.max(0.0), scale_factor))
 }
 
@@ -912,6 +937,9 @@ impl LayoutStyle {
 
 impl ToTaffy<f32> for AbsoluteLength {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> f32 {
+        if fractional_layout() {
+            return self.to_pixels(rem_size).0 * scale_factor;
+        }
         round_to_device_pixel(self.to_pixels(rem_size).0, scale_factor)
     }
 }

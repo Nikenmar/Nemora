@@ -37,3 +37,4 @@ __pycache__/
 
 # Local desktop performance plan and measurement log
 docs/desktop-performance/
+apps/desktop-native/assets/fonts/
