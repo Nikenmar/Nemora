@@ -11,9 +11,11 @@ pub mod resample;
 pub mod reverb;
 pub mod source;
 pub mod stretch;
+pub mod telemetry;
 #[cfg(test)]
 mod transparency;
 pub mod vari;
 pub mod visuals;
 
 pub use player::{Event, Player};
+pub use telemetry::{TelemetrySnapshot, TrackStartTrace};

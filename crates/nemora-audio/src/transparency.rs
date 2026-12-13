@@ -50,6 +50,7 @@ fn through_the_engine(path: &Path, rate: u32, channels: usize) -> Vec<f32> {
         consumed: AtomicU64::new(0),
         paused: AtomicBool::new(false),
         upstream_processing: AtomicBool::new(false),
+        telemetry: Arc::new(crate::telemetry::Telemetry::new()),
     });
     let (_tx, rx) = channel();
     let mut callback = Callback::new(Arc::clone(&shared), rx, rate, channels);
@@ -119,6 +120,7 @@ fn the_clipper_holds_processed_sound_at_full_scale_and_leaves_the_file_as_decode
             consumed: AtomicU64::new(0),
             paused: AtomicBool::new(false),
             upstream_processing: AtomicBool::new(processing),
+            telemetry: Arc::new(crate::telemetry::Telemetry::new()),
         });
         let (_tx, rx) = channel();
         let mut callback = Callback::new(Arc::clone(&shared), rx, 48_000, 2);

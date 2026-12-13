@@ -204,10 +204,10 @@ impl Reverb {
         }
         let target = if self.amount == 0.0 { 0.0 } else { self.shape.wet };
         let pre = ((self.shape.predelay_ms / 1000.0 * self.rate) as usize).min(self.predelay.len() - 1);
-        let early: Vec<(usize, f64, f64)> = EARLY
-            .iter()
-            .map(|&(ms, l, r)| ((pre + (ms / 1000.0 * self.rate) as usize).min(self.predelay.len() - 1), l, r))
-            .collect();
+        let early: [(usize, f64, f64); 6] = std::array::from_fn(|i| {
+            let (ms, l, r) = EARLY[i];
+            ((pre + (ms / 1000.0 * self.rate) as usize).min(self.predelay.len() - 1), l, r)
+        });
         let damping = self.shape.damping;
         let wander = WANDER_MS / 1000.0 * self.rate;
         let mut taps = [0.0f64; 8];

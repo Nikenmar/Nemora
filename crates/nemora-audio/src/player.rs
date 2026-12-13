@@ -8,6 +8,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
@@ -18,6 +19,7 @@ use crate::dsp::perceptual_gain;
 use crate::output::{Control, Output};
 use crate::source::Source;
 use crate::stretch::SPEED_RANGE;
+use crate::telemetry::{Telemetry, TelemetrySnapshot};
 use crate::vari;
 
 /// About how much audio waits in the device buffer.
@@ -82,19 +84,43 @@ enum Command {
 
 pub struct Player {
     commands: Sender<Command>,
+    telemetry: Arc<Telemetry>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Player {
     /// Opens the default device and starts the player thread.
     pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Result<Self, String> {
-        let output = Output::open()?;
+        let telemetry = Arc::new(Telemetry::new());
+        let output = Output::open_with_telemetry(Arc::clone(&telemetry))?;
         let (commands, receiver) = channel();
         let thread = std::thread::Builder::new()
             .name("nemora-player".into())
             .spawn(move || Engine::new(output, Box::new(on_event)).run(receiver))
             .map_err(|e| e.to_string())?;
-        Ok(Self { commands, thread: Some(thread) })
+        Ok(Self { commands, telemetry, thread: Some(thread) })
+    }
+
+    /// Starts a headless player thread backed by a detached output callback for deterministic tests.
+    #[doc(hidden)]
+    pub fn start_detached(
+        sample_rate: u32,
+        channels: usize,
+        on_event: impl Fn(Event) + Send + 'static,
+    ) -> Result<(Self, crate::output::Callback), String> {
+        let telemetry = Arc::new(Telemetry::new());
+        let (output, callback) = Output::detached_with_telemetry(sample_rate, channels, Arc::clone(&telemetry));
+        let (commands, receiver) = channel();
+        let thread = std::thread::Builder::new()
+            .name("nemora-player-detached".into())
+            .spawn(move || Engine::new(output, Box::new(on_event)).run(receiver))
+            .map_err(|e| e.to_string())?;
+        Ok((Self { commands, telemetry, thread: Some(thread) }, callback))
+    }
+
+    /// Reads the current lock-free telemetry snapshot without blocking the audio callback.
+    pub fn telemetry_snapshot(&self) -> TelemetrySnapshot {
+        self.telemetry.snapshot()
     }
 
     fn send(&self, command: Command) {
@@ -102,6 +128,7 @@ impl Player {
     }
 
     pub fn load(&self, token: u64, path: PathBuf, play: bool, at: f64) {
+        self.telemetry.record_load_enqueued(token);
         self.send(Command::Load { token, path, play, at });
     }
     /// The track to continue with when the current one ends; `None` withdraws it. A track whose
@@ -304,6 +331,12 @@ impl Engine {
         self.output.send(Control::Volume(if muted { 0.0 } else { perceptual_gain(percent) }));
     }
 
+    fn sync_expecting_audio(&self) {
+        let active = self.playing
+            && (self.current.as_ref().is_some_and(|c| !c.drained) || self.next.as_ref().is_some_and(|n| !n.drained));
+        self.output.shared.telemetry.expecting_audio.store(active, Ordering::Release);
+    }
+
     fn run(mut self, commands: Receiver<Command>) {
         self.apply_volume();
         loop {
@@ -325,10 +358,12 @@ impl Engine {
             Command::Load { token, path, play, at } => {
                 self.next = None;
                 let starts_at = self.clear_buffer();
+                self.output.shared.telemetry.begin_load_trace(token, starts_at);
                 match self.open(&path) {
                     Ok(mut source) => {
                         let start_position = if at > 0.0 { source.seek(at).unwrap_or(0.0) } else { 0.0 };
                         let duration = source.duration().unwrap_or(0.0);
+                        self.output.shared.telemetry.mark_source_opened(token);
                         let mut current = Current::new(token, source);
                         current.restart(starts_at, start_position);
                         self.current = Some(current);
@@ -342,6 +377,7 @@ impl Engine {
                         self.emit(Event::Error { token, message: error.to_string() });
                     }
                 }
+                self.sync_expecting_audio();
             }
             Command::QueueNext { token, path } => {
                 if path.is_some() && self.next.as_ref().is_some_and(|n| n.token == token) {
@@ -362,6 +398,7 @@ impl Engine {
             Command::Pause => {
                 if self.playing {
                     self.playing = false;
+                    self.sync_expecting_audio();
                     self.fade(0.0, true);
                     if let Some(c) = &self.current {
                         self.emit(Event::Paused { token: c.token, position: self.position() });
@@ -392,6 +429,7 @@ impl Engine {
                 self.clear_buffer();
                 self.current = None;
                 self.next = None;
+                self.sync_expecting_audio();
                 self.fade(0.0, true);
             }
             Command::Volume { percent, muted } => {
@@ -485,6 +523,7 @@ impl Engine {
         let Some(c) = &self.current else { return };
         let token = c.token;
         self.playing = true;
+        self.sync_expecting_audio();
         self.output.send(Control::Resume);
         self.fade(1.0, false);
         self.emit(Event::Playing { token, position: self.position() });
@@ -546,8 +585,12 @@ impl Engine {
             return;
         }
         let mut block = Vec::with_capacity(target - waiting);
+        let was_first_push = !is_next && track.pushed == 0;
+        let track_token = track.token;
         match track.source.fill(&mut block, (target - waiting) / channels) {
             Ok(more) => {
+                let decoded_ns =
+                    if was_first_push && !block.is_empty() { self.output.shared.telemetry.now_ns() } else { 0 };
                 let factor = track.source.factor();
                 track.record((block.len() / channels) as u64, pace * factor);
                 track.drained = !more;
@@ -555,15 +598,21 @@ impl Engine {
                 let processed = !track.source.is_direct() || speed != 1.0 || factor != 1.0;
                 self.output.shared.upstream_processing.store(processed, Ordering::Relaxed);
                 self.output.shared.buffer.lock().unwrap_or_else(|e| e.into_inner()).extend(block);
+                if decoded_ns > 0 {
+                    self.output.shared.telemetry.mark_first_buffered(track_token, decoded_ns);
+                }
+                self.sync_expecting_audio();
             }
             Err(error) if is_next => {
                 // What of it was pushed stays; the owner hears of the fault when it loads it.
                 eprintln!("[nemora-audio] decoding the queued track: {error}");
                 track.drained = true;
+                self.sync_expecting_audio();
             }
             Err(error) => {
                 track.drained = true;
                 let token = track.token;
+                self.sync_expecting_audio();
                 self.emit(Event::Error { token, message: error.to_string() });
             }
         }
@@ -608,7 +657,8 @@ impl Engine {
     /// where the listener was.
     fn reopen(&mut self) {
         let position = self.position();
-        let output = match Output::open() {
+        let telemetry = Arc::clone(&self.output.shared.telemetry);
+        let output = match Output::open_with_telemetry(Arc::clone(&telemetry)) {
             Ok(output) => output,
             Err(error) => {
                 eprintln!("[nemora-audio] reopening the output failed: {error}");
@@ -616,6 +666,7 @@ impl Engine {
                 return;
             }
         };
+        telemetry.reopen_count.fetch_add(1, Ordering::Relaxed);
         self.output = output;
         self.apply_volume();
         self.output.send(Control::Equalizer(self.equalizer));
@@ -639,3 +690,116 @@ mod gapless;
 mod speed;
 #[cfg(test)]
 mod varispeed;
+
+#[cfg(test)]
+mod telemetry_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn write_wav(path: &Path, sample_rate: u32, seconds: f64, silent: bool, half_period: usize) {
+        let frames = (sample_rate as f64 * seconds) as usize;
+        let data_bytes = (frames * 4) as u32;
+        let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&sample_rate.to_le_bytes());
+        buf.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_bytes.to_le_bytes());
+        let period = half_period.max(2);
+        for i in 0..frames {
+            let v: i16 = if silent {
+                0
+            } else if (i / period).is_multiple_of(2) {
+                8000
+            } else {
+                -8000
+            };
+            buf.extend_from_slice(&v.to_le_bytes());
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, buf).unwrap();
+    }
+
+    #[test]
+    fn a1_headless_player_traces_silent_track_overlap_and_missing_file() {
+        let dir = std::env::temp_dir().join(format!("nemora-a1-player-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let track_a = dir.join("a.wav");
+        let track_b = dir.join("b.wav");
+        let track_silent = dir.join("silent.wav");
+        write_wav(&track_a, 48_000, 1.0, false, 20);
+        write_wav(&track_b, 48_000, 1.0, false, 35);
+        write_wav(&track_silent, 48_000, 1.0, true, 10);
+
+        let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        let (player, mut cb) = Player::start_detached(48_000, 2, move |ev| {
+            sink.lock().unwrap().push(ev);
+        })
+        .unwrap();
+
+        // 1. Direct load of a digital-silence track (0.0f32): first_callback_taken MUST still stamp!
+        player.load(101, track_silent.clone(), true, 0.0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut period = [0.0f32; 960];
+        while Instant::now() < deadline {
+            cb.fill(&mut period);
+            let snap = player.telemetry_snapshot();
+            if snap.trace.token == 101 && snap.trace.first_callback_taken_ns > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let s1 = player.telemetry_snapshot();
+        assert_eq!(s1.trace.token, 101);
+        assert!(s1.trace.cmd_enqueued_ns > 0);
+        assert!(s1.trace.cmd_received_ns >= s1.trace.cmd_enqueued_ns);
+        assert!(s1.trace.source_opened_ns >= s1.trace.cmd_received_ns);
+        assert!(s1.trace.first_decoded_ns >= s1.trace.source_opened_ns);
+        assert!(s1.trace.first_buffered_ns >= s1.trace.first_decoded_ns);
+        assert!(
+            s1.trace.first_callback_taken_ns >= s1.trace.first_buffered_ns,
+            "digital-silence track must still stamp first_callback_taken based on buffer ownership"
+        );
+
+        // 2. Rapid overlap A -> B -> C: final trace belongs strictly to token 104, never old tail!
+        player.load(102, track_a.clone(), true, 0.0);
+        player.load(103, track_b.clone(), true, 0.0);
+        player.load(104, track_a.clone(), true, 0.0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            cb.fill(&mut period);
+            let snap = player.telemetry_snapshot();
+            if snap.trace.token == 104 && snap.trace.first_callback_taken_ns > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let s2 = player.telemetry_snapshot();
+        assert_eq!(s2.trace.token, 104);
+        assert!(s2.trace.first_callback_taken_ns >= s2.trace.first_buffered_ns);
+        assert!(s2.trace.total_to_first_callback_us().is_some());
+
+        // 3. Missing file emits Event::Error and does not trigger active underruns.
+        player.load(105, dir.join("missing.wav"), true, 0.0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if events.lock().unwrap().iter().any(|e| matches!(e, Event::Error { token: 105, .. })) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, Event::Error { token: 105, .. })));
+
+        drop(player);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
