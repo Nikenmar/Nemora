@@ -27,6 +27,7 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
         crate::commands::user_data_set,
         crate::commands::legacy_import_state,
         crate::commands::library_songs,
+        crate::commands::library_song_keys,
         crate::commands::library_song_info,
         crate::commands::library_song_for_playback,
         crate::commands::library_artists,

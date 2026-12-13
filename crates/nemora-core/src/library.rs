@@ -6,6 +6,7 @@
 //! with a stable tie-break, and titles sort by their normalised search key in any script.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use rusqlite::{ToSql, params_from_iter};
 
@@ -75,6 +76,16 @@ pub struct SongRow {
     pub version: Option<crate::versions::Version>,
 }
 
+/// Compact identity & blacklist projection for a song list row, avoiding full metadata/artwork reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongKeyRow {
+    pub variant_id: i64,
+    pub song_id: String,
+    pub is_primary: bool,
+    pub version_id: Option<i64>,
+    pub is_blacklisted: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page<T> {
     pub total: i64,
@@ -89,18 +100,136 @@ const BLACKLISTED: &str = "(EXISTS (SELECT 1 FROM blacklist_songs b WHERE b.song
                   AND substr(bl.uri, 1, length(bf.uri) + 1) IN (bf.uri || '\\', bf.uri || '/')
                 WHERE bl.variant_id = v.variant_id AND bl.missing_since IS NULL))";
 
-/// One page of songs. The order of a list is computed once and cached until the library or the
-/// plays change, so scrolling never re-sorts: a page is a slice of the cached ids.
-pub fn songs(db: &Db, scope: &SongScope, sort: &SongSort, offset: i64, limit: i64) -> Result<Page<SongRow>> {
+/// Normalizes `(offset, limit)` onto `[start..end)` within `len` without arithmetic overflow.
+pub fn normalize_slice(offset: i64, limit: i64, len: usize) -> (usize, usize) {
+    let start = offset.clamp(0, len as i64) as usize;
+    let count = limit.max(0).min((len - start) as i64) as usize;
+    (start, start + count)
+}
+
+/// Shared source of truth for ordered internal row IDs (`variant_id` or `-version_id`), cached per
+/// database generation.
+pub fn song_order_ids(db: &Db, scope: &SongScope, sort: &SongSort) -> Result<Arc<Vec<i64>>> {
     let key = format!("{scope:?}|{sort:?}");
     let album_ids = match scope {
         SongScope::Album(album) => Some(album_variants(db)?.remove(album).unwrap_or_default()),
         _ => None,
     };
-    let ids = db.cached_order(&key, |conn| ordered_ids(conn, scope, sort, album_ids.as_deref()))?;
-    let start = offset.clamp(0, ids.len() as i64) as usize;
-    let end = (start + limit.max(0) as usize).min(ids.len());
-    Ok(Page { total: ids.len() as i64, rows: rows_by_id(db, &ids[start..end])? })
+    db.cached_order(&key, |conn| ordered_ids(conn, scope, sort, album_ids.as_deref()))
+}
+
+/// One page of songs. The order of a list is computed once and cached until the library or the
+/// plays change, so scrolling never re-sorts: a page is a slice of the cached ids.
+pub fn songs(db: &Db, scope: &SongScope, sort: &SongSort, offset: i64, limit: i64) -> Result<Page<SongRow>> {
+    db.with_read_snapshot(|| {
+        let ids = song_order_ids(db, scope, sort)?;
+        let (start, end) = normalize_slice(offset, limit, ids.len());
+        Ok(Page { total: ids.len() as i64, rows: rows_by_id(db, &ids[start..end])? })
+    })
+}
+
+/// Compact ordered keys (identity + blacklist flag) for the same list order as [`songs`], without
+/// reading titles, artists, albums, covers, palettes, lyrics, or file paths.
+pub fn song_keys(db: &Db, scope: &SongScope, sort: &SongSort, offset: i64, limit: i64) -> Result<Page<SongKeyRow>> {
+    db.with_read_snapshot(|| {
+        let ids = song_order_ids(db, scope, sort)?;
+        let (start, end) = normalize_slice(offset, limit, ids.len());
+        Ok(Page { total: ids.len() as i64, rows: keys_by_id(db, &ids[start..end])? })
+    })
+}
+
+/// Compact key rows for the given internal ids (`variant_id` or `-version_id`), restoring exact
+/// input order and multiplicity while resolving global primary status and folder/song blacklist.
+pub fn keys_by_id(db: &Db, ids: &[i64]) -> Result<Vec<SongKeyRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Batch-resolve any negative version ids (`-version_id`) -> (version_id, song_id) -> primary variant.
+    let mut version_songs: HashMap<i64, String> = HashMap::new();
+    let version_ids: Vec<i64> = {
+        let mut uniq: Vec<i64> = ids.iter().copied().filter(|&id| id < 0).map(|id| -id).collect();
+        uniq.sort_unstable();
+        uniq.dedup();
+        uniq
+    };
+    if !version_ids.is_empty() {
+        for chunk in version_ids.chunks(500) {
+            let sql =
+                format!("SELECT version_id, song_id FROM song_versions WHERE version_id IN ({})", join_ids(chunk));
+            let mut stmt = db.conn().prepare(&sql)?;
+            for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (vid, song_id) = row?;
+                version_songs.insert(-vid, song_id);
+            }
+        }
+    }
+    let primary_for_versions: HashMap<String, i64> = if version_songs.is_empty() {
+        HashMap::new()
+    } else {
+        let songs: Vec<String> = version_songs.values().cloned().collect();
+        primary_variants(db, &songs)?
+    };
+
+    // Collect every distinct positive variant_id needed across both plain rows and version rows.
+    let mut needed_variants: Vec<i64> = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if id > 0 {
+            needed_variants.push(id);
+        } else if let Some(primary_vid) = version_songs.get(&id).and_then(|s| primary_for_versions.get(s)) {
+            needed_variants.push(*primary_vid);
+        }
+    }
+    needed_variants.sort_unstable();
+    needed_variants.dedup();
+
+    // Project only (variant_id, song_id, is_primary, is_blacklisted) in chunks.
+    let mut projected: HashMap<i64, (String, bool, bool)> = HashMap::with_capacity(needed_variants.len());
+    for chunk in needed_variants.chunks(500) {
+        let sql = format!(
+            "SELECT v.variant_id, v.song_id,
+                    v.variant_id = (SELECT min(w.variant_id) FROM track_variants w WHERE w.song_id = v.song_id AND w.present = 1),
+                    {BLACKLISTED}
+             FROM track_variants v
+             WHERE v.variant_id IN ({})",
+            join_ids(chunk)
+        );
+        let mut stmt = db.conn().prepare(&sql)?;
+        for row in stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?))
+        })? {
+            let (variant_id, song_id, is_primary, is_blacklisted) = row?;
+            projected.insert(variant_id, (song_id, is_primary, is_blacklisted));
+        }
+    }
+
+    // Reconstruct strictly in the input order, preserving duplicates.
+    let mut out = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if id > 0 {
+            if let Some((song_id, is_primary, is_blacklisted)) = projected.get(&id) {
+                out.push(SongKeyRow {
+                    variant_id: id,
+                    song_id: song_id.clone(),
+                    is_primary: *is_primary,
+                    version_id: None,
+                    is_blacklisted: *is_blacklisted,
+                });
+            }
+        } else if let Some(song_id) = version_songs.get(&id)
+            && let Some(&primary_vid) = primary_for_versions.get(song_id)
+            && let Some((proj_song_id, _, is_blacklisted)) = projected.get(&primary_vid)
+        {
+            out.push(SongKeyRow {
+                variant_id: primary_vid,
+                song_id: proj_song_id.clone(),
+                is_primary: false,
+                version_id: Some(-id),
+                is_blacklisted: *is_blacklisted,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The ids of a list in order: only what the scope and the sort need is joined.

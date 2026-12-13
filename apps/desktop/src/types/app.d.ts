@@ -194,6 +194,16 @@ declare global {
     start: number;
     end: number;
     total: number;
+    revision?: number;
+  }
+
+  interface OrderedSongKeys {
+    revision: number;
+    total: number;
+    start: number;
+    end: number;
+    ids: string[];
+    blockedIndices: number[];
   }
 
   interface ToggleLikeSongReturnValue {

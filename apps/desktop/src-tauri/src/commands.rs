@@ -98,6 +98,81 @@ fn month_start(today: &str) -> String {
     format!("{}-01", today.get(..7).unwrap_or("0000-00"))
 }
 
+/// Normalizes a half-open `[start, end)` page request without overflow.
+fn normalize_range(start: Option<i64>, end: Option<i64>) -> (i64, i64) {
+    let start = start.unwrap_or(0).max(0);
+    let limit = match end {
+        None => i64::MAX,
+        Some(e) if e <= start => 0,
+        Some(e) => e.saturating_sub(start),
+    };
+    (start, limit)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct OrderedSongKeys {
+    pub revision: u64,
+    pub total: i64,
+    pub start: i64,
+    pub end: i64,
+    pub ids: Vec<String>,
+    pub blocked_indices: Vec<usize>,
+}
+
+pub(crate) fn library_songs_inner(
+    app: &App,
+    sort_type: Option<&str>,
+    filter_type: Option<&str>,
+    start: Option<i64>,
+    end: Option<i64>,
+    today: &str,
+) -> Res<Value> {
+    let sort = song_sort(sort_type, &month_start(today));
+    let scope = song_scope(filter_type, sort_type);
+    let (norm_start, limit) = normalize_range(start, end);
+    let (revision, page) =
+        app.read_snapshot(|db| library::songs(db, &scope, &sort, norm_start, limit)).map_err(fail)?;
+    let actual_start = norm_start.clamp(0, page.total);
+    let actual_end = actual_start + page.rows.len() as i64;
+    let v = view(app);
+    Ok(json!({
+        "data": page.rows.iter().map(|r| v.audio_info(r)).collect::<Vec<_>>(),
+        "sortType": sort_type.unwrap_or("aToZ"),
+        "start": actual_start,
+        "end": actual_end,
+        "total": page.total,
+        "revision": revision,
+    }))
+}
+
+pub(crate) fn library_song_keys_inner(
+    app: &App,
+    sort_type: Option<&str>,
+    filter_type: Option<&str>,
+    start: Option<i64>,
+    end: Option<i64>,
+    today: &str,
+) -> Res<OrderedSongKeys> {
+    let sort = song_sort(sort_type, &month_start(today));
+    let scope = song_scope(filter_type, sort_type);
+    let (norm_start, limit) = normalize_range(start, end);
+    let (revision, page) =
+        app.read_snapshot(|db| library::song_keys(db, &scope, &sort, norm_start, limit)).map_err(fail)?;
+    let actual_start = norm_start.clamp(0, page.total);
+    let actual_end = actual_start + page.rows.len() as i64;
+    let mut ids = Vec::with_capacity(page.rows.len());
+    let mut blocked_indices = Vec::new();
+    for (idx, row) in page.rows.iter().enumerate() {
+        ids.push(crate::view::key_view_id(row));
+        if row.is_blacklisted {
+            blocked_indices.push(idx);
+        }
+    }
+    Ok(OrderedSongKeys { revision, total: page.total, start: actual_start, end: actual_end, ids, blocked_indices })
+}
+
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn library_songs(
@@ -108,20 +183,20 @@ pub fn library_songs(
     end: Option<i64>,
     today: String,
 ) -> Res<Value> {
-    let sort = song_sort(sort_type.as_deref(), &month_start(&today));
-    let scope = song_scope(filter_type.as_deref(), sort_type.as_deref());
-    let db = app.read();
-    let start = start.unwrap_or(0);
-    let limit = end.map_or(i64::MAX, |e| e - start);
-    let page = library::songs(&db, &scope, &sort, start, limit).map_err(fail)?;
-    let v = view(&app);
-    Ok(json!({
-        "data": page.rows.iter().map(|r| v.audio_info(r)).collect::<Vec<_>>(),
-        "sortType": sort_type.unwrap_or_else(|| "aToZ".into()),
-        "start": start,
-        "end": end.unwrap_or(page.total),
-        "total": page.total,
-    }))
+    library_songs_inner(&app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
+}
+
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub fn library_song_keys(
+    app: State<'_, App>,
+    sort_type: Option<String>,
+    filter_type: Option<String>,
+    start: Option<i64>,
+    end: Option<i64>,
+    today: String,
+) -> Res<OrderedSongKeys> {
+    library_song_keys_inner(&app, sort_type.as_deref(), filter_type.as_deref(), start, end, &today)
 }
 
 /// Rows for view ids, in the given order; ids whose song has no file present are left out.
@@ -1448,37 +1523,39 @@ mod tests {
         assert_eq!(song_sort(Some("dateAddedDescending"), "2026-10-01"), SongSort::AddedAsc);
     }
 
+    fn write_minimal_wav(path: &std::path::Path, half_period: usize) {
+        let samples = 4410usize;
+        let data_bytes = (samples * 4) as u32;
+        let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&44100u32.to_le_bytes());
+        buf.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_bytes.to_le_bytes());
+        let period = half_period.max(2);
+        for i in 0..samples {
+            let v: i16 = if (i / period).is_multiple_of(2) { 16000 } else { -16000 };
+            buf.extend_from_slice(&v.to_le_bytes());
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, buf).unwrap();
+    }
+
     #[test]
     fn playlist_add_reports_counts_dedups_batch_and_rejects_missing_playlist() {
         let dir = std::env::temp_dir().join(format!("nemora-s3-playlist-add-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let music = dir.join("music");
         std::fs::create_dir_all(&music).unwrap();
-        let write_wav = |path: &std::path::Path, amp: i16| {
-            let samples = 4410usize;
-            let data_bytes = (samples * 4) as u32;
-            let mut buf = Vec::with_capacity(44 + data_bytes as usize);
-            buf.extend_from_slice(b"RIFF");
-            buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-            buf.extend_from_slice(b"WAVEfmt ");
-            buf.extend_from_slice(&16u32.to_le_bytes());
-            buf.extend_from_slice(&1u16.to_le_bytes());
-            buf.extend_from_slice(&2u16.to_le_bytes());
-            buf.extend_from_slice(&44100u32.to_le_bytes());
-            buf.extend_from_slice(&(44100u32 * 4).to_le_bytes());
-            buf.extend_from_slice(&4u16.to_le_bytes());
-            buf.extend_from_slice(&16u16.to_le_bytes());
-            buf.extend_from_slice(b"data");
-            buf.extend_from_slice(&data_bytes.to_le_bytes());
-            for i in 0..samples {
-                let v = if (i / 10) % 2 == 0 { amp } else { -amp };
-                buf.extend_from_slice(&v.to_le_bytes());
-                buf.extend_from_slice(&v.to_le_bytes());
-            }
-            std::fs::write(path, buf).unwrap();
-        };
-        write_wav(&music.join("one.wav"), 12000);
-        write_wav(&music.join("two.wav"), 24000);
+        write_minimal_wav(&music.join("one.wav"), 10);
+        write_minimal_wav(&music.join("two.wav"), 17);
 
         let app = App::open(&dir).unwrap();
         let (s1, s2, s1_version, playlist_id) = app
@@ -1527,6 +1604,92 @@ mod tests {
         // Empty selection is a clean no-op
         let empty = add_songs_to_playlist_inner(&app, &playlist_id, &[]).unwrap();
         assert_eq!(empty, PlaylistAddResult { added: 0, already_present: 0, playlist_id });
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn d1_library_songs_and_keys_share_order_revision_and_range_normalization() {
+        let dir = std::env::temp_dir().join(format!("nemora-d1-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        write_minimal_wav(&music.join("a_track.wav"), 8);
+        write_minimal_wav(&music.join("b_track.wav"), 13);
+        write_minimal_wav(&music.join("c_track.wav"), 21);
+
+        let app = App::open(&dir).unwrap();
+        app.write(|db| {
+            nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+            Ok(())
+        })
+        .unwrap();
+
+        let full = library_songs_inner(&app, Some("aToZ"), Some("notSelected"), None, None, "2026-12-13").unwrap();
+        let keys = library_song_keys_inner(&app, Some("aToZ"), Some("notSelected"), None, None, "2026-12-13").unwrap();
+        let full_rev = full["revision"].as_u64().unwrap();
+        assert_eq!(keys.revision, full_rev);
+        assert_eq!(keys.total, 3);
+        assert_eq!(keys.start, 0);
+        assert_eq!(keys.end, 3);
+        let full_ids: Vec<String> =
+            full["data"].as_array().unwrap().iter().map(|r| r["songId"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(keys.ids, full_ids);
+        assert!(keys.blocked_indices.is_empty());
+
+        // Range normalization: negative start, reversed range, past end, partial slice
+        let neg = library_songs_inner(&app, Some("aToZ"), None, Some(-5), Some(2), "2026-12-13").unwrap();
+        assert_eq!(
+            (neg["start"].as_i64(), neg["end"].as_i64(), neg["data"].as_array().unwrap().len()),
+            (Some(0), Some(2), 2)
+        );
+        let rev_range = library_songs_inner(&app, Some("aToZ"), None, Some(2), Some(1), "2026-12-13").unwrap();
+        assert_eq!(
+            (rev_range["start"].as_i64(), rev_range["end"].as_i64(), rev_range["data"].as_array().unwrap().len()),
+            (Some(2), Some(2), 0)
+        );
+        let past_end = library_song_keys_inner(&app, Some("aToZ"), None, Some(50), Some(100), "2026-12-13").unwrap();
+        assert_eq!((past_end.start, past_end.end, past_end.ids.len(), past_end.total), (3, 3, 0, 3));
+
+        // Mutating blacklist keeps `total == 3` on `All`, but MUST bump `revision` and report `blocked_indices`
+        let target_id = keys.ids[1].clone();
+        app.write(|db| playlists::set_blacklisted(db, parse_view_id(&target_id).0, true)).unwrap();
+        let keys_after = library_song_keys_inner(&app, Some("aToZ"), None, None, None, "2026-12-13").unwrap();
+        assert_eq!(keys_after.total, 3);
+        assert!(keys_after.revision > full_rev, "revision must advance even when total is unchanged");
+        assert_eq!(keys_after.blocked_indices, vec![1]);
+
+        // Adding a version bumps revision and exposes `<songId>:v<id>` (never negative numbers)
+        let prev_rev = keys_after.revision;
+        app.write(|db| {
+            nemora_core::versions::create(
+                db,
+                parse_view_id(&keys.ids[0]).0,
+                &nemora_core::versions::Version {
+                    id: 0,
+                    song_id: parse_view_id(&keys.ids[0]).0.to_owned(),
+                    name: "Nightcore".into(),
+                    semitones: 2.0,
+                    keep_pitch: false,
+                    reverb: 0.0,
+                    size: "room".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let keys_ver = library_song_keys_inner(&app, Some("aToZ"), None, None, None, "2026-12-13").unwrap();
+        assert!(keys_ver.revision > prev_rev);
+        assert_eq!(keys_ver.total, 4);
+        assert!(keys_ver.ids[1].contains(":v"), "expected version view id, got {:?}", keys_ver.ids);
+        assert!(keys_ver.ids.iter().all(|id| !id.starts_with('-')));
+
+        // Quiet write must NOT bump library revision
+        let stable_rev = keys_ver.revision;
+        app.write_quiet(|db| nemora_core::settings::set_device(db, "test.quiet", &json!(123))).unwrap();
+        let keys_quiet = library_song_keys_inner(&app, Some("aToZ"), None, None, None, "2026-12-13").unwrap();
+        assert_eq!(keys_quiet.revision, stable_rev);
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);

@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use nemora_core::covers::CoverStore;
@@ -53,6 +53,12 @@ pub struct App {
     /// Things derived from the whole library (the search corpus, the Song Guessr index), built on
     /// first use after a write and dropped by the next one.
     derived: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
+    /// Monotonic revision bumped by every non-quiet write so paged views and compact key lists can
+    /// detect concurrent mutations without locking the writer.
+    library_rev: AtomicU64,
+    /// Counter bumped by `write_quiet` so `read_snapshot` can tell quiet metadata writes apart from
+    /// library mutations on SQLite's `PRAGMA data_version`.
+    quiet_writes: AtomicU64,
     /// Deduplication key for background partial-scan warnings; cleared on the next clean scan.
     last_partial_scan_key: Mutex<Option<String>>,
 }
@@ -65,6 +71,7 @@ impl App {
         // Smart Shuffle's per-song signals follow their formula's version (PLAN/15 L1).
         nemora_core::signals::ensure_current(&mut write)?;
         let read = Db::open(&db_path)?;
+        read.sync_generation(1);
         Ok(Self {
             profile: profile.to_owned(),
             covers: CoverStore::new(profile.join("covers")),
@@ -73,21 +80,61 @@ impl App {
             defaults: OnceLock::new(),
             importing: AtomicBool::new(false),
             derived: Mutex::new(HashMap::new()),
+            library_rev: AtomicU64::new(1),
+            quiet_writes: AtomicU64::new(0),
             last_partial_scan_key: Mutex::new(None),
         })
+    }
+
+    /// Current monotonic library revision.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn revision(&self) -> u64 {
+        self.library_rev.load(Ordering::Acquire)
     }
 
     pub fn read(&self) -> MutexGuard<'_, Db> {
         self.read.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Runs `f` against one consistent SQLite WAL snapshot on the read connection without ever
+    /// taking the write lock, returning `(revision, value)` guaranteed to come from the same view.
+    ///
+    /// Lock order: acquires only `read` (atomic loads are lock-free).
+    pub fn read_snapshot<T>(&self, mut f: impl FnMut(&Db) -> nemora_core::Result<T>) -> nemora_core::Result<(u64, T)> {
+        let db = self.read();
+        let rev_before = self.library_rev.load(Ordering::Acquire);
+        db.sync_generation(rev_before);
+        let quiet_before = self.quiet_writes.load(Ordering::Acquire);
+        let dv_before = db.data_version()?;
+
+        let mut value = db.with_read_snapshot(|| f(&db))?;
+
+        let rev_after = self.library_rev.load(Ordering::Acquire);
+        let quiet_after = self.quiet_writes.load(Ordering::Acquire);
+        let dv_after = db.data_version()?;
+
+        if rev_after != rev_before || (dv_after != dv_before && quiet_after == quiet_before) {
+            let latest = self.library_rev.load(Ordering::Acquire).max(rev_after);
+            let target = if latest == rev_before { latest + 1 } else { latest };
+            db.sync_generation(target);
+            value = db.with_read_snapshot(|| f(&db))?;
+            let final_rev = self.library_rev.load(Ordering::Acquire).max(target);
+            return Ok((final_rev, value));
+        }
+        Ok((rev_before, value))
+    }
+
     /// Runs a write, then lets the reader see it.
+    ///
+    /// Lock order: acquires `write` (releases), then `read` (releases), then `derived` (releases).
     pub fn write<T>(&self, f: impl FnOnce(&mut Db) -> nemora_core::Result<T>) -> nemora_core::Result<T> {
-        let result = {
+        let (result, next_rev) = {
             let mut db = self.write.lock().unwrap_or_else(|e| e.into_inner());
-            f(&mut db)
+            let result = f(&mut db);
+            let next_rev = self.library_rev.fetch_add(1, Ordering::AcqRel) + 1;
+            (result, next_rev)
         };
-        self.read().touch();
+        self.read().sync_generation(next_rev);
         self.derived.lock().unwrap_or_else(|e| e.into_inner()).clear();
         result
     }
@@ -96,7 +143,9 @@ impl App {
     /// no generation bump, nothing dropped, so a background job does not keep emptying caches.
     pub fn write_quiet<T>(&self, f: impl FnOnce(&mut Db) -> nemora_core::Result<T>) -> nemora_core::Result<T> {
         let mut db = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        f(&mut db)
+        let result = f(&mut db);
+        self.quiet_writes.fetch_add(1, Ordering::AcqRel);
+        result
     }
 
     /// `build`'s result, kept until the next write.
@@ -270,6 +319,56 @@ mod tests {
 
         // Subsequent background issue fires again.
         assert!(app.evaluate_partial_scan(&partial, true).is_some());
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_snapshot_sees_consistent_revision_under_concurrent_write() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = std::env::temp_dir().join(format!("nemora-d1-snap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = Arc::new(App::open(&dir).unwrap());
+        let rev0 = app.revision();
+        assert_eq!(rev0, 1);
+
+        let entered_read = Arc::new(Barrier::new(2));
+        let write_committed = Arc::new(Barrier::new(2));
+
+        let app_w = Arc::clone(&app);
+        let er_w = Arc::clone(&entered_read);
+        let wc_w = Arc::clone(&write_committed);
+        let writer = std::thread::spawn(move || {
+            er_w.wait();
+            app_w.write(|db| nemora_core::settings::set_device(db, "d1.concurrent", &serde_json::json!(2))).unwrap();
+            wc_w.wait();
+        });
+
+        let mut attempts = 0usize;
+        let (final_rev, seen_val) = app
+            .read_snapshot(|db| {
+                attempts += 1;
+                if attempts == 1 {
+                    entered_read.wait();
+                    // Wait for the writer to finish its SQLite commit and bump library_rev,
+                    // while we still hold the read lock (so App::write's sync_generation hasn't run yet).
+                    // Because `read_snapshot` checks `library_rev` after the snapshot closes, it must
+                    // detect the boundary and retry cleanly without deadlocking!
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                nemora_core::settings::device(db, "d1.concurrent")
+            })
+            .unwrap();
+        // Release writer barrier once read_snapshot returns (it already waited for write_committed? Wait:
+        // writer blocks on self.read().sync_generation until read_snapshot releases `read`, THEN calls wc_w.wait()).
+        write_committed.wait();
+        writer.join().unwrap();
+
+        assert!(attempts >= 2, "read_snapshot should detect concurrent write and retry cleanly");
+        assert!(final_rev > rev0);
+        assert_eq!(seen_val, Some(serde_json::json!(2)));
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);

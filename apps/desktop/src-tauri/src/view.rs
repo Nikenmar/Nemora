@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use nemora_core::covers::{CoverStore, THUMB_SIZES};
-use nemora_core::library::{AlbumRow, Member, NamedRow, SongRow};
+use nemora_core::library::{AlbumRow, Member, NamedRow, SongKeyRow, SongRow};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
@@ -24,6 +24,15 @@ pub fn row_view_id(r: &SongRow) -> String {
     match &r.version {
         Some(v) => format!("{}:v{}", r.song_id, v.id),
         None => view_id(&r.song_id, r.variant_id, r.is_primary),
+    }
+}
+
+/// View id for a compact [`SongKeyRow`]; guarantees exact parity with [`row_view_id`] without ever
+/// exposing internal negative version IDs.
+pub fn key_view_id(k: &SongKeyRow) -> String {
+    match k.version_id {
+        Some(v) => format!("{}:v{}", k.song_id, v),
+        None => view_id(&k.song_id, k.variant_id, k.is_primary),
     }
 }
 

@@ -20,6 +20,12 @@ export const audioLibraryControls = {
     paginatingData?: PaginatingData
   ): Promise<PaginatedResult<AudioInfo, SongSortTypes>> =>
     getRuntime().getAllSongs(sortType, filterType, paginatingData),
+  getSongKeys: async (
+    sortType?: SongSortTypes,
+    filterType?: SongFilterTypes,
+    paginatingData?: PaginatingData
+  ): Promise<OrderedSongKeys> =>
+    getRuntime().getSongKeys(sortType, filterType, paginatingData),
   getSongInfo: async (
     songIds: string[],
     sortType?: SongSortTypes,

@@ -143,9 +143,45 @@ impl Db {
         Ok(())
     }
 
+    /// Current monotonic cache generation for this handle.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
     /// Marks cached list orders stale. Called by every write that changes the library or plays.
     pub fn touch(&self) {
-        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.orders.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    /// Advances this handle's generation to at least `target`, dropping cached orders if it moved.
+    pub fn sync_generation(&self, target: u64) {
+        let prev = self.generation.fetch_max(target, Ordering::AcqRel);
+        if target > prev {
+            self.orders.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+    }
+
+    /// SQLite's `PRAGMA data_version`, which increments whenever another connection commits.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self.conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
+    /// Runs `f` inside a read-only SQLite deferred transaction so multiple SELECTs observe one
+    /// consistent WAL snapshot without blocking writers.
+    pub fn with_read_snapshot<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.conn.is_autocommit() {
+            return f();
+        }
+        self.conn.execute_batch("BEGIN DEFERRED")?;
+        struct RollbackGuard<'a>(&'a Connection);
+        impl Drop for RollbackGuard<'_> {
+            fn drop(&mut self) {
+                let _ = self.0.execute_batch("ROLLBACK");
+            }
+        }
+        let _guard = RollbackGuard(&self.conn);
+        f()
     }
 
     /// The cached order for `key`, or `compute`'s result, cached for the current generation.
@@ -154,14 +190,19 @@ impl Db {
         key: &str,
         compute: impl FnOnce(&Connection) -> Result<Vec<i64>>,
     ) -> Result<Arc<Vec<i64>>> {
-        let generation = self.generation.load(Ordering::Relaxed);
-        if let Some((g, ids)) = self.orders.lock().unwrap().get(key)
+        let generation = self.generation.load(Ordering::Acquire);
+        if let Some((g, ids)) = self.orders.lock().unwrap_or_else(|e| e.into_inner()).get(key)
             && *g == generation
         {
             return Ok(Arc::clone(ids));
         }
         let ids = Arc::new(compute(&self.conn)?);
-        self.orders.lock().unwrap().insert(key.to_owned(), (generation, Arc::clone(&ids)));
+        if self.generation.load(Ordering::Acquire) == generation {
+            self.orders
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key.to_owned(), (generation, Arc::clone(&ids)));
+        }
         Ok(ids)
     }
 

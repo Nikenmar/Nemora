@@ -284,6 +284,20 @@ export class NemoraRuntime {
     });
   }
 
+  getSongKeys(
+    sortType: SongSortTypes = 'aToZ',
+    filterType?: SongFilterTypes,
+    pagination?: PaginatingData
+  ): Promise<OrderedSongKeys> {
+    return call('library_song_keys', {
+      sortType,
+      filterType,
+      start: pagination?.start,
+      end: pagination?.end,
+      today: today()
+    });
+  }
+
   getSongInfo(
     songIds: string[],
     sortType?: SongSortTypes,

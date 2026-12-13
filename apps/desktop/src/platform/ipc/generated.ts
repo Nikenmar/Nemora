@@ -436,6 +436,15 @@ export type Options_Serialize = {
 	energyFlow: boolean,
 };
 
+export type OrderedSongKeys = {
+	revision: number,
+	total: number,
+	start: number,
+	end: number,
+	ids: string[],
+	blockedIndices: number[],
+};
+
 /**  Whether it happened, and why not (PLAN/21: typed; no `message` when it did). */
 export type Outcome = Outcome_Serialize | Outcome_Deserialize;
 
@@ -1122,6 +1131,7 @@ export interface IpcCommands {
   library_search: { args: { filter: string; value: string; }; ret: Value };
   library_song_for_playback: { args: { songId: string; }; ret: Value };
   library_song_info: { args: { songIds: string[]; sortType?: string | null; filterType?: string | null; limit?: number | null; preserveIdOrder?: boolean | null; today: string; }; ret: Value[] };
+  library_song_keys: { args: { sortType?: string | null; filterType?: string | null; start?: number | null; end?: number | null; today: string; }; ret: OrderedSongKeys };
   library_songs: { args: { sortType?: string | null; filterType?: string | null; start?: number | null; end?: number | null; today: string; }; ret: Value };
   lyrics_get: { args: { path: string; network: boolean; }; ret: StoredLyrics | null };
   lyrics_library: { args: { start?: boolean | null; }; ret: LyricsLibraryStatus_Serialize };
