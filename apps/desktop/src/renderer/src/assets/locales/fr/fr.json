@@ -1261,7 +1261,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "$t(common.songWithCount, {\"count\":{{count}}}) ajoutés à $t(common.playlistWithCount, {\"count\":{{playlistCount}}})",
     "selectPlaylistsToAdd": "Sélectionnez les playlists où ajouter $t(common.songWithCount, {\"count\":{{count}}})",
-    "duplicationNotice": "Lors de l'ajout de plusieurs morceaux, ceux déjà présents dans les playlists sélectionnées seront ignorés."
+    "duplicationNotice": "Lors de l'ajout de plusieurs morceaux, ceux déjà présents dans les playlists sélectionnées seront ignorés.",
+    "partialAddFailure": "Ajouté à {{succeededCount}} playlists, mais {{failedCount}} n'ont pas pu être mises à jour. Les playlists en échec restent sélectionnées pour réessayer.",
+    "addFailed": "Impossible d'ajouter des titres aux playlists sélectionnées ({{count}} échecs)."
   },
   "blacklistSongConfirmPrompt": {
     "title": "Confirmer le blocage de $t(common.songWithCount, {\"count\":{{count}}}) dans la bibliothèque",

@@ -213,8 +213,11 @@ fn display_row(db: &Db, position: i64, song: &str, hint: Option<&str>) -> Result
     })
 }
 
-/// Rewrites a playlist's items in the given order (positions 0..n).
+/// Rewrites a playlist's items in the given order (positions 0..n) and bumps its timestamp in one
+/// transaction so items and metadata never commit halfway.
 fn write_items(db: &mut Db, id: &str, items: &[(Option<String>, Option<i64>, Option<String>)]) -> Result<()> {
+    let now = now_ms();
+    let dev = device(db)?;
     let tx = db.conn_mut().transaction()?;
     tx.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", [id])?;
     for (position, (song, pending, hint)) in items.iter().enumerate() {
@@ -223,8 +226,10 @@ fn write_items(db: &mut Db, id: &str, items: &[(Option<String>, Option<i64>, Opt
             params![id, position as i64, song, pending, hint],
         )?;
     }
+    tx.execute("UPDATE playlists SET updated_at = ?2, updated_by = ?3 WHERE playlist_id = ?1", params![id, now, dev])?;
     tx.commit()?;
-    touch_playlist(db, id)
+    db.touch();
+    Ok(())
 }
 
 fn read_items(db: &Db, id: &str) -> Result<Vec<(Option<String>, Option<i64>, Option<String>)>> {

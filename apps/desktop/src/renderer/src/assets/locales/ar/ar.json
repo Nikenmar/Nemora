@@ -1441,7 +1441,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "تمت إضافة $t(common.songWithCount, {\"count\":{{count}}}) إلى $t(common.playlistWithCount, {\"count\":{{playlistCount}}})",
     "selectPlaylistsToAdd": "حدد قوائم تشغيل لإضافة $t(common.songWithCount, {\"count\":{{count}}})",
-    "duplicationNotice": "عند إضافة عدة أغانٍ إلى قوائم التشغيل، ستُتجاهل الأغاني الموجودة بالفعل في القوائم المحددة."
+    "duplicationNotice": "عند إضافة عدة أغانٍ إلى قوائم التشغيل، ستُتجاهل الأغاني الموجودة بالفعل في القوائم المحددة.",
+    "partialAddFailure": "تمت الإضافة إلى {{succeededCount}} قوائم تشغيل، ولكن تعذر تحديث {{failedCount}}. تبقى قوائم التشغيل الفاشلة محددة لإعادة المحاولة.",
+    "addFailed": "تعذرت إضافة الأغاني إلى قوائم التشغيل المحددة (فشل {{count}})."
   },
   "blacklistSongConfirmPrompt": {
     "title": "تأكيد حظر $t(common.songWithCount, {\"count\":{{count}}}) من المكتبة",

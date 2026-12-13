@@ -1141,7 +1141,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "$t(common.songWithCount, {\"count\":{{count}}}) を $t(common.playlistWithCount, {\"count\":{{playlistCount}}}) に追加しました",
     "selectPlaylistsToAdd": "$t(common.songWithCount, {\"count\":{{count}}}) を追加するプレイリストを選択",
-    "duplicationNotice": "複数の曲をプレイリストに追加する場合、選択したプレイリストに既にある曲は無視されます。"
+    "duplicationNotice": "複数の曲をプレイリストに追加する場合、選択したプレイリストに既にある曲は無視されます。",
+    "partialAddFailure": "{{succeededCount}}件のプレイリストに追加しましたが、{{failedCount}}件は更新できませんでした。失敗したプレイリストは再試行のため選択されたままです。",
+    "addFailed": "選択したプレイリストに曲を追加できませんでした（{{count}}件失敗）。"
   },
   "blacklistSongConfirmPrompt": {
     "title": "$t(common.songWithCount, {\"count\":{{count}}}) のブロックを確認",

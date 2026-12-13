@@ -1321,7 +1321,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "Добавлено: $t(common.songWithCount, {\"count\":{{count}}}) в $t(common.playlistWithCount, {\"count\":{{playlistCount}}})",
     "selectPlaylistsToAdd": "Выберите плейлисты, чтобы добавить: $t(common.songWithCount, {\"count\":{{count}}})",
-    "duplicationNotice": "При добавлении нескольких песен в плейлисты песни, которые уже есть в выбранных плейлистах, пропускаются."
+    "duplicationNotice": "При добавлении нескольких песен в плейлисты песни, которые уже есть в выбранных плейлистах, пропускаются.",
+    "partialAddFailure": "Добавлено в плейлисты: {{succeededCount}}, но не удалось обновить: {{failedCount}}. Неудачные плейлисты остались выбранными для повтора.",
+    "addFailed": "Не удалось добавить песни в выбранные плейлисты (ошибок: {{count}})."
   },
   "blacklistSongConfirmPrompt": {
     "title": "Подтвердите добавление в чёрный список: $t(common.songWithCount, {\"count\":{{count}}})",

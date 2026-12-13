@@ -1,6 +1,4 @@
- 
-
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppUpdateContext } from '../../contexts/AppUpdateContext';
@@ -78,11 +76,23 @@ const AddSongsToPlaylistsPrompt = (props: AddSongsToPlaylistProp) => {
 
   const { songIds } = props;
   const [playlists, setPlaylists] = useState([] as SelectPlaylist[]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     window.api.playlistsData
       .getPlaylistData([], undefined, true)
       .then((res) => {
+        if (!active) return undefined;
         if (res.length > 0) {
           setPlaylists(() =>
             res
@@ -99,38 +109,104 @@ const AddSongsToPlaylistsPrompt = (props: AddSongsToPlaylistProp) => {
         return undefined;
       })
       .catch((err) => console.error(err));
+    return () => {
+      active = false;
+    };
   }, [songIds]);
 
   const addSongsToPlaylists = useCallback(() => {
+    if (submittingRef.current) return;
     const selectedPlaylists = playlists.filter((playlist) => playlist.isSelected);
-    const promises = selectedPlaylists.map(async (playlist) => {
-      if (playlist.playlistId === 'Favorites')
-        return window.api.playerControls
-          .toggleLikeSongs(songIds, true)
-          .catch((err) => console.error(err));
-      return window.api.playlistsData
-        .addSongsToPlaylist(playlist.playlistId, songIds)
-        .catch((err) => console.error(err));
+    if (selectedPlaylists.length === 0) {
+      changePromptMenuData(false);
+      return;
+    }
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
+    const tasks = selectedPlaylists.map(async (playlist) => {
+      if (playlist.playlistId === 'Favorites') {
+        const result = await window.api.playerControls.toggleLikeSongs(songIds, true);
+        if (!result) throw new Error('FAVORITES_UPDATE_FAILED');
+        return { playlistId: playlist.playlistId };
+      }
+      const result = await window.api.playlistsData.addSongsToPlaylist(playlist.playlistId, songIds);
+      if (!result || result.success === false) {
+        throw new Error(result?.message || 'PLAYLIST_ADD_FAILED');
+      }
+      return { playlistId: playlist.playlistId };
     });
-    Promise.all(promises)
-      .then((res) => {
-        console.log(res);
-        return addNewNotifications([
+
+    void Promise.allSettled(tasks).then((settled) => {
+      submittingRef.current = false;
+      if (!mountedRef.current) return;
+      setIsSubmitting(false);
+
+      const failedIds = new Set<string>();
+      let succeededCount = 0;
+
+      settled.forEach((outcome, index) => {
+        const playlist = selectedPlaylists[index];
+        if (outcome.status === 'fulfilled') {
+          succeededCount += 1;
+        } else {
+          console.error(outcome.reason);
+          failedIds.add(playlist.playlistId);
+        }
+      });
+
+      if (failedIds.size === 0) {
+        addNewNotifications([
           {
             id: 'songAddedtoPlaylists',
             duration: 5000,
             iconName: 'playlist_add',
             content: t('addSongsToPlaylistsPrompt.songsAddedToPlaylists', {
               count: songIds.length,
-              playlistCount: selectedPlaylists.length
+              playlistCount: succeededCount
             })
           }
         ]);
-      })
-      .catch((err) => console.error(err))
-      .finally(() => {
         changePromptMenuData(false);
-      });
+        return;
+      }
+
+      // Keep only failed playlists selected so the user can retry without duplicating successes.
+      setPlaylists((prev) =>
+        prev.map((playlist) => ({
+          ...playlist,
+          isSelected: failedIds.has(playlist.playlistId)
+        }))
+      );
+
+      if (succeededCount > 0) {
+        addNewNotifications([
+          {
+            id: 'songAddedtoPlaylistsPartial',
+            duration: 7000,
+            iconName: 'warning',
+            iconClassName: 'ms-icon',
+            content: t('addSongsToPlaylistsPrompt.partialAddFailure', {
+              succeededCount,
+              failedCount: failedIds.size
+            })
+          }
+        ]);
+      } else {
+        addNewNotifications([
+          {
+            id: 'songAddedtoPlaylistsFailed',
+            duration: 7000,
+            iconName: 'error',
+            iconClassName: 'ms-icon',
+            content: t('addSongsToPlaylistsPrompt.addFailed', {
+              count: failedIds.size
+            })
+          }
+        ]);
+      }
+    });
   }, [playlists, songIds, addNewNotifications, t, changePromptMenuData]);
 
   const playlistComponents = useMemo(
@@ -147,6 +223,7 @@ const AddSongsToPlaylistsPrompt = (props: AddSongsToPlaylistProp) => {
                 isArtworkAvailable={playlist.isArtworkAvailable}
                 isChecked={playlist.isSelected}
                 playlistCheckedStateUpdateFunc={(state) => {
+                  if (submittingRef.current) return;
                   setPlaylists((prevData) => {
                     return prevData.map((data) => {
                       if (data.playlistId === playlist.playlistId)
@@ -185,11 +262,13 @@ const AddSongsToPlaylistsPrompt = (props: AddSongsToPlaylistProp) => {
           <Button
             label={t('common.cancel')}
             iconName="close"
+            isDisabled={isSubmitting}
             clickHandler={() => changePromptMenuData(false)}
           />
           <Button
             label={t('song.addToPlaylists')}
             iconName="playlist_add"
+            isDisabled={isSubmitting}
             clickHandler={addSongsToPlaylists}
             className="!bg-accent px-6 text-on-accent "
           />

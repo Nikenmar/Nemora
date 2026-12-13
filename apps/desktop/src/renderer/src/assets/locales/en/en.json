@@ -1199,7 +1199,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "Added $t(common.songWithCount, {\"count\":{{count}}}) to $t(common.playlistWithCount, {\"count\":{{playlistCount}}})",
     "selectPlaylistsToAdd": "Select playlists to add $t(common.songWithCount, {\"count\":{{count}}})",
-    "duplicationNotice": "When adding multiple songs to playlists, songs that are already in selected playlists will be ignored."
+    "duplicationNotice": "When adding multiple songs to playlists, songs that are already in selected playlists will be ignored.",
+    "partialAddFailure": "Added to {{succeededCount}} playlists, but {{failedCount}} could not be updated. Failed playlists remain selected so you can retry.",
+    "addFailed": "Could not add songs to the selected playlists ({{count}} failed)."
   },
   "blacklistSongConfirmPrompt": {
     "title": "Confirm blacklisting $t(common.songWithCount, {\"count\":{{count}}}) from the library",

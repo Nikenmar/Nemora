@@ -1141,7 +1141,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "$t(common.songWithCount, {\"count\":{{count}}})을(를) $t(common.playlistWithCount, {\"count\":{{playlistCount}}})에 추가했습니다",
     "selectPlaylistsToAdd": "$t(common.songWithCount, {\"count\":{{count}}})을(를) 추가할 재생목록 선택",
-    "duplicationNotice": "여러 노래를 재생목록에 추가할 때 선택한 재생목록에 이미 있는 노래는 무시됩니다."
+    "duplicationNotice": "여러 노래를 재생목록에 추가할 때 선택한 재생목록에 이미 있는 노래는 무시됩니다.",
+    "partialAddFailure": "{{succeededCount}}개 재생목록에 추가했지만 {{failedCount}}개는 업데이트하지 못했습니다. 실패한 재생목록은 다시 시도할 수 있도록 선택된 상태로 유지됩니다.",
+    "addFailed": "선택한 재생목록에 곡을 추가하지 못했습니다({{count}}개 실패)."
   },
   "blacklistSongConfirmPrompt": {
     "title": "라이브러리에서 $t(common.songWithCount, {\"count\":{{count}}}) 차단 확인",

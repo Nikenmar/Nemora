@@ -575,7 +575,10 @@ export class NemoraRuntime {
     return call('playlist_create', { name, songIds, artworkPath });
   }
 
-  addSongsToPlaylist(playlistId: string, songIds: string[]): Promise<void> {
+  addSongsToPlaylist(
+    playlistId: string,
+    songIds: string[]
+  ): Promise<{ playlistId: string; added: number; alreadyPresent: number }> {
     return call('playlist_add_songs', { playlistId, songIds });
   }
 

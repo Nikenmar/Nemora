@@ -1201,7 +1201,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "$t(common.songWithCount, {\"count\":{{count}}}) को $t(common.playlistWithCount, {\"count\":{{playlistCount}}}) में जोड़ा गया",
     "selectPlaylistsToAdd": "$t(common.songWithCount, {\"count\":{{count}}}) जोड़ने के लिए प्लेलिस्ट चुनें",
-    "duplicationNotice": "कई गाने प्लेलिस्ट में जोड़ते समय, चुनी गई प्लेलिस्ट में पहले से मौजूद गाने अनदेखे किए जाएँगे।"
+    "duplicationNotice": "कई गाने प्लेलिस्ट में जोड़ते समय, चुनी गई प्लेलिस्ट में पहले से मौजूद गाने अनदेखे किए जाएँगे।",
+    "partialAddFailure": "{{succeededCount}} प्लेलिस्ट में जोड़ा गया, लेकिन {{failedCount}} अपडेट नहीं हो सकीं। पुनः प्रयास करने के लिए विफल प्लेलिस्ट चयनित रहती हैं।",
+    "addFailed": "चयनित प्लेलिस्ट में गाने नहीं जोड़े जा सके ({{count}} विफल)।"
   },
   "blacklistSongConfirmPrompt": {
     "title": "लाइब्रेरी से $t(common.songWithCount, {\"count\":{{count}}}) ब्लॉक करने की पुष्टि करें",

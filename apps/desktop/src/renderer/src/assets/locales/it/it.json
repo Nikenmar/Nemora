@@ -1261,7 +1261,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "Aggiunti $t(common.songWithCount, {\"count\":{{count}}}) a $t(common.playlistWithCount, {\"count\":{{playlistCount}}})",
     "selectPlaylistsToAdd": "Seleziona le playlist a cui aggiungere $t(common.songWithCount, {\"count\":{{count}}})",
-    "duplicationNotice": "Aggiungendo più brani alle playlist, quelli già presenti nelle playlist selezionate verranno ignorati."
+    "duplicationNotice": "Aggiungendo più brani alle playlist, quelli già presenti nelle playlist selezionate verranno ignorati.",
+    "partialAddFailure": "Aggiunto a {{succeededCount}} playlist, ma {{failedCount}} non sono state aggiornate. Le playlist non riuscite restano selezionate per riprovare.",
+    "addFailed": "Impossibile aggiungere i brani alle playlist selezionate ({{count}} non riuscite)."
   },
   "blacklistSongConfirmPrompt": {
     "title": "Conferma il blocco di $t(common.songWithCount, {\"count\":{{count}}}) nella libreria",

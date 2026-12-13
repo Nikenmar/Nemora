@@ -1201,7 +1201,9 @@
   "addSongsToPlaylistsPrompt": {
     "songsAddedToPlaylists": "$t(common.songWithCount, {\"count\":{{count}}}) zu $t(common.playlistWithCount, {\"count\":{{playlistCount}}}) hinzugefügt",
     "selectPlaylistsToAdd": "Playlists wählen, um $t(common.songWithCount, {\"count\":{{count}}}) hinzuzufügen",
-    "duplicationNotice": "Beim Hinzufügen mehrerer Songs werden die bereits in den gewählten Playlists vorhandenen ignoriert."
+    "duplicationNotice": "Beim Hinzufügen mehrerer Songs werden die bereits in den gewählten Playlists vorhandenen ignoriert.",
+    "partialAddFailure": "Zu {{succeededCount}} Wiedergabelisten hinzugefügt, aber {{failedCount}} konnten nicht aktualisiert werden. Fehlgeschlagene Listen bleiben zum erneuten Versuch ausgewählt.",
+    "addFailed": "Titel konnten den ausgewählten Wiedergabelisten nicht hinzugefügt werden ({{count}} fehlgeschlagen)."
   },
   "blacklistSongConfirmPrompt": {
     "title": "Sperren von $t(common.songWithCount, {\"count\":{{count}}}) bestätigen",

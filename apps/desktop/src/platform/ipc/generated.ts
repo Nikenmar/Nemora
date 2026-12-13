@@ -491,6 +491,13 @@ export type Persisted_Serialize = {
 	writtenAt: number | null,
 };
 
+/**  Result of adding songs to a playlist (S3). */
+export type PlaylistAddResult = {
+	added: number,
+	alreadyPresent: number,
+	playlistId: string,
+};
+
 export type Point = Point_Serialize | Point_Deserialize;
 
 export type Point_Deserialize = {
@@ -1129,7 +1136,7 @@ export interface IpcCommands {
   persist_read: { args: Record<string, never>; ret: Persisted_Serialize };
   persist_write: { args: { slices: { [key in string]: string }; }; ret: null };
   play_record: { args: { session: SessionInput_Deserialize; }; ret: Value };
-  playlist_add_songs: { args: { playlistId: string; songIds: string[]; }; ret: null };
+  playlist_add_songs: { args: { playlistId: string; songIds: string[]; }; ret: PlaylistAddResult };
   playlist_create: { args: { name: string; songIds?: string[] | null; artworkPath?: string | null; }; ret: Value };
   playlist_export: { args: { playlistId: string; path: string; }; ret: null };
   playlist_import: { args: { path: string; }; ret: null };

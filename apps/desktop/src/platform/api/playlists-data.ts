@@ -15,9 +15,15 @@ export const playlistsData = {
   addSongsToPlaylist: async (
     playlistId: string,
     songIds: string[]
-  ): Promise<{ success: boolean; message?: string }> => {
-    getRuntime().addSongsToPlaylist(playlistId, songIds);
-    return undefined as unknown as { success: boolean; message?: string };
+  ): Promise<{
+    success: boolean;
+    playlistId: string;
+    added: number;
+    alreadyPresent: number;
+    message?: string;
+  }> => {
+    const result = await getRuntime().addSongsToPlaylist(playlistId, songIds);
+    return { success: true, ...result };
   },
   addArtworkToAPlaylist: (
     playlistId: string,

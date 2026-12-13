@@ -597,6 +597,73 @@ pub fn playlist_create(
     Ok(json!({ "success": true, "playlist": playlist.first() }))
 }
 
+/// Result of adding songs to a playlist (S3).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct PlaylistAddResult {
+    pub added: usize,
+    pub already_present: usize,
+    pub playlist_id: String,
+}
+
+pub(crate) fn add_songs_to_playlist_inner(app: &App, playlist_id: &str, song_ids: &[String]) -> Res<PlaylistAddResult> {
+    if playlist_id == "Favorites" {
+        let (added, already_present) = app
+            .write(|db| {
+                let existing: std::collections::HashSet<String> = playlists::favorites(db)?.into_iter().collect();
+                let mut seen_in_batch: std::collections::HashSet<String> = std::collections::HashSet::new();
+                let mut to_add: Vec<String> = Vec::new();
+                let mut already_present = 0usize;
+                for id in song_ids {
+                    let base = parse_view_id(id).0.to_owned();
+                    if !seen_in_batch.insert(base.clone()) {
+                        continue;
+                    }
+                    if existing.contains(&base) {
+                        already_present += 1;
+                    } else {
+                        to_add.push(base);
+                    }
+                }
+                for song in &to_add {
+                    playlists::set_favorite(db, song, true)?;
+                }
+                Ok((to_add.len(), already_present))
+            })
+            .map_err(fail)?;
+        return Ok(PlaylistAddResult { added, already_present, playlist_id: playlist_id.to_owned() });
+    }
+    let result = app
+        .write(|db| {
+            if find_playlist(db, playlist_id)?.is_none() {
+                return Ok(None);
+            }
+            let present: std::collections::HashSet<String> =
+                playlists::items(db, playlist_id, true)?.into_iter().filter_map(|i| i.song_id).collect();
+            let mut seen_in_batch: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut already_present = 0usize;
+            let mut items = Vec::new();
+            for id in song_ids {
+                let item = as_item(db, id)?;
+                if !seen_in_batch.insert(item.0.clone()) {
+                    continue;
+                }
+                if present.contains(&item.0) {
+                    already_present += 1;
+                    continue;
+                }
+                items.push(item);
+            }
+            if !items.is_empty() {
+                playlists::add(db, playlist_id, &items, None)?;
+            }
+            Ok(Some(PlaylistAddResult { added: items.len(), already_present, playlist_id: playlist_id.to_owned() }))
+        })
+        .map_err(fail)?;
+    result.ok_or_else(|| "PLAYLIST_NOT_FOUND".to_owned())
+}
+
 /// Adds songs to a playlist, leaving out those already in it; adding to Favorites hearts them.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
@@ -605,32 +672,16 @@ pub fn playlist_add_songs(
     app: State<'_, App>,
     playlist_id: String,
     song_ids: Vec<String>,
-) -> Res<()> {
+) -> Res<PlaylistAddResult> {
+    let result = add_songs_to_playlist_inner(&app, &playlist_id, &song_ids)?;
     if playlist_id == "Favorites" {
-        app.write(|db| song_ids.iter().try_for_each(|id| playlists::set_favorite(db, parse_view_id(id).0, true)))
-            .map_err(fail)?;
-        notify(&handle, &["songs/likes", "playlists/favorites"]);
-        return Ok(());
+        if result.added > 0 {
+            notify(&handle, &["songs/likes", "playlists/favorites"]);
+        }
+    } else if result.added > 0 {
+        notify(&handle, &["playlists/newSong"]);
     }
-    let (name, added) = app
-        .write(|db| {
-            let playlist = find_playlist(db, &playlist_id)?;
-            let present: std::collections::HashSet<String> =
-                playlists::items(db, &playlist_id, true)?.into_iter().filter_map(|i| i.song_id).collect();
-            let mut items = Vec::new();
-            for id in &song_ids {
-                let item = as_item(db, id)?;
-                if !present.contains(&item.0) && !items.iter().any(|(s, _): &(String, Option<String>)| *s == item.0) {
-                    items.push(item);
-                }
-            }
-            playlists::add(db, &playlist_id, &items, None)?;
-            Ok((playlist.map(|p| p.name).unwrap_or_default(), items.len()))
-        })
-        .map_err(fail)?;
-    notify(&handle, &["playlists/newSong"]);
-    message(&handle, "ADDED_SONGS_TO_PLAYLIST", json!({ "count": added, "name": name }));
-    Ok(())
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1366,6 +1417,90 @@ mod tests {
         // "Newest" and Home's Recently Added send `dateAddedAscending`; "Oldest" sends the other.
         assert_eq!(song_sort(Some("dateAddedAscending"), "2026-10-01"), SongSort::AddedDesc);
         assert_eq!(song_sort(Some("dateAddedDescending"), "2026-10-01"), SongSort::AddedAsc);
+    }
+
+    #[test]
+    fn playlist_add_reports_counts_dedups_batch_and_rejects_missing_playlist() {
+        let dir = std::env::temp_dir().join(format!("nemora-s3-playlist-add-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let write_wav = |path: &std::path::Path, amp: i16| {
+            let samples = 4410usize;
+            let data_bytes = (samples * 4) as u32;
+            let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+            buf.extend_from_slice(b"RIFF");
+            buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+            buf.extend_from_slice(b"WAVEfmt ");
+            buf.extend_from_slice(&16u32.to_le_bytes());
+            buf.extend_from_slice(&1u16.to_le_bytes());
+            buf.extend_from_slice(&2u16.to_le_bytes());
+            buf.extend_from_slice(&44100u32.to_le_bytes());
+            buf.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+            buf.extend_from_slice(&4u16.to_le_bytes());
+            buf.extend_from_slice(&16u16.to_le_bytes());
+            buf.extend_from_slice(b"data");
+            buf.extend_from_slice(&data_bytes.to_le_bytes());
+            for i in 0..samples {
+                let v = if (i / 10) % 2 == 0 { amp } else { -amp };
+                buf.extend_from_slice(&v.to_le_bytes());
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            std::fs::write(path, buf).unwrap();
+        };
+        write_wav(&music.join("one.wav"), 12000);
+        write_wav(&music.join("two.wav"), 24000);
+
+        let app = App::open(&dir).unwrap();
+        let (s1, s2, s1_version, playlist_id) = app
+            .write(|db| {
+                nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+                let page = library::songs(db, &SongScope::All, &SongSort::TitleAsc, 0, 10)?;
+                assert_eq!(page.rows.len(), 2);
+                let s1 = page.rows[0].song_id.clone();
+                let s2 = page.rows[1].song_id.clone();
+                let vid = nemora_core::versions::create(
+                    db,
+                    &s1,
+                    &nemora_core::versions::Version {
+                        id: 0,
+                        song_id: s1.clone(),
+                        name: "Slowed".into(),
+                        semitones: -2.0,
+                        keep_pitch: false,
+                        reverb: 0.2,
+                        size: "hall".into(),
+                    },
+                )?;
+                let pid = playlists::create(db, "Mix")?;
+                Ok((s1, s2, format!("{}:v{vid}", page.rows[0].song_id), pid))
+            })
+            .unwrap();
+
+        // Missing playlist returns clear error before any insert
+        let missing = add_songs_to_playlist_inner(&app, "does-not-exist", std::slice::from_ref(&s1));
+        assert_eq!(missing.unwrap_err(), "PLAYLIST_NOT_FOUND");
+
+        // Batch with input duplicates adds each base song once and keeps batch duplicates separate from alreadyPresent
+        let first = add_songs_to_playlist_inner(&app, &playlist_id, &[s1.clone(), s1_version, s2.clone()]).unwrap();
+        assert_eq!(first, PlaylistAddResult { added: 2, already_present: 0, playlist_id: playlist_id.clone() });
+
+        // Re-adding existing songs plus input duplicates reports already_present cleanly and adds 0
+        let second = add_songs_to_playlist_inner(&app, &playlist_id, &[s1.clone(), s1.clone()]).unwrap();
+        assert_eq!(second, PlaylistAddResult { added: 0, already_present: 1, playlist_id: playlist_id.clone() });
+
+        // Favorites counts new vs already-present hearts
+        let fav1 = add_songs_to_playlist_inner(&app, "Favorites", &[s1.clone(), s1.clone()]).unwrap();
+        assert_eq!(fav1, PlaylistAddResult { added: 1, already_present: 0, playlist_id: "Favorites".into() });
+        let fav2 = add_songs_to_playlist_inner(&app, "Favorites", &[s1, s2]).unwrap();
+        assert_eq!(fav2, PlaylistAddResult { added: 1, already_present: 1, playlist_id: "Favorites".into() });
+
+        // Empty selection is a clean no-op
+        let empty = add_songs_to_playlist_inner(&app, &playlist_id, &[]).unwrap();
+        assert_eq!(empty, PlaylistAddResult { added: 0, already_present: 0, playlist_id });
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
