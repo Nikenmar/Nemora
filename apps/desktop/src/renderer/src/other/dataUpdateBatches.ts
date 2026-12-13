@@ -316,6 +316,8 @@ export interface CoalescedLoader {
   trigger: () => void;
   /** Invalidate any in-flight run and start a fresh run immediately (e.g. sort/filter change). */
   restart: () => void;
+  /** Mark any in-flight run stale and drop pending follow-ups without disposing the loader. */
+  invalidate: () => void;
   /** Cancel pending follow-ups and ignore all in-flight completions. */
   dispose: () => void;
 }
@@ -367,6 +369,13 @@ export function createCoalescedLoader(
       if (disposed) return;
       pending = false;
       launch();
+    },
+    invalidate() {
+      if (disposed) return;
+      pending = false;
+      inFlight = false;
+      currentToken += 1;
+      activeRunId += 1;
     },
     dispose() {
       disposed = true;

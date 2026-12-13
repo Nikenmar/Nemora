@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@tanstack/react-store';
 import { store } from '../store';
 import {
@@ -49,27 +49,67 @@ export const usePlaylist = (playlistId?: string) => {
   return playlist?.playlistId === playlistId ? playlist : undefined;
 };
 
-/** Sort the whole playlist before taking the preview. Smart lists already have a ranked order. */
+interface PlaylistSongsCache {
+  ids: string[] | undefined;
+  order: SongSortTypes;
+  filter: SongFilterTypes;
+  /** Highest limit fulfilled (`Infinity` means all items). */
+  loadedLimit: number;
+  /** True when the backend already returned all resolvable songs for `(ids, order, filter)`. */
+  exhausted: boolean;
+  songs: SongData[];
+}
+
+/**
+ * Sort the whole playlist before taking the preview. Smart lists already have a ranked order.
+ * Delegates order-preserving early limit to Rust H1.2 so missing IDs never shorten previews,
+ * and reuses loaded rows on width shrink without redundant IPC.
+ */
 export const usePlaylistSongs = (
   ids: string[] | undefined,
   order: SongSortTypes,
   filter: SongFilterTypes = 'notSelected',
   limit?: number
 ) => {
-  const [songs, setSongs] = useState<SongData[]>([]);
+  const [loadedSongs, setLoadedSongs] = useState<SongData[]>([]);
+  const cacheRef = useRef<PlaylistSongsCache | null>(null);
+
   useEffect(() => {
     if (!ids?.length) {
-      setSongs([]);
+      cacheRef.current = null;
+      setLoadedSongs([]);
       return;
     }
+
+    const neededLimit = limit && limit > 0 ? limit : Infinity;
+    const cached = cacheRef.current;
+    const sameInputs =
+      cached !== null &&
+      cached.ids === ids &&
+      cached.order === order &&
+      cached.filter === filter;
+
+    if (sameInputs && (neededLimit <= cached.loadedLimit || cached.exhausted)) {
+      return;
+    }
+
     let stale = false;
     const preserveOrder = order === 'addedOrder';
-    const requested =
-      preserveOrder && filter === 'notSelected' && limit ? ids.slice(0, limit) : ids;
     window.api.audioLibraryControls
-      .getSongInfo(requested, order, filter, limit, preserveOrder)
+      .getSongInfo(ids, order, filter, limit, preserveOrder)
       .then((rows) => {
-        if (!stale && Array.isArray(rows)) setSongs(rows);
+        if (stale || !Array.isArray(rows)) return;
+        const exhausted =
+          neededLimit === Infinity || rows.length < neededLimit || rows.length >= ids.length;
+        cacheRef.current = {
+          ids,
+          order,
+          filter,
+          loadedLimit: neededLimit,
+          exhausted,
+          songs: rows
+        };
+        setLoadedSongs(rows);
       })
       .catch((error) => {
         // Distinguish request failure from an authentic empty result.
@@ -79,5 +119,9 @@ export const usePlaylistSongs = (
       stale = true;
     };
   }, [ids, order, filter, limit]);
-  return songs;
+
+  return useMemo(
+    () => (limit && limit > 0 && loadedSongs.length > limit ? loadedSongs.slice(0, limit) : loadedSongs),
+    [loadedSongs, limit]
+  );
 };

@@ -22,21 +22,130 @@ export const today = () => {
 export const mixStore = new Store<Mix | null>(null);
 export const smartListsStore = new Store<SmartList[] | null>(null);
 
-export const loadMix = async (fresh = false) => {
-  const mix = await ipc('mix_of_day', {
-    today: today(),
-    fresh,
-    options: shuffleOptions(),
-    intensity: currentIntensity()
-  });
-  mixStore.setState(() => mix);
-  return mix;
+let mixRequestSeq = 0;
+let appliedMixSeq = 0;
+let freshMixEpoch = 0;
+let lastMixKey: string | null = null;
+let mixDirty = false;
+let inFlightReadMix: { key: string; promise: Promise<Mix> } | null = null;
+let inFlightFreshCount = 0;
+
+let smartListsSeq = 0;
+let appliedSmartListsSeq = 0;
+let lastSmartListsKey: string | null = null;
+let smartListsDirty = false;
+let inFlightSmartLists: { key: string; promise: Promise<SmartList[]> } | null = null;
+
+/** Marks the cached mix/smart lists stale so the next load refreshes from the core. */
+export const invalidateForYouCache = () => {
+  mixDirty = true;
+  smartListsDirty = true;
 };
 
-export const loadSmartLists = async () => {
-  const lists = await ipc('smart_lists', { options: shuffleOptions(), intensity: currentIntensity() });
-  smartListsStore.setState(() => lists);
-  return lists;
+/** Test-only reset for module-level caches and stores. */
+export const resetForYouStateForTest = () => {
+  mixRequestSeq = 0;
+  appliedMixSeq = 0;
+  freshMixEpoch = 0;
+  lastMixKey = null;
+  mixDirty = false;
+  inFlightReadMix = null;
+  inFlightFreshCount = 0;
+  smartListsSeq = 0;
+  appliedSmartListsSeq = 0;
+  lastSmartListsKey = null;
+  smartListsDirty = false;
+  inFlightSmartLists = null;
+  mixStore.setState(() => null);
+  smartListsStore.setState(() => null);
+};
+
+export const loadMix = async (fresh = false): Promise<Mix> => {
+  const day = today();
+  const options = shuffleOptions();
+  const intensity = currentIntensity();
+  const key = JSON.stringify({ day, options, intensity });
+
+  if (!fresh) {
+    if (!mixDirty && inFlightFreshCount === 0 && lastMixKey === key && mixStore.state !== null) {
+      return mixStore.state;
+    }
+    if (inFlightFreshCount === 0 && inFlightReadMix && inFlightReadMix.key === key) {
+      return inFlightReadMix.promise;
+    }
+    const seq = ++mixRequestSeq;
+    const epoch = freshMixEpoch;
+    const promise = ipc('mix_of_day', { today: day, fresh: false, options, intensity })
+      .then((mix) => {
+        if (epoch !== freshMixEpoch || seq < appliedMixSeq) {
+          return mixStore.state ?? mix;
+        }
+        appliedMixSeq = seq;
+        lastMixKey = key;
+        mixDirty = false;
+        const prev = mixStore.state;
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(mix)) {
+          mixStore.setState(() => mix);
+        }
+        return mixStore.state ?? mix;
+      })
+      .finally(() => {
+        if (inFlightReadMix?.promise === promise) inFlightReadMix = null;
+      });
+    inFlightReadMix = { key, promise };
+    return promise;
+  }
+
+  // `fresh = true` never coalesces with a cached read and invalidates any older in-flight read.
+  const seq = ++mixRequestSeq;
+  freshMixEpoch += 1;
+  inFlightFreshCount += 1;
+  try {
+    const mix = await ipc('mix_of_day', { today: day, fresh: true, options, intensity });
+    if (seq >= appliedMixSeq) {
+      appliedMixSeq = seq;
+      lastMixKey = key;
+      mixDirty = false;
+      mixStore.setState(() => mix);
+    }
+    return mixStore.state ?? mix;
+  } finally {
+    inFlightFreshCount = Math.max(0, inFlightFreshCount - 1);
+  }
+};
+
+export const loadSmartLists = async (): Promise<SmartList[]> => {
+  const options = shuffleOptions();
+  const intensity = currentIntensity();
+  const key = JSON.stringify({ options, intensity });
+
+  if (!smartListsDirty && lastSmartListsKey === key && smartListsStore.state !== null) {
+    return smartListsStore.state;
+  }
+  if (inFlightSmartLists && inFlightSmartLists.key === key) {
+    return inFlightSmartLists.promise;
+  }
+
+  const seq = ++smartListsSeq;
+  const promise = ipc('smart_lists', { options, intensity })
+    .then((lists) => {
+      if (seq < appliedSmartListsSeq) {
+        return smartListsStore.state ?? lists;
+      }
+      appliedSmartListsSeq = seq;
+      lastSmartListsKey = key;
+      smartListsDirty = false;
+      const prev = smartListsStore.state;
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(lists)) {
+        smartListsStore.setState(() => lists);
+      }
+      return smartListsStore.state ?? lists;
+    })
+    .finally(() => {
+      if (inFlightSmartLists?.promise === promise) inFlightSmartLists = null;
+    });
+  inFlightSmartLists = { key, promise };
+  return promise;
 };
 
 /** The sentence under a song: why it is in the list or the mix. */

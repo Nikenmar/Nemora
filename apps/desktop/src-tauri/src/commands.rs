@@ -281,6 +281,42 @@ fn sort_rows(rows: &mut [SongRow], sort: &SongSort) {
     }
 }
 
+fn keep_song_by_scope(row: &SongRow, scope: &SongScope) -> bool {
+    match scope {
+        SongScope::Blacklisted => row.is_blacklisted,
+        SongScope::NotBlacklisted => !row.is_blacklisted,
+        _ => true,
+    }
+}
+
+/// Chunked early-limit resolution for order-preserving `library_song_info` calls (H1.2).
+/// Returns `(rows, ids_inspected)` so callers/tests can verify work is proportional to the prefix.
+fn resolve_song_info_chunked(
+    db: &Db,
+    song_ids: &[String],
+    scope: &SongScope,
+    cap: usize,
+) -> nemora_core::Result<(Vec<SongRow>, usize)> {
+    let mut rows = Vec::with_capacity(cap.min(song_ids.len()));
+    let mut cursor = 0usize;
+    while rows.len() < cap && cursor < song_ids.len() {
+        let remaining = cap - rows.len();
+        let take = remaining.max(16);
+        let end = (cursor + take).min(song_ids.len());
+        let batch = rows_for(db, &song_ids[cursor..end])?;
+        for row in batch {
+            if keep_song_by_scope(&row, scope) {
+                rows.push(row);
+                if rows.len() >= cap {
+                    break;
+                }
+            }
+        }
+        cursor = end;
+    }
+    Ok((rows, cursor))
+}
+
 pub(crate) fn library_song_info_inner(
     app: &App,
     song_ids: &[String],
@@ -290,21 +326,33 @@ pub(crate) fn library_song_info_inner(
     preserve_id_order: Option<bool>,
     today: &str,
 ) -> Res<Vec<Value>> {
-    let mut rows = {
+    if song_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let scope = song_scope(filter_type, None);
+    let needs_sort = sort_type.is_some() && !preserve_id_order.unwrap_or(false);
+    let effective_limit = limit.filter(|&l| l > 0);
+
+    let rows = if !needs_sort && let Some(cap) = effective_limit {
         let db = app.read();
-        rows_for(&db, song_ids).map_err(fail)?
+        resolve_song_info_chunked(&db, song_ids, &scope, cap).map_err(fail)?.0
+    } else {
+        let mut rows = {
+            let db = app.read();
+            rows_for(&db, song_ids).map_err(fail)?
+        };
+        if !matches!(scope, SongScope::All) {
+            rows.retain(|r| keep_song_by_scope(r, &scope));
+        }
+        if needs_sort {
+            sort_rows(&mut rows, &song_sort(sort_type, &month_start(today)));
+        }
+        if let Some(cap) = effective_limit {
+            rows.truncate(cap);
+        }
+        rows
     };
-    match song_scope(filter_type, None) {
-        SongScope::Blacklisted => rows.retain(|r| r.is_blacklisted),
-        SongScope::NotBlacklisted => rows.retain(|r| !r.is_blacklisted),
-        _ => {}
-    }
-    if sort_type.is_some() && !preserve_id_order.unwrap_or(false) {
-        sort_rows(&mut rows, &song_sort(sort_type, &month_start(today)));
-    }
-    if let Some(limit) = limit.filter(|&l| l > 0) {
-        rows.truncate(limit);
-    }
+
     let v = view(app);
     Ok(rows.iter().map(|r| v.song_data(r)).collect())
 }
@@ -2470,6 +2518,111 @@ mod tests {
         let after_mutation = library_search_inner(&app, "All", "mgmt").unwrap();
         assert_eq!(after_mutation["playlists"].as_array().unwrap().len(), 1);
         assert_eq!(app.derived_build_count("search"), 2, "real library mutation must rebuild search corpus");
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn h1_song_info_chunked_early_limit_matches_full_scan_on_all_edge_cases() {
+        let dir = std::env::temp_dir().join(format!("nemora-h1-chunked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        // 24 distinct tracks so we cross the 16-item chunk boundary cleanly
+        for i in 0..24 {
+            write_minimal_wav(&music.join(format!("track_{i:02}.wav")), 5 + i);
+        }
+
+        let app = App::open(&dir).unwrap();
+        let (all_ids, version_id, explicit_variant, blacklisted_id) = app
+            .write(|db| {
+                nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))?;
+                let page = library::songs(db, &SongScope::All, &SongSort::TitleAsc, 0, 50)?;
+                assert_eq!(page.rows.len(), 24);
+                let ids: Vec<String> = page.rows.iter().map(|r| r.song_id.clone()).collect();
+                let first_vid = page.rows[1].variant_id;
+                let vid = nemora_core::versions::create(
+                    db,
+                    &ids[2],
+                    &nemora_core::versions::Version {
+                        id: 0,
+                        song_id: ids[2].clone(),
+                        name: "Nightcore".into(),
+                        semitones: 2.0,
+                        keep_pitch: false,
+                        reverb: 0.0,
+                        size: "room".into(),
+                    },
+                )?;
+                playlists::set_blacklisted(db, &ids[0], true)?;
+                playlists::set_blacklisted(db, &ids[1], true)?;
+                Ok((ids.clone(), format!("{}:v{vid}", ids[2]), format!("{}:{first_vid}", ids[1]), ids[0].clone()))
+            })
+            .unwrap();
+
+        // Helper reproducing the original full-resolution behavior
+        let reference =
+            |ids: &[String], sort: Option<&str>, filter: Option<&str>, limit: Option<usize>, preserve: Option<bool>| {
+                let db = app.read();
+                let mut rows = rows_for(&db, ids).unwrap();
+                let scope = song_scope(filter, None);
+                if !matches!(scope, SongScope::All) {
+                    rows.retain(|r| keep_song_by_scope(r, &scope));
+                }
+                if sort.is_some() && !preserve.unwrap_or(false) {
+                    sort_rows(&mut rows, &song_sort(sort, "2026-12-01"));
+                }
+                if let Some(l) = limit.filter(|&l| l > 0) {
+                    rows.truncate(l);
+                }
+                let v = view(&app);
+                rows.iter().map(|r| v.song_data(r)).collect::<Vec<_>>()
+            };
+
+        // 1. Missing first ID, unknown variant, duplicates, version ID, explicit variant, gap across chunk boundary 16
+        let mut mixed = vec![
+            "missing-first".to_owned(),
+            format!("{}:999999", all_ids[3]),
+            blacklisted_id.clone(),
+            explicit_variant.clone(),
+            version_id.clone(),
+            all_ids[4].clone(),
+            all_ids[4].clone(),
+        ];
+        // Pad past the 16-item chunk boundary with missing IDs then valid IDs
+        mixed.extend((0..12).map(|i| format!("missing-gap-{i}")));
+        mixed.extend(all_ids[5..].iter().cloned());
+
+        for (sort, filter, limit, preserve) in [
+            (None, None, Some(12), Some(true)),
+            (None, Some("whitelistedSongs"), Some(12), Some(true)),
+            (None, Some("blacklistedSongs"), Some(2), Some(true)),
+            (Some("allTimeMostListened"), None, Some(10), Some(true)), // Favorites preserves ID order even with sort_type!
+            (Some("zToA"), None, Some(8), Some(false)), // Sorting branch sorts full set before truncating
+            (None, None, Some(0), Some(true)),          // limit=0 returns all
+            (None, None, None, Some(true)),             // limit=None returns all
+            (None, None, Some(1), Some(true)),          // single item
+        ] {
+            let got = library_song_info_inner(&app, &mixed, sort, filter, limit, preserve, "2026-12-13").unwrap();
+            let exp = reference(&mixed, sort, filter, limit, preserve);
+            assert_eq!(got, exp, "mismatch for sort={sort:?} filter={filter:?} limit={limit:?} preserve={preserve:?}");
+        }
+
+        // 2. Empty list and single valid item
+        assert!(library_song_info_inner(&app, &[], None, None, Some(12), Some(true), "2026-12-13").unwrap().is_empty());
+        let one =
+            library_song_info_inner(&app, &all_ids[3..4], None, None, Some(12), Some(true), "2026-12-13").unwrap();
+        assert_eq!(one, reference(&all_ids[3..4], None, None, Some(12), Some(true)));
+
+        // 3. Work is proportional to prefix on a long history list (400 IDs, limit 12 inspects only first chunk of 16)
+        let long_history: Vec<String> = (0..400).map(|i| all_ids[3 + (i % 20)].clone()).collect();
+        let (chunked_rows, inspected) = {
+            let db = app.read();
+            resolve_song_info_chunked(&db, &long_history, &SongScope::All, 12).unwrap()
+        };
+        assert_eq!(chunked_rows.len(), 12);
+        assert_eq!(inspected, 16, "early limit must stop after first chunk without scanning all 400 IDs");
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
