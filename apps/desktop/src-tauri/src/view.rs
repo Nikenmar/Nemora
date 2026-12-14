@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 
 use crate::app::DefaultArtwork;
 
+pub use nemora_app::songs::parse_view_id;
+
 pub fn view_id(song_id: &str, variant_id: i64, is_primary: bool) -> String {
     if is_primary { song_id.to_owned() } else { format!("{song_id}:{variant_id}") }
 }
@@ -39,14 +41,6 @@ pub fn key_view_id(k: &SongKeyRow) -> String {
 /// The version a view id names, if it is one.
 pub fn version_of(id: &str) -> Option<i64> {
     id.split_once(':')?.1.strip_prefix('v')?.parse().ok()
-}
-
-/// The song and, for a duplicate row, its variant.
-pub fn parse_view_id(id: &str) -> (&str, Option<i64>) {
-    match id.split_once(':') {
-        Some((song, variant)) => (song, variant.parse().ok()),
-        None => (id, None),
-    }
 }
 
 /// What `encodeURIComponent` leaves alone.

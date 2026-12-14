@@ -1,7 +1,17 @@
-//! The web view's names for how a song list is sorted and filtered (`SongSortTypes`, kept in the
-//! `sortingStates` slice and sent with every song list request), as the core's sorts and scopes.
+//! The web view's names for songs: its row ids, and how a song list is sorted and filtered
+//! (`SongSortTypes`, kept in the `sortingStates` slice and sent with every song list request), as
+//! the core's sorts and scopes.
 
 use nemora_core::library::{SongScope, SongSort};
+
+/// A list row's id (`viewId`) as the song and, for a duplicate row (`songId:variant`), its
+/// variant; a version's row (`songId:v<n>`) gives the song alone.
+pub fn parse_view_id(id: &str) -> (&str, Option<i64>) {
+    match id.split_once(':') {
+        Some((song, variant)) => (song, variant.parse().ok()),
+        None => (id, None),
+    }
+}
 
 /// The sort a song list request names; an unknown or missing name is A to Z, as in the view.
 pub fn song_sort(sort: Option<&str>, month_start: &str) -> SongSort {
