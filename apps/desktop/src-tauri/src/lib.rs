@@ -19,6 +19,7 @@ mod engine;
 mod folders;
 mod foryou;
 mod guessr;
+mod i18n;
 #[cfg(test)]
 mod ipc_types;
 mod lyrics_library;
@@ -281,6 +282,7 @@ pub fn run() {
             persist::persist_queue_position,
             persist::persist_read,
             order::mega_order,
+            i18n::i18n_t,
             sounds::song_sounds,
             sounds::song_sound_set,
             tags_cmd::song_file_details,

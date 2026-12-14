@@ -23,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 nemora-core.workspace = true
+nemora-i18n.workspace = true
 log = "0.4"
 nemora-audio.workspace = true
 serde.workspace = true

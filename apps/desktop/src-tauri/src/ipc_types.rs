@@ -173,6 +173,7 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
         crate::persist::persist_queue_position,
         crate::persist::persist_read,
         crate::order::mega_order,
+        crate::i18n::i18n_t,
         crate::sounds::song_sounds,
         crate::sounds::song_sound_set,
         crate::tags_cmd::song_file_details,
