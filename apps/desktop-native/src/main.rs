@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--prompt <name>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. `--playing` puts that song in the player bar, 40% in,
@@ -7,7 +7,8 @@
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
-//! (docs/gpui/03-parity.md, section 4).
+//! (docs/gpui/03-parity.md, section 4). `--input hover:X,Y` and `--input tab:N` (repeatable) are
+//! sent after the first frame, as the stand's web driver sends them over CDP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -33,6 +34,7 @@ struct Args {
     profile: Option<PathBuf>,
     playing: Option<String>,
     prompt: Option<OpenPrompt>,
+    input: Vec<capture::Input>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -56,6 +58,7 @@ impl Args {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
                     args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
                 }
+                "--input" => args.input.push(capture::Input::parse(&raw.next().ok_or("--input takes a step")?)?),
                 "--capture" => {
                     let path = raw.next().ok_or("--capture takes a file path")?;
                     args.capture = Some(PathBuf::from(path));
@@ -77,6 +80,7 @@ fn main() {
     };
     let appearance = args.appearance.unwrap_or(Appearance::Dark);
     let capture = args.capture;
+    let input = args.input;
     if capture.is_some() && !capture::AVAILABLE {
         eprintln!("--capture needs a build with the `parity` feature");
         std::process::exit(2);
@@ -126,14 +130,20 @@ fn main() {
                 ..Default::default()
             }),
             window_min_size: Some(size(px(geometry::MIN_SIZE.0 as f32), px(geometry::MIN_SIZE.1 as f32))),
-            // Shown by `reveal::hold` once there is a frame to show.
-            show: false,
+            // Shown by `reveal::hold` once there is a frame to show; a window the stand photographs
+            // is shown at once but never activated, and `reveal::conceal` keeps it off the screen.
+            show: capture.is_some(),
+            focus: capture.is_none(),
             ..Default::default()
         };
         let capture = capture.clone();
         gpui_kit::open_window(options, cx, move |window, cx| {
-            reveal::hold(window);
-            capture::arm(window, capture.clone());
+            if capture.is_some() {
+                reveal::conceal(window);
+            } else {
+                reveal::hold(window);
+            }
+            capture::arm(window, capture.clone(), input.clone());
             let library = library.clone();
             cx.new(|_| Shell::new(library, &tokens).with_prompt(prompt))
         })
@@ -161,5 +171,14 @@ mod tests {
         assert!(parse("--theme sepia").is_err());
         assert!(parse("--capture").is_err());
         assert!(parse("--what").is_err());
+    }
+
+    #[test]
+    fn reads_input_steps_in_order() {
+        let args = parse("--input hover:402.5,212 --input tab:3").unwrap();
+        assert_eq!(args.input, vec![capture::Input::Hover(402.5, 212.0), capture::Input::Tab(3)]);
+        assert!(parse("--input hover:1").is_err());
+        assert!(parse("--input tab:x").is_err());
+        assert!(parse("--input press:1,2").is_err());
     }
 }

@@ -26,6 +26,13 @@ pub fn hold(window: &mut Window) {
     reveal_after(window, FRAMES_BEFORE_REVEAL);
 }
 
+/// Call from the build closure of a window the stand photographs (`--capture`), opened with
+/// `show: true, focus: false`: it is never activated, and it stays cloaked, so it draws its frames
+/// for the shot without ever reaching the screen, the taskbar or the foreground.
+pub fn conceal(window: &mut Window) {
+    set_cloak(window, true);
+}
+
 fn reveal_after(window: &Window, frames_left: u32) {
     window.on_next_frame(move |window, _| {
         if frames_left > 1 {

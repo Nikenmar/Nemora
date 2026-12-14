@@ -524,7 +524,7 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
-            capture::arm(window, capture.clone());
+            capture::arm(window, capture.clone(), Vec::new());
             cx.new(|_| scene)
         })
         .detach_and_log_err(cx);
