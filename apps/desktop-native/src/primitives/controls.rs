@@ -39,8 +39,8 @@ impl RenderOnce for Segmented {
         let focuses: Vec<Focus> = window.with_id(self.id.clone(), |window| {
             self.options.iter().map(|option| focus(&option.clone().into(), false, window, cx)).collect()
         });
-        let rings: Vec<Option<Div>> =
-            focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, cx))).collect();
+        let rings: Vec<Option<Canvas<()>>> =
+            focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, window, cx))).collect();
         div()
             .id(self.id)
             .flex_none()
@@ -98,7 +98,7 @@ impl RenderOnce for Toggle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
-        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         // Tailwind's `shadow-sm`: 0 1px 2px 0 rgb(0 0 0 / 0.05).
         let knob_shadow = BoxShadow::new(px(0.0), css(1.0), with_alpha(t.shade, 0.05)).blur_radius(css(2.0) / 2.0);
         div()
@@ -157,7 +157,7 @@ impl RenderOnce for Checkbox {
         let t = cx.global::<Tokens>().clone();
         // The label around box and text takes the focus (`rounded-md`, offset 2).
         let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
-        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, Some(6.0), 0.0, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, Some(6.0), 0.0, window, cx));
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let hover_border: Hsla = t.ink.into();
         let mark = div()
@@ -217,7 +217,7 @@ impl RenderOnce for Dropdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
-        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         let hover_fill = with_alpha(t.line, 0.7);
         div()
             .id(self.id)

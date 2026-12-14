@@ -255,7 +255,7 @@ impl RenderOnce for Button {
             button = button.track_focus(&focus.handle);
             if focus.visible {
                 let border = if colors.border.is_some() { 1.0 } else { 0.0 };
-                button = button.child(outline(2.0, None, border, cx));
+                button = button.child(outline(2.0, None, border, window, cx));
             }
         }
         if pending_now {
