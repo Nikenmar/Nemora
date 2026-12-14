@@ -1,0 +1,6 @@
+//! The application model shared by the desktop views and, later, Android (docs/gpui/04-logic-to-rust.md,
+//! "Модель приложения"). It holds what the web view keeps in its own state today and reads and writes
+//! it in the same format, so a profile moves between the web build and the native one.
+
+pub mod json;
+pub mod view_state;

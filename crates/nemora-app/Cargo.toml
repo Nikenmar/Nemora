@@ -1,0 +1,15 @@
+[package]
+name = "nemora-app"
+description = "The application model the views share: the state the web view keeps today, read and written as it does"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -3120,6 +3120,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nemora-app"
+version = "3.0.5-stable"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nemora-audio"
 version = "3.0.5-stable"
 dependencies = [
