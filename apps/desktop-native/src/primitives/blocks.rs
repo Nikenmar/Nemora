@@ -1,0 +1,193 @@
+//! The larger blocks: `ui/EmptyState.tsx`, `ui/Skeleton.tsx` and the page header `TitleContainer.tsx`.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::{Button, Dropdown, icon, text, tracked};
+use crate::css::{css, tw};
+use crate::theme::Tokens;
+
+/// `EmptyState`: what is missing and how to fill it, centred.
+#[derive(IntoElement)]
+pub struct EmptyState {
+    icon: &'static str,
+    title: SharedString,
+    description: Option<SharedString>,
+    action: Option<AnyElement>,
+}
+
+impl EmptyState {
+    pub fn new(icon: &'static str, title: impl Into<SharedString>) -> Self {
+        Self { icon, title: title.into(), description: None, action: None }
+    }
+
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Usually a primary [`Button`] that does exactly that.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for EmptyState {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(tw(3.0))
+            .px(tw(8.0))
+            .py(tw(16.0))
+            .child(
+                div()
+                    .mb(tw(1.0))
+                    .size(tw(14.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(t.surface_2)
+                    .child(icon(self.icon, 28.0, false, t.ink_dim)),
+            )
+            .child(text(self.title, 15.0, 20.0, 600.0, t.ink))
+            .when_some(self.description, |b, description| {
+                b.child(text(description, 13.5, 18.0, 400.0, t.ink_dim).max_w(css(416.0)))
+            })
+            .when_some(self.action, |b, action| {
+                b.child(div().mt(tw(2.0)).flex().items_center().gap(tw(2.0)).child(action))
+            })
+    }
+}
+
+/// `animate-skeleton`: a pulse between full and 55% opacity over 1.4 s.
+#[derive(Clone, Copy, Debug)]
+pub struct Pulse(pub f32);
+
+impl Pulse {
+    /// At rest, before motion arrives in U6.
+    pub const REST: Pulse = Pulse(1.0);
+}
+
+/// `Skeleton`: a placeholder block, surface-2 with a 6 px radius.
+fn skeleton(t: &Tokens, pulse: Pulse) -> Div {
+    div().rounded(css(6.0)).bg(t.surface_2).opacity(pulse.0)
+}
+
+/// `SkeletonRows`: placeholder song rows, a cover, two lines and the length.
+pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
+    div().w_full().flex().flex_col().gap(tw(1.0)).children((0..count).map(|_| {
+        div()
+            .h(css(50.0))
+            .flex()
+            .items_center()
+            .gap(css(14.0))
+            .px(css(10.0))
+            .child(skeleton(t, pulse).flex_none().size(css(38.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(css(6.0))
+                    .child(skeleton(t, pulse).h(tw(3.0)).w(relative(1.0 / 3.0)))
+                    .child(skeleton(t, pulse).h(css(10.0)).w(relative(1.0 / 5.0))),
+            )
+            .child(skeleton(t, pulse).flex_none().h(css(10.0)).w(tw(10.0)))
+    }))
+}
+
+/// `TitleContainer`: a list page's title with its meta, then the main actions, quiet icon actions
+/// and a ⋯ button on the left, sort and filter on the right.
+#[derive(IntoElement)]
+pub struct TitleContainer {
+    title: SharedString,
+    meta: Option<SharedString>,
+    labelled: Vec<Button>,
+    icons: Vec<Button>,
+    overflow: bool,
+    dropdowns: Vec<Dropdown>,
+}
+
+impl TitleContainer {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        Self {
+            title: title.into(),
+            meta: None,
+            labelled: Vec::new(),
+            icons: Vec::new(),
+            overflow: false,
+            dropdowns: Vec::new(),
+        }
+    }
+
+    pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
+        self.meta = Some(meta.into());
+        self
+    }
+
+    /// A labelled action, in order of weight.
+    pub fn button(mut self, button: Button) -> Self {
+        self.labelled.push(button);
+        self
+    }
+
+    /// A quiet icon action.
+    pub fn icon_button(mut self, button: Button) -> Self {
+        self.icons.push(button);
+        self
+    }
+
+    /// Some actions live in the ⋯ menu.
+    pub fn overflow(mut self) -> Self {
+        self.overflow = true;
+        self
+    }
+
+    pub fn dropdown(mut self, dropdown: Dropdown) -> Self {
+        self.dropdowns.push(dropdown);
+        self
+    }
+}
+
+/// The meta's offset under the title's top: the two share a baseline (`items-baseline`), measured
+/// on the reference (30 px title over a 34 px line, 12 px meta over a 16 px line).
+const META_DROP: f32 = 15.0;
+
+impl RenderOnce for TitleContainer {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let has_labelled = !self.labelled.is_empty();
+        let title_row = div()
+            .flex()
+            .min_w_0()
+            .items_start()
+            .gap(tw(3.0))
+            .child(tracked(text(self.title, 30.0, 34.0, 600.0, t.ink), -0.01))
+            .when_some(self.meta, |b, meta| b.child(text(meta, 12.0, 16.0, 400.0, t.ink_dim).mt(px(META_DROP))));
+        let mut left = div().flex().items_center().gap(tw(2.0)).children(self.labelled);
+        if !self.icons.is_empty() {
+            left = left.child(
+                div().flex().items_center().gap(css(2.0)).when(has_labelled, |b| b.ml(tw(1.0))).children(self.icons),
+            );
+        }
+        if self.overflow {
+            left = left.child(Button::new("title-more").icon("more_horiz"));
+        }
+        div().flex().flex_col().gap(tw(3.0)).text_color(t.ink).child(title_row).child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(tw(2.0))
+                .child(left)
+                .child(div().flex().items_center().gap(tw(2.0)).children(self.dropdowns)),
+        )
+    }
+}
