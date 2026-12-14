@@ -39,7 +39,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The same Rust as CI checks (.github/workflows/ci.yml).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
 
       - uses: swatinem/rust-cache@v2
 
