@@ -558,7 +558,7 @@ fn song_row(
         .rounded(css(6.0))
         .bg(placeholder)
         .overflow_hidden()
-        .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
+        .when_some(cover, |d, cover| d.child(img(cover).size_full()));
     let info = div()
         .flex_1()
         .min_w_0()
