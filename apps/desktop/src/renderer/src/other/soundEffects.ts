@@ -3,6 +3,7 @@ import { ipc } from '@platform/ipc';
 import storage from '../utils/localStorage';
 import { store } from '../store';
 import { setBandShift } from './trackVisuals';
+import { localKeyChanged } from './localKeys';
 
 /**
  * Slowed & reverb (PLAN/18 D3): what the panel over the player bar sets, applied to the engine.
@@ -104,6 +105,7 @@ export const setSound = (change: Partial<Sound>) => {
   soundStore.setState((state) => ({ ...state, ...change }));
   try {
     localStorage.setItem(KEY, JSON.stringify(soundStore.state));
+    localKeyChanged();
   } catch {
     // Only the next start loses it.
   }

@@ -3,6 +3,7 @@
  * and on every pause and seek, in its own small key (the main local storage holds the whole queue,
  * too heavy to rewrite this often), and read back once at start-up.
  */
+import { localKeyChanged } from './localKeys';
 
 const KEY = 'nemora.resumePosition';
 /** At most one write this often while the song plays. */
@@ -18,6 +19,7 @@ export const rememberPosition = (songId: string | undefined, position: number, n
   lastWrite = at;
   try {
     localStorage.setItem(KEY, JSON.stringify({ songId, position }));
+    localKeyChanged();
   } catch {
     // A full or blocked storage only loses the resume point.
   }
