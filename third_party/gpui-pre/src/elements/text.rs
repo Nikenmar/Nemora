@@ -273,10 +273,10 @@ impl Element for &'static str {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         text_layout: &mut Self::RequestLayoutState,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
-        text_layout.prepaint(bounds, self)
+        text_layout.prepaint(bounds, window.last_layout_residual(), self)
     }
 
     fn paint(
@@ -339,10 +339,10 @@ impl Element for SharedString {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         text_layout: &mut Self::RequestLayoutState,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
-        text_layout.prepaint(bounds, self.as_ref())
+        text_layout.prepaint(bounds, window.last_layout_residual(), self.as_ref())
     }
 
     fn paint(
@@ -557,10 +557,11 @@ impl Element for StyledText {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut Self::RequestLayoutState,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
-        self.layout.prepaint(bounds, &self.text)
+        self.layout
+            .prepaint(bounds, window.last_layout_residual(), &self.text)
     }
 
     fn paint(
@@ -596,6 +597,8 @@ struct TextLayoutInner {
     truncate_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
+    /// Nemora fork (NEMORA.md, F3): fractional origin minus `bounds.origin`.
+    origin_residual: Point<Pixels>,
 }
 
 /// What a text element's size depends on, and where its measurement is stored for
@@ -704,6 +707,7 @@ impl TextMeasure {
             && wrap_width == text_layout.wrap_width
             && truncate_width == text_layout.truncate_width
         {
+            report_first_baseline(&text_layout.lines, line_height, window.scale_factor());
             return size;
         }
 
@@ -771,6 +775,7 @@ impl TextMeasure {
             size.height += line_size.height;
             size.width = size.width.max(line_size.width).ceil();
         }
+        report_first_baseline(&lines, line_height, window.scale_factor());
         if final_layout || element_state.0.borrow().is_none() {
             element_state.0.borrow_mut().replace(TextLayoutInner {
                 lines,
@@ -780,6 +785,7 @@ impl TextMeasure {
                 truncate_width,
                 size: Some(size),
                 bounds: None,
+                origin_residual: Point::default(),
             });
         }
         size
@@ -804,6 +810,7 @@ impl TextLayoutInner {
             truncate_width: self.truncate_width,
             size: self.size,
             bounds: None,
+            origin_residual: Point::default(),
         }
     }
 }
@@ -832,11 +839,15 @@ impl TextLayout {
     ) -> TextMeasure {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
-        let line_height = window.pixel_snap(
-            text_style
-                .line_height
-                .to_pixels(font_size.into(), window.rem_size()),
-        );
+        let line_height = text_style
+            .line_height
+            .to_pixels(font_size.into(), window.rem_size());
+        // Nemora fork (NEMORA.md, F3): Chromium keeps a fractional line height.
+        let line_height = if crate::taffy::fractional_layout() {
+            line_height
+        } else {
+            window.pixel_snap(line_height)
+        };
 
         let runs = if let Some(runs) = runs {
             runs
@@ -855,13 +866,14 @@ impl TextLayout {
         }
     }
 
-    fn prepaint(&self, bounds: Bounds<Pixels>, text: &str) {
+    fn prepaint(&self, bounds: Bounds<Pixels>, origin_residual: Point<Pixels>, text: &str) {
         let mut element_state = self.0.borrow_mut();
         let element_state = element_state
             .as_mut()
             .with_context(|| format!("measurement has not been performed on {text}"))
             .unwrap();
         element_state.bounds = Some(bounds);
+        element_state.origin_residual = origin_residual;
     }
 
     fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
@@ -898,11 +910,52 @@ impl TextLayout {
 
         let line_height = element_state.line_height;
         let mut line_origin = bounds.origin;
+        let fractional = crate::taffy::fractional_layout();
+        if fractional {
+            line_origin += element_state.origin_residual;
+        }
         let text_style = window.text_style();
         for line in &element_state.lines {
+            // Nemora fork (NEMORA.md, F3): the baseline where Chromium puts it.
+            let paint_origin = if fractional {
+                let layout = &line.unwrapped_layout;
+                let gpui = (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+                crate::point(
+                    line_origin.x,
+                    line_origin.y
+                        + chromium_baseline(
+                            line_height,
+                            layout.font_size,
+                            layout.ascent,
+                            layout.descent,
+                            window.scale_factor(),
+                        )
+                        - gpui,
+                )
+            } else {
+                line_origin
+            };
+            // Nemora fork (NEMORA.md, F3): where each line lands, for tools/gpui-parity.
+            if text_trace() {
+                eprintln!(
+                    "TEXTTRACE {:?} box_y={:.3} unsnapped_y={:.3} baseline={:.3} lh={:.3} fs={:.3}",
+                    line.text.as_ref(),
+                    bounds.origin.y.0,
+                    line_origin.y.0,
+                    paint_origin.y.0
+                        + (line_height
+                            - line.unwrapped_layout.ascent
+                            - line.unwrapped_layout.descent)
+                            .0
+                            / 2.
+                        + line.unwrapped_layout.ascent.0,
+                    line_height.0,
+                    line.unwrapped_layout.font_size.0
+                );
+            }
             if matches!(pass, TextPaintPass::All | TextPaintPass::Background) {
                 line.paint_background(
-                    line_origin,
+                    paint_origin,
                     line_height,
                     text_style.text_align,
                     Some(bounds),
@@ -913,7 +966,7 @@ impl TextLayout {
             }
             if matches!(pass, TextPaintPass::All | TextPaintPass::Foreground) {
                 line.paint(
-                    line_origin,
+                    paint_origin,
                     line_height,
                     text_style.text_align,
                     Some(bounds),
@@ -1477,4 +1530,63 @@ mod tests {
             make_text_unstable_id(true).id
         );
     }
+}
+
+/// Nemora fork (third_party/gpui-pre/NEMORA.md, F3): the distance from a line box's top to its
+/// baseline as Chromium (Blink) computes it, fitted to the reference layout dumps: the font size
+/// floored to 1/64 px, ascent and descent at that size rounded to whole device pixels, half of
+/// the remaining leading floored to a whole pixel, ascent added. The glyph rasterizer then
+/// rounds the baseline to a device pixel.
+fn chromium_baseline(
+    line_height: Pixels,
+    font_size: Pixels,
+    ascent: Pixels,
+    descent: Pixels,
+    scale_factor: f32,
+) -> Pixels {
+    let size = font_size.0 * scale_factor;
+    let quantized = if size > 0. {
+        (size * 64.).floor() / 64. / size
+    } else {
+        1.
+    };
+    let ascent = (ascent.0 * scale_factor * quantized).round();
+    let descent = (descent.0 * scale_factor * quantized).round();
+    let leading = line_height.0 * scale_factor - (ascent + descent);
+    let half_leading = (leading / 2.).floor();
+    crate::px((half_leading + ascent) / scale_factor)
+}
+
+thread_local! {
+    /// Nemora fork (NEMORA.md, F4): the first baseline of the text measured last, in logical
+    /// pixels from the top of the text, for the layout engine to hand to Taffy.
+    pub(crate) static MEASURED_TEXT_BASELINE: std::cell::Cell<Option<Pixels>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Nemora fork (NEMORA.md, F4): records where the first line's baseline sits, so that
+/// `items_baseline()` aligns text the way Chromium does. Only with fractional layout.
+fn report_first_baseline(lines: &[WrappedLine], line_height: Pixels, scale_factor: f32) {
+    if !crate::taffy::fractional_layout() {
+        return;
+    }
+    let Some(line) = lines.first() else {
+        return;
+    };
+    let layout = &line.unwrapped_layout;
+    let baseline = chromium_baseline(
+        line_height,
+        layout.font_size,
+        layout.ascent,
+        layout.descent,
+        scale_factor,
+    );
+    MEASURED_TEXT_BASELINE.with(|cell| cell.set(Some(baseline)));
+}
+
+/// Nemora fork (NEMORA.md, F3): `NEMORA_TEXT_TRACE` set prints every painted line's position
+/// to stderr, read once per process.
+fn text_trace() -> bool {
+    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRACE.get_or_init(|| std::env::var_os("NEMORA_TEXT_TRACE").is_some())
 }

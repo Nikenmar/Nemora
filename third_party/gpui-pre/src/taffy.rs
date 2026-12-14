@@ -518,7 +518,9 @@ impl TaffyLayoutEngine {
                 available_space.into(),
                 |input, id, _, style| {
                     let node_context = contexts.get_mut(node_key(id));
-                    taffy::compute_leaf_layout(
+                    // Nemora fork (NEMORA.md, F4): a text leaf reports its first baseline.
+                    crate::elements::MEASURED_TEXT_BASELINE.with(|cell| cell.set(None));
+                    let mut output = taffy::compute_leaf_layout(
                         input,
                         style,
                         |_, _| 0.0,
@@ -555,7 +557,14 @@ impl TaffyLayoutEngine {
                             );
                             snap_measured_size_to_device_pixels(measured_size, scale_factor).into()
                         },
-                    )
+                    );
+                    if let Some(baseline) =
+                        crate::elements::MEASURED_TEXT_BASELINE.with(|cell| cell.take())
+                        && output.baselines.first.is_none()
+                    {
+                        output.baselines.first = Some(baseline.0 * scale_factor);
+                    }
+                    output
                 },
             )
             .expect(EXPECT_MESSAGE);
@@ -636,11 +645,33 @@ impl TaffyLayoutEngine {
     // snapped independently, but the raw content-box origin can carry a
     // 1dp residual into descendants.
 
+    /// Nemora fork (NEMORA.md, F5): a node's origin relative to its layout root and its size,
+    /// both before snapping, in device pixels.
+    pub fn unsnapped_device_bounds(
+        &mut self,
+        id: LayoutId,
+        scale_factor: f32,
+    ) -> (Point<f32>, Size<f32>) {
+        self.layout_bounds(id, scale_factor);
+        let origin = self.absolute_outer_origins[&id];
+        let size = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE).size;
+        (
+            origin,
+            Size {
+                width: size.width,
+                height: size.height,
+            },
+        )
+    }
+
     /// Nemora fork (NEMORA.md, F2): the size Taffy computed for a node, before the post-layout
     /// edge snapping, in logical pixels.
     pub fn unsnapped_size(&self, id: LayoutId, scale_factor: f32) -> Size<Pixels> {
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
-        size(Pixels(layout.size.width / scale_factor), Pixels(layout.size.height / scale_factor))
+        size(
+            Pixels(layout.size.width / scale_factor),
+            Pixels(layout.size.height / scale_factor),
+        )
     }
 
     pub fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {

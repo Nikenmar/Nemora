@@ -338,6 +338,12 @@ impl Element for UniformList {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Hitbox> {
+        // Nemora fork (NEMORA.md, F3): rows start at the list's fractional origin.
+        let origin_residual = if crate::taffy::fractional_layout() {
+            window.last_layout_residual()
+        } else {
+            Point::default()
+        };
         let style = self
             .interactivity
             .compute_style(global_id, None, window, cx);
@@ -498,6 +504,7 @@ impl Element for UniformList {
                         for (mut item, ix) in items.into_iter().zip(visible_range.clone()) {
                             let item_top = item_height_f64 * ix as f64 - scroll_top;
                             let item_origin = padded_bounds.origin
+                                + origin_residual
                                 + point(scroll_offset.x, Pixels::from(item_top));
 
                             let available_width = if can_scroll_horizontally {

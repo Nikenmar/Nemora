@@ -1543,6 +1543,8 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     debug_frame_overlay: crate::debug_overlay::DebugFrameOverlay,
     pub(crate) a11y: A11y,
+    /// Nemora fork (NEMORA.md, F3).
+    last_layout_residual: Point<Pixels>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2680,6 +2682,7 @@ impl Window {
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
+            last_layout_residual: Point::default(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
@@ -6201,7 +6204,10 @@ impl Window {
     /// the post-layout edge snapping.
     pub(crate) fn unsnapped_layout_size(&mut self, layout_id: LayoutId) -> Size<Pixels> {
         let scale_factor = self.scale_factor();
-        self.layout_engine.as_ref().unwrap().unsnapped_size(layout_id, scale_factor)
+        self.layout_engine
+            .as_ref()
+            .unwrap()
+            .unsnapped_size(layout_id, scale_factor)
     }
 
     /// Obtain the bounds computed for the given LayoutId relative to the window. This method will usually be invoked by
@@ -6218,9 +6224,42 @@ impl Window {
             .unwrap()
             .layout_bounds(layout_id, scale_factor)
             .map(Into::into);
+        // Nemora fork (third_party/gpui-pre/NEMORA.md, F5): with fractional layout the edges are
+        // snapped where they land in the window, as Chromium does, instead of snapping the
+        // position inside the layout root and the root's offset separately (two roundings put a
+        // list row's cover a pixel off). F3: the remainder is kept for text baselines.
+        if crate::taffy::fractional_layout() {
+            let (origin, size) = self
+                .layout_engine
+                .as_mut()
+                .unwrap()
+                .unsnapped_device_bounds(layout_id, scale_factor);
+            let offset = self.element_offset();
+            let origin = Point::new(
+                origin.x + offset.x.0 * scale_factor,
+                origin.y + offset.y.0 * scale_factor,
+            );
+            let far = Point::new(origin.x + size.width, origin.y + size.height);
+            let snapped = Bounds::from_corners(
+                origin.map(crate::util::round_half_toward_zero),
+                far.map(crate::util::round_half_toward_zero),
+            );
+            bounds = (snapped / scale_factor).map(Pixels);
+            self.last_layout_residual = Point::new(
+                Pixels(origin.x / scale_factor),
+                Pixels(origin.y / scale_factor),
+            ) - bounds.origin;
+            return bounds;
+        }
         let snapped_offset = self.pixel_snap_point(self.element_offset());
         bounds.origin += snapped_offset;
         bounds
+    }
+
+    /// Nemora fork (NEMORA.md, F3): the fractional origin minus the snapped one, of the node
+    /// whose bounds were read last (the element being prepainted).
+    pub(crate) fn last_layout_residual(&self) -> Point<Pixels> {
+        self.last_layout_residual
     }
 
     /// This method should be called during `prepaint`. You can use

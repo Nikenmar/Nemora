@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::css::css;
+use crate::css::{css, css_line};
 use crate::data::{Library, NowPlaying, SongItem, clock};
 use crate::fonts::{ICONS, ICONS_FILLED, SANS};
 use crate::gradient::{RadialLayer, radial_over, render_image};
@@ -69,7 +69,7 @@ fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> 
         .font_family(if filled { ICONS_FILLED } else { ICONS })
         .font_weight(FontWeight::NORMAL)
         .text_size(css(size))
-        .line_height(css(size))
+        .line_height(css_line(size))
         .text_color(color)
         .child(name)
 }
@@ -78,7 +78,7 @@ fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> 
 fn text(content: impl Into<SharedString>, size: f32, line: f32, weight: f32, color: impl Into<Hsla>) -> Div {
     div()
         .text_size(css(size))
-        .line_height(css(line))
+        .line_height(css_line(line))
         .font_weight(FontWeight(weight))
         .text_color(color)
         .whitespace_nowrap()
@@ -134,7 +134,14 @@ impl Shell {
             .pl(css(14.0))
             .pr(css(8.0))
             .child(icon("search", 18.0, false, t.ink_dim))
-            .child(text("Search songs, artists, albums", 13.5, 18.0, 400.0, t.ink_dim).ml(css(10.0)).flex_1())
+            // Measured: Chromium centres an input's placeholder as a line of height `normal`, the
+            // font's rounded ascent plus descent (12 + 4 px here), whatever `line-height` says.
+            .child(
+                text("Search songs, artists, albums", 13.5, 18.0, 400.0, t.ink_dim)
+                    .line_height(px(16.0))
+                    .ml(css(10.0))
+                    .flex_1(),
+            )
             .child(
                 div()
                     .flex_none()
@@ -383,15 +390,26 @@ impl Shell {
         let large = |name: &'static str| icon_button(name, 36.0, 20.0, true, t.ink);
         let (position, duration) = now.as_ref().map_or((0, 0), |n| (n.position_ms, n.duration_ms));
         let progress = if duration > 0 { position as f32 / duration as f32 } else { 0.0 };
-        let track = |fill: f32, thickness: f32| {
+        // A range input: Chromium snaps the 4 CSS px track to whole pixels, but the played part is a
+        // `::before` moved by `translate(-50%)`, so its edges are anti-aliased. GPUI snaps every
+        // quad, so the played part is drawn as rows of whole pixels at the coverage measured in the
+        // reference, from the track's top row down.
+        let track = |fill: f32, coverage: &'static [f32]| {
             div().flex_1().h(css(24.0)).flex().items_center().child(
-                div()
-                    .w_full()
-                    .h(css(thickness))
-                    .rounded_full()
-                    .bg(t.line)
-                    .overflow_hidden()
-                    .child(div().h_full().w(relative(fill)).rounded_full().bg(t.ink)),
+                div().relative().w_full().h(css(4.0)).rounded_full().bg(t.line).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(relative(fill))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .children(coverage.iter().map(|&alpha| {
+                            div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: t.ink.a * alpha, ..t.ink })
+                        })),
+                ),
             )
         };
         let center = div()
@@ -453,7 +471,7 @@ impl Shell {
                         400.0,
                         t.ink_dim,
                     )))
-                    .child(track(progress, 3.0))
+                    .child(track(progress, &[0.91, 1.0, 1.0, 0.236]))
                     .child(div().flex_none().w(css(40.0)).child(text(clock(duration), 11.5, 14.0, 400.0, t.ink_dim))),
             );
         let right = div()
@@ -469,7 +487,7 @@ impl Shell {
             .child(small("open_in_full", false, t.ink_dim))
             .child(small("speed", false, t.ink_dim))
             .child(small("volume_off", true, t.echo))
-            .child(div().flex_none().w(css(120.0)).flex().child(track(0.5, 4.0)))
+            .child(div().flex_none().w(css(120.0)).flex().child(track(0.5, &[0.918, 1.0, 1.0, 1.0, 0.104])))
             .child(small("more_horiz", false, t.ink_dim));
         // `SongControlsContainer.tsx`: the cover's tone fading out by 46% of the bar.
         let glow_start = Rgba {
