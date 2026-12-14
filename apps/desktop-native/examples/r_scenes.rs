@@ -205,7 +205,7 @@ impl Gradients {
             .size_full()
             .relative()
             .bg(rgb(0x181c24))
-            // home.css: the hero's fade over a picture-like fill.
+            // home.css: the gradient of the hero's mask-image (R10), drawn here as a fill over a flat colour.
             .child(layer(20.0, 20.0, 240.0, 170.0, rgb(0x3a7bd5).into()))
             .child(layer(
                 20.0,
