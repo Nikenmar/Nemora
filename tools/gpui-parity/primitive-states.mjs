@@ -10,7 +10,14 @@
 // Each shot writes <out>/<label>/input/<id>.<theme>.json: the hovered element's box, and the
 // element that has the focus, so a focus shot says which primitive it caught.
 
-const SHOWCASE = `S.prompt('showcase');`;
+// The tooltip a hovered or focused button raises is the shell's tooltip layer, ported with the
+// shell (docs/gpui/05-ui-port.md, U2); the primitive's own state is shot without it. A constructed
+// sheet, because the app's content security policy refuses a <style> element added by a script.
+const SHOWCASE =
+  `S.prompt('showcase');` +
+  `const noTooltips = new CSSStyleSheet();` +
+  `noTooltips.replaceSync('[role=tooltip] { display: none !important; }');` +
+  `document.adoptedStyleSheets = [...document.adoptedStyleSheets, noTooltips];`;
 const BUTTONS = 'dialog section:nth-of-type(1)';
 const CONTROLS = 'dialog section:nth-of-type(2)';
 
