@@ -52,6 +52,7 @@ pub mod time;
 pub mod tournament;
 pub mod transfer;
 pub mod versions;
+pub mod window_geometry;
 
 pub use error::{Error, Result};
 
