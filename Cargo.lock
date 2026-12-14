@@ -3123,6 +3123,8 @@ dependencies = [
 name = "nemora-app"
 version = "3.0.5-stable"
 dependencies = [
+ "nemora-core",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
