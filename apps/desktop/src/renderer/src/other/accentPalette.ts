@@ -11,6 +11,8 @@
  * browser ignores 'unsafe-inline', so a script-made <style> is dropped without a word. CSSOM is not
  * subject to style-src. */
 
+import { shadowAccentTokens } from './colorShadow';
+
 export type AccentId = 'blue' | 'violet' | 'pink' | 'red' | 'orange' | 'green' | 'teal' | 'graphite';
 
 /** In the order the picker shows them. `hue` is the accent's OKLCH hue; null is colourless. */
@@ -168,6 +170,11 @@ function render() {
     !fromCover && chosen === DEFAULT_ACCENT ? '' : declarations(appliedAccentTokens(theme));
   const echo = (theme: 'light' | 'dark') =>
     playingCover ? `--cover-echo: ${coverAccentTokens(playingCover, theme).echo.join(' ')};` : '';
+  for (const theme of ['light', 'dark'] as const) {
+    if (fromCover) shadowAccentTokens({ cover: fromCover }, theme, coverAccentTokens(fromCover, theme));
+    else shadowAccentTokens({ preset: chosen }, theme, accentTokens(chosen, theme));
+    if (playingCover) shadowAccentTokens({ cover: playingCover }, theme, coverAccentTokens(playingCover, theme));
+  }
   sheet.replaceSync(
     !accent('dark') && !playingCover
       ? ''
