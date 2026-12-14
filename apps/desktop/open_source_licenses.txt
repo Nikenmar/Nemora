@@ -621,16 +621,12 @@ windows-result 0.2.0 (https://github.com/microsoft/windows-rs)
 windows-result 0.4.1 (https://github.com/microsoft/windows-rs)
 windows-strings 0.1.0 (https://github.com/microsoft/windows-rs)
 windows-strings 0.5.1 (https://github.com/microsoft/windows-rs)
-windows-sys 0.45.0 (https://github.com/microsoft/windows-rs)
-windows-sys 0.52.0 (https://github.com/microsoft/windows-rs)
 windows-sys 0.60.2 (https://github.com/microsoft/windows-rs)
 windows-sys 0.61.2 (https://github.com/microsoft/windows-rs)
-windows-targets 0.42.2 (https://github.com/microsoft/windows-rs)
 windows-targets 0.52.6 (https://github.com/microsoft/windows-rs)
 windows-targets 0.53.5 (https://github.com/microsoft/windows-rs)
 windows-threading 0.2.1 (https://github.com/microsoft/windows-rs)
 windows-version 0.1.7 (https://github.com/microsoft/windows-rs)
-windows_x86_64_msvc 0.42.2 (https://github.com/microsoft/windows-rs)
 windows_x86_64_msvc 0.52.6 (https://github.com/microsoft/windows-rs)
 windows_x86_64_msvc 0.53.1 (https://github.com/microsoft/windows-rs)
 
@@ -8678,25 +8674,35 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 UNDER Unicode-3.0
 =================
 
-icu_collections 2.3.0 (https://github.com/unicode-org/icu4x)
+fixed_decimal 0.7.3 (https://github.com/unicode-org/icu4x)
 
-icu_locale_core 2.3.0 (https://github.com/unicode-org/icu4x)
+icu_collections 2.4.0 (https://github.com/unicode-org/icu4x)
 
-icu_normalizer 2.3.0 (https://github.com/unicode-org/icu4x)
+icu_locale_core 2.4.0 (https://github.com/unicode-org/icu4x)
 
-icu_normalizer_data 2.3.0 (https://github.com/unicode-org/icu4x)
+icu_locale_fallback 2.4.0 (https://github.com/unicode-org/icu4x)
 
-icu_properties 2.3.0 (https://github.com/unicode-org/icu4x)
+icu_locale_fallback_data 2.4.0 (https://github.com/unicode-org/icu4x)
 
-icu_properties_data 2.3.0 (https://github.com/unicode-org/icu4x)
+icu_normalizer 2.4.0 (https://github.com/unicode-org/icu4x)
 
-icu_provider 2.3.1 (https://github.com/unicode-org/icu4x)
+icu_normalizer_data 2.4.0 (https://github.com/unicode-org/icu4x)
+
+icu_plurals 2.4.0 (https://github.com/unicode-org/icu4x)
+
+icu_plurals_data 2.4.0 (https://github.com/unicode-org/icu4x)
+
+icu_properties 2.4.0 (https://github.com/unicode-org/icu4x)
+
+icu_properties_data 2.4.0 (https://github.com/unicode-org/icu4x)
+
+icu_provider 2.4.0 (https://github.com/unicode-org/icu4x)
 
 litemap 0.8.3 (https://github.com/unicode-org/icu4x)
 
 potential_utf 0.1.6 (https://github.com/unicode-org/icu4x)
 
-tinystr 0.8.4 (https://github.com/unicode-org/icu4x)
+tinystr 0.8.5 (https://github.com/unicode-org/icu4x)
 
 unicode-ident 1.0.27 (https://github.com/dtolnay/unicode-ident)
 
@@ -8704,7 +8710,7 @@ unicode-normalization 0.1.26 (https://github.com/unicode-rs/unicode-normalizatio
 
 writeable 0.6.4 (https://github.com/unicode-org/icu4x)
 
-yoke 0.8.3 (https://github.com/unicode-org/icu4x)
+yoke 0.8.4 (https://github.com/unicode-org/icu4x)
 
 yoke-derive 0.8.4 (https://github.com/unicode-org/icu4x)
 
@@ -8714,9 +8720,9 @@ zerofrom-derive 0.1.8 (https://github.com/unicode-org/icu4x)
 
 zerotrie 0.2.5 (https://github.com/unicode-org/icu4x)
 
-zerovec 0.11.8 (https://github.com/unicode-org/icu4x)
+zerovec 0.11.9 (https://github.com/unicode-org/icu4x)
 
-zerovec-derive 0.11.6 (https://github.com/unicode-org/icu4x)
+zerovec-derive 0.11.7 (https://github.com/unicode-org/icu4x)
 
 UNICODE LICENSE V3
 
