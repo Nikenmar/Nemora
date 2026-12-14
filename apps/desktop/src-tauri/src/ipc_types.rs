@@ -177,6 +177,7 @@ fn functions(types: &mut Types) -> Vec<specta::datatype::Function> {
         crate::color::color_accent_tokens,
         crate::color::color_cover_accent_tokens,
         crate::color::color_cover_glow,
+        crate::i18n::i18n_t,
         crate::sounds::song_sounds,
         crate::sounds::song_sound_set,
         crate::tags_cmd::song_file_details,

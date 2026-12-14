@@ -1,0 +1,5760 @@
+{
+ "engine": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+ "languages": {
+  "en": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM"
+       ]
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM"
+       ]
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "AM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM",
+        "PM"
+       ]
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " and ",
+    "start": ", ",
+    "middle": ", ",
+    "end": ", and "
+   }
+  },
+  "ru": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г."
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "воскресенье",
+        "понедельник",
+        "вторник",
+        "среда",
+        "четверг",
+        "пятница",
+        "суббота"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г."
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июн.",
+        "июл.",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г."
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г."
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июн.",
+        "июл.",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г., "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "янв.",
+        "февр.",
+        "март",
+        "апр.",
+        "май",
+        "июнь",
+        "июль",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "январь",
+        "февраль",
+        "март",
+        "апрель",
+        "май",
+        "июнь",
+        "июль",
+        "август",
+        "сентябрь",
+        "октябрь",
+        "ноябрь",
+        "декабрь"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "вс",
+        "пн",
+        "вт",
+        "ср",
+        "чт",
+        "пт",
+        "сб"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "январь",
+        "февраль",
+        "март",
+        "апрель",
+        "май",
+        "июнь",
+        "июль",
+        "август",
+        "сентябрь",
+        "октябрь",
+        "ноябрь",
+        "декабрь"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " г."
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": " ",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " и ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " и "
+   }
+  },
+  "uk": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р."
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "неділя",
+        "понеділок",
+        "вівторок",
+        "середа",
+        "четвер",
+        "пʼятниця",
+        "субота"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р."
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січ.",
+        "лют.",
+        "бер.",
+        "квіт.",
+        "трав.",
+        "черв.",
+        "лип.",
+        "серп.",
+        "вер.",
+        "жовт.",
+        "лист.",
+        "груд."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р."
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р."
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січ.",
+        "лют.",
+        "бер.",
+        "квіт.",
+        "трав.",
+        "черв.",
+        "лип.",
+        "серп.",
+        "вер.",
+        "жовт.",
+        "лист.",
+        "груд."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р., "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "січ.",
+        "лют.",
+        "бер.",
+        "квіт.",
+        "трав.",
+        "черв.",
+        "лип.",
+        "серп.",
+        "вер.",
+        "жовт.",
+        "лист.",
+        "груд."
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "січень",
+        "лютий",
+        "березень",
+        "квітень",
+        "травень",
+        "червень",
+        "липень",
+        "серпень",
+        "вересень",
+        "жовтень",
+        "листопад",
+        "грудень"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "нд",
+        "пн",
+        "вт",
+        "ср",
+        "чт",
+        "пт",
+        "сб"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "січень",
+        "лютий",
+        "березень",
+        "квітень",
+        "травень",
+        "червень",
+        "липень",
+        "серпень",
+        "вересень",
+        "жовтень",
+        "листопад",
+        "грудень"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " р."
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": " ",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " і ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " і "
+   }
+  },
+  "de": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "Sonntag",
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "."
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Jan",
+        "Feb",
+        "Mär",
+        "Apr",
+        "Mai",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Okt",
+        "Nov",
+        "Dez"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "So",
+        "Mo",
+        "Di",
+        "Mi",
+        "Do",
+        "Fr",
+        "Sa"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": " Uhr"
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ".",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " und ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " und "
+   }
+  },
+  "es": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "domingo",
+        "lunes",
+        "martes",
+        "miércoles",
+        "jueves",
+        "viernes",
+        "sábado"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "ene",
+        "feb",
+        "mar",
+        "abr",
+        "may",
+        "jun",
+        "jul",
+        "ago",
+        "sept",
+        "oct",
+        "nov",
+        "dic"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "ene",
+        "feb",
+        "mar",
+        "abr",
+        "may",
+        "jun",
+        "jul",
+        "ago",
+        "sept",
+        "oct",
+        "nov",
+        "dic"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "ene",
+        "feb",
+        "mar",
+        "abr",
+        "may",
+        "jun",
+        "jul",
+        "ago",
+        "sept",
+        "oct",
+        "nov",
+        "dic"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "dom",
+        "lun",
+        "mar",
+        "mié",
+        "jue",
+        "vie",
+        "sáb"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ".",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 5,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " y ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " y "
+   }
+  },
+  "pt": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "domingo",
+        "segunda-feira",
+        "terça-feira",
+        "quarta-feira",
+        "quinta-feira",
+        "sexta-feira",
+        "sábado"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "jan.",
+        "fev.",
+        "mar.",
+        "abr.",
+        "mai.",
+        "jun.",
+        "jul.",
+        "ago.",
+        "set.",
+        "out.",
+        "nov.",
+        "dez."
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "jan.",
+        "fev.",
+        "mar.",
+        "abr.",
+        "mai.",
+        "jun.",
+        "jul.",
+        "ago.",
+        "set.",
+        "out.",
+        "nov.",
+        "dez."
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "jan.",
+        "fev.",
+        "mar.",
+        "abr.",
+        "mai.",
+        "jun.",
+        "jul.",
+        "ago.",
+        "set.",
+        "out.",
+        "nov.",
+        "dez."
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "dom.",
+        "seg.",
+        "ter.",
+        "qua.",
+        "qui.",
+        "sex.",
+        "sáb."
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 2
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+       ]
+      },
+      {
+       "lit": " de "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ".",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " e ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " e "
+   }
+  },
+  "it": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "domenica",
+        "lunedì",
+        "martedì",
+        "mercoledì",
+        "giovedì",
+        "venerdì",
+        "sabato"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gen",
+        "feb",
+        "mar",
+        "apr",
+        "mag",
+        "giu",
+        "lug",
+        "ago",
+        "set",
+        "ott",
+        "nov",
+        "dic"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gen",
+        "feb",
+        "mar",
+        "apr",
+        "mag",
+        "giu",
+        "lug",
+        "ago",
+        "set",
+        "ott",
+        "nov",
+        "dic"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "gen",
+        "feb",
+        "mar",
+        "apr",
+        "mag",
+        "giu",
+        "lug",
+        "ago",
+        "set",
+        "ott",
+        "nov",
+        "dic"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "dom",
+        "lun",
+        "mar",
+        "mer",
+        "gio",
+        "ven",
+        "sab"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ".",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 5,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " e ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " e "
+   }
+  },
+  "fr": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "dimanche",
+        "lundi",
+        "mardi",
+        "mercredi",
+        "jeudi",
+        "vendredi",
+        "samedi"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janv.",
+        "févr.",
+        "mars",
+        "avr.",
+        "mai",
+        "juin",
+        "juil.",
+        "août",
+        "sept.",
+        "oct.",
+        "nov.",
+        "déc."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janv.",
+        "févr.",
+        "mars",
+        "avr.",
+        "mai",
+        "juin",
+        "juil.",
+        "août",
+        "sept.",
+        "oct.",
+        "nov.",
+        "déc."
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "janv.",
+        "févr.",
+        "mars",
+        "avr.",
+        "mai",
+        "juin",
+        "juil.",
+        "août",
+        "sept.",
+        "oct.",
+        "nov.",
+        "déc."
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "dim.",
+        "lun.",
+        "mar.",
+        "mer.",
+        "jeu.",
+        "ven.",
+        "sam."
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": " h"
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": " ",
+    "decimal": ",",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " et ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " et "
+   }
+  },
+  "ja": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      },
+      {
+       "field": "weekday",
+       "names": [
+        "日曜日",
+        "月曜日",
+        "火曜日",
+        "水曜日",
+        "木曜日",
+        "金曜日",
+        "土曜日"
+       ]
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 2
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "日",
+        "月",
+        "火",
+        "水",
+        "木",
+        "金",
+        "土"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": "時"
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": "、",
+    "start": "、",
+    "middle": "、",
+    "end": "、"
+   }
+  },
+  "zh-CN": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      },
+      {
+       "field": "weekday",
+       "names": [
+        "星期日",
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六"
+       ]
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日 "
+      },
+      {
+       "field": "hour",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "一月",
+        "二月",
+        "三月",
+        "四月",
+        "五月",
+        "六月",
+        "七月",
+        "八月",
+        "九月",
+        "十月",
+        "十一月",
+        "十二月"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "周日",
+        "周一",
+        "周二",
+        "周三",
+        "周四",
+        "周五",
+        "周六"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h23",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": "时"
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "日"
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "年"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "月"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": "和",
+    "start": "、",
+    "middle": "、",
+    "end": "和"
+   }
+  },
+  "ko": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "."
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "년 "
+      },
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "일"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "년 "
+      },
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "일 "
+      },
+      {
+       "field": "weekday",
+       "names": [
+        "일요일",
+        "월요일",
+        "화요일",
+        "수요일",
+        "목요일",
+        "금요일",
+        "토요일"
+       ]
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "."
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "년 "
+      },
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "일"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": ". "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "일",
+        "월",
+        "화",
+        "수",
+        "목",
+        "금",
+        "토"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "dayPeriod",
+       "names": [
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오전",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후",
+        "오후"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": "시"
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "일"
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "year"
+      },
+      {
+       "lit": "년 "
+      },
+      {
+       "field": "month",
+       "names": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+       ]
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " 및 ",
+    "start": ", ",
+    "middle": ", ",
+    "end": " 및 "
+   }
+  },
+  "ar": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": "، "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م"
+       ]
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "الأحد",
+        "الاثنين",
+        "الثلاثاء",
+        "الأربعاء",
+        "الخميس",
+        "الجمعة",
+        "السبت"
+       ]
+      },
+      {
+       "lit": "، "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "day",
+       "width": 2
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "month",
+       "width": 2
+      },
+      {
+       "lit": "‏/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": "، "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م"
+       ]
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "الأحد",
+        "الاثنين",
+        "الثلاثاء",
+        "الأربعاء",
+        "الخميس",
+        "الجمعة",
+        "السبت"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "ص",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م",
+        "م"
+       ]
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 3,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " و",
+    "start": " و",
+    "middle": " و",
+    "end": " و"
+   }
+  },
+  "hi": {
+   "dates": {
+    "date": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateTime": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "month",
+       "width": 1
+      },
+      {
+       "lit": "/"
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "second",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm"
+       ]
+      }
+     ]
+    },
+    "yearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "weekdayYearMonthDayLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "रविवार",
+        "सोमवार",
+        "मंगलवार",
+        "बुधवार",
+        "गुरुवार",
+        "शुक्रवार",
+        "शनिवार"
+       ]
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMedium": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जन॰",
+        "फ़र॰",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुल॰",
+        "अग॰",
+        "सित॰",
+        "अक्टू॰",
+        "नव॰",
+        "दिस॰"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    },
+    "dateMediumTimeShort": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जन॰",
+        "फ़र॰",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुल॰",
+        "अग॰",
+        "सित॰",
+        "अक्टू॰",
+        "नव॰",
+        "दिस॰"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      },
+      {
+       "lit": ", "
+      },
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": ":"
+      },
+      {
+       "field": "minute",
+       "width": 2
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm"
+       ]
+      }
+     ]
+    },
+    "monthShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "जन॰",
+        "फ़र॰",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुल॰",
+        "अग॰",
+        "सित॰",
+        "अक्टू॰",
+        "नव॰",
+        "दिस॰"
+       ]
+      }
+     ]
+    },
+    "monthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      }
+     ]
+    },
+    "weekdayShort": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "weekday",
+       "names": [
+        "रवि",
+        "सोम",
+        "मंगल",
+        "बुध",
+        "गुरु",
+        "शुक्र",
+        "शनि"
+       ]
+      }
+     ]
+    },
+    "hour": {
+     "digits": "0123456789",
+     "hourCycle": "h12",
+     "parts": [
+      {
+       "field": "hour",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "dayPeriod",
+       "names": [
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "am",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm",
+        "pm"
+       ]
+      }
+     ]
+    },
+    "dayMonthLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "day",
+       "width": 1
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      }
+     ]
+    },
+    "monthYearLong": {
+     "digits": "0123456789",
+     "hourCycle": null,
+     "parts": [
+      {
+       "field": "month",
+       "names": [
+        "जनवरी",
+        "फ़रवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर"
+       ]
+      },
+      {
+       "lit": " "
+      },
+      {
+       "field": "year"
+      }
+     ]
+    }
+   },
+   "numbers": {
+    "digits": "0123456789",
+    "group": ",",
+    "decimal": ".",
+    "primary": 3,
+    "secondary": 2,
+    "minimumGroupingDigits": 4,
+    "maximumFractionDigits": 3
+   },
+   "list": {
+    "pair": " और ",
+    "start": ", ",
+    "middle": ", ",
+    "end": ", और "
+   }
+  }
+ }
+}
