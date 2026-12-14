@@ -259,9 +259,9 @@ impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let hover_border: Hsla = t.line.into();
-        // `focus:border-line`, and the outline at offset 1 from the keyboard.
+        // `focus:border-line`; no outline, from the keyboard either: the view's stylesheet takes it
+        // off text fields, which show their focus with the caret and this border.
         let focus = focus(&self.id, false, window, cx);
-        let ring = focus.visible.then(|| outline(1.0, None, 1.0, cx));
         div()
             .id(self.id)
             .w_full()
@@ -276,6 +276,5 @@ impl RenderOnce for Field {
             .hover(move |s| s.border_color(hover_border))
             .track_focus(&focus.handle)
             .child(text(self.placeholder, 13.5, 18.0, 400.0, t.ink_faint))
-            .children(ring)
     }
 }
