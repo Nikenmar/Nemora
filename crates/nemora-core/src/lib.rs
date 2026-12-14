@@ -8,6 +8,7 @@
 #![allow(clippy::type_complexity)]
 
 pub mod autoeq;
+pub mod color;
 pub mod covers;
 pub mod db;
 pub mod elo;

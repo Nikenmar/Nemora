@@ -1,3 +1,4 @@
+import { shadowCoverGlow } from './colorShadow';
 import { readCoverTone } from './coverTone';
 
 /**
@@ -59,7 +60,9 @@ export function coverGlow(palette?: NodeVibrantPalette | null): string | null {
   const rgb = oklchToLinear(GLOW_LIGHTNESS, Math.max(c, 0), hue).map((v) =>
     Math.round(Math.min(1, Math.max(0, toGamma(Math.min(1, Math.max(0, v))))) * 255)
   );
-  return `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`;
+  const glow = `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`;
+  shadowCoverGlow(palette, glow);
+  return glow;
 }
 
 let request = 0;
