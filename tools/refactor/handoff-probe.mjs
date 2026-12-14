@@ -3,7 +3,8 @@
 // over a core it wrote itself. Three --bench runs of <nemora.exe> on a copy of <profile dir>'s
 // database in <run dir>; the profile itself is only read.
 //   node tools/refactor/handoff-probe.mjs <nemora.exe> <profile dir> <run dir>
-// 3.0.5 fails every step after the first; a build with the hand-off passes all 12.
+// 11 checks. A build with the hand-off passes all 11; 3.0.5 passes 2 (the view has a blob, no
+// restart), the 9 about the hand-off fail.
 import { spawn, execFileSync } from 'node:child_process';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
