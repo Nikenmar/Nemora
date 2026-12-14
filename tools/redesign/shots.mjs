@@ -145,6 +145,9 @@ const VIEW = { width: 1600, height: 900 };
 /**
  * The surfaces. `setup` runs in the page as the body of an async function with `S` (the stand's
  * bridge), `api` (window.api), `D` (ids found in the library) and the helpers below in scope.
+ * `input` (optional) is a list of real input steps sent `inputAfter` ms (default 600) after the
+ * setup (`Cdp.input`): what it did goes to `<out>/input/<id>.<theme>.json`, and it is let go
+ * after the shot.
  */
 const SHOTS = [
   { id: '00-primitives', surface: 'Primitives showcase', setup: `S.prompt('showcase');`, settle: 1500 },
@@ -513,6 +516,47 @@ class Cdp {
     if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
     return reply.result.value;
   }
+  /**
+   * The stand's input steps (docs/gpui/03-parity.md, section 6), sent as real input so the page's
+   * own `:hover`, `:active` and `:focus-visible` apply: `{ hover: selector }` moves the mouse to the
+   * element's centre, `{ press: selector }` moves there and holds the left button down, `{ tab: n }`
+   * presses Tab n times. Returns where the mouse went (the element's box, CSS px) and what has
+   * the focus afterwards, for the stand to record next to the shot.
+   */
+  async input(steps) {
+    // The stand's window is never activated (bench.rs); without this the page has no focus and
+    // nothing in it matches :focus-visible.
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    let box = null;
+    for (const step of steps) {
+      const target = step.hover ?? step.press;
+      if (target) {
+        box = await this.eval(`const e = document.querySelector(${JSON.stringify(target)});
+          if (!e) throw new Error('no element matches ' + ${JSON.stringify(target)});
+          const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };`);
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        if (step.press) await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      }
+      for (let i = 0; i < (step.tab ?? 0); i++) {
+        const key = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
+        await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+        await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      }
+    }
+    const focused = await this.eval(`const e = document.activeElement; if (!e || e === document.body) return null;
+      const r = e.getBoundingClientRect();
+      return { tag: e.tagName.toLowerCase(), label: e.getAttribute('aria-label') ?? e.textContent.trim().slice(0, 40),
+        box: { x: r.x, y: r.y, width: r.width, height: r.height } };`);
+    return { box, focused };
+  }
+  /** Lets go of what `input` held: the button released and the mouse moved off the page. */
+  async releaseInput() {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: -10, y: -10, button: 'left', clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: -10, y: -10 });
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
   async view({ width, height }) {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: SCALE, mobile: false });
   }
@@ -818,6 +862,11 @@ async function runOne(name, shots, copyFrom) {
           await sleep(500);
           if (shot.view) await cdp.view(shot.view);
           await cdp.eval(shot.setup);
+          let input = null;
+          if (shot.input) {
+            await sleep(shot.inputAfter ?? 600);
+            input = await cdp.input(shot.input);
+          }
           await sleep(shot.settle ?? 1200);
           if (REPEATABLE_HOOK) {
             if ((await cdp.shootSteady(file)) === 0) unsteady.push(`${shot.id}.${theme}`);
@@ -826,6 +875,11 @@ async function runOne(name, shots, copyFrom) {
             mkdirSync(join(OUT, 'layout'), { recursive: true });
             const layout = await cdp.eval(DUMP_LAYOUT);
             writeFileSync(join(OUT, 'layout', `${shot.id}.${theme}.json`), JSON.stringify(layout));
+          }
+          if (input) {
+            mkdirSync(join(OUT, 'input'), { recursive: true });
+            writeFileSync(join(OUT, 'input', `${shot.id}.${theme}.json`), JSON.stringify(input));
+            await cdp.releaseInput();
           }
           process.stdout.write('.');
         } catch (error) {
