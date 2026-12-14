@@ -14,6 +14,9 @@ node $esbuild (Join-Path $PSScriptRoot "$Name.ts") --bundle --platform=node --fo
   "--alias:@old=$Old\src" "--outfile=$out\$Name.cjs"
 if ($LASTEXITCODE -ne 0) { throw "esbuild failed" }
 $fixtures = Join-Path $root 'fixtures\synthetic\oracle'
+# PowerShell decodes a program's output with the console's code page (866 or 437 in a plain
+# `powershell` started from another shell): Node writes UTF-8.
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $json = node "$out\$Name.cjs" (Join-Path $fixtures "$Name-corpus.json")
 if ($LASTEXITCODE -ne 0) { throw "oracle failed" }
 [System.IO.File]::WriteAllText((Join-Path $fixtures "$Name-expected.json"), ($json -join "`n"), (New-Object System.Text.UTF8Encoding $false))
