@@ -1,14 +1,19 @@
-//! What the G1 probe shows, read from a Nemora profile through the core: the Songs list in its
-//! default order (A to Z, every song) and the playing song.
+//! What the window shows, read from a Nemora profile: the Songs list in the order the view's saved
+//! state asks for, and the player bar's song and controls, through the core and the application
+//! model (`nemora_app`).
 //!
 //! The profile is opened read-only. The stand passes a copy of the reference profile
 //! (docs/gpui/03-parity.md, section 1), never the user's own.
 
 use std::path::{Path, PathBuf};
 
+use nemora_app::json::{self, Json};
+use nemora_app::songs::{month_start, song_sort};
+use nemora_app::store;
+use nemora_app::view_state::{Playback, ViewState};
 use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
-use nemora_core::library::{self, SongRow, SongScope, SongSort};
+use nemora_core::library::{self, SongRow, SongScope};
 
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
@@ -38,6 +43,41 @@ pub struct NowPlaying {
 pub struct Library {
     pub songs: Vec<SongItem>,
     pub now_playing: Option<NowPlaying>,
+    /// The player bar's controls: shuffles, repeat, mute and volume.
+    pub playback: Playback,
+    /// The Songs page's order, by the view's name (`sortingStates.songsPage`, A to Z if none).
+    pub songs_sort: String,
+}
+
+impl Library {
+    /// No profile: no songs, and the controls at the view's defaults.
+    pub fn empty() -> Self {
+        Self {
+            songs: Vec::new(),
+            now_playing: None,
+            playback: ViewState::default().playback(),
+            songs_sort: "aToZ".to_owned(),
+        }
+    }
+}
+
+/// Where the view's state comes from.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ViewSource {
+    /// Start from the defaults instead of the profile's saved state, as the web view does when its
+    /// own storage is new (a stand run): it keeps its fresh defaults over the core's copy.
+    pub fresh: bool,
+    /// Values set over it, by dotted path (`playback.volume.isMuted` = `true`).
+    pub sets: Vec<(String, Json)>,
+}
+
+impl ViewSource {
+    /// `--set <path>=<JSON>`.
+    pub fn parse_set(arg: &str) -> Result<(String, Json), String> {
+        let (path, value) = arg.split_once('=').ok_or(format!("--set takes <path>=<JSON>, got {arg}"))?;
+        let value = json::parse(value).map_err(|e| format!("--set {path}: {e}"))?;
+        Ok((path.to_owned(), value))
+    }
 }
 
 /// `mm:ss` as the view writes durations (`calculateTime`): minutes padded to two digits.
@@ -63,23 +103,50 @@ fn cover(row: &SongRow, covers: &CoverStore) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Reads the whole Songs list and, if `playing` names a song title, the player bar's song at
-/// `progress` (0..1) of its length, as the stand sets it (`shots.mjs`: 40% in).
-pub fn load(profile: &Path, playing: Option<&str>, progress: f64) -> Result<Library, String> {
+fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlaying {
+    NowPlaying {
+        title: row.title.clone(),
+        artists: row.artists.join(", "),
+        cover: cover(row, covers),
+        position_ms,
+        duration_ms: row.duration_ms,
+    }
+}
+
+/// Reads the view's state, then the whole Songs list in the order it asks for, and the player bar's
+/// song: the one titled `playing` at `progress` (0..1) of its length, as the stand sets it
+/// (`shots.mjs`: 40% in), or else the one the state saved, where it stopped.
+pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress: f64) -> Result<Library, String> {
     let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
+    let mut view = if source.fresh {
+        ViewState::default()
+    } else {
+        let stored = store::read(&db).map_err(|e| format!("read the view's state: {e}"))?;
+        for (slice, error) in &stored.unreadable {
+            eprintln!("the saved {slice} could not be read ({error}); it starts from the defaults");
+        }
+        stored.state
+    };
+    for (path, value) in &source.sets {
+        view.set(path, value.clone()).map_err(|e| format!("--set {path}: {e}"))?;
+    }
     let covers = CoverStore::new(profile.join("covers"));
-    let page = library::songs(&db, &SongScope::All, &SongSort::TitleAsc, 0, i64::MAX)
-        .map_err(|e| format!("read the songs: {e}"))?;
-    let now_playing = playing.and_then(|title| {
-        page.rows.iter().find(|row| row.title == title).map(|row| NowPlaying {
-            title: row.title.clone(),
-            artists: row.artists.join(", "),
-            cover: cover(row, &covers),
-            position_ms: ((row.duration_ms as f64 / 1000.0 * progress).round() * 1000.0) as i64,
-            duration_ms: row.duration_ms,
-        })
-    });
-    Ok(Library { songs: page.rows.iter().map(|row| item(row, &covers)).collect(), now_playing })
+    // `SongsPage.tsx`: `sortingStates.songsPage || 'aToZ'`.
+    let songs_sort = view.songs_sort().filter(|order| !order.is_empty()).unwrap_or("aToZ").to_owned();
+    let sort = song_sort(Some(&songs_sort), &month_start(&crate::today::local_day()));
+    let page = library::songs(&db, &SongScope::All, &sort, 0, i64::MAX).map_err(|e| format!("read the songs: {e}"))?;
+    let playback = view.playback();
+    let now_playing = match playing {
+        Some(title) => page.rows.iter().find(|row| row.title == title).map(|row| {
+            now_playing(row, &covers, ((row.duration_ms as f64 / 1000.0 * progress).round() * 1000.0) as i64)
+        }),
+        None => playback
+            .song_id
+            .as_deref()
+            .and_then(|id| page.rows.iter().find(|row| row.song_id == id))
+            .map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64)),
+    };
+    Ok(Library { songs: page.rows.iter().map(|row| item(row, &covers)).collect(), now_playing, playback, songs_sort })
 }
 
 #[cfg(test)]

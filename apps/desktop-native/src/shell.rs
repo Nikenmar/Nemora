@@ -19,7 +19,9 @@ use crate::gradient::{RadialLayer, radial_over, render_image};
 use crate::layers::Prompt;
 use crate::layers::showcase::Showcase;
 use crate::primitives::{glyph, icon, tabular, text, tracked};
+use crate::strings::song_sort_label;
 use crate::theme::{Appearance, Tokens};
+use nemora_app::view_state::Repeat;
 
 /// The reference window: 1600 × 900 device pixels at 100% system scale.
 const MAIN_SIZE: (f32, f32) = (1394.81, 364.8);
@@ -301,7 +303,7 @@ impl Shell {
                 .child(icon(name, 18.0, filled, fg))
                 .child(text(label, 13.0, 13.0, 500.0, fg))
         };
-        let dropdown = |name: &'static str, label: &'static str| {
+        let dropdown = |name: &'static str, label: String| {
             div()
                 .flex_none()
                 .h(css(32.0))
@@ -345,8 +347,8 @@ impl Shell {
                         div()
                             .flex()
                             .gap(css(8.0))
-                            .child(dropdown("filter_list", "Not Selected"))
-                            .child(dropdown("swap_vert", "A to Z")),
+                            .child(dropdown("filter_list", "Not Selected".to_owned()))
+                            .child(dropdown("swap_vert", song_sort_label(&self.library.songs_sort))),
                     ),
             );
         let songs = self.songs.clone();
@@ -418,6 +420,18 @@ impl Shell {
                 },
             );
         let small = |name: &'static str, filled: bool, color: Rgba| icon_button(name, 32.0, 18.0, filled, color);
+        // A toggle (`toggleLook`, `look`): on, its icon is filled and echo-coloured.
+        let toggle = |name: &'static str, on: bool| small(name, on, if on { t.echo } else { t.ink_dim });
+        let playback = &self.library.playback;
+        let repeat_icon = if playback.repeat == Repeat::One { "repeat_one" } else { "repeat" };
+        let volume_icon = if playback.muted {
+            "volume_off"
+        } else if playback.volume > 50.0 {
+            "volume_up"
+        } else {
+            "volume_down"
+        };
+        let volume = if playback.volume.is_finite() { (playback.volume / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let large = |name: &'static str| icon_button(name, 36.0, 20.0, true, t.ink);
         let (position, duration) = now.as_ref().map_or((0, 0), |n| (n.position_ms, n.duration_ms));
         let progress = if duration > 0 { position as f32 / duration as f32 } else { 0.0 };
@@ -464,8 +478,8 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(css(6.0))
-                            .child(small("auto_fix", false, t.ink_dim))
-                            .child(small("shuffle", false, t.ink_dim))
+                            .child(toggle("auto_fix", playback.tier_shuffling))
+                            .child(toggle("shuffle", playback.shuffling))
                             .child(large("skip_previous")),
                     )
                     .child(
@@ -485,7 +499,7 @@ impl Shell {
                             .items_center()
                             .gap(css(6.0))
                             .child(large("skip_next"))
-                            .child(small("repeat", false, t.ink_dim))
+                            .child(toggle(repeat_icon, playback.repeat != Repeat::Off))
                             .child(small("lyrics", false, t.ink_dim)),
                     ),
             )
@@ -517,8 +531,8 @@ impl Shell {
             .child(small("pip", false, t.ink_dim))
             .child(small("open_in_full", false, t.ink_dim))
             .child(small("speed", false, t.ink_dim))
-            .child(small("volume_off", true, t.echo))
-            .child(div().flex_none().w(css(120.0)).flex().child(track(0.5, &[0.918, 1.0, 1.0, 1.0, 0.104])))
+            .child(toggle(volume_icon, playback.muted))
+            .child(div().flex_none().w(css(120.0)).flex().child(track(volume, &[0.918, 1.0, 1.0, 1.0, 0.104])))
             .child(small("more_horiz", false, t.ink_dim));
         // `SongControlsContainer.tsx`: the cover's tone fading out by 46% of the bar.
         let glow_start = Rgba {

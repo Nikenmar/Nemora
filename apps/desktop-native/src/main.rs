@@ -1,8 +1,11 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
-//! passes a copy of the reference profile. `--playing` puts that song in the player bar, 40% in,
-//! as the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
+//! passes a copy of the reference profile. The window follows the view's state saved in it (the
+//! Songs order, the player's song and controls); `--fresh-view` starts from the view's defaults
+//! instead, as a stand run's new web storage does, and `--set` changes one value of it by its
+//! dotted path (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar,
+//! 40% in, as the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>` (only `showcase` so far).
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
@@ -16,7 +19,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use nemora_desktop_native::capture;
-use nemora_desktop_native::data::{self, Library};
+use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
 use nemora_desktop_native::geometry;
 use nemora_desktop_native::reveal;
@@ -35,6 +38,7 @@ struct Args {
     playing: Option<String>,
     prompt: Option<OpenPrompt>,
     input: Vec<capture::Input>,
+    view: ViewSource,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -58,6 +62,8 @@ impl Args {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
                     args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
                 }
+                "--fresh-view" => args.view.fresh = true,
+                "--set" => args.view.sets.push(ViewSource::parse_set(&raw.next().ok_or("--set takes <path>=<JSON>")?)?),
                 "--input" => args.input.push(capture::Input::parse(&raw.next().ok_or("--input takes a step")?)?),
                 "--capture" => {
                     let path = raw.next().ok_or("--capture takes a file path")?;
@@ -93,14 +99,14 @@ fn main() {
     };
     let prompt = args.prompt;
     let library = match &args.profile {
-        Some(profile) => match data::load(profile, args.playing.as_deref(), 0.4) {
+        Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
             Ok(library) => library,
             Err(message) => {
                 eprintln!("{message}");
                 std::process::exit(1);
             }
         },
-        None => Library { songs: Vec::new(), now_playing: None },
+        None => Library::empty(),
     };
 
     gpui_kit::application().run(move |cx| {

@@ -15,4 +15,6 @@ pub mod layers;
 pub mod primitives;
 pub mod reveal;
 pub mod shell;
+pub mod strings;
 pub mod theme;
+pub mod today;

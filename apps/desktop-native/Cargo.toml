@@ -31,14 +31,18 @@ parity = ["gpui-kit/test-support", "image/png"]
 # GPUI Kit 0.13.0 sits on gpui-pre 0.3.16 (docs/gpui/README.md, decisions).
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 image = { version = "0.25.10", default-features = false, features = ["webp"] }
+# The application model: the view's saved state, read as the web view reads it (L1).
+nemora-app = { path = "../../crates/nemora-app" }
+# The view's strings from its own translation files (L8).
+nemora-i18n = { path = "../../crates/nemora-i18n" }
 # The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
 nemora-core = { path = "../../crates/nemora-core" }
 raw-window-handle = "0.6"
 
-# The window's DWM attributes (`reveal.rs`) and the monitors (`geometry.rs`), at the version GPUI's
-# Windows platform uses.
+# The window's DWM attributes (`reveal.rs`), the monitors (`geometry.rs`) and the local time zone
+# (`today.rs`), at the version GPUI's Windows platform uses.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Time", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 # The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui-pre 0.3.16 copied unchanged into
 # third_party/, then changed there; each change is listed in third_party/gpui-pre/NEMORA.md.
