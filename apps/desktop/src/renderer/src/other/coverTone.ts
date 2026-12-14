@@ -9,6 +9,8 @@
  * covers most of it.
  */
 
+import { shadowCoverTone } from './colorShadow';
+
 export interface CoverTone {
   primary: string;
   secondary: string;
@@ -231,6 +233,7 @@ export async function readCoverTone(url: string): Promise<CoverTone | null> {
   }
   const pixels = await loadPixels(url);
   const tone = pixels ? coverToneOf(pixels) : null;
+  if (pixels) shadowCoverTone(pixels, tone);
   cache.set(url, tone);
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value as string);
   return tone;
