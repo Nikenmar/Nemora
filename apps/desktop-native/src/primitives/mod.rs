@@ -11,8 +11,10 @@ use crate::css::{css, css_line};
 use crate::fonts::{ICONS, ICONS_FILLED};
 
 pub mod button;
+pub mod controls;
 
 pub use button::{Button, Size, Variant};
+pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
 
 /// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
 pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {

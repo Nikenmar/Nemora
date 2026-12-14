@@ -1,0 +1,252 @@
+//! The choice controls: `ui/Segmented.tsx`, `ui/Toggle.tsx`, `Checkbox.tsx`, `Dropdown.tsx` and the
+//! one-line field of `ui/classes.ts` (`fieldClass`).
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::{icon, label, text};
+use crate::css::{css, tw};
+use crate::theme::Tokens;
+
+fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
+    Rgba { a: color.a * alpha, ..color }.into()
+}
+
+/// `Segmented`: two to four options side by side in a bordered pill; the chosen one sits on a
+/// surface-2 thumb.
+#[derive(IntoElement)]
+pub struct Segmented {
+    id: ElementId,
+    options: Vec<SharedString>,
+    selected: usize,
+}
+
+impl Segmented {
+    pub fn new(
+        id: impl Into<ElementId>,
+        options: impl IntoIterator<Item = impl Into<SharedString>>,
+        selected: usize,
+    ) -> Self {
+        Self { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected }
+    }
+}
+
+impl RenderOnce for Segmented {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        div()
+            .id(self.id)
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(tw(8.0))
+            .p(css(2.0))
+            .rounded_full()
+            .border(css(1.0))
+            .border_color(t.line)
+            .children(self.options.into_iter().enumerate().map(|(index, option)| {
+                let on = index == self.selected;
+                let ink: Hsla = if on { t.ink.into() } else { t.ink_dim.into() };
+                let hover_ink: Hsla = t.ink.into();
+                // Ids nest under the group's: the option's own text is enough.
+                div()
+                    .id(option.clone())
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .px(tw(3.0))
+                    .rounded_full()
+                    .text_color(ink)
+                    .when(on, |b| b.bg(t.surface_2))
+                    .when(!on, |b| b.cursor_pointer().hover(move |s| s.text_color(hover_ink)))
+                    .child(label(option, 13.0, 18.0, 500.0))
+            }))
+    }
+}
+
+/// `Toggle`: an on/off switch, a blue track when on.
+#[derive(IntoElement)]
+pub struct Toggle {
+    id: ElementId,
+    on: bool,
+    disabled: bool,
+}
+
+impl Toggle {
+    pub fn new(id: impl Into<ElementId>, on: bool) -> Self {
+        Self { id: id.into(), on, disabled: false }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl RenderOnce for Toggle {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        // Tailwind's `shadow-sm`: 0 1px 2px 0 rgb(0 0 0 / 0.05).
+        let knob_shadow = BoxShadow::new(px(0.0), css(1.0), with_alpha(t.shade, 0.05)).blur_radius(css(2.0) / 2.0);
+        div()
+            .id(self.id)
+            .flex_none()
+            .relative()
+            .flex()
+            .items_center()
+            .w(css(38.0))
+            .h(css(22.0))
+            .rounded_full()
+            .bg(if self.on { t.accent } else { t.line })
+            .when(self.disabled, |b| b.opacity(0.4))
+            .when(!self.disabled, |b| b.cursor_pointer())
+            .child(
+                div()
+                    .absolute()
+                    .left(css(if self.on { 3.0 + 16.0 } else { 3.0 }))
+                    .size(tw(4.0))
+                    .rounded_full()
+                    .bg(if self.on { t.on_accent } else { t.ink })
+                    .shadow(vec![knob_shadow]),
+            )
+    }
+}
+
+/// `Checkbox`: an 18 px box with a check, and its label.
+#[derive(IntoElement)]
+pub struct Checkbox {
+    id: ElementId,
+    checked: bool,
+    label: Option<SharedString>,
+    disabled: bool,
+}
+
+impl Checkbox {
+    pub fn new(id: impl Into<ElementId>, checked: bool) -> Self {
+        Self { id: id.into(), checked, label: None, disabled: false }
+    }
+
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl RenderOnce for Checkbox {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let group: SharedString = format!("checkbox-{:?}", self.id).into();
+        let hover_border: Hsla = t.ink.into();
+        let mark = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(css(18.0))
+            .rounded(css(5.0))
+            .border(css(1.5))
+            .map(|b| {
+                if self.checked {
+                    b.border_color(t.accent).bg(t.accent).child(icon("check", 14.0, true, t.on_accent))
+                } else {
+                    b.border_color(t.ink_dim).group_hover(group.clone(), move |s| s.border_color(hover_border))
+                }
+            });
+        div()
+            .id(self.id)
+            .group(group.clone())
+            .flex_none()
+            .flex()
+            .items_center()
+            .rounded(css(6.0))
+            .text_color(t.ink)
+            .when(self.disabled, |b| b.opacity(0.5))
+            .when(!self.disabled, |b| b.cursor_pointer())
+            .child(mark)
+            .when_some(self.label, |b, content| b.child(div().ml(tw(3.0)).child(label(content, 13.5, 18.0, 400.0))))
+    }
+}
+
+/// `Dropdown`: the chosen option as a chip with its icon and a chevron; it opens the app's menu.
+#[derive(IntoElement)]
+pub struct Dropdown {
+    id: ElementId,
+    icon: &'static str,
+    value: SharedString,
+    disabled: bool,
+}
+
+impl Dropdown {
+    /// `icon`: `swap_vert` for a sort, `filter_list` for a filter, `tune` otherwise (`guessIcon`).
+    pub fn new(id: impl Into<ElementId>, icon: &'static str, value: impl Into<SharedString>) -> Self {
+        Self { id: id.into(), icon, value: value.into(), disabled: false }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl RenderOnce for Dropdown {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let hover_fill = with_alpha(t.line, 0.7);
+        div()
+            .id(self.id)
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(css(6.0))
+            .h(tw(8.0))
+            .max_w(css(224.0))
+            .pl(tw(3.0))
+            .pr(tw(2.0))
+            .rounded_full()
+            .bg(t.surface_2)
+            .text_color(t.ink)
+            .when(self.disabled, |b| b.opacity(0.4))
+            .when(!self.disabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover_fill)))
+            .child(icon(self.icon, 16.0, false, t.ink_dim))
+            .child(label(self.value, 13.0, 18.0, 500.0).overflow_hidden().text_ellipsis())
+            .child(icon("expand_more", 18.0, false, t.ink_dim))
+    }
+}
+
+/// `fieldClass`: a one-line text field, a pill on surface-2; here with its placeholder showing.
+#[derive(IntoElement)]
+pub struct Field {
+    id: ElementId,
+    placeholder: SharedString,
+}
+
+impl Field {
+    pub fn new(id: impl Into<ElementId>, placeholder: impl Into<SharedString>) -> Self {
+        Self { id: id.into(), placeholder: placeholder.into() }
+    }
+}
+
+impl RenderOnce for Field {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let hover_border: Hsla = t.line.into();
+        div()
+            .id(self.id)
+            .w_full()
+            .h(tw(8.0))
+            .flex()
+            .items_center()
+            .px(css(14.0))
+            .rounded_full()
+            .border(css(1.0))
+            .border_color(transparent_black())
+            .bg(t.surface_2)
+            .hover(move |s| s.border_color(hover_border))
+            .child(text(self.placeholder, 13.5, 18.0, 400.0, t.ink_faint))
+    }
+}
