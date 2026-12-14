@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use nemora_desktop_native::capture;
+use nemora_desktop_native::filter::{self, Filter, Filtered};
 use nemora_desktop_native::fonts::{self, SANS};
 use nemora_desktop_native::gradient::render_image;
 
@@ -41,9 +42,13 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
 }
 
 fn picture(assets: &Path, name: &str) -> Result<Arc<RenderImage>, String> {
+    Ok(render_image(pixels(assets, name)?))
+}
+
+fn pixels(assets: &Path, name: &str) -> Result<image::RgbaImage, String> {
     let path = assets.join(name);
     let image = image::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(render_image(image.to_rgba8()))
+    Ok(image.to_rgba8())
 }
 
 /// R8: children clipped to a parent's rounded corners (`overflow: hidden` with `border-radius`).
@@ -391,10 +396,66 @@ impl Gradients {
     }
 }
 
+/// R3: CSS `filter` on pictures and a shape, filtered once on the CPU.
+struct Filters {
+    hero: Filtered,
+    sleeve: Filtered,
+    mini_player: Filtered,
+    darker: Filtered,
+    grey: Filtered,
+    glow: Filtered,
+    loose: Filtered,
+}
+
+impl Filters {
+    fn new(a: &image::RgbaImage, b: &image::RgbaImage) -> Self {
+        let blur = |sigma: f32| Filter { blur: sigma, ..Filter::default() };
+        Self {
+            hero: filter::apply(&filter::cover(b, 360, 200), Filter { saturate: 1.2, ..blur(56.0) }),
+            sleeve: filter::apply(&filter::cover(b, 180, 200), Filter { saturate: 1.4, ..blur(34.0) }),
+            mini_player: filter::apply(&filter::cover(a, 180, 200), Filter { brightness: 0.25, ..blur(16.0) }),
+            darker: filter::apply(&filter::cover(a, 180, 180), Filter { brightness: 0.5, ..Filter::default() }),
+            grey: filter::apply(&filter::cover(b, 180, 180), Filter { grayscale: 1.0, ..Filter::default() }),
+            glow: filter::apply(&filter::rounded_box(200, 200, 100.0, [90, 220, 200, 128]), blur(40.0)),
+            loose: filter::apply(&filter::cover(a, 160, 100), blur(8.0)),
+        }
+    }
+
+    fn view(&self) -> Div {
+        let at = |x: f32, y: f32, w: f32, h: f32| Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) };
+        let local = |w: f32, h: f32| at(0.0, 0.0, w, h);
+        let clip = |x: f32, y: f32, w: f32, h: f32| card(x, y, w, h);
+        div()
+            .size_full()
+            .relative()
+            .bg(rgb(0x181c24))
+            .child(
+                clip(20.0, 20.0, 360.0, 200.0)
+                    .bg(rgb(0x2a3140))
+                    .child(filter::view(&self.hero, local(360.0, 200.0), 1.0, 1.25).opacity(0.45)),
+            )
+            .child(
+                clip(400.0, 20.0, 180.0, 200.0)
+                    .child(filter::view(&self.sleeve, local(180.0, 200.0), 1.0, 1.3).opacity(0.68)),
+            )
+            .child(clip(600.0, 20.0, 180.0, 200.0).child(filter::view(
+                &self.mini_player,
+                local(180.0, 200.0),
+                1.0,
+                1.0,
+            )))
+            .child(filter::view(&self.darker, at(20.0, 260.0, 180.0, 180.0), 1.0, 1.0))
+            .child(filter::view(&self.grey, at(220.0, 260.0, 180.0, 180.0), 1.0, 1.0).opacity(0.45))
+            .child(filter::view(&self.glow, at(480.0, 260.0, 200.0, 200.0), 1.0, 1.0))
+            .child(filter::view(&self.loose, at(80.0, 470.0, 160.0, 100.0), 1.0, 1.0))
+    }
+}
+
 enum Scene {
     R8(RoundedMask),
     R2(Backdrop),
     R4(Gradients),
+    R3(Box<Filters>),
 }
 
 impl Render for Scene {
@@ -403,6 +464,7 @@ impl Render for Scene {
             Scene::R8(scene) => scene.view(),
             Scene::R2(scene) => scene.view(),
             Scene::R4(scene) => scene.view(),
+            Scene::R3(scene) => scene.view(),
         }
     }
 }
@@ -429,6 +491,13 @@ fn main() {
         }
         "r2" => Scene::R2(Backdrop { b: pictures().1 }),
         "r4" => Scene::R4(Gradients),
+        "r3" => match (pixels(&args.assets, "a.png"), pixels(&args.assets, "b.png")) {
+            (Ok(a), Ok(b)) => Scene::R3(Box::new(Filters::new(&a, &b))),
+            (Err(message), _) | (_, Err(message)) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        },
         other => {
             eprintln!("no scene {other}");
             std::process::exit(2);
