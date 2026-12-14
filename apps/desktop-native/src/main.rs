@@ -17,12 +17,14 @@ use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, Windo
 use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library};
 use nemora_desktop_native::fonts;
+use nemora_desktop_native::geometry;
 use nemora_desktop_native::reveal;
 use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 
-/// The web build's default client size is 1280×800; the stand photographs at 1600×900.
-const WINDOW_SIZE: (f32, f32) = (1600.0, 900.0);
+/// The size the stand photographs at (`--capture`); otherwise the window opens where the web build
+/// left it (`geometry.rs`).
+const CAPTURE_SIZE: (f32, f32) = (1600.0, 900.0);
 
 #[derive(Debug, Default)]
 struct Args {
@@ -81,6 +83,10 @@ fn main() {
     }
 
     let snapped_layout = args.snapped_layout;
+    let saved_geometry = match (&capture, &args.profile) {
+        (None, Some(profile)) => geometry::saved(profile),
+        _ => None,
+    };
     let prompt = args.prompt;
     let library = match &args.profile {
         Some(profile) => match data::load(profile, args.playing.as_deref(), 0.4) {
@@ -106,15 +112,20 @@ fn main() {
         let tokens = Tokens::for_appearance(appearance);
         cx.set_global(tokens.clone());
 
-        let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
+        let (display_id, bounds) = if capture.is_some() {
+            (None, Bounds::centered(None, size(px(CAPTURE_SIZE.0), px(CAPTURE_SIZE.1)), cx))
+        } else {
+            geometry::initial(saved_geometry, cx)
+        };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
             titlebar: Some(TitlebarOptions {
                 title: Some("Nemora".into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(700.0), px(500.0))),
+            window_min_size: Some(size(px(geometry::MIN_SIZE.0 as f32), px(geometry::MIN_SIZE.1 as f32))),
             // Shown by `reveal::hold` once there is a frame to show.
             show: false,
             ..Default::default()

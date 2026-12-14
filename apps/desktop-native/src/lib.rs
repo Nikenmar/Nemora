@@ -9,6 +9,7 @@ pub mod css;
 pub mod data;
 pub mod filter;
 pub mod fonts;
+pub mod geometry;
 pub mod gradient;
 pub mod layers;
 pub mod primitives;
