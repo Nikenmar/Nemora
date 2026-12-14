@@ -1356,7 +1356,7 @@ impl PaintedPath {
         let paint = PathPaint {
             bounds: tiles.bounds(),
             content_mask,
-            color,
+            color: color.resolved(tiles.bounds(), scale_factor),
             even_odd: path.even_odd().into(),
             pad: 0,
             rounded_mask: RoundedMask::default(),

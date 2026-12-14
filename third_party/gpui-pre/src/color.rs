@@ -747,6 +747,12 @@ pub(crate) enum BackgroundTag {
     LinearGradient = 1,
     PatternSlash = 2,
     Checkerboard = 3,
+    /// CSS `linear-gradient()` (NEMORA.md, F9).
+    CssLinearGradient = 4,
+    /// CSS `radial-gradient()` (NEMORA.md, F9).
+    RadialGradient = 5,
+    /// CSS `conic-gradient()` (NEMORA.md, F9).
+    ConicGradient = 6,
 }
 
 /// A color space for color interpolation.
@@ -783,7 +789,17 @@ pub struct Background {
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
     /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    pub(crate) pad: u32,
+    /// A CSS gradient's first stop in the gradient table; unused when it has two stops or
+    /// fewer, which `colors` holds (NEMORA.md, F9). `colors` always holds the first and last.
+    pub(crate) stops_start: u32,
+    /// The number of a CSS gradient's stops.
+    pub(crate) stops_len: u32,
+    /// Radial: centre x and y, radii x and y; conic: centre x and y. In the units
+    /// `geometry_units` gives, until [`Background::resolved`] makes them device pixels.
+    pub(crate) geometry: [f32; 4],
+    /// Bit flags of `crate::css_gradient` saying what `geometry` is measured in.
+    pub(crate) geometry_units: u32,
 }
 
 impl std::fmt::Debug for Background {
@@ -805,6 +821,18 @@ impl std::fmt::Debug for Background {
                 "Checkerboard({:?}, {})",
                 self.solid, self.gradient_angle_or_pattern_height
             ),
+            BackgroundTag::CssLinearGradient
+            | BackgroundTag::RadialGradient
+            | BackgroundTag::ConicGradient => write!(
+                f,
+                "{:?}({} stops from {:?} to {:?}, {}, {:?})",
+                self.tag,
+                self.stops_len,
+                self.colors[0],
+                self.colors[1],
+                self.gradient_angle_or_pattern_height,
+                self.geometry
+            ),
         }
     }
 }
@@ -819,6 +847,10 @@ impl Default for Background {
             gradient_angle_or_pattern_height: 0.0,
             colors: [LinearColorStop::default(), LinearColorStop::default()],
             pad: 0,
+            stops_start: 0,
+            stops_len: 0,
+            geometry: [0.0; 4],
+            geometry_units: 0,
         }
     }
 }
@@ -943,6 +975,13 @@ impl Background {
             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),
+            // `solid` carries the opacity of a CSS gradient's stops in the table.
+            BackgroundTag::CssLinearGradient
+            | BackgroundTag::RadialGradient
+            | BackgroundTag::ConicGradient => {
+                self.solid.is_transparent()
+                    || (self.stops_len <= 2 && self.colors.iter().all(|c| c.color.is_transparent()))
+            }
         }
     }
 }

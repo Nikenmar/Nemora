@@ -9,9 +9,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use gpui::{
-    AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
-    PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
-    Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
+    AtlasTextureId, DevicePixels, GpuSpecs, GradientStop, MonochromeSprite, PaintSurface,
+    PaintedPath, PathCurve, PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch,
+    Quad, Scene, Shadow, Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth,
+    quad_depth_scale,
 };
 use gpui_util::ResultExt;
 #[cfg(feature = "test-support")]
@@ -131,6 +132,9 @@ struct DirectXRenderPipelines {
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
     backdrop_blur: backdrop_blur::BackdropBlurPipeline,
+    /// CSS gradient stops, slot t4, and the table generation they hold (NEMORA.md, F9).
+    gradient_stops: StructuredBuffer<GradientStop>,
+    gradient_generation: u64,
 }
 
 struct DirectXGlobalElements {
@@ -688,6 +692,23 @@ impl D3D11Renderer {
     fn upload_scene_buffers(&mut self, scene: &Scene) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
 
+        if let Some((generation, stops)) =
+            gpui::gradient_stops_since(self.pipelines.gradient_generation)
+        {
+            self.pipelines.gradient_stops.write(
+                &devices.device,
+                &devices.device_context,
+                &stops,
+            )?;
+            self.pipelines.gradient_generation = generation;
+        }
+        unsafe {
+            devices.device_context.PSSetShaderResources(
+                4,
+                Some(slice::from_ref(&self.pipelines.gradient_stops.view)),
+            );
+        }
+
         if !scene.shadows.is_empty() {
             self.pipelines.shadow_pipeline.update_buffer(
                 &devices.device,
@@ -1112,6 +1133,7 @@ impl DirectXRenderPipelines {
         )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
         let backdrop_blur = backdrop_blur::BackdropBlurPipeline::new(device)?;
+        let gradient_stops = StructuredBuffer::new(device, "gradient_stops", 64)?;
 
         Ok(Self {
             shadow_pipeline,
@@ -1125,6 +1147,8 @@ impl DirectXRenderPipelines {
             subpixel_sprites,
             poly_sprites,
             backdrop_blur,
+            gradient_stops,
+            gradient_generation: 0,
         })
     }
 }

@@ -71,6 +71,8 @@ struct Background {
     // 0u is Solid
     // 1u is LinearGradient
     // 2u is PatternSlash
+    // 3u is Checkerboard
+    // 4u, 5u, 6u are CSS linear, radial and conic gradients (NEMORA.md, F9)
     uint tag;
     // 0u is sRGB color
     // 1u is Oklab color
@@ -79,7 +81,21 @@ struct Background {
     float gradient_angle_or_pattern_height;
     LinearColorStop colors[2];
     uint pad;
+    // CSS gradients: more than two stops are in `gradient_stops` from `stops_start`.
+    uint stops_start;
+    uint stops_len;
+    // Radial: centre and radii in device pixels; conic: centre.
+    float4 geometry;
+    uint geometry_units;
 };
+
+struct GradientStop {
+    float4 color;
+    float position;
+};
+
+// The CSS gradient stop table, uploaded when it grows (NEMORA.md, F9).
+StructuredBuffer<GradientStop> gradient_stops: register(t4);
 
 struct PreparedBackground {
     nointerpolation float4 color0: COLOR1;
@@ -367,6 +383,76 @@ PreparedBackground prepare_background(Background background) {
     return output;
 }
 
+float css_stop_position(Background background, uint index) {
+    if (background.stops_len > 2u) {
+        return gradient_stops[background.stops_start + index].position;
+    }
+    return background.colors[min(index, 1u)].percentage;
+}
+
+// A stop's colour, premultiplied.
+float4 css_stop_color(Background background, uint index) {
+    float4 color = background.stops_len > 2u
+        ? gradient_stops[background.stops_start + index].color
+        : hsla_to_rgba(background.colors[min(index, 1u)].color);
+    return float4(color.rgb * color.a, color.a);
+}
+
+// The colour at `t` along a CSS gradient: premultiplied sRGB between the two stops around it,
+// the first stop's colour before it and the last's after it. Returned with straight alpha.
+float4 css_gradient_color(Background background, float t) {
+    uint count = max(background.stops_len, 1u);
+    float4 color = css_stop_color(background, count - 1u);
+    float previous_position = css_stop_position(background, 0u);
+    if (t <= previous_position) {
+        color = css_stop_color(background, 0u);
+    } else {
+        [loop]
+        for (uint index = 1u; index < count; index++) {
+            float position = css_stop_position(background, index);
+            if (t <= position) {
+                float span = position - previous_position;
+                float local = span > 0.0 ? (t - previous_position) / span : 1.0;
+                color = lerp(css_stop_color(background, index - 1u),
+                             css_stop_color(background, index), local);
+                break;
+            }
+            previous_position = position;
+        }
+    }
+    if (color.a > 0.0) {
+        color.rgb /= color.a;
+    }
+    // Element opacity scales the stops in `colors`; `solid.a` carries it for the table.
+    if (background.stops_len > 2u) {
+        color.a *= background.solid.a;
+    }
+    return color;
+}
+
+// Where `position` falls along a CSS gradient: 0 at its start, 1 at its end.
+float css_gradient_t(Background background, Bounds bounds, float2 position) {
+    if (background.tag == 4u) {
+        float radians = background.gradient_angle_or_pattern_height * (M_PI_F / 180.0);
+        float2 direction = float2(sin(radians), -cos(radians));
+        float line_length = abs(bounds.size.x * direction.x) + abs(bounds.size.y * direction.y);
+        float2 center = bounds.origin + bounds.size * 0.5;
+        return line_length > 0.0 ? dot(position - center, direction) / line_length + 0.5 : 0.0;
+    }
+    float2 offset = position - background.geometry.xy;
+    if (background.tag == 5u) {
+        float2 radii = background.geometry.zw;
+        if (radii.x <= 0.0 || radii.y <= 0.0) {
+            return 1.0;
+        }
+        return length(offset / radii);
+    }
+    // Conic: clockwise from up, less the `from` angle, in turns.
+    float turns = atan2(offset.x, -offset.y) / (2.0 * M_PI_F)
+        - background.gradient_angle_or_pattern_height / 360.0;
+    return turns - floor(turns);
+}
+
 // Ordered (Bayer 4x4) dither threshold, remapped to [-1, +1].
 float dither_offset(float2 position) {
     uint2 cell = uint2(position) & 3u;
@@ -445,6 +531,15 @@ float4 background_color(PreparedBackground prepared, Background background, Boun
             float pattern = fmod(dot(position - bounds.origin, stripe_direction), pattern_period);
             float distance = min(pattern, pattern_period - pattern) - threshold;
             color.a *= saturate(0.5 - distance);
+            break;
+        }
+        case 4:
+        case 5:
+        case 6: {
+            color = css_gradient_color(background, css_gradient_t(background, bounds, position));
+            float dither = dither_offset(position);
+            color.rgb += dither * 1.0 / 255.0;
+            color.a   += dither * 1.5 / 255.0;
             break;
         }
         case 3: {
