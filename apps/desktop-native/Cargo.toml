@@ -45,3 +45,4 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 [patch.crates-io]
 gpui-pre = { path = "../../third_party/gpui-pre" }
 gpui-pre-d3d11 = { path = "../../third_party/gpui-pre-d3d11" }
+gpui-pre-windows = { path = "../../third_party/gpui-pre-windows" }
