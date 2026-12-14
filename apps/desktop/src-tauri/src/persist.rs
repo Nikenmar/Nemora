@@ -27,6 +27,14 @@ use crate::commands::{Res, fail};
 const PREFIX: &str = "view.";
 /// When the last write came: beside a difference at a start it says how old the core's copy was.
 const WRITTEN_AT: &str = "view.writtenAt";
+/// Who wrote last: `web` for these commands; the native build writes its own name. A copy written
+/// by someone else is newer than the view's blob (`slicesToRestore`). 3.0.5 did not record it.
+const WRITTEN_BY: &str = "view.writtenBy";
+const WEB: &str = "web";
+/// The view's own `localStorage` keys kept beside the slices (`other/localKeys.ts`), each as its
+/// text in the device setting `view.local.<key>`.
+pub const LOCAL_KEYS: &[&str] = &["nemora.sound", "nemora.correction", "nemora.resumePosition"];
+const LOCAL_PREFIX: &str = "view.local.";
 /// Compact metadata for the currently stored full queue composition (Q1).
 const QUEUE_META: &str = "view.queueMeta";
 /// Compact position checkpoint overlay for the matching `queue_rev` (Q1).
@@ -67,6 +75,10 @@ pub struct Persisted {
     pub written_at: Option<f64>,
     /// Composition revision of the stored queue, if written by Q1+.
     pub queue_rev: Option<String>,
+    /// Who wrote last (`web`, `native`); `None` before the first write that recorded it.
+    pub written_by: Option<String>,
+    /// Each of [`LOCAL_KEYS`] written so far, as written.
+    pub local: HashMap<String, String>,
 }
 
 /// Result of a full queue composition write (Q1).
@@ -241,12 +253,24 @@ pub fn persist_queue_position(app: State<'_, App>, checkpoint: QueuePositionChec
     write_position(&app, &checkpoint).map_err(fail)
 }
 
+/// The view's own keys among `texts`; other names are left to the caller.
+fn write_local(db: &nemora_core::db::Db, texts: &HashMap<String, String>) -> nemora_core::Result<()> {
+    for key in LOCAL_KEYS {
+        if let Some(text) = texts.get(*key) {
+            nemora_core::settings::set_device(db, &format!("{LOCAL_PREFIX}{key}"), &Value::String(text.clone()))?;
+        }
+    }
+    Ok(())
+}
+
 fn write(app: &App, slices: &HashMap<String, String>) -> nemora_core::Result<Option<String>> {
     let now = now_ms_f64();
     let lib_rev = app.revision();
     app.write_quiet(|db| {
         db.with_write_tx(|db| {
             nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
+            nemora_core::settings::set_device(db, WRITTEN_BY, &Value::from(WEB))?;
+            write_local(db, slices)?;
             for name in SLICES {
                 if let Some(text) = slices.get(*name) {
                     nemora_core::settings::set_device(db, &format!("{PREFIX}{name}"), &Value::String(text.clone()))?;
@@ -317,6 +341,8 @@ fn write_position_with_hook(
             }
 
             nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
+            nemora_core::settings::set_device(db, WRITTEN_BY, &Value::from(WEB))?;
+            write_local(db, &cp.extra_slices)?;
             for name in SLICES {
                 if *name == "queue" || *name == "playback" {
                     continue;
@@ -390,7 +416,17 @@ fn read(app: &App) -> nemora_core::Result<Persisted> {
             position_ms: queue.position_ms,
         });
         let written_at = nemora_core::settings::device(db, WRITTEN_AT)?.and_then(|value| value.as_f64());
-        Ok(Persisted { slices, core_queue, written_at, queue_rev: meta.map(|m| m.rev) })
+        let written_by = nemora_core::settings::device(db, WRITTEN_BY)?.and_then(|value| match value {
+            Value::String(name) => Some(name),
+            _ => None,
+        });
+        let mut local = HashMap::new();
+        for key in LOCAL_KEYS {
+            if let Some(Value::String(text)) = nemora_core::settings::device(db, &format!("{LOCAL_PREFIX}{key}"))? {
+                local.insert((*key).to_owned(), text);
+            }
+        }
+        Ok(Persisted { slices, core_queue, written_at, queue_rev: meta.map(|m| m.rev), written_by, local })
     })?;
     Ok(persisted)
 }
@@ -449,7 +485,11 @@ mod tests {
         slices
             .insert("queue".to_owned(), r#"{"currentSongIndex":0,"queue":["s1","s2"],"queueType":"songs"}"#.to_owned());
         slices.insert("unknown".to_owned(), "1".to_owned());
-        assert_eq!(read(&app).unwrap().written_at, None);
+        // The view's own keys come back as their text too.
+        slices.insert("nemora.sound".to_owned(), r#"{"semitones":-2.5,"keepPitch":false}"#.to_owned());
+        slices.insert("nemora.resumePosition".to_owned(), r#"{"songId":"s1","position":12.25}"#.to_owned());
+        let before = read(&app).unwrap();
+        assert_eq!((before.written_at, before.written_by), (None, None));
         write(&app, &slices).unwrap();
         let back = read(&app).unwrap();
         assert!(back.written_at.is_some_and(|at| at > 1e12), "when the write came is kept");
@@ -458,6 +498,12 @@ mod tests {
         }
         assert!(!back.slices.contains_key("unknown"));
         assert_eq!(back.core_queue, None);
+        assert_eq!(back.written_by.as_deref(), Some("web"));
+        assert_eq!(back.local.len(), 2);
+        for key in ["nemora.sound", "nemora.resumePosition"] {
+            assert_eq!(back.local.get(key), slices.get(key), "{key}");
+        }
+        assert!(!back.slices.contains_key("nemora.sound"), "a key of the view is not a slice");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -581,7 +627,10 @@ mod tests {
                 current_song_index: Some(6),
                 current_song_id: Some(c.clone()),
                 playback: Some(exact_float_playback_1.clone()),
-                extra_slices: HashMap::new(),
+                extra_slices: HashMap::from([(
+                    "nemora.resumePosition".to_owned(),
+                    format!(r#"{{"songId":"{c}","position":42.22}}"#),
+                )]),
             },
         )
         .unwrap();
@@ -597,6 +646,11 @@ mod tests {
         assert_eq!(after_cp1.slices.get("playback").unwrap(), &exact_float_playback_1);
         assert_eq!(after_cp1.core_queue.as_ref().unwrap().index, 5);
         assert_eq!(after_cp1.core_queue.as_ref().unwrap().position_ms, 42220);
+        // The view's own keys ride on a checkpoint too.
+        assert_eq!(
+            after_cp1.local.get("nemora.resumePosition"),
+            Some(&format!(r#"{{"songId":"{c}","position":42.22}}"#))
+        );
 
         // Stale revision rejected without modifying DB
         let stale = write_position(

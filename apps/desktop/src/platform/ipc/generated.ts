@@ -500,6 +500,10 @@ export type Persisted_Deserialize = {
 	writtenAt?: number | null,
 	/**  Composition revision of the stored queue, if written by Q1+. */
 	queueRev?: string | null,
+	/**  Who wrote last (`web`, `native`); `None` before the first write that recorded it. */
+	writtenBy?: string | null,
+	/**  Each of [`LOCAL_KEYS`] written so far, as written. */
+	local: { [key in string]: string },
 };
 
 /**  What the core keeps of the view's state: each slice's JSON text as written, and the queue. */
@@ -510,6 +514,10 @@ export type Persisted_Serialize = {
 	writtenAt: number | null,
 	/**  Composition revision of the stored queue, if written by Q1+. */
 	queueRev: string | null,
+	/**  Who wrote last (`web`, `native`); `None` before the first write that recorded it. */
+	writtenBy: string | null,
+	/**  Each of [`LOCAL_KEYS`] written so far, as written. */
+	local: { [key in string]: string },
 };
 
 /**  Result of adding songs to a playlist (S3). */
