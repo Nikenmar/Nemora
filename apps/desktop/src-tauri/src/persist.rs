@@ -7,44 +7,18 @@
 //! the source until the comparison has stayed empty through daily use; the view's flag
 //! `nemora.persist.readFromCore` (on) has this copy restore what the blob does not have.
 //!
-//! A slice is kept as the JSON text the view wrote, not parsed: serde_json's default float parsing
-//! is not exact (2.2199999999999998 came back as 2.22, measured on the stand), so a parsed copy
-//! would not round-trip. Only the queue is parsed, for `queue_items`, which holds no fractions.
-//!
-//! Writes are quiet (`App::write_quiet`): nothing the lists or the derived values read changes,
-//! so no cache is dropped.
+//! The reading and writing are `nemora_app::store`, which the native build shares; these are its
+//! commands for the web view. Writes are quiet (`App::write_quiet`): nothing the lists or the
+//! derived values read changes, so no cache is dropped.
 
 use std::collections::HashMap;
 
-use nemora_core::queue::{Queue, QueueItem};
+use nemora_app::store::{self, PositionCheckpoint};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use tauri::State;
 
 use crate::app::App;
 use crate::commands::{Res, fail};
-
-const PREFIX: &str = "view.";
-/// When the last write came: beside a difference at a start it says how old the core's copy was.
-const WRITTEN_AT: &str = "view.writtenAt";
-/// Compact metadata for the currently stored full queue composition (Q1).
-const QUEUE_META: &str = "view.queueMeta";
-/// Compact position checkpoint overlay for the matching `queue_rev` (Q1).
-const QUEUE_CHECKPOINT: &str = "view.queueCheckpoint";
-
-/// The slices of the view's `LocalStorage`, by its own names.
-pub const SLICES: &[&str] = &[
-    "preferences",
-    "playback",
-    "queue",
-    "ignoredSeparateArtists",
-    "ignoredSongsWithFeatArtists",
-    "ignoredDuplicates",
-    "sortingStates",
-    "equalizerPreset",
-    "lyricsEditorSettings",
-    "duels",
-];
 
 /// The core's own queue, as `queue_items` and the `queue.*` settings hold it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -100,123 +74,12 @@ pub struct QueuePositionResult {
     pub queue_rev: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QueueMeta {
-    rev: String,
-    lib_rev: u64,
-    len: usize,
-    known_total: usize,
-    /// Sorted original positions omitted from `queue_items` (unknown track or non-string entry).
-    skipped: Vec<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QueueCheckpointRecord {
-    rev: String,
-    current_song_index: Option<usize>,
-    current_song_id: Option<String>,
-}
-
-fn playback_position_ms(playback: Option<&Value>) -> i64 {
-    let seconds =
-        playback.and_then(|p| p.pointer("/currentSong/stoppedPosition")).and_then(Value::as_f64).unwrap_or(0.0);
-    (seconds * 1000.0).round() as i64
-}
-
-/// The view's queue slice as the core's queue plus the sorted list of skipped original indices.
-fn core_queue_with_meta(
-    queue: &Value,
-    playback: Option<&Value>,
-    known: impl Fn(&str) -> bool,
-) -> (Queue, Vec<usize>, usize) {
-    let songs = queue.get("queue").and_then(Value::as_array).cloned().unwrap_or_default();
-    let total_len = songs.len();
-    let source_kind = queue.get("queueType").and_then(Value::as_str).map(str::to_owned);
-    let source_id = queue.get("queueId").and_then(Value::as_str).map(str::to_owned);
-    let current = queue.get("currentSongIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let mut items = Vec::with_capacity(total_len);
-    let mut skipped = Vec::new();
-    let mut index = 0;
-    for (position, id) in songs.iter().enumerate() {
-        let Some(id) = id.as_str() else {
-            skipped.push(position);
-            continue;
-        };
-        let song_id = crate::view::parse_view_id(id).0;
-        if !known(song_id) {
-            skipped.push(position);
-            continue;
-        }
-        if position < current {
-            index = items.len() + 1;
-        } else if position == current {
-            index = items.len();
-        }
-        items.push(QueueItem {
-            song_id: song_id.to_owned(),
-            variant_hint: None,
-            source_kind: source_kind.clone(),
-            source_id: source_id.clone(),
-        });
-    }
-    let index = index.min(items.len().saturating_sub(1));
-    (Queue { items, index, position_ms: playback_position_ms(playback) }, skipped, total_len)
-}
-
-#[cfg(test)]
-fn core_queue(queue: &Value, playback: Option<&Value>, known: impl Fn(&str) -> bool) -> Queue {
-    core_queue_with_meta(queue, playback, known).0
-}
-
-/// Exact algebraic equivalent of `core_queue`'s index projection using the compact `skipped` list.
-fn core_index_from_meta(meta: &QueueMeta, current_song_index: Option<usize>) -> usize {
-    if meta.known_total == 0 {
-        return 0;
-    }
-    let current = current_song_index.unwrap_or(0).min(meta.len);
-    let skipped_before = meta.skipped.partition_point(|&pos| pos < current);
-    let known_before = current.saturating_sub(skipped_before);
-    known_before.min(meta.known_total - 1)
-}
-
 fn now_ms_f64() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)
 }
 
-fn stored_text(db: &nemora_core::db::Db, name: &str) -> nemora_core::Result<Option<String>> {
-    Ok(nemora_core::settings::device(db, &format!("{PREFIX}{name}"))?.and_then(|v| match v {
-        Value::String(text) => Some(text),
-        _ => None,
-    }))
-}
-
-fn read_meta(db: &nemora_core::db::Db) -> nemora_core::Result<Option<QueueMeta>> {
-    Ok(nemora_core::settings::device(db, QUEUE_META)?.and_then(|v| serde_json::from_value(v).ok()))
-}
-
-fn read_checkpoint(db: &nemora_core::db::Db) -> nemora_core::Result<Option<QueueCheckpointRecord>> {
-    Ok(nemora_core::settings::device(db, QUEUE_CHECKPOINT)?.and_then(|v| serde_json::from_value(v).ok()))
-}
-
-/// Overlays `currentSongIndex` from a matching Q1 checkpoint onto the stored `view.queue` JSON.
-/// `Queue` holds only strings and integers (no floats), so round-tripping preserves exact values.
-fn apply_queue_index_patch(raw_queue: &str, index: Option<usize>) -> Option<String> {
-    let mut parsed: Value = serde_json::from_str(raw_queue).ok()?;
-    let obj = parsed.as_object_mut()?;
-    obj.insert(
-        "currentSongIndex".to_owned(),
-        match index {
-            Some(i) => json!(i),
-            None => Value::Null,
-        },
-    );
-    serde_json::to_string(&parsed).ok()
-}
-
-/// Writes the slices given (any of [`SLICES`], each as its JSON text; other names are ignored),
-/// beside the view's blob, atomically in one transaction.
+/// Writes the slices given (any of the view's slices, each as its JSON text; other names are
+/// ignored), beside the view's blob, atomically in one transaction.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn persist_write(app: State<'_, App>, slices: HashMap<String, String>) -> Res<()> {
@@ -242,47 +105,8 @@ pub fn persist_queue_position(app: State<'_, App>, checkpoint: QueuePositionChec
 }
 
 fn write(app: &App, slices: &HashMap<String, String>) -> nemora_core::Result<Option<String>> {
-    let now = now_ms_f64();
-    let lib_rev = app.revision();
-    app.write_quiet(|db| {
-        db.with_write_tx(|db| {
-            nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
-            for name in SLICES {
-                if let Some(text) = slices.get(*name) {
-                    nemora_core::settings::set_device(db, &format!("{PREFIX}{name}"), &Value::String(text.clone()))?;
-                }
-            }
-            if let Some(queue) = slices.get("queue").and_then(|text| serde_json::from_str::<Value>(text).ok()) {
-                let playback = match slices.get("playback") {
-                    Some(text) => Some(text.clone()),
-                    None => stored_text(db, "playback")?,
-                }
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-                // `queue_items` refers to `tracks`: a song the library does not have is left out.
-                let ids = queue.get("queue").and_then(Value::as_array).cloned().unwrap_or_default();
-                let known = nemora_core::queue::known_songs(
-                    db,
-                    ids.iter().filter_map(Value::as_str).map(|id| crate::view::parse_view_id(id).0),
-                )?;
-                let (core, skipped, total_len) =
-                    core_queue_with_meta(&queue, playback.as_ref(), |id| known.contains(id));
-                nemora_core::queue::save(db, &core)?;
-                let rev = nemora_core::ids::random();
-                let meta =
-                    QueueMeta { rev: rev.clone(), lib_rev, len: total_len, known_total: core.items.len(), skipped };
-                nemora_core::settings::set_device(db, QUEUE_META, &serde_json::to_value(&meta).unwrap_or(Value::Null))?;
-                nemora_core::settings::set_device(db, QUEUE_CHECKPOINT, &Value::Null)?;
-                return Ok(Some(rev));
-            }
-            // Playback-only update through legacy `persist_write`: keep `queue.position` in sync too.
-            if let Some(playback_val) = slices.get("playback").and_then(|text| serde_json::from_str::<Value>(text).ok())
-            {
-                let position_ms = playback_position_ms(Some(&playback_val));
-                nemora_core::queue::save_playback_ms(db, position_ms)?;
-            }
-            Ok(None)
-        })
-    })
+    let (now, lib_rev) = (now_ms_f64(), app.revision());
+    app.write_quiet(|db| store::write(db, slices, now, lib_rev))
 }
 
 fn write_position(app: &App, cp: &QueuePositionCheckpoint) -> nemora_core::Result<QueuePositionResult> {
@@ -294,70 +118,17 @@ fn write_position_with_hook(
     cp: &QueuePositionCheckpoint,
     after_index_hook: impl FnOnce() -> nemora_core::Result<()>,
 ) -> nemora_core::Result<QueuePositionResult> {
-    let now = now_ms_f64();
-    let live_lib_rev = app.revision();
-    let mut hook = Some(after_index_hook);
-    app.write_quiet(|db| {
-        db.with_write_tx(|db| {
-            let Some(meta) = read_meta(db)? else {
-                return Ok(QueuePositionResult { ok: false, needs_full: true, queue_rev: None });
-            };
-            if meta.rev != cp.queue_rev {
-                return Ok(QueuePositionResult { ok: false, needs_full: true, queue_rev: Some(meta.rev) });
-            }
-            // If the saved queue contained unknown IDs and the library changed since, require a full
-            // rebuild so newly discovered or removed songs stay aligned with `queue_items`.
-            if !meta.skipped.is_empty() && meta.lib_rev != live_lib_rev {
-                return Ok(QueuePositionResult { ok: false, needs_full: true, queue_rev: Some(meta.rev) });
-            }
-            if let Some(idx) = cp.current_song_index
-                && idx >= meta.len
-            {
-                return Ok(QueuePositionResult { ok: false, needs_full: true, queue_rev: Some(meta.rev) });
-            }
-
-            nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
-            for name in SLICES {
-                if *name == "queue" || *name == "playback" {
-                    continue;
-                }
-                if let Some(text) = cp.extra_slices.get(*name) {
-                    nemora_core::settings::set_device(db, &format!("{PREFIX}{name}"), &Value::String(text.clone()))?;
-                }
-            }
-            if let Some(playback_text) = cp.playback.as_ref() {
-                nemora_core::settings::set_device(
-                    db,
-                    &format!("{PREFIX}playback"),
-                    &Value::String(playback_text.clone()),
-                )?;
-            }
-            let playback_val = match cp.playback.as_deref() {
-                Some(text) => serde_json::from_str::<Value>(text).ok(),
-                None => stored_text(db, "playback")?.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
-            };
-            let core_index = core_index_from_meta(&meta, cp.current_song_index);
-            let position_ms = playback_position_ms(playback_val.as_ref());
-
-            // Write index and position inside this single transaction, never touching `queue_items`.
-            nemora_core::settings::set_device(db, "queue.index", &json!(core_index))?;
-            if let Some(f) = hook.take() {
-                f()?;
-            }
-            nemora_core::queue::save_playback_ms(db, position_ms)?;
-            let record = QueueCheckpointRecord {
-                rev: meta.rev.clone(),
-                current_song_index: cp.current_song_index,
-                current_song_id: cp.current_song_id.clone(),
-            };
-            nemora_core::settings::set_device(
-                db,
-                QUEUE_CHECKPOINT,
-                &serde_json::to_value(&record).unwrap_or(Value::Null),
-            )?;
-            Ok(QueuePositionResult { ok: true, needs_full: false, queue_rev: Some(meta.rev) })
-        })
-    })
+    let (now, lib_rev) = (now_ms_f64(), app.revision());
+    let checkpoint = PositionCheckpoint {
+        queue_rev: &cp.queue_rev,
+        current_song_index: cp.current_song_index,
+        current_song_id: cp.current_song_id.as_deref(),
+        playback: cp.playback.as_deref(),
+        extra_slices: &cp.extra_slices,
+    };
+    let written =
+        app.write_quiet(|db| store::write_position_with_hook(db, &checkpoint, now, lib_rev, after_index_hook))?;
+    Ok(QueuePositionResult { ok: written.ok, needs_full: written.needs_full, queue_rev: written.queue_rev })
 }
 
 /// Every slice written so far, as written, and the core's queue, for the view to compare.
@@ -369,28 +140,13 @@ pub fn persist_read(app: State<'_, App>) -> Res<Persisted> {
 
 fn read(app: &App) -> nemora_core::Result<Persisted> {
     let (_, persisted) = app.read_snapshot(|db| {
-        let mut slices = HashMap::new();
-        for name in SLICES {
-            if let Some(text) = stored_text(db, name)? {
-                slices.insert((*name).to_owned(), text);
-            }
-        }
-        let meta = read_meta(db)?;
-        let checkpoint = read_checkpoint(db)?;
-        if let (Some(m), Some(cp)) = (meta.as_ref(), checkpoint.as_ref())
-            && m.rev == cp.rev
-            && let Some(raw_queue) = slices.get("queue")
-            && let Some(patched) = apply_queue_index_patch(raw_queue, cp.current_song_index)
-        {
-            slices.insert("queue".to_owned(), patched);
-        }
+        let texts = store::read_texts(db)?;
         let core_queue = nemora_core::queue::load(db)?.map(|queue| CoreQueue {
             song_ids: queue.items.iter().map(|item| item.song_id.clone()).collect(),
             index: queue.index,
             position_ms: queue.position_ms,
         });
-        let written_at = nemora_core::settings::device(db, WRITTEN_AT)?.and_then(|value| value.as_f64());
-        Ok(Persisted { slices, core_queue, written_at, queue_rev: meta.map(|m| m.rev) })
+        Ok(Persisted { slices: texts.slices, core_queue, written_at: texts.written_at, queue_rev: texts.queue_rev })
     })?;
     Ok(persisted)
 }
@@ -398,38 +154,8 @@ fn read(app: &App) -> nemora_core::Result<Persisted> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn the_queue_slice_becomes_the_core_queue() {
-        let queue =
-            json!({ "currentSongIndex": 1, "queue": ["a", "b", "c"], "queueType": "playlist", "queueId": "p1" });
-        let playback = json!({ "currentSong": { "songId": "b", "stoppedPosition": 12.3456 } });
-        let core = core_queue(&queue, Some(&playback), |_| true);
-        assert_eq!(core.items.iter().map(|i| i.song_id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
-        assert_eq!(core.items[0].source_kind.as_deref(), Some("playlist"));
-        assert_eq!(core.items[0].source_id.as_deref(), Some("p1"));
-        assert_eq!(core.index, 1);
-        assert_eq!(core.position_ms, 12346);
-        // No current song, no playback: the start.
-        let empty = core_queue(&json!({ "currentSongIndex": null, "queue": [] }), None, |_| true);
-        assert!(empty.items.is_empty());
-        assert_eq!((empty.index, empty.position_ms), (0, 0));
-    }
-
-    #[test]
-    fn unknown_songs_leave_the_core_queue_and_the_index_follows() {
-        let queue = json!({ "currentSongIndex": 3, "queue": ["x", "a:7", "y", "b", "c"], "queueType": "songs" });
-        let core = core_queue(&queue, None, |id| id != "x" && id != "y");
-        // A version's view id is its song.
-        assert_eq!(core.items.iter().map(|i| i.song_id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
-        assert_eq!(core.index, 1, "b was at 3 and is at 1");
-        // The current song itself unknown: the next known one.
-        let core = core_queue(&json!({ "currentSongIndex": 2, "queue": ["a", "b", "y", "c"] }), None, |id| id != "y");
-        assert_eq!(core.index, 2);
-        // Nothing known: empty.
-        assert!(core_queue(&json!({ "currentSongIndex": 0, "queue": ["y"] }), None, |_| false).items.is_empty());
-    }
+    use nemora_core::queue::{Queue, QueueItem};
+    use serde_json::{Value, json};
 
     #[test]
     fn every_slice_comes_back_as_written() {
@@ -438,10 +164,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let app = App::open(&dir).unwrap();
         let mut slices = HashMap::new();
-        for name in SLICES {
+        for name in nemora_app::view_state::SLICES {
             // Text as the view writes it, with a float serde_json would not parse back exactly.
             slices.insert(
-                (*name).to_owned(),
+                name.to_owned(),
                 format!(r#"{{"slice":"{name}","at":2.2199999999999998,"list":[1,"x",null]}}"#),
             );
         }
@@ -453,8 +179,8 @@ mod tests {
         write(&app, &slices).unwrap();
         let back = read(&app).unwrap();
         assert!(back.written_at.is_some_and(|at| at > 1e12), "when the write came is kept");
-        for name in SLICES {
-            assert_eq!(back.slices.get(*name), slices.get(*name), "{name}");
+        for name in nemora_app::view_state::SLICES {
+            assert_eq!(back.slices.get(name), slices.get(name), "{name}");
         }
         assert!(!back.slices.contains_key("unknown"));
         assert_eq!(back.core_queue, None);
@@ -485,27 +211,6 @@ mod tests {
             buf.extend_from_slice(&v.to_le_bytes());
         }
         std::fs::write(path, buf).unwrap();
-    }
-
-    #[test]
-    fn q1_core_index_from_meta_matches_core_queue_on_duplicates_versions_unknowns_and_bounds() {
-        let queue_ids = vec!["A", "B", "A", "A:v1", "A:42", "unknown1", "C", "unknown2"];
-        let known = |id: &str| matches!(id, "A" | "B" | "C");
-        let base_q = json!({ "currentSongIndex": 0, "queue": queue_ids, "queueType": "songs" });
-        let (core0, skipped, len) = core_queue_with_meta(&base_q, None, known);
-        let meta = QueueMeta { rev: "r1".into(), lib_rev: 1, len, known_total: core0.items.len(), skipped };
-
-        for idx in [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), Some(8), Some(99)] {
-            let q = json!({ "currentSongIndex": idx, "queue": queue_ids, "queueType": "songs" });
-            let expected = core_queue(&q, None, known).index;
-            let got = core_index_from_meta(&meta, idx);
-            assert_eq!(got, expected, "core index mismatch for view index {idx:?}");
-        }
-
-        // Empty and all-unknown queues
-        let empty_meta = QueueMeta { rev: "e".into(), lib_rev: 1, len: 0, known_total: 0, skipped: vec![] };
-        assert_eq!(core_index_from_meta(&empty_meta, None), 0);
-        assert_eq!(core_index_from_meta(&empty_meta, Some(0)), 0);
     }
 
     #[test]
@@ -589,7 +294,7 @@ mod tests {
 
         let after_cp1 = read(&app).unwrap();
         // Raw `view.queue` in DB was NOT rewritten, yet `persist_read` reconstructs logical currentSongIndex = 6!
-        assert_eq!(stored_text(&app.read(), "queue").unwrap().as_deref(), Some(initial_queue_json.as_str()));
+        assert_eq!(store::slice_text(&app.read(), "queue").unwrap().as_deref(), Some(initial_queue_json.as_str()));
         let logical_q: Value = serde_json::from_str(after_cp1.slices.get("queue").unwrap()).unwrap();
         assert_eq!(logical_q["currentSongIndex"], json!(6));
         assert_eq!(logical_q["queue"], json!(view_ids));
