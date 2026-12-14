@@ -19,7 +19,7 @@ use crate::{
     MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
     PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
-    RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
+    RenderSvgParams, Replay, ResizeEdge, RoundedMask, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
     SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation,
     SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
@@ -1475,6 +1475,8 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    /// Rounded clips around the element being painted, innermost last (NEMORA.md, F7).
+    rounded_mask_stack: Vec<(Bounds<Pixels>, Corners<Pixels>)>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2687,6 +2689,7 @@ impl Window {
             last_layout_residual: Point::default(),
             last_layout_size_residual: Size::default(),
             content_mask_stack: Vec::new(),
+            rounded_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -3953,6 +3956,7 @@ impl Window {
                 .opacity(self.element_opacity()),
             thickness: self.snap_stroke(style.thickness),
             wavy: style.wavy.into(),
+            rounded_mask: self.rounded_mask(),
         }
     }
 
@@ -4921,6 +4925,38 @@ impl Window {
         }
     }
 
+    /// Invoke the given function inside a clip with rounded corners as well as the current content
+    /// mask: CSS `overflow: hidden` with `border-radius`. The innermost rounded clip replaces the
+    /// ones around it. Without radii this is `with_content_mask`. This method should only be called
+    /// during element painting.
+    pub fn with_rounded_content_mask<R>(
+        &mut self,
+        mask: Option<(Bounds<Pixels>, Corners<Pixels>)>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some((bounds, corner_radii)) = mask else {
+            return f(self);
+        };
+        if corner_radii == Corners::default() {
+            return self.with_content_mask(Some(ContentMask { bounds }), f);
+        }
+        self.rounded_mask_stack.push((bounds, corner_radii));
+        let result = self.with_content_mask(Some(ContentMask { bounds }), f);
+        self.rounded_mask_stack.pop();
+        result
+    }
+
+    /// The rounded clip around the element being painted, in device pixels, or none.
+    fn rounded_mask(&self) -> RoundedMask {
+        self.rounded_mask_stack
+            .last()
+            .map(|(bounds, corner_radii)| RoundedMask {
+                bounds: self.snap_bounds(*bounds),
+                corner_radii: corner_radii.scale(self.scale_factor()),
+            })
+            .unwrap_or_default()
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(
@@ -5319,6 +5355,7 @@ impl Window {
                 // Leave room for the tail of the blur.
                 bounds: shape_bounds.dilate(blur_radius * 3.),
                 content_mask,
+                rounded_mask: self.rounded_mask(),
                 corner_radii: Corners::default(),
                 color: shadow.color.opacity(opacity),
                 shape_bounds,
@@ -5364,6 +5401,7 @@ impl Window {
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: element_bounds,
                 content_mask,
+                rounded_mask: self.rounded_mask(),
                 corner_radii: element_corner_radii,
                 color: shadow.color.opacity(opacity),
                 shape_bounds: self.cover_bounds(hole),
@@ -5440,6 +5478,7 @@ impl Window {
             corner_radii: quad.corner_radii.scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
+            rounded_mask: self.rounded_mask(),
         };
         self.insert_quad(quad);
     }
@@ -5544,12 +5583,11 @@ impl Window {
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
         let color: Background = color.into();
-        self.next_frame.scene.insert_primitive(PaintedPath::new(
-            path,
-            scale_factor,
-            content_mask,
-            color.opacity(opacity),
-        ));
+        let rounded_mask = self.rounded_mask();
+        self.next_frame.scene.insert_primitive(
+            PaintedPath::new(path, scale_factor, content_mask, color.opacity(opacity))
+                .with_rounded_mask(rounded_mask),
+        );
     }
 
     /// Paint an underline into the scene for the next frame at the current z-index.
@@ -5593,6 +5631,7 @@ impl Window {
             thickness: self.snap_stroke(style.thickness),
             color: style.color.unwrap_or_default().opacity(opacity),
             wavy: false.into(),
+            rounded_mask: self.rounded_mask(),
         });
     }
 
@@ -5663,6 +5702,7 @@ impl Window {
                     pad: 0,
                     bounds,
                     content_mask,
+                    rounded_mask: self.rounded_mask(),
                     color: color.opacity(element_opacity),
                     tile,
                     transformation: TransformationMatrix::unit(),
@@ -5673,6 +5713,7 @@ impl Window {
                     animation: SpriteAnimationId::NONE,
                     bounds,
                     content_mask,
+                    rounded_mask: self.rounded_mask(),
                     color: color.opacity(element_opacity),
                     tile,
                     transformation: TransformationMatrix::unit(),
@@ -5758,6 +5799,7 @@ impl Window {
                 bounds,
                 corner_radii: Default::default(),
                 content_mask,
+                rounded_mask: self.rounded_mask(),
                 tile,
                 opacity,
             });
@@ -5837,6 +5879,7 @@ impl Window {
             animation: SpriteAnimationId::NONE,
             bounds: final_bounds,
             content_mask,
+            rounded_mask: self.rounded_mask(),
             color: color.opacity(element_opacity),
             tile,
             transformation,
@@ -5967,6 +6010,7 @@ impl Window {
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,
+            rounded_mask: self.rounded_mask(),
             corner_radii,
             tile: sub_tile,
             opacity,

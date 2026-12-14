@@ -860,6 +860,18 @@ impl PrimitiveBatch {
     }
 }
 
+/// A clip with rounded corners, in device pixels: CSS `overflow: hidden` with `border-radius`.
+/// Every primitive carries one; zero radii mean there is none, and the rectangular content mask
+/// alone clips (third_party/gpui-pre/NEMORA.md, F7).
+#[derive(Default, Debug, Copy, Clone, PartialEq)]
+#[repr(C)]
+pub struct RoundedMask {
+    /// The clip's bounds.
+    pub bounds: Bounds<ScaledPixels>,
+    /// The radii of its corners.
+    pub corner_radii: Corners<ScaledPixels>,
+}
+
 #[derive(Default, Debug, Copy, Clone)]
 #[repr(C)]
 #[expect(missing_docs)]
@@ -872,6 +884,7 @@ pub struct Quad {
     pub border_color: Hsla,
     pub corner_radii: Corners<ScaledPixels>,
     pub border_widths: Edges<ScaledPixels>,
+    pub rounded_mask: RoundedMask,
 }
 
 impl From<Quad> for Primitive {
@@ -891,6 +904,7 @@ pub struct Underline {
     pub color: Hsla,
     pub thickness: ScaledPixels,
     pub wavy: PaddedBool32,
+    pub rounded_mask: RoundedMask,
 }
 
 impl From<Underline> for Primitive {
@@ -913,6 +927,7 @@ pub struct Shadow {
     pub shape_corner_radii: Corners<ScaledPixels>,
     pub inset: PaddedBool32,
     pub pad: u32, // align to 8 bytes
+    pub rounded_mask: RoundedMask,
 }
 
 impl From<Shadow> for Primitive {
@@ -1071,6 +1086,7 @@ pub struct MonochromeSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub transformation: TransformationMatrix,
+    pub rounded_mask: RoundedMask,
 }
 
 /// Refers to an animation of the scene a sprite is inserted into.
@@ -1136,6 +1152,7 @@ pub struct SubpixelSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub transformation: TransformationMatrix,
+    pub rounded_mask: RoundedMask,
 }
 
 impl From<SubpixelSprite> for Primitive {
@@ -1156,6 +1173,7 @@ pub struct PolychromeSprite {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub corner_radii: Corners<ScaledPixels>,
+    pub rounded_mask: RoundedMask,
 }
 
 impl From<PolychromeSprite> for Primitive {
@@ -1230,6 +1248,7 @@ pub struct PathPaint {
     pub color: Background,
     pub even_odd: PaddedBool32,
     pub pad: u32, // align to 8 bytes
+    pub rounded_mask: RoundedMask,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1274,6 +1293,7 @@ impl PaintedPath {
             color,
             even_odd: path.even_odd().into(),
             pad: 0,
+            rounded_mask: RoundedMask::default(),
         };
         Self {
             order: 0,
@@ -1281,6 +1301,12 @@ impl PaintedPath {
             tiles: Rc::new(tiles),
             paint,
         }
+    }
+
+    /// Clips the path to `mask` as well as to its content mask.
+    pub fn with_rounded_mask(mut self, mask: RoundedMask) -> Self {
+        self.paint.rounded_mask = mask;
+        self
     }
 
     pub fn tile_count(&self) -> usize {
@@ -1340,6 +1366,7 @@ mod tests {
             color: Hsla::default(),
             thickness: ScaledPixels(1.),
             wavy: false.into(),
+            rounded_mask: RoundedMask::default(),
         }
     }
 

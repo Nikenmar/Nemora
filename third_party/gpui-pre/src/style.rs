@@ -684,6 +684,43 @@ impl Style {
         }
     }
 
+    /// The rounded clip CSS gives this element's children: `overflow` hidden on both axes with
+    /// `border-radius` clips them to the padding box, its radii reduced by the border widths. None
+    /// without radii (third_party/gpui-pre/NEMORA.md, F7).
+    pub fn overflow_rounded_mask(
+        &self,
+        bounds: Bounds<Pixels>,
+        rem_size: Pixels,
+    ) -> Option<(Bounds<Pixels>, Corners<Pixels>)> {
+        if self.overflow.x == Overflow::Visible || self.overflow.y == Overflow::Visible {
+            return None;
+        }
+        let radii = self
+            .corner_radii
+            .to_pixels(rem_size)
+            .clamp_radii_for_quad_size(bounds.size);
+        if radii == Corners::default() {
+            return None;
+        }
+        let mask = self.overflow_mask(bounds, rem_size)?.bounds;
+        let inset_left = mask.left() - bounds.left();
+        let inset_right = bounds.right() - mask.right();
+        let inset_top = mask.top() - bounds.top();
+        let inset_bottom = bounds.bottom() - mask.bottom();
+        let inner = |radius: Pixels, horizontal: Pixels, vertical: Pixels| {
+            (radius - horizontal.max(vertical)).max(Pixels::ZERO)
+        };
+        Some((
+            mask,
+            Corners {
+                top_left: inner(radii.top_left, inset_left, inset_top),
+                top_right: inner(radii.top_right, inset_right, inset_top),
+                bottom_right: inner(radii.bottom_right, inset_right, inset_bottom),
+                bottom_left: inner(radii.bottom_left, inset_left, inset_bottom),
+            },
+        ))
+    }
+
     /// Paints the background of an element styled with this style.
     pub fn paint(
         &self,

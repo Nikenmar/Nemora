@@ -1,7 +1,8 @@
 # Nemora's changes to gpui-pre 0.3.16
 
 This folder is gpui-pre 0.3.16 as published on crates.io (commit 8befc3d4 holds it unchanged),
-patched into `apps/desktop-native` through `[patch.crates-io]`. Every change is listed here, with
+patched into `apps/desktop-native` through `[patch.crates-io]`, as is its Windows renderer next to it,
+`third_party/gpui-pre-d3d11` (commit 0c4b3149 holds it unchanged); this journal covers both. Every change is listed here, with
 the reason and how it is switched on. Plan: `docs/gpui/02-renderer.md`.
 
 | ID | Change | Files | On |
@@ -12,3 +13,4 @@ the reason and how it is switched on. Plan: `docs/gpui/02-renderer.md`.
 | F4 | A text leaf reports its first baseline to Taffy, so `items_baseline()` aligns text by baselines. Upstream reports none and Taffy falls back to the box's bottom edge: the Songs header's count sat 2.1 px low. | `src/elements/text.rs`, `src/taffy.rs` | with F1 |
 | F5 | Box edges are snapped where they land in the window: the node's fractional position in its layout root plus the element offset, rounded once. Upstream rounds the position in the root and the root's offset separately, so a list row's cover at 229.88 + 9.5 landed on 240 where Chromium draws it at 239. | `src/window.rs`, `src/taffy.rs` | with F1 |
 | F6 | CSS `letter-spacing`: `letter_spacing_feature(em)` puts the value among a font's features as `nemora-letter-spacing` (thousandths of an em); `resolve_font` takes it out before the font reaches DirectWrite, and a text element moves each glyph right by the spacing of the characters before it, the line growing by all of it, as Chromium does. `TextRun` and `FontRun` cannot carry it: `gpui-base` and `gpui-pre-windows` build them with struct literals. Wrapping does not account for it. | `src/text_system.rs`, `src/text_system/line_layout.rs`, `src/elements/text.rs` | per element, through its font features |
+| F7 | Rounded content mask: CSS `overflow: hidden` with `border-radius` clips children to the padding box's rounded corners (radii less the border widths), anti-aliased like a quad's own corners. Every scene primitive carries a `RoundedMask` (bounds and radii in device pixels, zero radii for none) at the end of its struct; every D3D11 pixel shader multiplies its alpha by the mask's coverage, and a quad under a mask leaves the opaque pass. `ContentMask` cannot carry the radii: `gpui-base` builds it with struct literals. The innermost rounded clip replaces the ones around it, so two rounded clips that cut the same pixels keep only the inner one; elements drawn through `deferred` are not clipped by it. Other platforms' shaders do not read the new field. | `src/scene.rs`, `src/window.rs` (`with_rounded_content_mask`), `src/style.rs` (`overflow_rounded_mask`), `src/elements/div.rs`, `src/debug_overlay.rs`, `../gpui-pre-d3d11/src/shaders.hlsl` | every `div` with hidden overflow on both axes and corner radii |

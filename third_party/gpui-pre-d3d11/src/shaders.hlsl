@@ -33,6 +33,18 @@ struct Corners {
     float bottom_left;
 };
 
+// A clip with rounded corners: CSS `overflow: hidden` with `border-radius`. Zero radii mean
+// none (third_party/gpui-pre/NEMORA.md, F7).
+struct RoundedMask {
+    Bounds bounds;
+    Corners corner_radii;
+};
+
+struct PreparedRoundedMask {
+    nointerpolation float4 bounds: ROUNDED_MASK0;
+    nointerpolation float4 radii: ROUNDED_MASK1;
+};
+
 struct Edges {
     float top;
     float right;
@@ -310,6 +322,27 @@ float quad_sdf(float2 pt, Bounds bounds, Corners corner_radii) {
     return quad_sdf_impl(corner_center_to_point, corner_radius);
 }
 
+PreparedRoundedMask prepare_rounded_mask(RoundedMask mask) {
+    PreparedRoundedMask output;
+    output.bounds = float4(mask.bounds.origin, mask.bounds.size);
+    output.radii = float4(mask.corner_radii.top_left, mask.corner_radii.top_right,
+                          mask.corner_radii.bottom_right, mask.corner_radii.bottom_left);
+    return output;
+}
+
+// How much of the pixel at `position` the rounded clip lets through, anti-aliased over one pixel
+// like a quad's own corners.
+float rounded_mask_coverage(float2 position, PreparedRoundedMask mask) {
+    if (all(mask.radii == float4(0.0, 0.0, 0.0, 0.0))) {
+        return 1.0;
+    }
+    Bounds bounds;
+    bounds.origin = mask.bounds.xy;
+    bounds.size = mask.bounds.zw;
+    Corners radii = { mask.radii.x, mask.radii.y, mask.radii.z, mask.radii.w };
+    return saturate(0.5 - quad_sdf(position, bounds, radii));
+}
+
 PreparedBackground prepare_background(Background background) {
     PreparedBackground output;
     output.tag = background.tag;
@@ -491,6 +524,7 @@ struct Quad {
     Hsla border_color;
     Corners corner_radii;
     Edges border_widths;
+    RoundedMask rounded_mask;
 };
 
 bool has_rounded_corners(Corners corner_radii) {
@@ -516,6 +550,7 @@ struct QuadFragmentInput {
     float4 position: SV_Position;
     nointerpolation float4 border_color: COLOR0;
     PreparedBackground background;
+    PreparedRoundedMask rounded_mask;
 };
 
 // Opaque rectangles are drawn by the opaque pass instead of the quad pass.
@@ -523,7 +558,8 @@ bool is_opaque_rectangle(Quad quad) {
     return quad.background.tag == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
-        && !has_border(quad.border_widths);
+        && !has_border(quad.border_widths)
+        && !has_rounded_corners(quad.rounded_mask.corner_radii);
 }
 
 StructuredBuffer<Quad> quads: register(t1);
@@ -551,10 +587,18 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     bool simple = !is_shaped(quad) && quad.background.tag == 0u;
     output.quad_id = quad_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.background = prepare_background(quad.background);
+    output.rounded_mask = prepare_rounded_mask(quad.rounded_mask);
     return output;
 }
 
+float4 quad_shape_fragment(QuadFragmentInput input);
+
 float4 quad_fragment(QuadFragmentInput input): SV_Target {
+    float4 color = quad_shape_fragment(input);
+    return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
+}
+
+float4 quad_shape_fragment(QuadFragmentInput input) {
     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return input.background.color0;
     }
@@ -885,6 +929,7 @@ struct Shadow {
     Corners shape_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
+    RoundedMask rounded_mask;
 };
 
 struct PreparedBlurredRoundedRect {
@@ -899,6 +944,7 @@ struct ShadowFragmentInput {
     float4 position: SV_Position;
     nointerpolation float4 color: COLOR;
     PreparedBlurredRoundedRect blur;
+    PreparedRoundedMask rounded_mask;
 };
 
 StructuredBuffer<Shadow> shadows: register(t1);
@@ -975,6 +1021,7 @@ ShadowFragmentInput shadow_vertex(uint vertex_id: SV_VertexID, uint instance_id:
     output.color = color;
     output.shadow_id = shadow_id;
     output.blur = prepare_blurred_rounded_rect(shadow.shape_bounds.size, shadow.shape_corner_radii, shadow.blur_radius);
+    output.rounded_mask = prepare_rounded_mask(shadow.rounded_mask);
 
     return output;
 }
@@ -998,6 +1045,7 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
         float element_distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
         alpha *= saturate(0.5 - element_distance);
     }
+    alpha *= rounded_mask_coverage(input.position.xy, input.rounded_mask);
 
     return input.color * float4(1., 1., 1., alpha);
 }
@@ -1035,6 +1083,7 @@ struct PathPaint {
     Background color;
     uint even_odd;
     uint pad;
+    RoundedMask rounded_mask;
 };
 
 StructuredBuffer<PathTile> path_tiles: register(t1);
@@ -1046,6 +1095,7 @@ struct PathTileFragmentInput {
     nointerpolation uint tile_id: TEXCOORD0;
     nointerpolation float4 curve_box: TEXCOORD1;
     PreparedBackground background;
+    PreparedRoundedMask rounded_mask;
 };
 
 PathTileFragmentInput path_tile_vertex(uint vertex_id: SV_VertexID, uint tile_id: SV_InstanceID) {
@@ -1069,6 +1119,7 @@ PathTileFragmentInput path_tile_vertex(uint vertex_id: SV_VertexID, uint tile_id
     output.tile_id = tile_index;
     output.curve_box = float4(tile.curves_top_left, tile.curves_bottom_right);
     output.background = prepare_background(paint.color);
+    output.rounded_mask = prepare_rounded_mask(paint.rounded_mask);
     return output;
 }
 
@@ -1137,7 +1188,14 @@ void correct_for_endpoint(float2 endpoint, float step, float2 reference, float2 
     }
 }
 
+float4 path_tile_coverage_fragment(PathTileFragmentInput input);
+
 float4 path_tile_fragment(PathTileFragmentInput input): SV_Target {
+    float4 color = path_tile_coverage_fragment(input);
+    return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
+}
+
+float4 path_tile_coverage_fragment(PathTileFragmentInput input) {
     float2 center = floor(input.position.xy) + 0.5;
     if (input.background.tag == 0u
         && (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
@@ -1193,12 +1251,14 @@ struct Underline {
     Hsla color;
     float thickness;
     uint wavy;
+    RoundedMask rounded_mask;
 };
 
 struct UnderlineFragmentInput {
   nointerpolation uint underline_id: TEXCOORD0;
   float4 position: SV_Position;
   nointerpolation float4 color: COLOR;
+  PreparedRoundedMask rounded_mask;
 };
 
 StructuredBuffer<Underline> underlines: register(t1);
@@ -1215,10 +1275,18 @@ UnderlineFragmentInput underline_vertex(uint vertex_id: SV_VertexID, uint instan
     output.position = device_position;
     output.color = color;
     output.underline_id = underline_id | (underline.wavy == 0u ? SIMPLE_PRIMITIVE_FLAG : 0u);
+    output.rounded_mask = prepare_rounded_mask(underline.rounded_mask);
     return output;
 }
 
+float4 underline_shape_fragment(UnderlineFragmentInput input);
+
 float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
+    float4 color = underline_shape_fragment(input);
+    return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
+}
+
+float4 underline_shape_fragment(UnderlineFragmentInput input) {
     const float WAVE_FREQUENCY = 2.0;
     const float WAVE_HEIGHT_RATIO = 0.8;
 
@@ -1259,6 +1327,7 @@ struct MonochromeSprite {
     Bounds content_mask;
     Hsla color;
     TransformationMatrix transformation;
+    RoundedMask rounded_mask;
 };
 
 struct MonochromeSpriteFragmentInput {
@@ -1266,6 +1335,7 @@ struct MonochromeSpriteFragmentInput {
     float2 tile_position: POSITION;
     nointerpolation float4 color: COLOR;
     float4 clip_distance: SV_ClipDistance;
+    PreparedRoundedMask rounded_mask;
 };
 
 StructuredBuffer<MonochromeSprite> mono_sprites: register(t1);
@@ -1285,6 +1355,7 @@ MonochromeSpriteFragmentInput monochrome_sprite_vertex(uint vertex_id: SV_Vertex
     output.tile_position = tile_position;
     output.color = color;
     output.clip_distance = clip_distance;
+    output.rounded_mask = prepare_rounded_mask(sprite.rounded_mask);
     return output;
 }
 
@@ -1341,7 +1412,8 @@ float3 apply_contrast_and_gamma_correction3(float3 sample, float3 color, float e
 float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Target {
     float sample = t_sprite.Sample(s_sprite, input.tile_position).r;
     float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
-    return float4(input.color.rgb, input.color.a * alpha_corrected);
+    float mask = rounded_mask_coverage(input.position.xy, input.rounded_mask);
+    return float4(input.color.rgb, input.color.a * alpha_corrected * mask);
 }
 
 MonochromeSpriteFragmentInput subpixel_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
@@ -1357,7 +1429,8 @@ SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentIn
 
     SubpixelSpriteFragmentOutput output;
     output.foreground = float4(input.color.rgb, 1.0f);
-    output.alpha = float4(input.color.a * alpha_corrected, 1.0f);
+    float mask = rounded_mask_coverage(input.position.xy, input.rounded_mask);
+    output.alpha = float4(input.color.a * alpha_corrected * mask, 1.0f);
     return output;
 }
 
@@ -1376,6 +1449,7 @@ struct PolychromeSprite {
     Bounds bounds;
     Bounds content_mask;
     Corners corner_radii;
+    RoundedMask rounded_mask;
 };
 
 struct PolychromeSpriteFragmentInput {
@@ -1383,6 +1457,7 @@ struct PolychromeSpriteFragmentInput {
     float4 position: SV_Position;
     float2 tile_position: POSITION;
     nointerpolation float opacity: TEXCOORD1;
+    PreparedRoundedMask rounded_mask;
 };
 
 StructuredBuffer<PolychromeSprite> poly_sprites: register(t1);
@@ -1401,10 +1476,18 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
     bool simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     output.sprite_id = sprite_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.opacity = sprite.opacity;
+    output.rounded_mask = prepare_rounded_mask(sprite.rounded_mask);
     return output;
 }
 
+float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input);
+
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
+    float4 color = polychrome_sprite_shape_fragment(input);
+    return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
+}
+
+float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input) {
     float4 color = t_sprite.Sample(s_sprite, input.tile_position);
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return float4(color.rgb, color.a * input.opacity);
