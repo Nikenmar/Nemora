@@ -12,7 +12,9 @@ import {
   canonical,
   compareSlices,
   flushPersistShadow,
+  isCoreNewer,
   isSameQueueComposition,
+  localKeysToRestore,
   resetPersistShadowForTest,
   slicesToRestore,
   snapshotQueueComposition,
@@ -75,6 +77,31 @@ describe('persist shadow', () => {
     expect(Object.keys(slicesToRestore(null, core)).sort()).toEqual([...SLICES].sort());
     // An unreadable blob counts as none.
     expect(Object.keys(slicesToRestore('{oops', core)).length).toBe(SLICES.length);
+  });
+
+  it('takes everything from a core the native build wrote since, and the view\'s own keys by the same rule', () => {
+    expect([isCoreNewer(undefined), isCoreNewer(null), isCoreNewer('web'), isCoreNewer('native')]).toEqual([
+      false,
+      false,
+      false,
+      true
+    ]);
+    const b = blob();
+    const core = coreOf(b) as Record<string, unknown>;
+    (core.preferences as Record<string, unknown>).b = 99;
+    delete core.duels;
+    // Newer: every slice the core has, the blob's own where the core has none.
+    const newer = slicesToRestore(JSON.stringify(b), core, true) as Record<string, unknown>;
+    expect(Object.keys(newer).sort()).toEqual(SLICES.filter((s) => s !== 'duels').sort());
+    expect((newer.preferences as Record<string, unknown>).b).toBe(99);
+
+    const coreLocal = { 'nemora.sound': '{"semitones":-2}', 'nemora.resumePosition': '{"songId":"s1","position":4}' };
+    const has = (key: string) => (key === 'nemora.sound' ? '{"semitones":0}' : null);
+    // Not newer: only what the view lacks.
+    expect(localKeysToRestore(coreLocal, false, has)).toEqual({ 'nemora.resumePosition': coreLocal['nemora.resumePosition'] });
+    // Newer: all the core has; a key it lacks stays as the view has it.
+    expect(localKeysToRestore(coreLocal, true, has)).toEqual(coreLocal);
+    expect(localKeysToRestore(undefined, true, has)).toEqual({});
   });
 
   it('says when the core was last written, only beside a difference', () => {
@@ -261,6 +288,30 @@ describe('Q1: split queue composition vs position persistence', () => {
     expect(ipcMock.mock.calls[1][0]).toBe('persist_queue_full');
     expect(ipcMock.mock.calls[1][1].slices.queue).toContain('q2');
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('writes the view\'s own keys with the slices, once each change', async () => {
+    ipcMock.mockImplementation(async (cmd: string) => (cmd === 'persist_queue_full' ? { queueRev: 'rev-1' } : undefined));
+    localStorage.setItem('nemora.sound', '{"semitones":-2}');
+    localStorage.removeItem('nemora.correction');
+    setStoreQueueAndPlayback({ currentSongIndex: 0, queue: ['a'], queueType: 'songs' }, 0, 'a');
+    await writeNow();
+    const first = ipcMock.mock.calls[0][1].slices as Record<string, string>;
+    expect(first['nemora.sound']).toBe('{"semitones":-2}');
+    expect('nemora.correction' in first).toBe(false);
+
+    // Unchanged: nothing more to write.
+    ipcMock.mockClear();
+    await writeNow();
+    expect(ipcMock).not.toHaveBeenCalled();
+
+    // A key alone: a plain write of it.
+    localStorage.setItem('nemora.resumePosition', '{"songId":"a","position":3}');
+    await writeNow();
+    expect(ipcMock).toHaveBeenCalledTimes(1);
+    expect(ipcMock.mock.calls[0]).toEqual(['persist_write', { slices: { 'nemora.resumePosition': '{"songId":"a","position":3}' } }]);
+    localStorage.removeItem('nemora.sound');
+    localStorage.removeItem('nemora.resumePosition');
   });
 
   it('flushPersistShadow returns false on timeout without marking unconfirmed data saved, and snapshot ignores in-place array mutations', async () => {

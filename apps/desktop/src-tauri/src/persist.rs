@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 
+#[cfg(doc)]
+use nemora_app::store::LOCAL_KEYS;
 use nemora_app::store::{self, PositionCheckpoint, Stamp};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -41,6 +43,10 @@ pub struct Persisted {
     pub written_at: Option<f64>,
     /// Composition revision of the stored queue, if written by Q1+.
     pub queue_rev: Option<String>,
+    /// Who wrote last (`web`, `native`); `None` before the first write that recorded it.
+    pub written_by: Option<String>,
+    /// Each of [`LOCAL_KEYS`] written so far, as written.
+    pub local: HashMap<String, String>,
 }
 
 /// Result of a full queue composition write (Q1).
@@ -145,7 +151,14 @@ fn read(app: &App) -> nemora_core::Result<Persisted> {
             index: queue.index,
             position_ms: queue.position_ms,
         });
-        Ok(Persisted { slices: texts.slices, core_queue, written_at: texts.written_at, queue_rev: texts.queue_rev })
+        Ok(Persisted {
+            slices: texts.slices,
+            core_queue,
+            written_at: texts.written_at,
+            queue_rev: texts.queue_rev,
+            written_by: texts.written_by,
+            local: texts.local,
+        })
     })?;
     Ok(persisted)
 }
@@ -174,7 +187,11 @@ mod tests {
         slices
             .insert("queue".to_owned(), r#"{"currentSongIndex":0,"queue":["s1","s2"],"queueType":"songs"}"#.to_owned());
         slices.insert("unknown".to_owned(), "1".to_owned());
-        assert_eq!(read(&app).unwrap().written_at, None);
+        // The view's own keys come back as their text too.
+        slices.insert("nemora.sound".to_owned(), r#"{"semitones":-2.5,"keepPitch":false}"#.to_owned());
+        slices.insert("nemora.resumePosition".to_owned(), r#"{"songId":"s1","position":12.25}"#.to_owned());
+        let before = read(&app).unwrap();
+        assert_eq!((before.written_at, before.written_by), (None, None));
         write(&app, &slices).unwrap();
         let back = read(&app).unwrap();
         assert!(back.written_at.is_some_and(|at| at > 1e12), "when the write came is kept");
@@ -183,6 +200,12 @@ mod tests {
         }
         assert!(!back.slices.contains_key("unknown"));
         assert_eq!(back.core_queue, None);
+        assert_eq!(back.written_by.as_deref(), Some("web"));
+        assert_eq!(back.local.len(), 2);
+        for key in ["nemora.sound", "nemora.resumePosition"] {
+            assert_eq!(back.local.get(key), slices.get(key), "{key}");
+        }
+        assert!(!back.slices.contains_key("nemora.sound"), "a key of the view is not a slice");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -285,7 +308,10 @@ mod tests {
                 current_song_index: Some(6),
                 current_song_id: Some(c.clone()),
                 playback: Some(exact_float_playback_1.clone()),
-                extra_slices: HashMap::new(),
+                extra_slices: HashMap::from([(
+                    "nemora.resumePosition".to_owned(),
+                    format!(r#"{{"songId":"{c}","position":42.22}}"#),
+                )]),
             },
         )
         .unwrap();
@@ -301,6 +327,11 @@ mod tests {
         assert_eq!(after_cp1.slices.get("playback").unwrap(), &exact_float_playback_1);
         assert_eq!(after_cp1.core_queue.as_ref().unwrap().index, 5);
         assert_eq!(after_cp1.core_queue.as_ref().unwrap().position_ms, 42220);
+        // The view's own keys ride on a checkpoint too.
+        assert_eq!(
+            after_cp1.local.get("nemora.resumePosition"),
+            Some(&format!(r#"{{"songId":"{c}","position":42.22}}"#))
+        );
 
         // Stale revision rejected without modifying DB
         let stale = write_position(
