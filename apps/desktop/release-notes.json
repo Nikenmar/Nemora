@@ -1,36 +1,35 @@
 {
   "latestVersion": {
-    "version": "3.0.5-stable",
-    "releaseDate": "2026-12-13T12:00:00.000Z",
+    "version": "3.0.6-stable",
+    "releaseDate": "2026-12-14T12:00:00.000Z",
     "notes": {
       "new": [
         {
-          "note": "Nemora opens straight onto a finished page, without the white flash and the half-drawn frames before it"
+          "note": "The playback sound, the headphone correction and the point where a song resumes are kept in your Nemora profile with the rest of your settings, so they come back if the app's own storage is cleared"
         },
         {
-          "note": "Songs, search and the library counters in Settings open many times faster in a large library"
-        },
-        {
-          "note": "Home gives the playing song more room on its disc, puts the mix of the day beside it and fits recent additions in three rows"
+          "note": "Ready for the native Nemora: when you come back from it, this version starts from what it saved"
         }
       ],
-      "fixed": [
-        {
-          "note": "A song you pick starts at once, even while a long search is running, and the last song you pick is the one that plays"
-        },
-        {
-          "note": "A music folder that cannot be read for a while, such as a drive that is not connected, no longer takes its songs out of the library"
-        },
-        {
-          "note": "Adding songs to playlists reports what was really added, and a playlist that could not be updated stays selected to try again"
-        },
-        {
-          "note": "Search shows the results of the query in the box, and a query you erase is not saved to recent searches"
-        }
-      ]
+      "fixed": []
     }
   },
   "versions": [
+    {
+      "version": "3.0.6-stable",
+      "releaseDate": "2026-12-14T12:00:00.000Z",
+      "notes": {
+        "new": [
+          {
+            "note": "The playback sound, the headphone correction and the point where a song resumes are kept in your Nemora profile with the rest of your settings, so they come back if the app's own storage is cleared"
+          },
+          {
+            "note": "Ready for the native Nemora: when you come back from it, this version starts from what it saved"
+          }
+        ],
+        "fixed": []
+      }
+    },
     {
       "version": "3.0.5-stable",
       "releaseDate": "2026-12-13T12:00:00.000Z",

@@ -2,6 +2,25 @@
 
 What changed in each Nemora release. The newest is first. Nemora shows the short version of these notes in Settings › About › What's new.
 
+## 3.0.6 · 2026-12-14
+
+- The playback sound, the headphone correction and the point where a song resumes are kept in your Nemora profile with the rest of your settings, so they come back if the app's own storage is cleared
+- Ready for the native Nemora: when you come back from it, this version starts from what it saved
+
+An update on top of 3.0.5. It installs as an update like any release.
+
+### Settings
+
+- **Sound, headphone correction and resume point.** These three lived only in the app window's own storage. When that storage was cleared, they went back to their defaults, while your sort orders, queue and player came back from the profile. They are now kept in the profile too, and come back with the rest.
+
+### The native Nemora
+
+- **Coming back from the native version.** Nemora now records which version saved your state last. If the native version, now in development, saved it after this one, Nemora starts once from that state: sort orders, the queue, the player, the sound, the headphone correction and the resume point. Otherwise nothing changes: this version's own state comes first, as before.
+
+### Under the hood
+
+- **Colours and translations** are also worked out by Nemora's new Rust code, beside the current code, and any difference is noted in a log kept on your computer. What you see still comes from the current code.
+
 ## 3.0.5 · 2026-12-13
 
 - Nemora opens straight onto a finished page, without the white flash and the half-drawn frames before it
