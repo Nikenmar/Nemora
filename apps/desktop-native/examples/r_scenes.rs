@@ -65,8 +65,8 @@ fn card(left: f32, top: f32, width: f32, height: f32) -> Div {
     div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height)).overflow_hidden()
 }
 
-impl Render for RoundedMask {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+impl RoundedMask {
+    fn view(&self) -> Div {
         div()
             .size_full()
             .relative()
@@ -120,6 +120,68 @@ impl Render for RoundedMask {
     }
 }
 
+/// R2: `backdrop-filter: blur()` at the widths the web view uses, and the menus' `blur(26px)
+/// saturate(1.7)`, over stripes, a picture and text.
+struct Backdrop {
+    b: Arc<RenderImage>,
+}
+
+impl Backdrop {
+    fn view(&self) -> Div {
+        let panel = |left: f32, top: f32, width: f32, height: f32| {
+            div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
+        };
+        let mut stripes = div().absolute().inset_0().flex();
+        for i in 0..25 {
+            stripes =
+                stripes.child(div().flex_none().w(px(32.0)).h_full().bg(rgb([0xe0405a, 0xf0f0f0, 0x2050c0][i % 3])));
+        }
+        let glass = rgba(0xffffff26);
+        div()
+            .size_full()
+            .relative()
+            .bg(rgb(0x101014))
+            .child(stripes)
+            .child(img(self.b.clone()).absolute().left(px(440.0)).top(px(300.0)).w(px(320.0)).h(px(240.0)))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(60.0))
+                    .top(px(330.0))
+                    .font_family(SANS)
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(96.0))
+                    .line_height(px(96.0))
+                    .text_color(rgb(0x101014))
+                    .child("Glass"),
+            )
+            .child(panel(40.0, 40.0, 220.0, 160.0).rounded(px(16.0)).bg(glass).backdrop_blur(px(4.0)))
+            .child(panel(290.0, 40.0, 220.0, 160.0).rounded(px(16.0)).bg(glass).backdrop_blur(px(8.0)))
+            .child(panel(540.0, 40.0, 220.0, 160.0).rounded(px(16.0)).bg(glass).backdrop_blur(px(12.0)))
+            .child(
+                panel(40.0, 260.0, 600.0, 300.0)
+                    .rounded(px(12.0))
+                    .bg(rgba(0x14141c8c))
+                    .backdrop_blur(px(26.0))
+                    .backdrop_saturate(1.7),
+            )
+    }
+}
+
+enum Scene {
+    R8(RoundedMask),
+    R2(Backdrop),
+}
+
+impl Render for Scene {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        match self {
+            Scene::R8(scene) => scene.view(),
+            Scene::R2(scene) => scene.view(),
+        }
+    }
+}
+
 fn main() {
     let args = match parse(std::env::args().skip(1)) {
         Ok(args) => args,
@@ -128,14 +190,19 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let pictures = || match (picture(&args.assets, "a.png"), picture(&args.assets, "b.png")) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(message), _) | (_, Err(message)) => {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+    };
     let scene = match args.scene.as_str() {
-        "r8" => match (picture(&args.assets, "a.png"), picture(&args.assets, "b.png")) {
-            (Ok(a), Ok(b)) => RoundedMask { a, b },
-            (Err(message), _) | (_, Err(message)) => {
-                eprintln!("{message}");
-                std::process::exit(1);
-            }
-        },
+        "r8" => {
+            let (a, b) = pictures();
+            Scene::R8(RoundedMask { a, b })
+        }
+        "r2" => Scene::R2(Backdrop { b: pictures().1 }),
         other => {
             eprintln!("no scene {other}");
             std::process::exit(2);
