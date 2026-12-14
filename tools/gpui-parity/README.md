@@ -34,6 +34,14 @@ target\debug\nemora-native.exe --theme dark --profile E:\tmp\nemora-gpui\native-
 
 `--capture` writes the third finished frame to the file with `Window::render_to_image` and quits. `--profile` opens a profile folder read-only: give it a copy of the reference profile (`E:\tmp\nemora-gpui-golden\profile`), never the real one. `--playing` puts that song in the player bar 40% in, as the reference run does. `--snapped-layout` switches off the fork's fractional layout (`third_party/gpui-pre/NEMORA.md`, F1), to measure what it gives.
 
+## Build the reference from three passes
+
+```sh
+python tools/gpui-parity/make-golden.py E:\tmp\nemora-gpui\r1 E:\tmp\nemora-gpui\r2 E:\tmp\nemora-gpui\r3 E:\tmp\nemora-gpui-golden
+```
+
+Each shot of the reference is the per-pixel median of its three passes, so the GPU raster that varies from run to run (canvas, blurred backgrounds) settles on the value two passes share. Layout dumps come from the first pass; the script lists the dumps that differ between passes. Every pass starts each surface from the preferences the run found and with no update card (`RESET` in `shots.mjs`), so a surface does not depend on the ones shot before it.
+
 ## Compare a native shot with the reference
 
 ```sh

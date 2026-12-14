@@ -384,8 +384,28 @@ function scrollMain(fraction) {
 }
 `;
 
-/** Between shots: no prompt, no game window, no menu, the normal player. */
+/**
+ * Between shots: no prompt, no game window, no menu, the normal player; the preferences as the run
+ * found them (a shot that picks an accent or turns on the spectrum must not leave it to the shots
+ * after it, nor to the next theme); no update card (36y and 36z show one, and it stays on every
+ * page until answered: shown as an offer, then answered Later, it goes).
+ */
 const RESET = `
+const prefsAtStart = window.__shotPrefs;
+if (prefsAtStart) {
+  const prefsNow = JSON.parse(localStorage.getItem('localStorage') ?? '{}').preferences ?? {};
+  for (const key of new Set([...Object.keys(prefsAtStart), ...Object.keys(prefsNow)])) {
+    if (JSON.stringify(prefsNow[key]) !== JSON.stringify(prefsAtStart[key])) S.setPreference(key, prefsAtStart[key]);
+  }
+}
+const updateCard = () => document.querySelector('[aria-labelledby=update-card-title]');
+if (updateCard()) {
+  S.update('offer');
+  const later = () => [...(updateCard()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Later');
+  for (let i = 0; i < 40 && !later(); i++) await wait(50);
+  later()?.click();
+  for (let i = 0; i < 60 && updateCard(); i++) await wait(50);
+}
 S.closePrompt();
 S.updatePlayerType('normal');
 for (const d of document.querySelectorAll('dialog[open]')) {
@@ -784,6 +804,8 @@ async function runOne(name, shots, copyFrom) {
       if (CPU_SECONDS > 0) console.log(`[cpu] ${cpuPercent(app.pid, CPU_SECONDS)}% of one core over ${CPU_SECONDS} s`);
       return failures;
     }
+    // The preferences every shot starts from (RESET puts back whatever a shot changed).
+    await cdp.eval(`window.__shotPrefs = JSON.parse(localStorage.getItem('localStorage') ?? '{}').preferences ?? {};`);
     for (const theme of THEMES) {
       await cdp.eval(`api.theme.changeAppTheme('${theme}');`);
       await sleep(800);
