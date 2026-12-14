@@ -4774,6 +4774,8 @@ dependencies = [
  "gpui-kit",
  "image",
  "nemora-core",
+ "raw-window-handle",
+ "windows 0.62.2",
 ]
 
 [[package]]

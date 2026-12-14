@@ -17,6 +17,7 @@ use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, Windo
 use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library};
 use nemora_desktop_native::fonts;
+use nemora_desktop_native::reveal;
 use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 
@@ -114,10 +115,13 @@ fn main() {
                 ..Default::default()
             }),
             window_min_size: Some(size(px(700.0), px(500.0))),
+            // Shown by `reveal::hold` once there is a frame to show.
+            show: false,
             ..Default::default()
         };
         let capture = capture.clone();
         gpui_kit::open_window(options, cx, move |window, cx| {
+            reveal::hold(window);
             capture::arm(window, capture.clone());
             let library = library.clone();
             cx.new(|_| Shell::new(library, &tokens).with_prompt(prompt))

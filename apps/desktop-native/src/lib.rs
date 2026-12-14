@@ -12,5 +12,6 @@ pub mod fonts;
 pub mod gradient;
 pub mod layers;
 pub mod primitives;
+pub mod reveal;
 pub mod shell;
 pub mod theme;

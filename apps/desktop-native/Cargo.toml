@@ -33,6 +33,11 @@ gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pr
 image = { version = "0.25.10", default-features = false, features = ["webp"] }
 # The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
 nemora-core = { path = "../../crates/nemora-core" }
+raw-window-handle = "0.6"
+
+# The window's DWM attributes (`reveal.rs`), at the version GPUI's Windows platform uses.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 # The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui-pre 0.3.16 copied unchanged into
 # third_party/, then changed there; each change is listed in third_party/gpui-pre/NEMORA.md.
