@@ -8,7 +8,7 @@
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
 //! (docs/gpui/03-parity.md, section 4). `--input hover:X,Y` and `--input tab:N` (repeatable) are
-//! sent after the first frame, as the stand's web driver sends them over CDP.
+//! sent once the window has settled (three frames), as the stand's web driver sends them over CDP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
