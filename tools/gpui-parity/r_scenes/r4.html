@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- R4: CSS gradients the web view uses, with their own stops and geometry. The same scene as
+     `r4` in apps/desktop-native/examples/r_scenes.rs; tools/gpui-parity/r_scene.py fills in {{FONTS}}. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="text-boxes" content="">
+<style>
+  html, body { margin: 0; width: 800px; height: 600px; overflow: hidden; background: #181c24; }
+  div { position: absolute; box-sizing: border-box; }
+</style>
+</head>
+<body>
+  <!-- home.css: the hero's fade over a picture-like fill -->
+  <div style="left:20px; top:20px; width:240px; height:170px; background:#3a7bd5"></div>
+  <div style="left:20px; top:20px; width:240px; height:170px; background:linear-gradient(100deg, black 14%, rgb(0 0 0 / 0.19) 40%, transparent 95%)"></div>
+  <!-- LibraryWelcome.css: a radial glow over a three-stop linear gradient -->
+  <div style="left:280px; top:20px; width:240px; height:170px; border-radius:16px; background:radial-gradient(ellipse at 86% 94%, #55d3dc, transparent 63%), linear-gradient(142deg, #10183f 8%, #2455cf 60%, #7aaaff)"></div>
+  <!-- Genre.tsx: a colour to 55% of it mixed with black -->
+  <div style="left:540px; top:20px; width:240px; height:170px; border-radius:12px; background:linear-gradient(135deg, #d0508a, #722c4c)"></div>
+  <!-- CoverGlow.tsx: two offset ellipses -->
+  <div style="left:20px; top:210px; width:360px; height:170px; background:radial-gradient(ellipse 70% 100% at 18% -12%, rgb(224 112 64 / 0.6), transparent 72%), radial-gradient(ellipse 45% 80% at 100% -20%, rgb(64 160 224 / 0.36), transparent 70%)"></div>
+  <!-- AmbientLayer.tsx: closest-side -->
+  <div style="left:400px; top:210px; width:180px; height:170px; background:radial-gradient(closest-side, #e0a030, transparent)"></div>
+  <!-- MomentCard.tsx: radii in pixels -->
+  <div style="left:600px; top:210px; width:180px; height:170px; border-radius:12px; background:radial-gradient(208px 128px at 15% 0%, rgb(160 96 240 / 0.7), transparent 75%)"></div>
+  <!-- SongControlsContainer.tsx: a colour fading out by 46% -->
+  <div style="left:20px; top:400px; width:240px; height:180px; background:linear-gradient(90deg, rgb(80 200 120 / 0.5), transparent 46%)"></div>
+  <!-- albumSleeve.css: the sleeve's edge highlight -->
+  <div style="left:280px; top:400px; width:240px; height:180px; background:#6a5a8c"></div>
+  <div style="left:280px; top:400px; width:240px; height:180px; background:linear-gradient(90deg, #fff2, transparent 1%, #0002 2.4%, #fff2 3%, transparent 4%)"></div>
+  <!-- albumSleeve.css: the compact disc -->
+  <div style="left:560px; top:400px; width:180px; height:180px; border-radius:50%; background:
+    radial-gradient(circle, #222736 8%, #c6c9d5 8.5%, #565961 9.5%, #c5c6d2 10%, #5c6470 19%, transparent 20% 23%, #5556 24% 24.8%, transparent 25% 67.4%, #fff8 67.7%, #383847 68.8%, #fffa 69.3%, transparent 70%),
+    conic-gradient(from 8deg, #9da6bd, #eef4ff 33deg, #a4a8be 48deg, #b6eddc 57deg, #e1e6ac 62deg,
+      #f9bda9 66deg, #d593c8 70deg, #9d97ea 75deg, #75c9fa 81deg, #b5c9cc 90deg,
+      #f4f9ff 115deg, #9098af 140deg, #8b94ac 158deg, #b6cdd9 164deg, #eef1ff 177deg, #9da6bd)"></div>
+</body>
+</html>

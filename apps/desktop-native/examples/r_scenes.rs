@@ -168,9 +168,233 @@ impl Backdrop {
     }
 }
 
+/// R4: the CSS gradients the web view uses, with their own stops and geometry.
+struct Gradients;
+
+/// A CSS colour from 0-255 channels and a 0-1 alpha.
+fn color(r: u8, g: u8, b: u8, a: f32) -> Hsla {
+    Rgba { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a }.into()
+}
+
+/// A CSS hex colour, `#rrggbbaa`.
+fn hex(value: u32) -> Hsla {
+    rgba(value).into()
+}
+
+fn stops(list: &[(Hsla, Option<f32>)]) -> Vec<LinearColorStop> {
+    css_color_stops(list)
+}
+
+fn layer(left: f32, top: f32, width: f32, height: f32, background: Background) -> Div {
+    div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height)).bg(background)
+}
+
+fn fill(background: Background) -> Div {
+    div().absolute().inset_0().bg(background)
+}
+
+fn fraction(x: f32, y: f32) -> (GradientLength, GradientLength) {
+    (GradientLength::Fraction(x), GradientLength::Fraction(y))
+}
+
+impl Gradients {
+    fn view(&self) -> Div {
+        let clear = hex(0x00000000);
+        let degrees = |value: f32| Some(value / 360.0);
+        div()
+            .size_full()
+            .relative()
+            .bg(rgb(0x181c24))
+            // home.css: the hero's fade over a picture-like fill.
+            .child(layer(20.0, 20.0, 240.0, 170.0, rgb(0x3a7bd5).into()))
+            .child(layer(
+                20.0,
+                20.0,
+                240.0,
+                170.0,
+                css_linear_gradient(
+                    100.0,
+                    &stops(&[(hex(0x000000ff), Some(0.14)), (color(0, 0, 0, 0.19), Some(0.40)), (clear, Some(0.95))]),
+                ),
+            ))
+            // LibraryWelcome.css: a radial glow over a three-stop linear gradient.
+            .child(
+                layer(
+                    280.0,
+                    20.0,
+                    240.0,
+                    170.0,
+                    css_linear_gradient(
+                        142.0,
+                        &stops(&[
+                            (hex(0x10183fff), Some(0.08)),
+                            (hex(0x2455cfff), Some(0.60)),
+                            (hex(0x7aaaffff), None),
+                        ]),
+                    ),
+                )
+                .rounded(px(16.0))
+                .child(
+                    fill(css_radial_gradient(
+                        RadialShape::Ellipse,
+                        RadialExtent::FarthestCorner,
+                        fraction(0.86, 0.94),
+                        &stops(&[(hex(0x55d3dcff), None), (clear, Some(0.63))]),
+                    ))
+                    .rounded(px(16.0)),
+                ),
+            )
+            // Genre.tsx: a colour to 55% of it mixed with black.
+            .child(
+                layer(
+                    540.0,
+                    20.0,
+                    240.0,
+                    170.0,
+                    css_linear_gradient(135.0, &stops(&[(hex(0xd0508aff), None), (hex(0x722c4cff), None)])),
+                )
+                .rounded(px(12.0)),
+            )
+            // CoverGlow.tsx: two offset ellipses, the first on top.
+            .child(
+                layer(
+                    20.0,
+                    210.0,
+                    360.0,
+                    170.0,
+                    css_radial_gradient(
+                        RadialShape::Ellipse,
+                        RadialExtent::Size(GradientLength::Fraction(0.45), GradientLength::Fraction(0.80)),
+                        fraction(1.0, -0.20),
+                        &stops(&[(color(64, 160, 224, 0.36), None), (clear, Some(0.70))]),
+                    ),
+                )
+                .child(fill(css_radial_gradient(
+                    RadialShape::Ellipse,
+                    RadialExtent::Size(GradientLength::Fraction(0.70), GradientLength::Fraction(1.0)),
+                    fraction(0.18, -0.12),
+                    &stops(&[(color(224, 112, 64, 0.6), None), (clear, Some(0.72))]),
+                ))),
+            )
+            // AmbientLayer.tsx: closest-side.
+            .child(layer(
+                400.0,
+                210.0,
+                180.0,
+                170.0,
+                css_radial_gradient(
+                    RadialShape::Ellipse,
+                    RadialExtent::ClosestSide,
+                    fraction(0.5, 0.5),
+                    &stops(&[(hex(0xe0a030ff), None), (clear, None)]),
+                ),
+            ))
+            // MomentCard.tsx: radii in pixels.
+            .child(
+                layer(
+                    600.0,
+                    210.0,
+                    180.0,
+                    170.0,
+                    css_radial_gradient(
+                        RadialShape::Ellipse,
+                        RadialExtent::Size(GradientLength::Pixels(px(208.0)), GradientLength::Pixels(px(128.0))),
+                        fraction(0.15, 0.0),
+                        &stops(&[(color(160, 96, 240, 0.7), None), (clear, Some(0.75))]),
+                    ),
+                )
+                .rounded(px(12.0)),
+            )
+            // SongControlsContainer.tsx: a colour fading out by 46%.
+            .child(layer(
+                20.0,
+                400.0,
+                240.0,
+                180.0,
+                css_linear_gradient(90.0, &stops(&[(color(80, 200, 120, 0.5), None), (clear, Some(0.46))])),
+            ))
+            // albumSleeve.css: the sleeve's edge highlight.
+            .child(layer(280.0, 400.0, 240.0, 180.0, rgb(0x6a5a8c).into()))
+            .child(layer(
+                280.0,
+                400.0,
+                240.0,
+                180.0,
+                css_linear_gradient(
+                    90.0,
+                    &stops(&[
+                        (hex(0xffffff22), None),
+                        (clear, Some(0.01)),
+                        (hex(0x00000022), Some(0.024)),
+                        (hex(0xffffff22), Some(0.03)),
+                        (clear, Some(0.04)),
+                    ]),
+                ),
+            ))
+            // albumSleeve.css: the compact disc, rings over a conic sheen.
+            .child(
+                layer(
+                    560.0,
+                    400.0,
+                    180.0,
+                    180.0,
+                    css_conic_gradient(
+                        8.0,
+                        fraction(0.5, 0.5),
+                        &stops(&[
+                            (hex(0x9da6bdff), None),
+                            (hex(0xeef4ffff), degrees(33.0)),
+                            (hex(0xa4a8beff), degrees(48.0)),
+                            (hex(0xb6eddcff), degrees(57.0)),
+                            (hex(0xe1e6acff), degrees(62.0)),
+                            (hex(0xf9bda9ff), degrees(66.0)),
+                            (hex(0xd593c8ff), degrees(70.0)),
+                            (hex(0x9d97eaff), degrees(75.0)),
+                            (hex(0x75c9faff), degrees(81.0)),
+                            (hex(0xb5c9ccff), degrees(90.0)),
+                            (hex(0xf4f9ffff), degrees(115.0)),
+                            (hex(0x9098afff), degrees(140.0)),
+                            (hex(0x8b94acff), degrees(158.0)),
+                            (hex(0xb6cdd9ff), degrees(164.0)),
+                            (hex(0xeef1ffff), degrees(177.0)),
+                            (hex(0x9da6bdff), None),
+                        ]),
+                    ),
+                )
+                .rounded_full()
+                .child(
+                    fill(css_radial_gradient(
+                        RadialShape::Circle,
+                        RadialExtent::FarthestCorner,
+                        fraction(0.5, 0.5),
+                        &stops(&[
+                            (hex(0x222736ff), Some(0.08)),
+                            (hex(0xc6c9d5ff), Some(0.085)),
+                            (hex(0x565961ff), Some(0.095)),
+                            (hex(0xc5c6d2ff), Some(0.10)),
+                            (hex(0x5c6470ff), Some(0.19)),
+                            (clear, Some(0.20)),
+                            (clear, Some(0.23)),
+                            (hex(0x55555566), Some(0.24)),
+                            (hex(0x55555566), Some(0.248)),
+                            (clear, Some(0.25)),
+                            (clear, Some(0.674)),
+                            (hex(0xffffff88), Some(0.677)),
+                            (hex(0x383847ff), Some(0.688)),
+                            (hex(0xffffffaa), Some(0.693)),
+                            (clear, Some(0.70)),
+                        ]),
+                    ))
+                    .rounded_full(),
+                ),
+            )
+    }
+}
+
 enum Scene {
     R8(RoundedMask),
     R2(Backdrop),
+    R4(Gradients),
 }
 
 impl Render for Scene {
@@ -178,6 +402,7 @@ impl Render for Scene {
         match self {
             Scene::R8(scene) => scene.view(),
             Scene::R2(scene) => scene.view(),
+            Scene::R4(scene) => scene.view(),
         }
     }
 }
@@ -203,6 +428,7 @@ fn main() {
             Scene::R8(RoundedMask { a, b })
         }
         "r2" => Scene::R2(Backdrop { b: pictures().1 }),
+        "r4" => Scene::R4(Gradients),
         other => {
             eprintln!("no scene {other}");
             std::process::exit(2);
