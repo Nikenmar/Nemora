@@ -1,8 +1,9 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--playing <song title>] [--prompt <name>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. `--playing` puts that song in the player bar, 40% in,
-//! as the stand's web run does.
+//! as the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
+//! `prompt <name>` (only `showcase` so far).
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
@@ -16,7 +17,7 @@ use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, Windo
 use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library};
 use nemora_desktop_native::fonts;
-use nemora_desktop_native::shell::Shell;
+use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 
 /// The web build's default client size is 1280×800; the stand photographs at 1600×900.
@@ -28,6 +29,7 @@ struct Args {
     capture: Option<PathBuf>,
     profile: Option<PathBuf>,
     playing: Option<String>,
+    prompt: Option<OpenPrompt>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -47,6 +49,10 @@ impl Args {
                 "--profile" => args.profile = Some(PathBuf::from(raw.next().ok_or("--profile takes a folder")?)),
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
+                "--prompt" => {
+                    let name = raw.next().ok_or("--prompt takes a dialog name")?;
+                    args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
+                }
                 "--capture" => {
                     let path = raw.next().ok_or("--capture takes a file path")?;
                     args.capture = Some(PathBuf::from(path));
@@ -74,6 +80,7 @@ fn main() {
     }
 
     let snapped_layout = args.snapped_layout;
+    let prompt = args.prompt;
     let library = match &args.profile {
         Some(profile) => match data::load(profile, args.playing.as_deref(), 0.4) {
             Ok(library) => library,
@@ -113,7 +120,7 @@ fn main() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             capture::arm(window, capture.clone());
             let library = library.clone();
-            cx.new(|_| Shell::new(library, &tokens))
+            cx.new(|_| Shell::new(library, &tokens).with_prompt(prompt))
         })
         .detach_and_log_err(cx);
     });
@@ -129,7 +136,9 @@ mod tests {
 
     #[test]
     fn reads_theme_and_capture() {
-        let args = parse("--theme light --capture out.png --profile E:/p --playing Key").unwrap();
+        let args = parse("--theme light --capture out.png --profile E:/p --playing Key --prompt showcase").unwrap();
+        assert_eq!(args.prompt, Some(OpenPrompt::Showcase));
+        assert!(parse("--prompt nope").is_err());
         assert_eq!(args.profile, Some(PathBuf::from("E:/p")));
         assert_eq!(args.playing.as_deref(), Some("Key"));
         assert_eq!(args.appearance, Some(Appearance::Light));

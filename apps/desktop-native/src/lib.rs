@@ -10,6 +10,7 @@ pub mod data;
 pub mod filter;
 pub mod fonts;
 pub mod gradient;
+pub mod layers;
 pub mod primitives;
 pub mod shell;
 pub mod theme;

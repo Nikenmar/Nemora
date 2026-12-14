@@ -16,6 +16,8 @@ use crate::css::css;
 use crate::data::{Library, NowPlaying, SongItem, clock};
 use crate::fonts::SANS;
 use crate::gradient::{RadialLayer, radial_over, render_image};
+use crate::layers::Prompt;
+use crate::layers::showcase::Showcase;
 use crate::primitives::{icon, tabular, text, tracked};
 use crate::theme::{Appearance, Tokens};
 
@@ -42,7 +44,24 @@ fn page_glow(strength: f32) -> [RadialLayer; 2] {
     ]
 }
 
+/// A dialog open over the shell, by its name in the stand's vocabulary (`prompt <name>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenPrompt {
+    /// `showcase`: every primitive (surface `00-primitives`).
+    Showcase,
+}
+
+impl OpenPrompt {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "showcase" => Some(Self::Showcase),
+            _ => None,
+        }
+    }
+}
+
 pub struct Shell {
+    prompt: Option<OpenPrompt>,
     library: Library,
     songs: Arc<Vec<SongItem>>,
     glow: Arc<RenderImage>,
@@ -50,6 +69,11 @@ pub struct Shell {
 }
 
 impl Shell {
+    pub fn with_prompt(mut self, prompt: Option<OpenPrompt>) -> Self {
+        self.prompt = prompt;
+        self
+    }
+
     pub fn new(library: Library, tokens: &Tokens) -> Self {
         let base = [
             (tokens.canvas.r * 255.0).round() as u8,
@@ -58,7 +82,7 @@ impl Shell {
         ];
         let layers = page_glow(glow_strength(tokens));
         let glow = render_image(radial_over(MAIN_SIZE.0.round() as u32, MAIN_SIZE.1.round() as u32, base, &layers));
-        Self { songs: Arc::new(library.songs.clone()), library, glow, covers: Rc::default() }
+        Self { prompt: None, songs: Arc::new(library.songs.clone()), library, glow, covers: Rc::default() }
     }
 }
 
@@ -578,6 +602,7 @@ impl Render for Shell {
         let t = cx.global::<Tokens>().clone();
         let scale = window.scale_factor();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -607,5 +632,8 @@ impl Render for Shell {
                 ),
             )
             .child(self.player(&t, scale))
+            .when_some(self.prompt, |root, prompt| match prompt {
+                OpenPrompt::Showcase => root.child(Prompt::new(Showcase::new())),
+            })
     }
 }
