@@ -1549,6 +1549,9 @@ pub struct Window {
     last_layout_residual: Point<Pixels>,
     /// Nemora fork (NEMORA.md, F3).
     last_layout_size_residual: Size<Pixels>,
+    /// Nemora fork (NEMORA.md, F10): the origins, in device pixels, of the snapping layers being
+    /// prepainted or painted, innermost last.
+    snapping_layers: Vec<Point<f32>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2688,6 +2691,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             last_layout_residual: Point::default(),
             last_layout_size_residual: Size::default(),
+            snapping_layers: Vec::new(),
             content_mask_stack: Vec::new(),
             rounded_mask_stack: Vec::new(),
             element_opacity: 1.0,
@@ -3963,10 +3967,18 @@ impl Window {
     #[inline]
     fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
-        let left = round_to_device_pixel(bounds.left().0, scale_factor);
-        let top = round_to_device_pixel(bounds.top().0, scale_factor);
-        let right = round_to_device_pixel(bounds.right().0, scale_factor).max(left);
-        let bottom = round_to_device_pixel(bounds.bottom().0, scale_factor).max(top);
+        // F10: inside a snapping layer, edges snap relative to the layer's origin.
+        let layer = self.snapping_layers.last().copied();
+        let snap = |logical: f32, at: Option<f32>| match at {
+            None => round_to_device_pixel(logical, scale_factor),
+            Some(at) => round_half_toward_zero(logical * scale_factor - at) + at,
+        };
+        let left = snap(bounds.left().0, layer.map(|l| l.x));
+        let top = snap(bounds.top().0, layer.map(|l| l.y));
+        let right = snap(bounds.right().0, layer.map(|l| l.x));
+        let bottom = snap(bounds.bottom().0, layer.map(|l| l.y));
+        let right = right.max(left);
+        let bottom = bottom.max(top);
         Bounds::from_corners(
             point(ScaledPixels(left), ScaledPixels(top)),
             point(ScaledPixels(right), ScaledPixels(bottom)),
@@ -5496,7 +5508,18 @@ impl Window {
 
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
-        if has_background && is_rectangle {
+        // F10: a quad with edges between device pixels (in a snapping layer) is drawn whole. The
+        // strips below are masked to its own bounds, which would cut off the pixels its edges
+        // only partly cover.
+        let fractional = [
+            quad.bounds.origin.x.0,
+            quad.bounds.origin.y.0,
+            quad.bounds.size.width.0,
+            quad.bounds.size.height.0,
+        ]
+        .iter()
+        .any(|value| value.fract() != 0.0);
+        if (has_background && is_rectangle) || fractional {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }
@@ -6320,10 +6343,15 @@ impl Window {
                 origin.y + offset.y.0 * scale_factor,
             );
             let far = Point::new(origin.x + size.width, origin.y + size.height);
-            let snapped = Bounds::from_corners(
-                origin.map(crate::util::round_half_toward_zero),
-                far.map(crate::util::round_half_toward_zero),
-            );
+            // F10: inside a snapping layer, edges snap relative to the layer's origin.
+            let layer = self.snapping_layers.last().copied().unwrap_or_default();
+            let snap = |p: Point<f32>| {
+                Point::new(
+                    crate::util::round_half_toward_zero(p.x - layer.x) + layer.x,
+                    crate::util::round_half_toward_zero(p.y - layer.y) + layer.y,
+                )
+            };
+            let snapped = Bounds::from_corners(snap(origin), snap(far));
             bounds = (snapped / scale_factor).map(Pixels);
             self.last_layout_residual = Point::new(
                 Pixels(origin.x / scale_factor),
@@ -6338,6 +6366,35 @@ impl Window {
         let snapped_offset = self.pixel_snap_point(self.element_offset());
         bounds.origin += snapped_offset;
         bounds
+    }
+
+    /// Nemora fork (NEMORA.md, F10): a node's origin in the window before edge snapping. With
+    /// fractional layout off, its snapped origin.
+    pub fn unsnapped_layout_origin(&mut self, layout_id: LayoutId) -> Point<Pixels> {
+        let bounds = self.layout_bounds(layout_id);
+        if crate::taffy::fractional_layout() {
+            bounds.origin + self.last_layout_residual
+        } else {
+            bounds.origin
+        }
+    }
+
+    /// Nemora fork (NEMORA.md, F10): runs `f` with box edges snapped to the device-pixel grid
+    /// relative to `origin` instead of the window's, in layout and in painting, as Chromium
+    /// rasterizes a composited layer (an element under a transform) at a fractional offset: the
+    /// boxes inside land on whole pixels of the layer, and the layer's edges and theirs fall
+    /// between the window's pixels, antialiased. Text keeps its own fractional positions.
+    pub fn with_snapping_layer<R>(
+        &mut self,
+        origin: Point<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let scale_factor = self.scale_factor();
+        self.snapping_layers
+            .push(Point::new(origin.x.0 * scale_factor, origin.y.0 * scale_factor));
+        let result = f(self);
+        self.snapping_layers.pop();
+        result
     }
 
     /// Nemora fork (NEMORA.md, F3): the fractional origin minus the snapped one, of the node

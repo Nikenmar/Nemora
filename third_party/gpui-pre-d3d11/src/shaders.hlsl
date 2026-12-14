@@ -651,9 +651,23 @@ struct QuadFragmentInput {
     PreparedRoundedMask rounded_mask;
 };
 
+// Nemora fork (NEMORA.md, F10): a quad inside a snapping layer can have edges between device
+// pixels. It covers the pixels its edges cut, antialiased by its signed distance.
+bool is_fractional(Bounds bounds) {
+    return any(bounds.origin != floor(bounds.origin)) || any(bounds.size != floor(bounds.size));
+}
+
+Bounds covering_pixels(Bounds bounds) {
+    Bounds cover;
+    cover.origin = floor(bounds.origin);
+    cover.size = ceil(bounds.origin + bounds.size) - cover.origin;
+    return cover;
+}
+
 // Opaque rectangles are drawn by the opaque pass instead of the quad pass.
 bool is_opaque_rectangle(Quad quad) {
     return quad.background.tag == 0u
+        && !is_fractional(quad.bounds)
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
@@ -674,7 +688,12 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     }
 
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
-    ClippedVertex vertex = clip_to_mask(unit_vertex, quad.bounds, quad.content_mask);
+    bool fractional = is_fractional(quad.bounds);
+    Bounds covered = quad.bounds;
+    if (fractional) {
+        covered = covering_pixels(quad.bounds);
+    }
+    ClippedVertex vertex = clip_to_mask(unit_vertex, covered, quad.content_mask);
     float4 device_position = to_device_position_impl(vertex.position);
 
     float4 border_color = hsla_to_rgba(quad.border_color);
@@ -683,7 +702,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     output.position = device_position;
     output.position.z = quad_depth(quad_id);
     output.border_color = border_color;
-    bool simple = !is_shaped(quad) && quad.background.tag == 0u;
+    bool simple = !is_shaped(quad) && quad.background.tag == 0u && !fractional;
     output.quad_id = quad_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.background = prepare_background(quad.background);
     output.rounded_mask = prepare_rounded_mask(quad.rounded_mask);
@@ -761,8 +780,11 @@ float4 quad_shape_fragment(QuadFragmentInput input) {
         straight_border_inner_corner_to_point.x < -antialias_threshold &&
         straight_border_inner_corner_to_point.y < -antialias_threshold;
 
-    // Fast path for points that must be part of the background
-    if (is_within_inner_straight_border && !is_near_rounded_corner) {
+    // Fast path for points that must be part of the background. A zero-width border puts the
+    // inner edge on the outer one, so with fractional edges (F10) the point must also be half a
+    // pixel inside the quad.
+    bool clear_of_outer_edge = !is_fractional(quad.bounds) || all(corner_to_point < -antialias_threshold);
+    if (is_within_inner_straight_border && !is_near_rounded_corner && clear_of_outer_edge) {
         return background;
     }
 
