@@ -4,5 +4,7 @@
 pub mod catalog;
 pub mod intl;
 mod js;
+pub mod trans;
 
 pub use catalog::{Catalog, Options, Value};
+pub use trans::{Component, Own, Piece};
