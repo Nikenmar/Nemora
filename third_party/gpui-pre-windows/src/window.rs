@@ -1415,6 +1415,11 @@ type Color = (u8, u8, u8, u8);
 pub(crate) struct WindowBorderOffset {
     pub(crate) width_offset: Cell<i32>,
     pub(crate) height_offset: Cell<i32>,
+    /// Where the client area starts inside the window rectangle. Upstream assumes half of each
+    /// offset on either side, but a window without a title bar has no top border: its offset is
+    /// all at the bottom, and the window landed half of it too high (Nemora, F11).
+    pub(crate) left_offset: Cell<i32>,
+    pub(crate) top_offset: Cell<i32>,
 }
 
 impl WindowBorderOffset {
@@ -1433,6 +1438,10 @@ impl WindowBorderOffset {
             .set((window_rect.right - window_rect.left) - (client_rect.right - client_rect.left));
         self.height_offset
             .set((window_rect.bottom - window_rect.top) - (client_rect.bottom - client_rect.top));
+        let mut client_origin = POINT::default();
+        unsafe { ClientToScreen(hwnd, &mut client_origin) }.ok()?;
+        self.left_offset.set(client_origin.x - window_rect.left);
+        self.top_offset.set(client_origin.y - window_rect.top);
         Ok(())
     }
 }
@@ -1570,8 +1579,8 @@ fn calculate_window_rect(bounds: Bounds<DevicePixels>, border_offset: &WindowBor
         right: bounds.right().0,
         bottom: bounds.bottom().0,
     };
-    let left_offset = border_offset.width_offset.get() / 2;
-    let top_offset = border_offset.height_offset.get() / 2;
+    let left_offset = border_offset.left_offset.get();
+    let top_offset = border_offset.top_offset.get();
     let right_offset = border_offset.width_offset.get() - left_offset;
     let bottom_offset = border_offset.height_offset.get() - top_offset;
     rect.left -= left_offset;
@@ -1586,8 +1595,8 @@ fn calculate_client_rect(
     border_offset: &WindowBorderOffset,
     scale_factor: f32,
 ) -> Bounds<Pixels> {
-    let left_offset = border_offset.width_offset.get() / 2;
-    let top_offset = border_offset.height_offset.get() / 2;
+    let left_offset = border_offset.left_offset.get();
+    let top_offset = border_offset.top_offset.get();
     let right_offset = border_offset.width_offset.get() - left_offset;
     let bottom_offset = border_offset.height_offset.get() - top_offset;
     let left = rect.left + left_offset;
