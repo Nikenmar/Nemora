@@ -9,13 +9,17 @@
  *
  * The switch, `nemora.persist.readFromCore` (on since 2026-11-03; "0" turns it off): at a start the
  * core restores every slice the blob does not have - all of them when the webview's storage was
- * cleared. Where both have a slice the blob's stays, being never the older (`slicesToRestore`).
- * The blob is kept and written as before for a release; then the core becomes the only home.
+ * cleared. Where both have a slice the blob's stays, unless someone else (the native build) wrote
+ * the core after this view did: then the core's copy is the newer and wins (`slicesToRestore`).
+ * The view's own keys in `LOCAL_KEYS` (sound, headphone correction, resume point) are written and
+ * restored the same way. The blob is kept and written as before; the core becomes the only home
+ * once the native build replaces the web view.
  */
 import { ipc } from '@platform/ipc';
 import { registerFlush } from '@platform/runtime/flush';
 
 import { LOADED_LOCAL_STORAGE_TEXT, dispatch, store } from '../store';
+import { LOCAL_KEYS, LOCAL_KEY_CHANGED } from './localKeys';
 
 export const SLICES = [
   'preferences',
@@ -199,6 +203,14 @@ const logWriteFailureOnce = (error: unknown) => {
   }
 };
 
+const readLocalKey = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
 /** Performs one serialized write step against the latest consistent snapshot in `store`. */
 const writeSinglePass = async (): Promise<'idle' | 'written' | 'needs_full' | 'failed'> => {
   // Capture one consistent pair (queue + playback + all slices) from a single store state.
@@ -210,6 +222,11 @@ const writeSinglePass = async (): Promise<'idle' | 'written' | 'needs_full' | 'f
     if (confirmedNonQueue.get(slice) !== text) {
       changedNonQueue[slice] = text;
     }
+  }
+  // The view's own keys go with the slices, as their text; one not written yet stays out.
+  for (const key of LOCAL_KEYS) {
+    const text = readLocalKey(key);
+    if (text !== null && confirmedNonQueue.get(key) !== text) changedNonQueue[key] = text;
   }
 
   const queue = storage.queue;
@@ -369,12 +386,23 @@ export const flushPersistShadow = async (timeoutMs = FLUSH_TIMEOUT_MS): Promise<
 };
 
 /**
+ * Whether the core's copy is newer than the blob: someone other than this view (the native build)
+ * wrote it last. A core 3.0.5 wrote records no writer and counts as this view's.
+ */
+export const isCoreNewer = (writtenBy: string | null | undefined) => !!writtenBy && writtenBy !== 'web';
+
+/**
  * What the core restores at a start (the switch, on): every slice the blob the last session left
  * does not have - all of them when the webview's storage was cleared. Where both have a slice the
  * blob's stays: it is written at once on every change and the core's a moment later, so the blob
- * is never the older; a difference between them is logged, not taken.
+ * is never the older; a difference between them is logged, not taken. A core someone else wrote
+ * since (`coreIsNewer`) gives every slice it has.
  */
-export const slicesToRestore = (loadedText: string | null, core: CoreSlices): Partial<LocalStorage> => {
+export const slicesToRestore = (
+  loadedText: string | null,
+  core: CoreSlices,
+  coreIsNewer = false
+): Partial<LocalStorage> => {
   let loaded: Partial<LocalStorage> | null = null;
   try {
     loaded = loadedText ? (JSON.parse(loadedText) as Partial<LocalStorage>) : null;
@@ -384,16 +412,48 @@ export const slicesToRestore = (loadedText: string | null, core: CoreSlices): Pa
   const out: Partial<LocalStorage> = {};
   for (const slice of SLICES) {
     if (!(slice in core)) continue;
-    if (!loaded || loaded[slice] === undefined || loaded[slice] === null) Object.assign(out, { [slice]: core[slice] });
+    if (coreIsNewer || !loaded || loaded[slice] === undefined || loaded[slice] === null) Object.assign(out, { [slice]: core[slice] });
+  }
+  return out;
+};
+
+/** The view's own keys the core restores, by the same rule: what this view lacks, or all if newer. */
+export const localKeysToRestore = (
+  coreLocal: Record<string, string> | undefined,
+  coreIsNewer: boolean,
+  current: (key: string) => string | null
+): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const key of LOCAL_KEYS) {
+    const text = coreLocal?.[key];
+    if (text !== undefined && (coreIsNewer || current(key) === null)) out[key] = text;
   }
   return out;
 };
 
 let started = false;
 
+/** Set before the restore's reload, for the rest of the window's session. */
+const RELOADED_KEY = 'nemora.persist.reloadedFromCore';
+const reloadedThisSession = () => {
+  try {
+    return sessionStorage.getItem(RELOADED_KEY) !== null;
+  } catch {
+    return true;
+  }
+};
+const markReloaded = () => {
+  try {
+    sessionStorage.setItem(RELOADED_KEY, '1');
+  } catch {
+    /* without a session storage `reloadedThisSession` says yes, and there is no reload */
+  }
+};
+
 /**
  * Compares the core's copy with the blob the view started from, then writes every change. With
- * the switch on (the default), the core restores what the blob does not have (`slicesToRestore`).
+ * the switch on (the default), the core restores what the blob does not have, and everything when
+ * the native build wrote it since (`slicesToRestore`, `localKeysToRestore`).
  */
 export const startPersistShadow = async (): Promise<void> => {
   if (started) return;
@@ -413,18 +473,36 @@ export const startPersistShadow = async (): Promise<void> => {
     }
     // The first start with the shadow: the core has nothing yet, which is no difference.
     const known = SLICES.some((slice) => slice in core);
+    const coreIsNewer = isCoreNewer(persisted.writtenBy);
     // With no blob from the last session there is nothing to compare: the store holds defaults.
-    if (known && LOADED_LOCAL_STORAGE_TEXT) appendLog(withLastWrite(compareSlices(blob, core), persisted.writtenAt));
+    // A core the native build wrote since differs by design: that is no fault to log.
+    if (known && LOADED_LOCAL_STORAGE_TEXT && !coreIsNewer) {
+      appendLog(withLastWrite(compareSlices(blob, core), persisted.writtenAt));
+    }
     if (known && localStorage.getItem(READ_FROM_CORE_KEY) !== '0') {
-      const fromCore = slicesToRestore(LOADED_LOCAL_STORAGE_TEXT, core);
-      if (Object.keys(fromCore).length > 0) {
-        console.info(`[persist] restored from the core: ${Object.keys(fromCore).join(', ')}`);
-        dispatch({ type: 'UPDATE_LOCAL_STORAGE', data: { ...store.state.localStorage, ...fromCore } });
-        // The whole blob was gone: start again from the restored one (written by the store at once),
-        // so the queue and the player come up as they were. The next start has a blob: no loop.
-        // What the start has changed since (it tidies the queue) goes to the core first, or the
-        // next start would find the blob ahead of it.
-        if (!LOADED_LOCAL_STORAGE_TEXT) {
+      const fromCore = slicesToRestore(LOADED_LOCAL_STORAGE_TEXT, core, coreIsNewer);
+      const localFromCore = localKeysToRestore(persisted.local, coreIsNewer, readLocalKey);
+      for (const [key, text] of Object.entries(localFromCore)) {
+        try {
+          localStorage.setItem(key, text);
+        } catch {
+          /* a full or blocked storage: the key keeps what it had */
+        }
+      }
+      const restored = [...Object.keys(fromCore), ...Object.keys(localFromCore)];
+      if (restored.length > 0) {
+        const by = coreIsNewer ? ` (written by ${persisted.writtenBy})` : '';
+        console.info(`[persist] restored from the core${by}: ${restored.join(', ')}`);
+        if (Object.keys(fromCore).length > 0) {
+          dispatch({ type: 'UPDATE_LOCAL_STORAGE', data: { ...store.state.localStorage, ...fromCore } });
+        }
+        // The whole blob was gone, or the core is newer: start again from the restored state
+        // (written by the store at once), so the queue, the player and the sound come up as they
+        // were. What the start has changed since (it tidies the queue) goes to the core first, as
+        // this view's write: the next start finds them equal. Should that write fail, the core
+        // still names the other writer; one reload a session keeps that from looping.
+        if ((!LOADED_LOCAL_STORAGE_TEXT || coreIsNewer) && !reloadedThisSession()) {
+          markReloaded();
           await writeNow();
           window.location.reload();
           return;
@@ -435,6 +513,7 @@ export const startPersistShadow = async (): Promise<void> => {
     console.warn('[persist shadow] read failed', error);
   }
   store.subscribe(scheduleWrite);
+  window.addEventListener(LOCAL_KEY_CHANGED, scheduleWrite);
   // A change in the last moment before a quit, a reload or a relaunch (the app writes playback
   // as it quits) is written before it goes; a window torn down otherwise, as it goes.
   registerFlush(() => flushPersistShadow(FLUSH_TIMEOUT_MS).then(() => undefined));
