@@ -18,6 +18,10 @@ publish = false
 name = "nemora-native"
 path = "src/main.rs"
 
+[[example]]
+name = "r_scenes"
+required-features = ["parity"]
+
 [features]
 # The parity stand: frames are read back with `Window::render_to_image`, which
 # GPUI compiles only with its test support (docs/gpui/03-parity.md, section 4).

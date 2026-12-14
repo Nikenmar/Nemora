@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- R8: children clipped to a parent's rounded corners. The same scene as `r8` in
+     apps/desktop-native/examples/r_scenes.rs; tools/gpui-parity/r_scene.py fills in {{FONTS}}. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="text-boxes" content="40,40,320,64">
+<style>
+  @font-face { font-family: Geologica; font-weight: 700; src: url("{{FONTS}}/Geologica-700.ttf"); }
+  html, body { margin: 0; width: 800px; height: 600px; overflow: hidden; background: #101014; }
+  * { box-sizing: border-box; }
+  .card { position: absolute; overflow: hidden; }
+  .rows { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .rows > div { height: 20px; flex: none; }
+  .rows > div:nth-child(odd) { background: #e0405a; }
+  .rows > div:nth-child(even) { background: #40a0e0; }
+  .cols { display: flex; width: 100%; height: 100%; }
+  .cols > div { width: 24px; flex: none; }
+  .cols > div:nth-child(odd) { background: #f0c040; }
+  .cols > div:nth-child(even) { background: #40c080; }
+  img { display: block; }
+</style>
+</head>
+<body>
+  <div class="card" style="left:40px; top:40px; width:320px; height:200px; border-radius:24px; background:#20202c">
+    <div class="rows"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    <div style="position:absolute; left:-4px; top:-6px; font-family:Geologica; font-weight:700; font-size:64px; line-height:64px; color:#fff; white-space:nowrap">Rounded</div>
+  </div>
+  <div class="card" style="left:400px; top:40px; width:320px; height:200px; border-radius:20px; border:3px solid #8080ff">
+    <img src="a.png" width="314" height="194">
+  </div>
+  <div class="card" style="left:40px; top:300px; width:320px; height:240px; border-radius:40px; background:#303040">
+    <div style="position:absolute; left:-20px; top:-20px; width:80px; height:80px; background:#fff"></div>
+    <div class="card" style="left:16px; top:16px; width:288px; height:208px; border-radius:12px">
+      <div class="cols"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    </div>
+  </div>
+  <div class="card" style="left:400px; top:300px; width:320px; height:240px; border-radius:32px 32px 0 0">
+    <img src="b.png" width="320" height="240">
+  </div>
+</body>
+</html>

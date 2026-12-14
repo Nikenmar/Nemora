@@ -5,6 +5,9 @@ Tools that compare the native GPUI build of Nemora with the web build, surface b
 | File | What it does |
 |---|---|
 | `dump-layout.js` | Runs inside the web build and returns every visible element's box in device pixels with its computed styles, and every text node's line boxes. `tools/redesign/shots.mjs --dump-layout` runs it after each shot |
+| `compare.py`, `text_shift.py` | The pixel axis and the text shift of a native shot against the reference (below) |
+| `make-golden.py` | The reference as the per-pixel median of three passes (below) |
+| `r_scene.py`, `r_scenes/` | One renderer item photographed in Edge and in GPUI and compared (below) |
 
 ## Photograph the web build with a repeatable frame
 
@@ -50,3 +53,13 @@ python tools/gpui-parity/text_shift.py <ref.png> <native.png> <ref-layout.json>
 ```
 
 `compare.py` is the pixel axis of `docs/gpui/03-parity.md`, section 5: the share of pixels within 8 per channel, 64 inside the reference's text line boxes, pass at 99.0%; exit code 0 on a pass. `--diff` draws the failing pixels red over the dimmed candidate, text boxes outlined in blue. `text_shift.py` finds, for each text line of the reference, the shift of the native shot within ±4 pixels that matches it best, and prints the lines that moved, grouped by shift: the text geometry axis until the native build writes a layout dump of its own.
+
+## Check one renderer item
+
+```sh
+cd apps/desktop-native
+cargo build --features parity --example r_scenes
+python ../../tools/gpui-parity/r_scene.py r8
+```
+
+Each item of `docs/gpui/02-renderer.md` gets a scene twice: `r_scenes/<scene>.html` for Edge and the same scene in `apps/desktop-native/examples/r_scenes.rs` for GPUI, 800 × 600 at 100% scale, Geologica from `assets/fonts`. `r_scene.py` writes the scene's pictures, photographs Edge headless and the example, and compares: a pass needs 99% of all pixels within 8 per channel and, outside the text boxes the page lists in `<meta name="text-boxes">`, 99.9% within 24. The second test is what catches a missing feature: without the rounded mask the R8 scene still has 99.4% of its pixels within 8. Shots and the difference go to `apps/desktop-native/target/gpui-parity/r/<scene>/`.
