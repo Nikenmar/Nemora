@@ -301,6 +301,13 @@ pub struct Style {
     /// The opacity of this element
     pub opacity: Option<f32>,
 
+    /// CSS `backdrop-filter: blur()`: the standard deviation of the Gaussian that blurs what is
+    /// drawn under the element (third_party/gpui-pre/NEMORA.md, F8).
+    pub backdrop_blur: Option<Pixels>,
+
+    /// CSS `backdrop-filter: saturate()` after the blur; 1 leaves the colours as they are.
+    pub backdrop_saturation: Option<f32>,
+
     /// The grid columns of this element
     /// Roughly equivalent to the Tailwind `grid-cols-<number>`
     pub grid_cols: Option<GridTemplate>,
@@ -745,6 +752,15 @@ impl Style {
             .to_pixels(rem_size)
             .clamp_radii_for_quad_size(bounds.size);
 
+        // CSS paints the filtered backdrop under the element's own shadows and background.
+        if let Some(blur) = self.backdrop_blur {
+            window.paint_backdrop_blur(
+                bounds,
+                corner_radii,
+                blur,
+                self.backdrop_saturation.unwrap_or(1.0),
+            );
+        }
         window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
 
         let background_color = self.background.as_ref().and_then(Fill::color);
@@ -846,6 +862,8 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            backdrop_blur: None,
+            backdrop_saturation: None,
             grid_rows: None,
             grid_cols: None,
             grid_location: None,
