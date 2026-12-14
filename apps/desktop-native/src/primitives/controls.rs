@@ -4,6 +4,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::focus::{Focus, focus, outline};
 use super::{icon, label, text};
 use crate::css::{css, tw};
 use crate::theme::Tokens;
@@ -32,8 +33,14 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        // Every option is a button of its own in the Tab order (`focus-visible:outline-offset-1`).
+        let focuses: Vec<Focus> = window.with_id(self.id.clone(), |window| {
+            self.options.iter().map(|option| focus(&option.clone().into(), false, window, cx)).collect()
+        });
+        let rings: Vec<Option<Div>> =
+            focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, cx))).collect();
         div()
             .id(self.id)
             .flex_none()
@@ -44,23 +51,27 @@ impl RenderOnce for Segmented {
             .rounded_full()
             .border(css(1.0))
             .border_color(t.line)
-            .children(self.options.into_iter().enumerate().map(|(index, option)| {
-                let on = index == self.selected;
-                let ink: Hsla = if on { t.ink.into() } else { t.ink_dim.into() };
-                let hover_ink: Hsla = t.ink.into();
-                // Ids nest under the group's: the option's own text is enough.
-                div()
-                    .id(option.clone())
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .px(tw(3.0))
-                    .rounded_full()
-                    .text_color(ink)
-                    .when(on, |b| b.bg(t.surface_2))
-                    .when(!on, |b| b.cursor_pointer().hover(move |s| s.text_color(hover_ink)))
-                    .child(label(option, 13.0, 18.0, 500.0))
-            }))
+            .children(self.options.into_iter().zip(focuses.into_iter().zip(rings)).enumerate().map(
+                |(index, (option, (focus, ring)))| {
+                    let on = index == self.selected;
+                    let ink: Hsla = if on { t.ink.into() } else { t.ink_dim.into() };
+                    let hover_ink: Hsla = t.ink.into();
+                    // Ids nest under the group's: the option's own text is enough.
+                    div()
+                        .id(option.clone())
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .px(tw(3.0))
+                        .rounded_full()
+                        .text_color(ink)
+                        .when(on, |b| b.bg(t.surface_2))
+                        .when(!on, |b| b.cursor_pointer().hover(move |s| s.text_color(hover_ink)))
+                        .track_focus(&focus.handle)
+                        .child(label(option, 13.0, 18.0, 500.0))
+                        .children(ring)
+                },
+            ))
     }
 }
 
@@ -84,8 +95,10 @@ impl Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, cx));
         // Tailwind's `shadow-sm`: 0 1px 2px 0 rgb(0 0 0 / 0.05).
         let knob_shadow = BoxShadow::new(px(0.0), css(1.0), with_alpha(t.shade, 0.05)).blur_radius(css(2.0) / 2.0);
         div()
@@ -100,6 +113,8 @@ impl RenderOnce for Toggle {
             .bg(if self.on { t.accent } else { t.line })
             .when(self.disabled, |b| b.opacity(0.4))
             .when(!self.disabled, |b| b.cursor_pointer())
+            .when_some(focus, |b, focus| b.track_focus(&focus.handle))
+            .children(ring)
             .child(
                 div()
                     .absolute()
@@ -138,8 +153,11 @@ impl Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        // The label around box and text takes the focus (`rounded-md`, offset 2).
+        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, Some(6.0), 0.0, cx));
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let hover_border: Hsla = t.ink.into();
         let mark = div()
@@ -167,8 +185,10 @@ impl RenderOnce for Checkbox {
             .text_color(t.ink)
             .when(self.disabled, |b| b.opacity(0.5))
             .when(!self.disabled, |b| b.cursor_pointer())
+            .when_some(focus, |b, focus| b.track_focus(&focus.handle))
             .child(mark)
             .when_some(self.label, |b, content| b.child(div().ml(tw(3.0)).child(label(content, 13.5, 18.0, 400.0))))
+            .children(ring)
     }
 }
 
@@ -194,8 +214,10 @@ impl Dropdown {
 }
 
 impl RenderOnce for Dropdown {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, cx));
         let hover_fill = with_alpha(t.line, 0.7);
         div()
             .id(self.id)
@@ -212,6 +234,8 @@ impl RenderOnce for Dropdown {
             .text_color(t.ink)
             .when(self.disabled, |b| b.opacity(0.4))
             .when(!self.disabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover_fill)))
+            .when_some(focus, |b, focus| b.track_focus(&focus.handle))
+            .children(ring)
             .child(icon(self.icon, 16.0, false, t.ink_dim))
             .child(label(self.value, 13.0, 18.0, 500.0).overflow_hidden().text_ellipsis())
             .child(icon("expand_more", 18.0, false, t.ink_dim))
@@ -232,9 +256,12 @@ impl Field {
 }
 
 impl RenderOnce for Field {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let hover_border: Hsla = t.line.into();
+        // `focus:border-line`, and the outline at offset 1 from the keyboard.
+        let focus = focus(&self.id, false, window, cx);
+        let ring = focus.visible.then(|| outline(1.0, None, 1.0, cx));
         div()
             .id(self.id)
             .w_full()
@@ -244,9 +271,11 @@ impl RenderOnce for Field {
             .px(css(14.0))
             .rounded_full()
             .border(css(1.0))
-            .border_color(transparent_black())
+            .border_color(if focus.focused { hover_border } else { transparent_black() })
             .bg(t.surface_2)
             .hover(move |s| s.border_color(hover_border))
+            .track_focus(&focus.handle)
             .child(text(self.placeholder, 13.5, 18.0, 400.0, t.ink_faint))
+            .children(ring)
     }
 }

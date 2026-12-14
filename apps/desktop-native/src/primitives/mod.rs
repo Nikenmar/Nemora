@@ -13,6 +13,7 @@ use crate::fonts::{ICONS, ICONS_FILLED};
 pub mod blocks;
 pub mod button;
 pub mod controls;
+pub mod focus;
 
 pub use blocks::{EmptyState, Pulse, TitleContainer, skeleton_rows};
 pub use button::{Button, Size, Variant};

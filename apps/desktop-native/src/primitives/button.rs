@@ -3,6 +3,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::focus::{focus, outline};
 use super::{glyph, label};
 use crate::css::{css, tw};
 use crate::theme::Tokens;
@@ -63,6 +64,7 @@ pub struct Button {
     active: bool,
     disabled: bool,
     pending: bool,
+    autofocus: bool,
 }
 
 impl Button {
@@ -76,6 +78,7 @@ impl Button {
             active: false,
             disabled: false,
             pending: false,
+            autofocus: false,
         }
     }
 
@@ -108,6 +111,12 @@ impl Button {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Takes the focus when it first appears (`focus::focus`).
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
         self
     }
 
@@ -207,8 +216,10 @@ fn pending_ring(color: Hsla) -> impl IntoElement {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        // A disabled button is out of the Tab order, as a disabled <button> is.
+        let focus = (!self.disabled).then(|| focus(&self.id, self.autofocus, window, cx));
         let look = self.look();
         let sizing = self.size.sizing();
         let colors = colors(look, self.active, &t);
@@ -240,6 +251,13 @@ impl RenderOnce for Button {
             button = button.cursor_pointer().hover(move |s| s.bg(hover_fill).text_color(hover_ink));
         }
 
+        if let Some(focus) = &focus {
+            button = button.track_focus(&focus.handle);
+            if focus.visible {
+                let border = if colors.border.is_some() { 1.0 } else { 0.0 };
+                button = button.child(outline(2.0, None, border, cx));
+            }
+        }
         if pending_now {
             button = button.child(pending_ring(colors.ink));
         } else {

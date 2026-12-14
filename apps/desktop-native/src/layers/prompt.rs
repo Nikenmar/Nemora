@@ -44,7 +44,8 @@ impl RenderOnce for Prompt {
             .px(tw(4.0))
             .pt(tw(3.0))
             .pb(tw(1.0))
-            .child(Button::new("prompt-close").icon("close"));
+            // `showModal()` gives the focus to the dialog's first focusable element: this button.
+            .child(Button::new("prompt-close").icon("close").autofocus());
         let dialog = div()
             .id("prompt-menu")
             .occlude()
