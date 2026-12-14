@@ -7,6 +7,7 @@ pub mod capture;
 pub mod covers;
 pub mod css;
 pub mod data;
+pub mod filter;
 pub mod fonts;
 pub mod gradient;
 pub mod shell;
