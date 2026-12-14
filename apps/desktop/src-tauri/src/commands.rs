@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use nemora_app::songs::{month_start, song_scope, song_sort};
 use nemora_core::db::Db;
 use nemora_core::library::{self, Group, NameSort, SongRow, SongScope, SongSort};
 use nemora_core::playlists;
@@ -80,43 +81,6 @@ pub fn legacy_import_state(app: State<'_, App>) -> Res<Value> {
 }
 
 // ----- songs ----------------------------------------------------------------------------------
-
-fn song_sort(sort: Option<&str>, month_start: &str) -> SongSort {
-    match sort.unwrap_or("aToZ") {
-        "zToA" => SongSort::TitleDesc,
-        // The view's names are Nora's and read backwards: `dateAddedAscending` is labelled
-        // "Newest" and 1.x listed the newest songs first under it (Home's Recently Added asks
-        // for it too); `dateAddedDescending` is "Oldest".
-        "dateAddedAscending" => SongSort::AddedDesc,
-        "addedOrder" | "dateAddedDescending" => SongSort::AddedAsc,
-        "releasedYearAscending" => SongSort::YearAsc,
-        "releasedYearDescending" => SongSort::YearDesc,
-        "trackNoAscending" => SongSort::TrackAsc,
-        "trackNoDescending" => SongSort::TrackDesc,
-        "artistNameAscending" => SongSort::ArtistAsc,
-        "artistNameDescending" => SongSort::ArtistDesc,
-        "albumNameAscending" => SongSort::AlbumAsc,
-        "albumNameDescending" => SongSort::AlbumDesc,
-        "allTimeMostListened" => SongSort::PlaysDesc,
-        "allTimeLeastListened" => SongSort::PlaysAsc,
-        "monthlyMostListened" => SongSort::PlaysSinceDesc(month_start.to_owned()),
-        "monthlyLeastListened" => SongSort::PlaysSinceAsc(month_start.to_owned()),
-        _ => SongSort::TitleAsc,
-    }
-}
-
-fn song_scope(filter: Option<&str>, sort: Option<&str>) -> SongScope {
-    match filter.or(sort) {
-        Some("blacklistedSongs") => SongScope::Blacklisted,
-        Some("whitelistedSongs") => SongScope::NotBlacklisted,
-        _ => SongScope::All,
-    }
-}
-
-/// The first day of the month of a local `YYYY-MM-DD`.
-fn month_start(today: &str) -> String {
-    format!("{}-01", today.get(..7).unwrap_or("0000-00"))
-}
 
 /// Normalizes a half-open `[start, end)` page request without overflow.
 fn normalize_range(start: Option<i64>, end: Option<i64>) -> (i64, i64) {

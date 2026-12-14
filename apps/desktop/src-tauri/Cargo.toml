@@ -22,6 +22,7 @@ path = "src/lib.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+nemora-app.workspace = true
 nemora-core.workspace = true
 nemora-i18n.workspace = true
 log = "0.4"

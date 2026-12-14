@@ -3177,6 +3177,7 @@ dependencies = [
  "drag",
  "image",
  "log",
+ "nemora-app",
  "nemora-audio",
  "nemora-core",
  "nemora-i18n",

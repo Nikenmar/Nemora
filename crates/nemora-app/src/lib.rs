@@ -3,5 +3,6 @@
 //! it in the same format, so a profile moves between the web build and the native one.
 
 pub mod json;
+pub mod songs;
 pub mod store;
 pub mod view_state;
