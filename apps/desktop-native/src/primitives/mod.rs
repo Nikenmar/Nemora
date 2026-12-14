@@ -1,0 +1,49 @@
+//! The view's small building blocks (`components/ui/`, `Button`, `Checkbox`, `Dropdown`,
+//! `TitleContainer`), drawn from the reference's layout dump (docs/gpui/05-ui-port.md, U1).
+//!
+//! Lengths are CSS pixels through [`css`]; colours come from [`Tokens`](crate::theme::Tokens).
+
+use std::sync::Arc;
+
+use gpui_kit::*;
+
+use crate::css::{css, css_line};
+use crate::fonts::{ICONS, ICONS_FILLED};
+
+/// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
+pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {
+    div()
+        .flex_none()
+        .size(css(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(if filled { ICONS_FILLED } else { ICONS })
+        .font_weight(FontWeight::NORMAL)
+        .text_size(css(size))
+        .line_height(css_line(size))
+        .text_color(color)
+        .child(name)
+}
+
+/// Text of one font size, line height and weight (the Tailwind `text-*` scale as the view uses it).
+pub fn text(content: impl Into<SharedString>, size: f32, line: f32, weight: f32, color: impl Into<Hsla>) -> Div {
+    div()
+        .text_size(css(size))
+        .line_height(css_line(line))
+        .font_weight(FontWeight(weight))
+        .text_color(color)
+        .whitespace_nowrap()
+        .child(content.into())
+}
+
+/// CSS `letter-spacing` in em (the `page` and `hero` scales use -0.01em), through the fork's
+/// letter spacing (third_party/gpui-pre/NEMORA.md, F6).
+pub fn tracked(text: Div, em: f32) -> Div {
+    text.font_features(FontFeatures(Arc::new(vec![letter_spacing_feature(em)])))
+}
+
+/// Tailwind's `tabular-nums`: digits of one width (`font-variant-numeric: tabular-nums`).
+pub fn tabular(text: Div) -> Div {
+    text.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+}

@@ -12,10 +12,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::covers::CoverCache;
-use crate::css::{css, css_line};
+use crate::css::css;
 use crate::data::{Library, NowPlaying, SongItem, clock};
-use crate::fonts::{ICONS, ICONS_FILLED, SANS};
+use crate::fonts::SANS;
 use crate::gradient::{RadialLayer, radial_over, render_image};
+use crate::primitives::{icon, tabular, text, tracked};
 use crate::theme::{Appearance, Tokens};
 
 /// The reference window: 1600 × 900 device pixels at 100% system scale.
@@ -59,33 +60,6 @@ impl Shell {
         let glow = render_image(radial_over(MAIN_SIZE.0.round() as u32, MAIN_SIZE.1.round() as u32, base, &layers));
         Self { songs: Arc::new(library.songs.clone()), library, glow, covers: Rc::default() }
     }
-}
-
-/// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
-fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {
-    div()
-        .flex_none()
-        .size(css(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .font_family(if filled { ICONS_FILLED } else { ICONS })
-        .font_weight(FontWeight::NORMAL)
-        .text_size(css(size))
-        .line_height(css_line(size))
-        .text_color(color)
-        .child(name)
-}
-
-/// Text of one font size, line height and weight (the Tailwind `text-*` scale as the view uses it).
-fn text(content: impl Into<SharedString>, size: f32, line: f32, weight: f32, color: impl Into<Hsla>) -> Div {
-    div()
-        .text_size(css(size))
-        .line_height(css_line(line))
-        .font_weight(FontWeight(weight))
-        .text_color(color)
-        .whitespace_nowrap()
-        .child(content.into())
 }
 
 /// A round icon button (`Button` with `iconName` and no label).
@@ -526,17 +500,6 @@ impl Shell {
             .child(center)
             .child(right)
     }
-}
-
-/// CSS `letter-spacing` in em (the `page` and `hero` scales use -0.01em), through the fork's
-/// letter spacing (third_party/gpui-pre/NEMORA.md, F6).
-fn tracked(text: Div, em: f32) -> Div {
-    text.font_features(FontFeatures(Arc::new(vec![letter_spacing_feature(em)])))
-}
-
-/// Tailwind's `tabular-nums`: digits of one width (`font-variant-numeric: tabular-nums`).
-fn tabular(text: Div) -> Div {
-    text.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
 }
 
 /// A length in logical pixels as whole device pixels, the size Chromium draws an image at.
