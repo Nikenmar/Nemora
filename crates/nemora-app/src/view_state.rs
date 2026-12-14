@@ -73,6 +73,7 @@ pub fn fill_missing(defaults: &Object, value: &Json) -> Result<Json, ViewStateEr
         Json::Object(object) => object.iter().map(|(k, v)| (k.to_owned(), v.clone())).collect(),
         Json::Array(items) => items.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect(),
         // `key in value` throws on a primitive.
+        Json::Undefined => return Err(ViewStateError::NotAnObject("undefined")),
         Json::Null => return Err(ViewStateError::NotAnObject("null")),
         Json::Bool(_) => return Err(ViewStateError::NotAnObject("a boolean")),
         Json::Number(_) => return Err(ViewStateError::NotAnObject("a number")),

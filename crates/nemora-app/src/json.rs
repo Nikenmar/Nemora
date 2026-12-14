@@ -19,6 +19,10 @@ use thiserror::Error;
 /// A JSON value as JavaScript holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
+    /// A property that is there with the value `undefined` (`{ ...a, key: a.missing }`): it keeps its
+    /// place among the keys, and `JSON.stringify` leaves it out of an object and writes it `null` in
+    /// an array. Parsing never gives it.
+    Undefined,
     Null,
     Bool(bool),
     Number(f64),
@@ -167,10 +171,10 @@ impl Json {
         self.as_object()?.get(key)
     }
 
-    /// JavaScript's truthiness: `null`, `false`, `0`, `-0`, `NaN` and `""` are false.
+    /// JavaScript's truthiness: `undefined`, `null`, `false`, `0`, `-0`, `NaN` and `""` are false.
     pub fn is_truthy(&self) -> bool {
         match self {
-            Json::Null => false,
+            Json::Undefined | Json::Null => false,
             Json::Bool(b) => *b,
             Json::Number(n) => *n != 0.0 && !n.is_nan(),
             Json::String(text) => !text.is_empty(),
@@ -178,7 +182,13 @@ impl Json {
         }
     }
 
-    /// `JSON.stringify(value)`.
+    /// `null` or `undefined`, which `??` replaces.
+    pub fn is_nullish(&self) -> bool {
+        matches!(self, Json::Undefined | Json::Null)
+    }
+
+    /// `JSON.stringify(value)`. A bare `undefined`, for which `JSON.stringify` returns no text,
+    /// writes `undefined`.
     pub fn stringify(&self) -> String {
         let mut out = String::new();
         self.write(&mut out);
@@ -187,6 +197,7 @@ impl Json {
 
     fn write(&self, out: &mut String) {
         match self {
+            Json::Undefined => out.push_str("undefined"),
             Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Number(n) if n.is_finite() => out.push_str(&number_to_string(*n)),
@@ -198,13 +209,17 @@ impl Json {
                     if i > 0 {
                         out.push(',');
                     }
-                    item.write(out);
+                    match item {
+                        Json::Undefined => out.push_str("null"),
+                        item => item.write(out),
+                    }
                 }
                 out.push(']');
             }
             Json::Object(object) => {
                 out.push('{');
-                for (i, (key, value)) in object.iter().enumerate() {
+                let present = object.iter().filter(|(_, value)| !matches!(value, Json::Undefined));
+                for (i, (key, value)) in present.enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
@@ -497,6 +512,17 @@ mod tests {
         for (text, written) in [("1.0", "1"), ("-0", "0"), ("1e21", "1e+21"), ("1e-7", "1e-7"), ("1e400", "null")] {
             assert_eq!(parse(text).unwrap().stringify(), written, "{text}");
         }
+    }
+
+    #[test]
+    fn undefined_keeps_its_place_and_is_left_out() {
+        let mut object = Object::new();
+        object.insert("a", Json::Undefined);
+        object.insert("b", Json::Number(1.0));
+        assert_eq!(Json::Object(object.clone()).stringify(), r#"{"b":1}"#);
+        object.insert("a", Json::Number(2.0));
+        assert_eq!(Json::Object(object).stringify(), r#"{"a":2,"b":1}"#);
+        assert_eq!(Json::Array(vec![Json::Undefined]).stringify(), "[null]");
     }
 
     #[test]
