@@ -29,10 +29,13 @@ GROW = 6.0
 ALLOWANCE = 0.01
 DIALOG = "body/div[0]/div[0]/dialog[1]"
 THEMES = ("dark", "light")
+# The state the web run starts from (shots.mjs): its new web storage keeps the view's defaults, the
+# driver mutes the player and plays this song paused 40% in.
+RUN = ["--fresh-view", "--set", "playback.volume.isMuted=true", "--playing", "A Cruel Angel's Thesis (Director's Edit Version)"]
 
 
 def native_shot(exe, profile, theme, inputs, out):
-    command = [str(exe), "--theme", theme, "--profile", str(profile), "--prompt", "showcase"]
+    command = [str(exe), "--theme", theme, "--profile", str(profile), *RUN, "--prompt", "showcase"]
     for step in inputs:
         command += ["--input", step]
     command += ["--capture", str(out)]
