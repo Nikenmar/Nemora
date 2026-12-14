@@ -52,8 +52,11 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: a floating stable brings new clippy lints, and -D warnings turns each into a red CI
+      # with no change of ours. Move the version by hand, with the code it then asks for.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: clippy, rustfmt
 
       - uses: swatinem/rust-cache@v2
