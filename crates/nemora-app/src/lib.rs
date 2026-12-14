@@ -5,4 +5,5 @@
 pub mod json;
 pub mod songs;
 pub mod store;
+pub mod user_data;
 pub mod view_state;
