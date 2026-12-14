@@ -9,6 +9,7 @@ mod app;
 mod appdata;
 mod audio_session;
 mod bench;
+mod color;
 mod commands;
 mod correction;
 mod discord;
@@ -281,6 +282,10 @@ pub fn run() {
             persist::persist_queue_position,
             persist::persist_read,
             order::mega_order,
+            color::color_cover_tone,
+            color::color_accent_tokens,
+            color::color_cover_accent_tokens,
+            color::color_cover_glow,
             sounds::song_sounds,
             sounds::song_sound_set,
             tags_cmd::song_file_details,
