@@ -4,6 +4,7 @@ import { initReactI18next } from 'react-i18next';
 import en from './assets/locales/en/en.json';
 import type { DropdownOption } from './components/Dropdown';
 import { pickLanguage, SYSTEM_LANGUAGE } from './other/appLanguage';
+import { i18nShadow } from './other/i18nShadow';
 
 /** English is always there, as the fallback; another language is loaded only when it is the one in use. */
 export const languageLoaders = {
@@ -64,11 +65,13 @@ const language = resolveLanguage(userData.language);
 // Read by styles.css: the fonts of some scripts, and Arabic's direction.
 document.documentElement.lang = language;
 
-i18n.use(initReactI18next).init({
+// The Rust port of the translations answers in shadow (other/i18nShadow.ts); what shows is i18next's.
+i18n.use(initReactI18next).use(i18nShadow).init({
   resources: { en: { translation: en } },
   lng: language,
   fallbackLng: 'en',
-  interpolation: { escapeValue: false } // React is safe from xss attacks
+  interpolation: { escapeValue: false }, // React is safe from xss attacks
+  postProcess: [i18nShadow.name]
 });
 
 await loadLanguage(language);

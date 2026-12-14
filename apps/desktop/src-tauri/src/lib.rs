@@ -20,6 +20,7 @@ mod engine;
 mod folders;
 mod foryou;
 mod guessr;
+mod i18n;
 #[cfg(test)]
 mod ipc_types;
 mod lyrics_library;
@@ -286,6 +287,7 @@ pub fn run() {
             color::color_accent_tokens,
             color::color_cover_accent_tokens,
             color::color_cover_glow,
+            i18n::i18n_t,
             sounds::song_sounds,
             sounds::song_sound_set,
             tags_cmd::song_file_details,

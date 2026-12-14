@@ -224,6 +224,15 @@ export type Hit_Serialize = {
 	after: string | null,
 };
 
+/**  A value of a `t()` call's options, as the view sends it. */
+export type I18nArg = { kind: "text"; value: string } | { kind: "number"; value: number } | { kind: "bool"; value: boolean } | 
+/**  A `Date` by its local fields: year, month (1-12), day, hour, minute, second. */
+{ kind: "date"; value: [number, number, number, number, number, number] } | { kind: "list"; value: string[] } | { kind: "null" } | 
+/**  Any other object. */
+{ kind: "object" } | 
+/**  A property that is there and `undefined`. */
+{ kind: "unset" };
+
 export type Insight = Insight_Serialize | Insight_Deserialize;
 
 export type Insight_Deserialize = 
@@ -1216,6 +1225,7 @@ export interface IpcCommands {
   guessr_round: { args: { options: Value; }; ret: Value };
   guessr_search: { args: { query: string; limit?: number | null; offset?: number | null; }; ret: Value };
   history_clear: { args: { now: number; }; ret: Success };
+  i18n_t: { args: { language: string; key: string; args: ([string, I18nArg])[]; dateFormats: ([string, string])[]; }; ret: string };
   legacy_import_state: { args: Record<string, never>; ret: Value };
   library_albums: { args: { idsOrTitles?: string[] | null; sortType?: string | null; }; ret: Value[] };
   library_artists: { args: { idsOrNames?: string[] | null; sortType?: string | null; filterType?: string | null; limit?: number | null; }; ret: Value[] };
