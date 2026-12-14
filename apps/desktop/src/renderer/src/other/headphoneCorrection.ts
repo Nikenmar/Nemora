@@ -1,6 +1,7 @@
 import { Store } from '@tanstack/react-store';
 import { ipc } from '@platform/ipc';
 import type { Filter, Headphone_Serialize, Preview_Serialize } from '@platform/ipc';
+import { localKeyChanged } from './localKeys';
 
 /** Headphone correction (PLAN/18 D5): off by default; the profile is kept as its text. */
 export type Correction = { isOn: boolean; name: string; source: string; text: string };
@@ -38,6 +39,7 @@ export const setCorrection = (change: Partial<Correction>) => {
   correctionStore.setState((state) => ({ ...state, ...change }));
   try {
     localStorage.setItem(KEY, JSON.stringify(correctionStore.state));
+    localKeyChanged();
   } catch {
     /* the setting simply is not remembered */
   }
