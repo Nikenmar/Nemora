@@ -10,8 +10,17 @@ use gpui_kit::*;
 use crate::css::{css, css_line};
 use crate::fonts::{ICONS, ICONS_FILLED};
 
+pub mod button;
+
+pub use button::{Button, Size, Variant};
+
 /// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
 pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {
+    glyph(name, size, filled).text_color(color)
+}
+
+/// [`icon`] in the colour of its parent, as an icon inside a button that changes colour on hover.
+pub fn glyph(name: &'static str, size: f32, filled: bool) -> Div {
     div()
         .flex_none()
         .size(css(size))
@@ -22,17 +31,20 @@ pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>)
         .font_weight(FontWeight::NORMAL)
         .text_size(css(size))
         .line_height(css_line(size))
-        .text_color(color)
         .child(name)
 }
 
 /// Text of one font size, line height and weight (the Tailwind `text-*` scale as the view uses it).
 pub fn text(content: impl Into<SharedString>, size: f32, line: f32, weight: f32, color: impl Into<Hsla>) -> Div {
+    label(content, size, line, weight).text_color(color)
+}
+
+/// [`text`] in the colour of its parent.
+pub fn label(content: impl Into<SharedString>, size: f32, line: f32, weight: f32) -> Div {
     div()
         .text_size(css(size))
         .line_height(css_line(line))
         .font_weight(FontWeight(weight))
-        .text_color(color)
         .whitespace_nowrap()
         .child(content.into())
 }

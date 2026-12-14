@@ -1,0 +1,256 @@
+//! `Button.tsx`: a pill with an icon, a label or both, in five looks and three sizes.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::{glyph, label};
+use crate::css::{css, tw};
+use crate::theme::Tokens;
+
+/// `ButtonVariant`: what the button weighs on the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Variant {
+    /// The one main action of a place: blue.
+    Primary,
+    /// The usual button, on surface-2.
+    Secondary,
+    /// A quieter labelled action.
+    Outline,
+    /// Icon buttons and actions that should not draw the eye.
+    Ghost,
+    /// Destructive actions.
+    Danger,
+}
+
+/// `size`: `sm`, `md` (the default) or `lg`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Size {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// The lengths of a size (`SIZES` in `Button.tsx`), in CSS pixels.
+struct Sizing {
+    height: f32,
+    gap: f32,
+    padding: f32,
+    label: f32,
+    /// The font size of an icon-only button; its glyph is `glyph`.
+    icon_text: f32,
+    glyph: f32,
+}
+
+impl Size {
+    fn sizing(self) -> Sizing {
+        match self {
+            Size::Small => Sizing { height: 28.0, gap: 6.0, padding: 12.0, label: 12.0, icon_text: 18.0, glyph: 16.0 },
+            Size::Medium => Sizing { height: 32.0, gap: 8.0, padding: 14.0, label: 13.0, icon_text: 20.0, glyph: 18.0 },
+            Size::Large => Sizing { height: 40.0, gap: 8.0, padding: 20.0, label: 13.5, icon_text: 22.0, glyph: 20.0 },
+        }
+    }
+}
+
+/// A button. Without a variant it is `Secondary` with a label and `Ghost` without one, as in the view.
+#[derive(IntoElement)]
+pub struct Button {
+    id: ElementId,
+    label: Option<SharedString>,
+    icons: Vec<&'static str>,
+    variant: Option<Variant>,
+    size: Size,
+    active: bool,
+    disabled: bool,
+    pending: bool,
+}
+
+impl Button {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            icons: Vec::new(),
+            variant: None,
+            size: Size::Medium,
+            active: false,
+            disabled: false,
+            pending: false,
+        }
+    }
+
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// One icon; call again for the view's `a;b` (several glyphs side by side).
+    pub fn icon(mut self, name: &'static str) -> Self {
+        self.icons.push(name);
+        self
+    }
+
+    pub fn variant(mut self, variant: Variant) -> Self {
+        self.variant = Some(variant);
+        self
+    }
+
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// `isActive`: the button's state is on; its icon is filled, a ghost one turns echo.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// `pendingAnimationOnDisabled`: while disabled, a turning ring stands in for the icon.
+    pub fn pending(mut self, pending: bool) -> Self {
+        self.pending = pending;
+        self
+    }
+
+    fn look(&self) -> Variant {
+        self.variant.unwrap_or(if self.label.is_none() && !self.icons.is_empty() {
+            Variant::Ghost
+        } else {
+            Variant::Secondary
+        })
+    }
+}
+
+/// The fill, text colour and hover fill of a look (`VARIANTS` in `Button.tsx`).
+struct Colors {
+    fill: Option<Hsla>,
+    ink: Hsla,
+    border: Option<Hsla>,
+    hover_fill: Hsla,
+    hover_ink: Hsla,
+}
+
+fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
+    let line_70 = Hsla::from(Rgba { a: t.line.a * 0.7, ..t.line });
+    match look {
+        Variant::Primary => Colors {
+            fill: Some(t.accent.into()),
+            ink: t.on_accent.into(),
+            border: None,
+            hover_fill: t.accent_hover.into(),
+            hover_ink: t.on_accent.into(),
+        },
+        Variant::Secondary => Colors {
+            fill: Some(t.surface_2.into()),
+            ink: t.ink.into(),
+            border: None,
+            hover_fill: line_70,
+            hover_ink: t.ink.into(),
+        },
+        Variant::Outline => Colors {
+            fill: None,
+            ink: t.ink.into(),
+            border: Some(t.line.into()),
+            hover_fill: t.surface_2.into(),
+            hover_ink: t.ink.into(),
+        },
+        Variant::Ghost => {
+            let ink: Hsla = if active { t.echo.into() } else { t.ink_dim.into() };
+            Colors {
+                fill: None,
+                ink,
+                border: None,
+                hover_fill: t.glass_hover.into(),
+                hover_ink: if active { t.echo.into() } else { t.ink.into() },
+            }
+        }
+        Variant::Danger => Colors {
+            fill: Some(t.danger_soft.into()),
+            ink: t.danger.into(),
+            border: None,
+            hover_fill: t.danger.into(),
+            hover_ink: t.on_accent.into(),
+        },
+    }
+}
+
+/// The pending ring: 16 px, a 2 px border in the text colour with its top side clear, so three
+/// quarters of a ring between the box's diagonals (`animate-spin-ease`; drawn at rest until motion
+/// arrives in U6).
+fn pending_ring(color: Hsla) -> impl IntoElement {
+    let size = tw(4.0);
+    let width = css(2.0);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let radius = (f32::from(size) - f32::from(width)) / 2.0;
+            let center = bounds.center();
+            let at = |degrees: f32| {
+                let r = degrees.to_radians();
+                point(center.x + px(radius * r.cos()), center.y + px(radius * r.sin()))
+            };
+            let mut path = PathBuilder::stroke(width);
+            path.move_to(at(-45.0));
+            path.arc_to(point(px(radius), px(radius)), px(0.0), true, true, at(225.0));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .flex_none()
+    .size(size)
+}
+
+impl RenderOnce for Button {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let look = self.look();
+        let sizing = self.size.sizing();
+        let colors = colors(look, self.active, &t);
+        let icon_only = self.label.is_none() && !self.icons.is_empty();
+        let pending_now = self.pending && self.disabled;
+        let filled = self.active || look == Variant::Primary;
+
+        let mut button = div()
+            .id(self.id)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(css(sizing.height))
+            .rounded_full()
+            .whitespace_nowrap()
+            .text_color(colors.ink)
+            .when_some(colors.fill, |b, fill| b.bg(fill))
+            .when_some(colors.border, |b, border| b.border(css(1.0)).border_color(border));
+        button = if icon_only {
+            button.w(css(sizing.height)).text_size(css(sizing.icon_text))
+        } else {
+            button.gap(css(sizing.gap)).px(css(sizing.padding))
+        };
+        if self.disabled {
+            button = button.opacity(0.4);
+        } else {
+            let (hover_fill, hover_ink) = (colors.hover_fill, colors.hover_ink);
+            button = button.cursor_pointer().hover(move |s| s.bg(hover_fill).text_color(hover_ink));
+        }
+
+        if pending_now {
+            button = button.child(pending_ring(colors.ink));
+        } else {
+            for name in &self.icons {
+                button = button.child(glyph(name, sizing.glyph, filled));
+            }
+        }
+        if let Some(text) = self.label {
+            // `leading-none`: the label's line is its font size.
+            button = button.child(label(text, sizing.label, sizing.label, 500.0));
+        }
+        button
+    }
+}
