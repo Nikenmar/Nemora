@@ -152,7 +152,7 @@ pub fn cover_tone(pixels: &[u8]) -> Option<CoverTone> {
     let mut count = 0u32;
     let mut mean_a = 0.0;
     let mut mean_b = 0.0;
-    for pixel in pixels.chunks_exact(4) {
+    for pixel in pixels.as_chunks::<4>().0 {
         if pixel[3] < 128 {
             continue;
         }
