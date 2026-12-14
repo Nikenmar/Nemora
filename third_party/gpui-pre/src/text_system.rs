@@ -352,6 +352,10 @@ impl TextSystem {
     ///
     /// Panics if the font and none of the fallbacks can be resolved.
     pub fn resolve_font(&self, font: &Font) -> FontId {
+        // Nemora fork (NEMORA.md, F6): letter spacing rides on the features but is not one.
+        if let Some(font) = without_letter_spacing(font) {
+            return self.resolve_font(&font);
+        }
         if let Some(CachedFont::Direct(font_id) | CachedFont::Fallback(font_id)) =
             self.font_ids_by_font.read().get(font)
         {
@@ -1080,6 +1084,52 @@ impl Display for FontStyle {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         Debug::fmt(self, f)
     }
+}
+
+/// Nemora fork (third_party/gpui-pre/NEMORA.md, F6): the pseudo font feature that carries CSS
+/// `letter-spacing`, in thousandths of an em. GPUI has no letter spacing, and `TextRun` and
+/// `FontRun` cannot grow a field without breaking the crates that build them (`gpui-base`,
+/// `gpui-pre-windows`), so the value rides in `Font::features`. It is taken out before the font
+/// reaches the platform, and a text element applies it to its shaped lines. Wrapping does not
+/// account for it.
+pub const LETTER_SPACING_FEATURE: &str = "nemora-letter-spacing";
+
+/// Nemora fork (NEMORA.md, F6): the feature entry for `letter-spacing: <em>em`.
+pub fn letter_spacing_feature(em: f32) -> (String, u32) {
+    (
+        LETTER_SPACING_FEATURE.to_string(),
+        (em * 1000.0).round() as i32 as u32,
+    )
+}
+
+/// Nemora fork (NEMORA.md, F6): the letter spacing a font carries, in thousandths of an em.
+pub(crate) fn letter_spacing_of(font: &Font) -> i32 {
+    font.features
+        .0
+        .iter()
+        .find(|(tag, _)| tag == LETTER_SPACING_FEATURE)
+        .map_or(0, |(_, value)| *value as i32)
+}
+
+fn without_letter_spacing(font: &Font) -> Option<Font> {
+    if !font
+        .features
+        .0
+        .iter()
+        .any(|(tag, _)| tag == LETTER_SPACING_FEATURE)
+    {
+        return None;
+    }
+    let mut font = font.clone();
+    font.features = FontFeatures(std::sync::Arc::new(
+        font.features
+            .0
+            .iter()
+            .filter(|(tag, _)| tag != LETTER_SPACING_FEATURE)
+            .cloned()
+            .collect(),
+    ));
+    Some(font)
 }
 
 /// A styled run of text, for use in [`crate::TextLayout`].

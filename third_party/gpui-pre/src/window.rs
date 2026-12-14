@@ -1545,6 +1545,8 @@ pub struct Window {
     pub(crate) a11y: A11y,
     /// Nemora fork (NEMORA.md, F3).
     last_layout_residual: Point<Pixels>,
+    /// Nemora fork (NEMORA.md, F3).
+    last_layout_size_residual: Size<Pixels>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2683,6 +2685,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             last_layout_residual: Point::default(),
+            last_layout_size_residual: Size::default(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
@@ -6249,6 +6252,10 @@ impl Window {
                 Pixels(origin.x / scale_factor),
                 Pixels(origin.y / scale_factor),
             ) - bounds.origin;
+            self.last_layout_size_residual = Size {
+                width: Pixels(size.width / scale_factor),
+                height: Pixels(size.height / scale_factor),
+            } - bounds.size;
             return bounds;
         }
         let snapped_offset = self.pixel_snap_point(self.element_offset());
@@ -6260,6 +6267,11 @@ impl Window {
     /// whose bounds were read last (the element being prepainted).
     pub(crate) fn last_layout_residual(&self) -> Point<Pixels> {
         self.last_layout_residual
+    }
+
+    /// Nemora fork (NEMORA.md, F3): the fractional size minus the snapped one, of the same node.
+    pub(crate) fn last_layout_size_residual(&self) -> Size<Pixels> {
+        self.last_layout_size_residual
     }
 
     /// This method should be called during `prepaint`. You can use

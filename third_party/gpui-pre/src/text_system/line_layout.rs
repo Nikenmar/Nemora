@@ -950,6 +950,39 @@ impl LineLayoutCache {
     }
 }
 
+/// Nemora fork (NEMORA.md, F6): `layout` with CSS `letter-spacing` as Chromium applies it:
+/// `spacing` is added after every character, the last one included, so every glyph moves right
+/// by the spacing of the characters before it and the line grows by all of it.
+pub(crate) fn with_letter_spacing(layout: &LineLayout, text: &str, spacing: Pixels) -> LineLayout {
+    let mut layout = LineLayout {
+        font_size: layout.font_size,
+        width: layout.width,
+        ascent: layout.ascent,
+        descent: layout.descent,
+        runs: layout.runs.clone(),
+        len: layout.len,
+    };
+    // The number of characters before each byte index.
+    let mut before = vec![0_usize; text.len() + 1];
+    let mut count = 0;
+    for (index, ch) in text.char_indices() {
+        before[index] = count;
+        count += 1;
+        for slot in &mut before[index + 1..index + ch.len_utf8()] {
+            *slot = count;
+        }
+    }
+    before[text.len()] = count;
+    for shaped in &mut layout.runs {
+        for glyph in &mut shaped.glyphs.glyphs {
+            let characters = before.get(glyph.index).copied().unwrap_or(count);
+            glyph.position.x += spacing * characters as f32;
+        }
+    }
+    layout.width += spacing * count as f32;
+    layout
+}
+
 // Combining marks (e.g. Thai vowel signs, Arabic diacritics) are shaped by
 // HarfBuzz at the same x position as their base character. The force-width
 // loop must not advance the cell counter for these zero-advance glyphs,

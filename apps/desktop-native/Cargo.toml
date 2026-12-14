@@ -26,7 +26,7 @@ parity = ["gpui-kit/test-support", "image/png"]
 [dependencies]
 # GPUI Kit 0.13.0 sits on gpui-pre 0.3.16 (docs/gpui/README.md, decisions).
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
-image = { version = "0.25.10", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["webp"] }
 # The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
 nemora-core = { path = "../../crates/nemora-core" }
 

@@ -89,6 +89,8 @@ fn main() {
         gpui_kit::init(cx);
         // Lay out in fractions of a pixel, as Chromium does (third_party/gpui-pre/NEMORA.md, F1).
         gpui_kit::set_fractional_layout(!snapped_layout);
+        // WebView2 draws text with grayscale anti-aliasing, not ClearType's coloured fringes.
+        cx.set_text_rendering_mode(gpui_kit::TextRenderingMode::Grayscale);
         if let Err(message) = fonts::load(cx) {
             eprintln!("{message}");
             std::process::exit(1);

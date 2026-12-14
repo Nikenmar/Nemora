@@ -5,11 +5,13 @@
 //! Lengths are CSS pixels through [`css`] wherever the stylesheet has a number; a few `px` values
 //! are where Chromium's flexbox lands an element and are marked as measured.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::covers::CoverCache;
 use crate::css::{css, css_line};
 use crate::data::{Library, NowPlaying, SongItem, clock};
 use crate::fonts::{ICONS, ICONS_FILLED, SANS};
@@ -43,6 +45,7 @@ pub struct Shell {
     library: Library,
     songs: Arc<Vec<SongItem>>,
     glow: Arc<RenderImage>,
+    covers: Rc<CoverCache>,
 }
 
 impl Shell {
@@ -54,7 +57,7 @@ impl Shell {
         ];
         let layers = page_glow(glow_strength(tokens));
         let glow = render_image(radial_over(MAIN_SIZE.0.round() as u32, MAIN_SIZE.1.round() as u32, base, &layers));
-        Self { songs: Arc::new(library.songs.clone()), library, glow }
+        Self { songs: Arc::new(library.songs.clone()), library, glow, covers: Rc::default() }
     }
 }
 
@@ -265,7 +268,7 @@ impl Shell {
             .child(dock)
     }
 
-    fn songs_page(&self, t: &Tokens) -> Div {
+    fn songs_page(&self, t: &Tokens, scale: f32) -> Div {
         let pill = |name: &'static str, label: &'static str, bg: Rgba, fg: Rgba, filled: bool| {
             div()
                 .flex_none()
@@ -304,7 +307,7 @@ impl Shell {
                     .flex()
                     .items_baseline()
                     .gap(css(12.0))
-                    .child(text("Songs", 30.0, 34.0, 600.0, t.ink))
+                    .child(tracked(text("Songs", 30.0, 34.0, 600.0, t.ink), -0.01))
                     .child(text(format!("{} songs", self.library.songs.len()), 12.0, 16.0, 400.0, t.ink_dim)),
             )
             .child(
@@ -333,8 +336,15 @@ impl Shell {
         let ink_dim = t.ink_dim;
         let ink_faint = t.ink_faint;
         let surface = t.surface_2;
+        let covers = self.covers.clone();
         let list = uniform_list("songs", songs.len(), move |range, _window, _cx| {
-            range.map(|i| song_row(&songs[i], ink, ink_dim, ink_faint, surface)).collect::<Vec<_>>()
+            range
+                .map(|i| {
+                    let cover =
+                        songs[i].cover.as_deref().and_then(|path| covers.get(path, device_px(css(38.0), scale)));
+                    song_row(&songs[i], cover, ink, ink_dim, ink_faint, surface)
+                })
+                .collect::<Vec<_>>()
         })
         .flex_1()
         .w_full();
@@ -352,7 +362,7 @@ impl Shell {
         )
     }
 
-    fn player(&self, t: &Tokens) -> Div {
+    fn player(&self, t: &Tokens, scale: f32) -> Div {
         let now = self.library.now_playing.clone();
         let left =
             div().flex_none().w(css(538.0)).h_full().flex().items_center().pl(css(16.0)).gap(css(12.0)).when_some(
@@ -371,9 +381,12 @@ impl Shell {
                                 spread_radius: px(0.0),
                                 inset: false,
                             }])
-                            .when_some(now.cover.clone(), |d, cover| {
-                                d.child(img(cover).size_full().rounded(css(6.0)).object_fit(ObjectFit::Cover))
-                            }),
+                            .when_some(
+                                now.cover
+                                    .as_deref()
+                                    .and_then(|path| self.covers.get(path, device_px(css(48.0), scale))),
+                                |d, cover| d.child(img(cover).size_full().rounded(css(6.0))),
+                            ),
                     )
                     .child(
                         div()
@@ -515,16 +528,37 @@ impl Shell {
     }
 }
 
-fn song_row(song: &SongItem, ink: Rgba, ink_dim: Rgba, ink_faint: Rgba, placeholder: Rgba) -> Div {
+/// CSS `letter-spacing` in em (the `page` and `hero` scales use -0.01em), through the fork's
+/// letter spacing (third_party/gpui-pre/NEMORA.md, F6).
+fn tracked(text: Div, em: f32) -> Div {
+    text.font_features(FontFeatures(Arc::new(vec![letter_spacing_feature(em)])))
+}
+
+/// Tailwind's `tabular-nums`: digits of one width (`font-variant-numeric: tabular-nums`).
+fn tabular(text: Div) -> Div {
+    text.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+}
+
+/// A length in logical pixels as whole device pixels, the size Chromium draws an image at.
+fn device_px(length: Pixels, scale: f32) -> u32 {
+    (f32::from(length) * scale).round() as u32
+}
+
+fn song_row(
+    song: &SongItem,
+    cover: Option<Arc<RenderImage>>,
+    ink: Rgba,
+    ink_dim: Rgba,
+    ink_faint: Rgba,
+    placeholder: Rgba,
+) -> Div {
     let cover = div()
         .flex_none()
         .size(css(38.0))
         .rounded(css(6.0))
         .bg(placeholder)
         .overflow_hidden()
-        .when_some(song.cover.clone(), |d, cover| {
-            d.child(img(cover).size_full().rounded(css(6.0)).object_fit(ObjectFit::Cover))
-        });
+        .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
     let info = div()
         .flex_1()
         .min_w_0()
@@ -557,28 +591,29 @@ fn song_row(song: &SongItem, ink: Rgba, ink_dim: Rgba, ink_faint: Rgba, placehol
                             text(song.album.clone(), 12.0, 16.0, 400.0, ink_dim).overflow_hidden().text_ellipsis(),
                         ),
                     )
-                    .child(div().flex_none().w(css(44.0)).flex().justify_end().child(text(
+                    .child(div().flex_none().w(css(44.0)).flex().justify_end().child(tabular(text(
                         song.year.clone(),
                         12.0,
                         16.0,
                         400.0,
                         ink_faint,
-                    )))
+                    ))))
                     .child(div().flex_none().w(css(28.0)))
-                    .child(div().flex_none().w(css(48.0)).flex().justify_end().child(text(
+                    .child(div().flex_none().w(css(48.0)).flex().justify_end().child(tabular(text(
                         song.duration.clone(),
                         12.0,
                         16.0,
                         400.0,
                         ink_dim,
-                    ))),
+                    )))),
             ),
     )
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        let scale = window.scale_factor();
         div()
             .size_full()
             .flex()
@@ -605,9 +640,9 @@ impl Render for Shell {
                                 .h(px(MAIN_SIZE.1))
                                 .rounded_tl(css(16.0)),
                         )
-                        .child(self.songs_page(&t)),
+                        .child(self.songs_page(&t, scale)),
                 ),
             )
-            .child(self.player(&t))
+            .child(self.player(&t, scale))
     }
 }

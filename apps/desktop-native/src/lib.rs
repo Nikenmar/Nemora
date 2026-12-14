@@ -4,6 +4,7 @@
 //! lives here, so tests and the parity stand reach it the same way.
 
 pub mod capture;
+pub mod covers;
 pub mod css;
 pub mod data;
 pub mod fonts;

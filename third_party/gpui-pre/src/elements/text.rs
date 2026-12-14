@@ -769,12 +769,38 @@ impl TextMeasure {
             .map(|lines| (lines, len))
             .unwrap_or_default();
 
+        // Nemora fork (NEMORA.md, F6): CSS `letter-spacing`, carried in the font features.
+        let letter_spacing = crate::text_system::letter_spacing_of(&text_style.font());
+        let mut lines = lines;
+        if letter_spacing != 0 {
+            let spacing = font_size * (letter_spacing as f32 / 1000.0);
+            for line in &mut lines {
+                let unwrapped = crate::text_system::with_letter_spacing(
+                    &line.layout.unwrapped_layout,
+                    &line.text,
+                    spacing,
+                );
+                line.layout = Arc::new(WrappedLineLayout {
+                    unwrapped_layout: Arc::new(unwrapped),
+                    wrap_boundaries: line.layout.wrap_boundaries.clone(),
+                    wrap_width: line.layout.wrap_width,
+                });
+            }
+        }
+
         let mut size: Size<Pixels> = Size::default();
         for line in &lines {
             let line_size = line.size(line_height);
             size.height += line_size.height;
-            size.width = size.width.max(line_size.width).ceil();
+            size.width = size.width.max(line_size.width);
         }
+        // Nemora fork (NEMORA.md, F3): Chromium rounds a text's width up to its 1/64 px layout
+        // unit, not to a whole pixel.
+        size.width = if crate::taffy::fractional_layout() {
+            Pixels((size.width.0 * 64.0).ceil() / 64.0)
+        } else {
+            size.width.ceil()
+        };
         report_first_baseline(&lines, line_height, window.scale_factor());
         if final_layout || element_state.0.borrow().is_none() {
             element_state.0.borrow_mut().replace(TextLayoutInner {
@@ -938,8 +964,10 @@ impl TextLayout {
             // Nemora fork (NEMORA.md, F3): where each line lands, for tools/gpui-parity.
             if text_trace() {
                 eprintln!(
-                    "TEXTTRACE {:?} box_y={:.3} unsnapped_y={:.3} baseline={:.3} lh={:.3} fs={:.3}",
+                    "TEXTTRACE {:?} x={:.3} w={:.3} box_y={:.3} unsnapped_y={:.3} baseline={:.3} lh={:.3} fs={:.3}",
                     line.text.as_ref(),
+                    line_origin.x.0,
+                    line.unwrapped_layout.width.0,
                     bounds.origin.y.0,
                     line_origin.y.0,
                     paint_origin.y.0
