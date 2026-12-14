@@ -103,6 +103,12 @@ fn cover(row: &SongRow, covers: &CoverStore) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// Whether the window starts dark: the profile's stored theme, as the web view starts with it.
+pub fn is_dark(profile: &Path) -> Result<bool, String> {
+    let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
+    nemora_app::user_data::is_dark(&db).map_err(|e| format!("read the theme: {e}"))
+}
+
 fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlaying {
     NowPlaying {
         title: row.title.clone(),

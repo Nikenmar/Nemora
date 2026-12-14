@@ -1,11 +1,12 @@
 //! `nemora-native [--theme light|dark] [--profile <dir>] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
-//! passes a copy of the reference profile. The window follows the view's state saved in it (the
-//! Songs order, the player's song and controls); `--fresh-view` starts from the view's defaults
-//! instead, as a stand run's new web storage does, and `--set` changes one value of it by its
-//! dotted path (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar,
-//! 40% in, as the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
+//! passes a copy of the reference profile. The window starts in the theme saved there unless
+//! `--theme` names one, and follows the view's saved state: the Songs order, the player's song and
+//! controls. `--fresh-view` starts from the view's defaults instead, as a stand run's new web
+//! storage does, and `--set` changes one value by its dotted path
+//! (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar, 40% in, as
+//! the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>` (only `showcase` so far).
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
@@ -84,7 +85,14 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let appearance = args.appearance.unwrap_or(Appearance::Dark);
+    // `--theme`, else the profile's stored theme, else dark (the view's default).
+    let appearance = args.appearance.unwrap_or_else(|| {
+        let dark = args.profile.as_deref().map_or(Ok(true), data::is_dark).unwrap_or_else(|message| {
+            eprintln!("{message}");
+            true
+        });
+        if dark { Appearance::Dark } else { Appearance::Light }
+    });
     let capture = args.capture;
     let input = args.input;
     if capture.is_some() && !capture::AVAILABLE {
