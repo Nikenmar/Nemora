@@ -45,6 +45,9 @@ pub enum ViewStateError {
     /// string: the web view throws there (`key in 5` is a TypeError).
     #[error("{0} where the defaults have an object")]
     NotAnObject(&'static str),
+    /// A path to set whose parent is not an object.
+    #[error("no object to hold {0}")]
+    NoPlace(String),
 }
 
 /// The view's defaults, all ten slices.
@@ -103,6 +106,30 @@ pub fn fill_slice(name: &str, value: &Json) -> Result<Json, ViewStateError> {
     }
 }
 
+/// How the player repeats: `isRepeating` is `"false"`, `"repeat"` or `"repeat-1"`; the player bar
+/// takes anything but the first two for the last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    All,
+    One,
+}
+
+/// The `playback` slice: what the player bar shows at a start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Playback {
+    /// The song in the player; `None` when the slice names none.
+    pub song_id: Option<String>,
+    /// Where it stopped, in seconds.
+    pub stopped_position: f64,
+    pub repeat: Repeat,
+    pub shuffling: bool,
+    pub tier_shuffling: bool,
+    pub muted: bool,
+    /// 0 to 100; NaN when the slice holds no number, which the view compares as false.
+    pub volume: f64,
+}
+
 /// The ten slices as the native build holds them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewState {
@@ -146,6 +173,55 @@ impl ViewState {
         Ok(&mut self.slices[at])
     }
 
+    /// Sets the value at a dotted path, `<slice>.<key>...`: the slice itself, or a key of an object
+    /// in it (added at the end if the object lacks it).
+    pub fn set(&mut self, path: &str, value: Json) -> Result<(), ViewStateError> {
+        let mut keys = path.split('.');
+        let slice = keys.next().unwrap_or_default();
+        let keys: Vec<&str> = keys.collect();
+        let mut target = self.slice_mut(slice)?;
+        let Some((last, parents)) = keys.split_last() else {
+            *target = value;
+            return Ok(());
+        };
+        for key in parents {
+            target = target
+                .as_object_mut()
+                .and_then(|object| object.get_mut(key))
+                .ok_or_else(|| ViewStateError::NoPlace(path.to_owned()))?;
+        }
+        target.as_object_mut().ok_or_else(|| ViewStateError::NoPlace(path.to_owned()))?.insert(*last, value);
+        Ok(())
+    }
+
+    /// The player's saved state, read as the player bar reads it.
+    pub fn playback(&self) -> Playback {
+        let playback = self.slice("playback").expect("a slice");
+        let at = |path: &[&str]| path.iter().try_fold(playback, |value, key| value.get(key));
+        let truthy = |path: &[&str]| at(path).is_some_and(Json::is_truthy);
+        Playback {
+            song_id: at(&["currentSong", "songId"])
+                .and_then(Json::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            stopped_position: at(&["currentSong", "stoppedPosition"]).and_then(Json::as_f64).unwrap_or(0.0),
+            repeat: match at(&["isRepeating"]).and_then(Json::as_str) {
+                Some("false") => Repeat::Off,
+                Some("repeat") => Repeat::All,
+                _ => Repeat::One,
+            },
+            shuffling: truthy(&["isShuffling"]),
+            tier_shuffling: truthy(&["isTierShuffling"]),
+            muted: truthy(&["volume", "isMuted"]),
+            volume: at(&["volume", "value"]).and_then(Json::as_f64).unwrap_or(f64::NAN),
+        }
+    }
+
+    /// The sort the Songs page asks for (`sortingStates.songsPage`), by the view's name.
+    pub fn songs_sort(&self) -> Option<&str> {
+        self.slice("sortingStates").expect("a slice").get("songsPage").and_then(Json::as_str)
+    }
+
     /// The text the web view writes for the slice: `JSON.stringify(storage[slice])`.
     pub fn text(&self, name: &str) -> Result<String, ViewStateError> {
         Ok(self.slice(name)?.stringify())
@@ -168,6 +244,36 @@ mod tests {
         assert_eq!(
             filled.stringify(),
             r#"{"zeta":1,"volume":{"value":40,"isMuted":false},"isRepeating":"repeat-1","currentSong":{"songId":"","stoppedPosition":0},"isShuffling":false,"isTierShuffling":false,"playbackRate":1}"#
+        );
+    }
+
+    #[test]
+    fn a_path_sets_a_key_in_place_or_adds_it() {
+        let mut state = ViewState::default();
+        state.set("playback.volume.isMuted", Json::Bool(true)).unwrap();
+        state.set("sortingStates.songsPage", Json::String("zToA".to_owned())).unwrap();
+        state.set("playback.newKey", Json::Null).unwrap();
+        assert!(state.playback().muted);
+        assert_eq!(state.songs_sort(), Some("zToA"));
+        assert!(state.text("playback").unwrap().ends_with(r#""playbackRate":1,"newKey":null}"#));
+        assert!(state.set("playback.volume.value.deeper", Json::Null).is_err());
+        assert!(state.set("nope.x", Json::Null).is_err());
+    }
+
+    #[test]
+    fn playback_reads_as_the_player_bar_reads_it() {
+        let defaults = ViewState::default().playback();
+        assert_eq!(defaults.song_id, None);
+        assert_eq!(defaults.repeat, Repeat::Off);
+        assert_eq!(defaults.volume, 50.0);
+        let mut state = ViewState::default();
+        state.set("playback.isRepeating", Json::String("repeat-1".to_owned())).unwrap();
+        state.set("playback.currentSong.songId", Json::String("gcay".to_owned())).unwrap();
+        state.set("playback.currentSong.stoppedPosition", Json::Number(25.0)).unwrap();
+        let playback = state.playback();
+        assert_eq!(
+            (playback.repeat, playback.song_id.as_deref(), playback.stopped_position),
+            (Repeat::One, Some("gcay"), 25.0)
         );
     }
 
