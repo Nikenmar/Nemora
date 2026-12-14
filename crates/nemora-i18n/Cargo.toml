@@ -1,0 +1,16 @@
+[package]
+name = "nemora-i18n"
+description = "The view's translations: the i18next catalogue format, plural rules and locale formatting of dates, numbers and lists"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+fixed_decimal = { version = "0.7", features = ["ryu"] }
+icu_locale_core = "2.4"
+icu_plurals = "2.4"
+serde.workspace = true
+serde_json.workspace = true
