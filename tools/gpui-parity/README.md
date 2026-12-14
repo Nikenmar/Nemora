@@ -54,6 +54,16 @@ python tools/gpui-parity/text_shift.py <ref.png> <native.png> <ref-layout.json>
 
 `compare.py` is the pixel axis of `docs/gpui/03-parity.md`, section 5: the share of pixels within 8 per channel, 64 inside the reference's text line boxes, pass at 99.0%; exit code 0 on a pass. `--diff` draws the failing pixels red over the dimmed candidate, text boxes outlined in blue. `text_shift.py` finds, for each text line of the reference, the shift of the native shot within ±4 pixels that matches it best, and prints the lines that moved, grouped by shift: the text geometry axis until the native build writes a layout dump of its own.
 
+## Check the primitive states
+
+```sh
+node tools/redesign/shots.mjs --exe <3.0.5 build> --label t1 --out E:\tmp\nemora-gpui --fixed-now 1797163200000 --seed 7 --dump-layout --skip-empty --shots-file tools/gpui-parity/primitive-states.mjs --only <ids>
+python tools/gpui-parity/make-golden.py E:\tmp\nemora-gpui\t1 E:\tmp\nemora-gpui\t2 E:\tmp\nemora-gpui\t3 E:\tmp\nemora-gpui-golden-states
+python tools/gpui-parity/states.py E:\tmp\nemora-gpui-golden-states E:\tmp\nemora-gpui-golden apps\desktop-native\target\debug\nemora-native.exe E:\tmp\nemora-gpui\native-run <out>
+```
+
+`primitive-states.mjs` lists the showcase with each primitive hovered and with the focus 1 to 22 Tabs in, shot without the tooltip layer; the web driver records what its input reached in `input/`, which `make-golden.py` does not carry: copy one pass's `input/` folder into the reference. `states.py` shoots the same input natively (`--input hover:X,Y`, `--input tab:N`) and passes a state when the dialog passes and the primitive's region fails in at most 1% of its pixels more than in the rest state.
+
 ## Check one renderer item
 
 ```sh
