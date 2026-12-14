@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use nemora_app::store::{self, PositionCheckpoint};
+use nemora_app::store::{self, PositionCheckpoint, Stamp};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -105,8 +105,8 @@ pub fn persist_queue_position(app: State<'_, App>, checkpoint: QueuePositionChec
 }
 
 fn write(app: &App, slices: &HashMap<String, String>) -> nemora_core::Result<Option<String>> {
-    let (now, lib_rev) = (now_ms_f64(), app.revision());
-    app.write_quiet(|db| store::write(db, slices, now, lib_rev))
+    let stamp = Stamp { now: now_ms_f64(), lib_rev: app.revision(), by: store::WEB };
+    app.write_quiet(|db| store::write(db, slices, stamp))
 }
 
 fn write_position(app: &App, cp: &QueuePositionCheckpoint) -> nemora_core::Result<QueuePositionResult> {
@@ -118,7 +118,7 @@ fn write_position_with_hook(
     cp: &QueuePositionCheckpoint,
     after_index_hook: impl FnOnce() -> nemora_core::Result<()>,
 ) -> nemora_core::Result<QueuePositionResult> {
-    let (now, lib_rev) = (now_ms_f64(), app.revision());
+    let stamp = Stamp { now: now_ms_f64(), lib_rev: app.revision(), by: store::WEB };
     let checkpoint = PositionCheckpoint {
         queue_rev: &cp.queue_rev,
         current_song_index: cp.current_song_index,
@@ -126,8 +126,7 @@ fn write_position_with_hook(
         playback: cp.playback.as_deref(),
         extra_slices: &cp.extra_slices,
     };
-    let written =
-        app.write_quiet(|db| store::write_position_with_hook(db, &checkpoint, now, lib_rev, after_index_hook))?;
+    let written = app.write_quiet(|db| store::write_position_with_hook(db, &checkpoint, stamp, after_index_hook))?;
     Ok(QueuePositionResult { ok: written.ok, needs_full: written.needs_full, queue_rev: written.queue_rev })
 }
 

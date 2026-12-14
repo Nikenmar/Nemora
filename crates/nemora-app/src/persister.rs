@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use nemora_core::db::Db;
 
 use crate::json::{Json, Object};
-use crate::store::{self, PositionCheckpoint};
+use crate::store::{self, PositionCheckpoint, Stamp};
 use crate::view_state::SLICES;
 
 /// The queue's properties besides its songs that the view knows.
@@ -122,9 +122,9 @@ impl Persister {
         Self::default()
     }
 
-    /// One pass over `storage` (the view's `localStorage` object), at `now`, with the library at
-    /// revision `lib_rev`. A database error is returned as [`Outcome::Failed`].
-    pub fn write_pass(&mut self, db: &mut Db, storage: &Json, now: f64, lib_rev: u64) -> Outcome {
+    /// One pass over `storage` (the view's `localStorage` object), stamped. A database error is
+    /// returned as [`Outcome::Failed`].
+    pub fn write_pass(&mut self, db: &mut Db, storage: &Json, stamp: Stamp<'_>) -> Outcome {
         let mut changed: Vec<(&'static str, String)> = Vec::new();
         for name in SLICES.into_iter().filter(|name| *name != "queue") {
             let text = text(&prop(storage, name));
@@ -147,7 +147,7 @@ impl Persister {
                     changed.iter().map(|(name, text)| ((*name).to_owned(), text.clone())).collect();
                 slices.insert("queue".to_owned(), text(&queue));
                 slices.entry("playback".to_owned()).or_insert_with(|| text(&prop(storage, "playback")));
-                return match store::write(db, &slices, now, lib_rev) {
+                return match store::write(db, &slices, stamp) {
                     Ok(rev) => {
                         let rev = rev.unwrap_or_else(nemora_core::ids::random);
                         self.queue = Some(ConfirmedQueue { rev, composition: current, index });
@@ -182,7 +182,7 @@ impl Persister {
                 playback,
                 extra_slices: &extra,
             };
-            return match store::write_position(db, &checkpoint, now, lib_rev) {
+            return match store::write_position(db, &checkpoint, stamp) {
                 Ok(written) if written.ok => {
                     self.queue = Some(ConfirmedQueue { index, ..confirmed });
                     self.slices.extend(changed);
@@ -202,7 +202,7 @@ impl Persister {
         }
         let slices: HashMap<String, String> =
             changed.iter().map(|(name, text)| ((*name).to_owned(), text.clone())).collect();
-        match store::write(db, &slices, now, lib_rev) {
+        match store::write(db, &slices, stamp) {
             Ok(_) => {
                 self.slices.extend(changed);
                 Outcome::Written
@@ -212,9 +212,9 @@ impl Persister {
     }
 
     /// Writes `storage` now: a pass, and one more when the store asked for the whole queue.
-    pub fn write_now(&mut self, db: &mut Db, storage: &Json, now: f64, lib_rev: u64) -> Outcome {
-        match self.write_pass(db, storage, now, lib_rev) {
-            Outcome::NeedsFull => self.write_pass(db, storage, now, lib_rev),
+    pub fn write_now(&mut self, db: &mut Db, storage: &Json, stamp: Stamp<'_>) -> Outcome {
+        match self.write_pass(db, storage, stamp) {
+            Outcome::NeedsFull => self.write_pass(db, storage, stamp),
             outcome => outcome,
         }
     }
@@ -232,6 +232,10 @@ mod tests {
         object.insert("queue", json::parse(queue).unwrap());
         object.insert("playback", json::parse(playback).unwrap());
         Json::Object(object)
+    }
+
+    fn at(now: f64, lib_rev: u64) -> Stamp<'static> {
+        Stamp { now, lib_rev, by: store::NATIVE }
     }
 
     fn ids(n: usize) -> String {
@@ -256,17 +260,26 @@ mod tests {
     fn the_index_and_the_playback_go_as_a_checkpoint_and_the_composition_whole() {
         let mut db = Db::open_in_memory().unwrap();
         let mut persister = Persister::new();
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.0)), 1.0, 1), Outcome::Written);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.0)), at(1.0, 1)),
+            Outcome::Written
+        );
         let rev = setting(&db, "view.queueMeta").unwrap()["rev"].as_str().unwrap().to_owned();
         let queue_text = store::slice_text(&db, "queue").unwrap().unwrap();
 
         // A seek before any Next: the playback goes as a checkpoint of the index it is at.
         assert_eq!(setting(&db, "view.queueCheckpoint"), Some(serde_json::Value::Null));
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.5)), 1.5, 1), Outcome::Written);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.5)), at(1.5, 1)),
+            Outcome::Written
+        );
         assert_eq!(setting(&db, "view.queueCheckpoint").unwrap()["currentSongIndex"], 0);
 
         // Next: a checkpoint, the queue slice untouched.
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("1", ""), &playback(1.25)), 2.0, 1), Outcome::Written);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("1", ""), &playback(1.25)), at(2.0, 1)),
+            Outcome::Written
+        );
         let checkpoint = setting(&db, "view.queueCheckpoint").unwrap();
         assert_eq!(checkpoint["rev"], rev.as_str());
         assert_eq!(
@@ -277,12 +290,18 @@ mod tests {
         assert!(store::slice_text(&db, "playback").unwrap().unwrap().contains("1.25"));
 
         // Seek at the same index: the playback alone.
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("1", ""), &playback(33.75)), 3.0, 1), Outcome::Written);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("1", ""), &playback(33.75)), at(3.0, 1)),
+            Outcome::Written
+        );
         assert!(store::slice_text(&db, "playback").unwrap().unwrap().contains("33.75"));
         assert_eq!(setting(&db, "view.writtenAt"), Some(serde_json::json!(3.0)));
 
         // Nothing changed: nothing written.
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("1", ""), &playback(33.75)), 4.0, 1), Outcome::Idle);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("1", ""), &playback(33.75)), at(4.0, 1)),
+            Outcome::Idle
+        );
         assert_eq!(setting(&db, "view.writtenAt"), Some(serde_json::json!(3.0)));
 
         // Every change of composition writes the queue whole, under a new revision.
@@ -300,7 +319,7 @@ mod tests {
         let mut revs = vec![rev];
         for (i, queue) in changes.iter().enumerate() {
             assert_eq!(
-                persister.write_now(&mut db, &storage(queue, &playback(0.0)), 10.0 + i as f64, 1),
+                persister.write_now(&mut db, &storage(queue, &playback(0.0)), at(10.0 + i as f64, 1)),
                 Outcome::Written
             );
             assert_eq!(store::slice_text(&db, "queue").unwrap().as_ref(), Some(queue), "{i}");
@@ -316,10 +335,10 @@ mod tests {
         let mut db = Db::open_in_memory().unwrap();
         let mut persister = Persister::new();
         let mut state = storage(&queue("0", ""), &playback(0.0));
-        persister.write_now(&mut db, &state, 1.0, 1);
+        persister.write_now(&mut db, &state, at(1.0, 1));
         let meta = setting(&db, "view.queueMeta");
         state.as_object_mut().unwrap().insert("sortingStates", json::parse(r#"{"songsPage":"zToA"}"#).unwrap());
-        assert_eq!(persister.write_now(&mut db, &state, 2.0, 1), Outcome::Written);
+        assert_eq!(persister.write_now(&mut db, &state, at(2.0, 1)), Outcome::Written);
         assert_eq!(store::slice_text(&db, "sortingStates").unwrap().as_deref(), Some(r#"{"songsPage":"zToA"}"#));
         assert_eq!(setting(&db, "view.queueMeta"), meta, "the queue was not written again");
         assert_eq!(setting(&db, "view.queueCheckpoint"), Some(serde_json::Value::Null));
@@ -329,21 +348,23 @@ mod tests {
     fn a_store_whose_queue_moved_on_gets_the_queue_whole() {
         let mut db = Db::open_in_memory().unwrap();
         let mut persister = Persister::new();
-        persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.0)), 1.0, 1);
+        persister.write_now(&mut db, &storage(&queue("0", ""), &playback(0.0)), at(1.0, 1));
         // Another writer (the other view) wrote its queue since.
         let mut other = Persister::new();
         other.write_now(
             &mut db,
             &storage(r#"{"currentSongIndex":0,"queue":["x"],"queueType":"songs"}"#, &playback(0.0)),
-            2.0,
-            1,
+            Stamp { now: 2.0, lib_rev: 1, by: store::WEB },
         );
         let state = storage(&queue("2", ""), &playback(5.0));
-        assert_eq!(persister.write_pass(&mut db, &state, 3.0, 1), Outcome::NeedsFull);
-        assert_eq!(persister.write_now(&mut db, &state, 3.0, 1), Outcome::Written);
+        assert_eq!(persister.write_pass(&mut db, &state, at(3.0, 1)), Outcome::NeedsFull);
+        assert_eq!(persister.write_now(&mut db, &state, at(3.0, 1)), Outcome::Written);
         assert_eq!(store::slice_text(&db, "queue").unwrap().unwrap(), queue("2", ""));
         // A library changed under a queue with songs it lacked: written whole too.
-        assert_eq!(persister.write_now(&mut db, &storage(&queue("3", ""), &playback(5.0)), 4.0, 2), Outcome::Written);
+        assert_eq!(
+            persister.write_now(&mut db, &storage(&queue("3", ""), &playback(5.0)), at(4.0, 2)),
+            Outcome::Written
+        );
         assert_eq!(store::slice_text(&db, "queue").unwrap().unwrap(), queue("3", ""));
     }
 

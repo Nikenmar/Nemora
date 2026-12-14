@@ -29,6 +29,28 @@ const WRITTEN_AT: &str = "view.writtenAt";
 const QUEUE_META: &str = "view.queueMeta";
 /// The last position checkpoint: [`QueueCheckpoint`].
 const QUEUE_CHECKPOINT: &str = "view.queueCheckpoint";
+/// Who wrote last ([`WEB`], [`NATIVE`]). The web view (3.0.6) takes the core's copy over its blob
+/// when someone else wrote it since; 3.0.5 did not record it.
+const WRITTEN_BY: &str = "view.writtenBy";
+/// The web view's commands (`persist.rs`).
+pub const WEB: &str = "web";
+/// The native build.
+pub const NATIVE: &str = "native";
+/// The web view's own `localStorage` keys kept beside the slices (`other/localKeys.ts` of 3.0.6):
+/// the playback sound, the headphone correction and the resume point, each as its text in
+/// `view.local.<key>`.
+pub const LOCAL_KEYS: [&str; 3] = ["nemora.sound", "nemora.correction", "nemora.resumePosition"];
+const LOCAL_PREFIX: &str = "view.local.";
+
+/// Who writes, when, and the library's revision then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stamp<'a> {
+    /// Milliseconds since the epoch.
+    pub now: f64,
+    pub lib_rev: u64,
+    /// [`WEB`] or [`NATIVE`].
+    pub by: &'a str,
+}
 
 /// The last full queue write.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +88,8 @@ pub struct PositionCheckpoint<'a> {
     pub current_song_id: Option<&'a str>,
     /// The playback slice's text, if it changed.
     pub playback: Option<&'a str>,
-    /// Other slices that changed with it; the queue and the playback here are ignored.
+    /// Other slices and the view's own keys that changed with it; the queue and the playback here
+    /// are ignored.
     pub extra_slices: &'a HashMap<String, String>,
 }
 
@@ -98,6 +121,10 @@ pub struct StoredTexts {
     pub written_at: Option<f64>,
     /// The stored queue's revision.
     pub queue_rev: Option<String>,
+    /// Who wrote last; `None` before the first write that recorded it.
+    pub written_by: Option<String>,
+    /// Each of [`LOCAL_KEYS`] written so far, as written.
+    pub local: HashMap<String, String>,
 }
 
 /// A slice's text as stored: the device setting holds it as a JSON string.
@@ -138,7 +165,17 @@ pub fn read_texts(db: &Db) -> nemora_core::Result<StoredTexts> {
         *queue = patched;
     }
     let written_at = nemora_core::settings::device(db, WRITTEN_AT)?.and_then(|value| value.as_f64());
-    Ok(StoredTexts { slices, written_at, queue_rev: meta.map(|meta| meta.rev) })
+    let written_by = nemora_core::settings::device(db, WRITTEN_BY)?.and_then(|value| match value {
+        Value::String(name) => Some(name),
+        _ => None,
+    });
+    let mut local = HashMap::new();
+    for key in LOCAL_KEYS {
+        if let Some(Value::String(text)) = nemora_core::settings::device(db, &format!("{LOCAL_PREFIX}{key}"))? {
+            local.insert(key.to_owned(), text);
+        }
+    }
+    Ok(StoredTexts { slices, written_at, queue_rev: meta.map(|meta| meta.rev), written_by, local })
 }
 
 /// The view's state from the profile, each slice filled from the defaults as a start fills it.
@@ -204,18 +241,26 @@ pub fn core_index(meta: &QueueMeta, current_song_index: Option<usize>) -> usize 
     known_before.min(meta.known_total - 1)
 }
 
-/// Writes the slices given (any of [`SLICES`], each as its JSON text; other names are ignored) in
-/// one transaction, at `now` (milliseconds since the epoch). A queue is written whole, to
-/// `queue_items` too, under a new revision, which is returned; the library's revision `lib_rev`
-/// is kept with it. Playback without a queue moves the core queue's position.
-pub fn write(
-    db: &mut Db,
-    slices: &HashMap<String, String>,
-    now: f64,
-    lib_rev: u64,
-) -> nemora_core::Result<Option<String>> {
+/// The time and the writer of a write, and the view's own keys among `texts`.
+fn write_stamp_and_local(db: &Db, stamp: &Stamp<'_>, texts: &HashMap<String, String>) -> nemora_core::Result<()> {
+    nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(stamp.now))?;
+    nemora_core::settings::set_device(db, WRITTEN_BY, &Value::from(stamp.by))?;
+    for key in LOCAL_KEYS {
+        if let Some(text) = texts.get(key) {
+            nemora_core::settings::set_device(db, &format!("{LOCAL_PREFIX}{key}"), &Value::String(text.clone()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes the slices given (any of [`SLICES`] and [`LOCAL_KEYS`], each as its JSON text; other
+/// names are ignored) in one transaction, stamped. A queue is written whole, to `queue_items` too,
+/// under a new revision, which is returned; the library's revision is kept with it. Playback
+/// without a queue moves the core queue's position.
+pub fn write(db: &mut Db, slices: &HashMap<String, String>, stamp: Stamp<'_>) -> nemora_core::Result<Option<String>> {
+    let lib_rev = stamp.lib_rev;
     db.with_write_tx(|db| {
-        nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
+        write_stamp_and_local(db, &stamp, slices)?;
         for name in SLICES {
             if let Some(text) = slices.get(name) {
                 nemora_core::settings::set_device(db, &format!("{PREFIX}{name}"), &Value::String(text.clone()))?;
@@ -248,16 +293,15 @@ pub fn write(
     })
 }
 
-/// Writes a position checkpoint in one transaction, at `now`, when it belongs to the stored queue:
-/// the slices besides the queue, the core queue's index and position, never `queue_items` or the
-/// queue slice. `lib_rev` is the library's revision now.
+/// Writes a position checkpoint in one transaction, stamped, when it belongs to the stored queue:
+/// the slices besides the queue and the view's own keys, the core queue's index and position,
+/// never `queue_items` or the queue slice.
 pub fn write_position(
     db: &mut Db,
     checkpoint: &PositionCheckpoint<'_>,
-    now: f64,
-    lib_rev: u64,
+    stamp: Stamp<'_>,
 ) -> nemora_core::Result<PositionWritten> {
-    write_position_with_hook(db, checkpoint, now, lib_rev, || Ok(()))
+    write_position_with_hook(db, checkpoint, stamp, || Ok(()))
 }
 
 /// [`write_position`] with `after_index` run between the index and the position writes, for a test
@@ -266,10 +310,10 @@ pub fn write_position(
 pub fn write_position_with_hook(
     db: &mut Db,
     checkpoint: &PositionCheckpoint<'_>,
-    now: f64,
-    lib_rev: u64,
+    stamp: Stamp<'_>,
     after_index: impl FnOnce() -> nemora_core::Result<()>,
 ) -> nemora_core::Result<PositionWritten> {
+    let lib_rev = stamp.lib_rev;
     let refused = |rev: Option<String>| PositionWritten { ok: false, needs_full: true, queue_rev: rev };
     db.with_write_tx(|db| {
         let Some(meta) = record::<QueueMeta>(db, QUEUE_META)? else {
@@ -286,7 +330,7 @@ pub fn write_position_with_hook(
         if checkpoint.current_song_index.is_some_and(|index| index >= meta.len) {
             return Ok(refused(Some(meta.rev)));
         }
-        nemora_core::settings::set_device(db, WRITTEN_AT, &Value::from(now))?;
+        write_stamp_and_local(db, &stamp, checkpoint.extra_slices)?;
         for name in SLICES.iter().filter(|name| !matches!(**name, "queue" | "playback")) {
             if let Some(text) = checkpoint.extra_slices.get(*name) {
                 nemora_core::settings::set_device(db, &format!("{PREFIX}{name}"), &Value::String(text.clone()))?;
@@ -424,6 +468,24 @@ mod tests {
         let empty = QueueMeta { rev: "e".into(), lib_rev: 1, len: 0, known_total: 0, skipped: vec![] };
         assert_eq!(core_index(&empty, None), 0);
         assert_eq!(core_index(&empty, Some(0)), 0);
+    }
+
+    #[test]
+    fn a_write_names_its_writer_and_keeps_the_views_own_keys() {
+        let mut db = Db::open_in_memory().unwrap();
+        assert_eq!(read_texts(&db).unwrap().written_by, None);
+        let texts = HashMap::from([
+            ("sortingStates".to_owned(), r#"{"songsPage":"zToA"}"#.to_owned()),
+            ("nemora.sound".to_owned(), r#"{"semitones":-3}"#.to_owned()),
+            ("nemora.other".to_owned(), "1".to_owned()),
+        ]);
+        write(&mut db, &texts, Stamp { now: 5.0, lib_rev: 1, by: NATIVE }).unwrap();
+        let back = read_texts(&db).unwrap();
+        assert_eq!((back.written_by.as_deref(), back.written_at), (Some(NATIVE), Some(5.0)));
+        assert_eq!(back.local, HashMap::from([("nemora.sound".to_owned(), r#"{"semitones":-3}"#.to_owned())]));
+        assert!(!back.slices.contains_key("nemora.sound"));
+        write(&mut db, &HashMap::new(), Stamp { now: 6.0, lib_rev: 1, by: WEB }).unwrap();
+        assert_eq!(read_texts(&db).unwrap().written_by.as_deref(), Some(WEB));
     }
 
     #[test]
