@@ -18,7 +18,7 @@ use crate::fonts::SANS;
 use crate::gradient::{RadialLayer, radial_over, render_image};
 use crate::layers::Prompt;
 use crate::layers::showcase::Showcase;
-use crate::primitives::{icon, tabular, text, tracked};
+use crate::primitives::{glyph, icon, tabular, text, tracked};
 use crate::theme::{Appearance, Tokens};
 
 /// The reference window: 1600 × 900 device pixels at 100% system scale.
@@ -99,7 +99,7 @@ fn icon_button(name: &'static str, box_size: f32, icon_size: f32, filled: bool, 
 }
 
 impl Shell {
-    fn title_bar(&self, t: &Tokens) -> Div {
+    fn title_bar(&self, t: &Tokens) -> Stateful<Div> {
         let left = div()
             .flex_none()
             .w(css(216.0))
@@ -162,27 +162,47 @@ impl Shell {
             .flex()
             .items_center()
             .pl(css(12.0))
-            .child(icon_button("arrow_back", 28.0, 18.0, false, t.ink_dim))
-            .child(search);
-        let control = |name: &'static str, size: f32| {
+            // Interactive parts of the title bar take the mouse from the drag area under them.
+            .child(icon_button("arrow_back", 28.0, 18.0, false, t.ink_dim).id("title-back").occlude())
+            .child(search.id("title-search").occlude());
+        // `WindowControlsContainer`: 46 px zones as Windows draws its caption buttons. Windows
+        // handles them as its own (`WindowControlArea`), so the maximize zone opens Snap Layouts.
+        let control = |name: &'static str, size: f32, area: WindowControlArea, hover_fill: Rgba, hover_ink: Rgba| {
             div()
+                .id(name)
                 .flex_none()
                 .w(css(46.0))
                 .h_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(name, size, false, t.ink_dim))
+                .text_color(t.ink_dim)
+                .window_control_area(area)
+                // Takes the mouse from the title bar's drag area, which GPUI would answer first.
+                .occlude()
+                .hover(move |s| s.bg(hover_fill).text_color(hover_ink))
+                .child(glyph(name, size, false))
         };
-        div().flex_none().h(css(48.0)).w_full().flex().bg(t.chrome).child(left).child(middle).child(
-            div()
-                .flex_none()
-                .flex()
-                .pl(px(7.6))
-                .child(control("remove", 18.0))
-                .child(control("crop_square", 16.0))
-                .child(control("close", 18.0)),
-        )
+        div()
+            .id("title-bar")
+            .flex_none()
+            .h(css(48.0))
+            .w_full()
+            .flex()
+            .bg(t.chrome)
+            .window_control_area(WindowControlArea::Drag)
+            .child(left)
+            .child(middle)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .h_full()
+                    .pl(px(7.6))
+                    .child(control("remove", 18.0, WindowControlArea::Min, t.surface_2, t.ink))
+                    .child(control("crop_square", 16.0, WindowControlArea::Max, t.surface_2, t.ink))
+                    .child(control("close", 18.0, WindowControlArea::Close, t.danger, t.on_accent)),
+            )
     }
 
     fn sidebar(&self, t: &Tokens) -> Div {
