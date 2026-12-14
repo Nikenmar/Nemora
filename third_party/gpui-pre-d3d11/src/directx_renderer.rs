@@ -71,6 +71,8 @@ use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shade
 const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
 
+mod backdrop_blur;
+
 /// Renders GPUI scenes into a window using Direct3D 11.
 pub struct D3D11Renderer {
     hwnd: HWND,
@@ -128,6 +130,7 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    backdrop_blur: backdrop_blur::BackdropBlurPipeline,
 }
 
 struct DirectXGlobalElements {
@@ -243,7 +246,12 @@ impl D3D11Renderer {
         self.atlas.clone()
     }
 
-    fn pre_draw(&self, clear_color: &[f32; 4], depth_scale: f32) -> Result<()> {
+    fn pre_draw(
+        &self,
+        clear_color: &[f32; 4],
+        depth_scale: f32,
+        opaque_pass_off: bool,
+    ) -> Result<()> {
         let resources = self.resources.as_ref().expect("resources missing");
         let device_context = &self
             .devices
@@ -266,7 +274,8 @@ impl D3D11Renderer {
                 subpixel_enhanced_contrast,
                 is_bgr: is_bgr as u32,
                 depth_scale,
-                _pad: [0; 2],
+                opaque_pass_off: opaque_pass_off as u32,
+                _pad: 0,
             }],
         )?;
         unsafe {
@@ -421,12 +430,16 @@ impl D3D11Renderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         let depth_scale = quad_depth_scale(scene.quads.len());
+        // Opaque rectangles drawn ahead of everything would already be in the frame a backdrop
+        // blur copies, even those painted over the blur (NEMORA.md, F8).
+        let opaque_pass = scene.backdrop_blurs.is_empty();
         self.pre_draw(
             &match background_appearance {
                 WindowBackgroundAppearance::Opaque => [1.0f32; 4],
                 _ => [0.0f32; 4],
             },
             depth_scale,
+            !opaque_pass,
         )?;
         self.upload_scene_buffers(scene)?;
 
@@ -436,7 +449,7 @@ impl D3D11Renderer {
             .and_then(|devices| devices.annotation.clone())
             .filter(|annotation| unsafe { annotation.GetStatus().as_bool() });
 
-        if !scene.quads.is_empty() {
+        if opaque_pass && !scene.quads.is_empty() {
             let _annotation = annotation.as_ref().map(|annotation| {
                 Annotation::new(
                     annotation,
@@ -489,8 +502,7 @@ impl D3D11Renderer {
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
-                // Drawn by the next commit.
-                PrimitiveBatch::BackdropBlurs(_) => Ok(()),
+                PrimitiveBatch::BackdropBlurs(range) => self.draw_backdrop_blurs(scene, range),
             }
             .with_context(|| {
                 format!(
@@ -757,7 +769,41 @@ impl D3D11Renderer {
             )?;
         }
 
+        if !scene.backdrop_blurs.is_empty() {
+            self.pipelines.backdrop_blur.update_buffer(
+                &devices.device,
+                &devices.device_context,
+                &scene.backdrop_blurs,
+            )?;
+        }
+
         Ok(())
+    }
+
+    fn draw_backdrop_blurs(&mut self, scene: &Scene, range: Range<usize>) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let frame = backdrop_blur::Frame {
+            texture: resources
+                .render_target
+                .as_ref()
+                .context("render target missing")?,
+            target: &resources.render_target_view,
+            depth: resources.depth_stencil_view.as_ref(),
+            width: self.width,
+            height: self.height,
+        };
+        self.pipelines.backdrop_blur.draw(
+            &devices.device,
+            &devices.device_context,
+            self.globals
+                .batch_params_buffer
+                .as_ref()
+                .context("batch params buffer missing")?,
+            &scene.backdrop_blurs,
+            range,
+            frame,
+        )
     }
 
     fn draw_shadows(&mut self, start: usize, len: usize) -> Result<()> {
@@ -1065,6 +1111,7 @@ impl DirectXRenderPipelines {
             create_blend_state(device)?,
         )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
+        let backdrop_blur = backdrop_blur::BackdropBlurPipeline::new(device)?;
 
         Ok(Self {
             shadow_pipeline,
@@ -1077,6 +1124,7 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            backdrop_blur,
         })
     }
 }
@@ -1144,7 +1192,9 @@ struct GlobalParams {
     subpixel_enhanced_contrast: f32,
     is_bgr: u32,
     depth_scale: f32,
-    _pad: [u32; 2],
+    /// 1 while the frame has backdrop blurs (NEMORA.md, F8).
+    opaque_pass_off: u32,
+    _pad: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -1782,6 +1832,8 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        BackdropBlurH,
+        BackdropBlurV,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1825,6 +1877,18 @@ pub(crate) mod shader_resources {
             }
             (ShaderModule::PolychromeSprite, ShaderStage::Fragment) => {
                 compiled_shader!("polychrome_sprite_ps")
+            }
+            (ShaderModule::BackdropBlurH, ShaderStage::Vertex) => {
+                compiled_shader!("backdrop_blur_h_vs")
+            }
+            (ShaderModule::BackdropBlurH, ShaderStage::Fragment) => {
+                compiled_shader!("backdrop_blur_h_ps")
+            }
+            (ShaderModule::BackdropBlurV, ShaderStage::Vertex) => {
+                compiled_shader!("backdrop_blur_v_vs")
+            }
+            (ShaderModule::BackdropBlurV, ShaderStage::Fragment) => {
+                compiled_shader!("backdrop_blur_v_ps")
             }
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.

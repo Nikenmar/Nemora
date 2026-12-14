@@ -5,7 +5,10 @@ cbuffer GlobalParams: register(b0) {
     float subpixel_enhanced_contrast;
     uint is_bgr;
     float depth_scale;
-    uint2 global_pad;
+    // Set while a frame has backdrop blurs: opaque rectangles are then drawn in order by the quad
+    // pass, not ahead of everything (third_party/gpui-pre/NEMORA.md, F8).
+    uint opaque_pass_off;
+    uint global_pad;
 };
 
 cbuffer BatchParams: register(b1) {
@@ -559,7 +562,8 @@ bool is_opaque_rectangle(Quad quad) {
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
-        && !has_rounded_corners(quad.rounded_mask.corner_radii);
+        && !has_rounded_corners(quad.rounded_mask.corner_radii)
+        && opaque_pass_off == 0u;
 }
 
 StructuredBuffer<Quad> quads: register(t1);
@@ -1501,3 +1505,120 @@ float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input) {
     color.a *= input.opacity * saturate(0.5 - distance);
     return color;
 }
+
+/*
+**
+**              Backdrop blurs (third_party/gpui-pre/NEMORA.md, F8)
+**
+*/
+
+// CSS `backdrop-filter: blur() saturate()`. The renderer copies the frame under the element's
+// border box to t_sprite, blurs it horizontally into a scratch texture, then blurs that
+// vertically back into the frame, saturated and cut to the rounded border box. The border box's
+// edges are mirrored, as Chromium does for backdrop filters, so nothing outside it bleeds in.
+
+struct BackdropBlur {
+    uint order;
+    uint pad;
+    Bounds bounds;
+    Bounds content_mask;
+    Corners corner_radii;
+    RoundedMask rounded_mask;
+    float sigma;
+    float saturation;
+};
+
+StructuredBuffer<BackdropBlur> backdrop_blurs: register(t1);
+
+struct BackdropBlurFragmentInput {
+    float4 position: SV_Position;
+    nointerpolation uint blur_id: TEXCOORD0;
+};
+
+// The pixels of the border box that lie in the frame: [x, y) to [z, w).
+int4 backdrop_region(BackdropBlur blur) {
+    int2 low = max(int2(round(blur.bounds.origin)), int2(0, 0));
+    int2 high = min(int2(round(blur.bounds.origin + blur.bounds.size)), int2(global_viewport_size));
+    return int4(low, max(high, low + 1));
+}
+
+// Reflects a pixel index into [low, high), repeating the edge pixel.
+int mirror_index(int index, int low, int high) {
+    int span = high - low;
+    int period = 2 * span;
+    int offset = ((index - low) % period + period) % period;
+    if (offset >= span) {
+        offset = period - 1 - offset;
+    }
+    return low + offset;
+}
+
+float4 gaussian_sum(int2 pixel, int2 step, int4 region, float sigma) {
+    int radius = int(ceil(3.0 * sigma));
+    float inverse_two_variance = 1.0 / (2.0 * sigma * sigma);
+    float4 total = float4(0.0, 0.0, 0.0, 0.0);
+    float weights = 0.0;
+    [loop]
+    for (int k = -radius; k <= radius; k++) {
+        float weight = exp(-float(k * k) * inverse_two_variance);
+        int2 at = pixel + step * k;
+        at.x = mirror_index(at.x, region.x, region.z);
+        at.y = mirror_index(at.y, region.y, region.w);
+        total += weight * t_sprite.Load(int3(at, 0));
+        weights += weight;
+    }
+    return total / weights;
+}
+
+BackdropBlurFragmentInput backdrop_blur_h_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    uint blur_id = batch_start_index + instance_id;
+    BackdropBlur blur = backdrop_blurs[blur_id];
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    BackdropBlurFragmentInput output;
+    output.position = to_device_position(unit_vertex, blur.bounds);
+    output.blur_id = blur_id;
+    return output;
+}
+
+float4 backdrop_blur_h_fragment(BackdropBlurFragmentInput input): SV_Target {
+    BackdropBlur blur = backdrop_blurs[input.blur_id];
+    int2 pixel = int2(floor(input.position.xy));
+    if (blur.sigma <= 0.0) {
+        return t_sprite.Load(int3(pixel, 0));
+    }
+    return gaussian_sum(pixel, int2(1, 0), backdrop_region(blur), blur.sigma);
+}
+
+BackdropBlurFragmentInput backdrop_blur_v_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    uint blur_id = batch_start_index + instance_id;
+    BackdropBlur blur = backdrop_blurs[blur_id];
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    ClippedVertex vertex = clip_to_mask(unit_vertex, blur.bounds, blur.content_mask);
+    BackdropBlurFragmentInput output;
+    output.position = to_device_position_impl(vertex.position);
+    output.blur_id = blur_id;
+    return output;
+}
+
+// CSS `saturate()`: the Filter Effects feColorMatrix, on the colour as stored.
+float3 saturate_color(float3 color, float amount) {
+    float3x3 matrix_rows = float3x3(
+        0.213 + 0.787 * amount, 0.715 - 0.715 * amount, 0.072 - 0.072 * amount,
+        0.213 - 0.213 * amount, 0.715 + 0.285 * amount, 0.072 - 0.072 * amount,
+        0.213 - 0.213 * amount, 0.715 - 0.715 * amount, 0.072 + 0.928 * amount);
+    return saturate(mul(matrix_rows, color));
+}
+
+float4 backdrop_blur_v_fragment(BackdropBlurFragmentInput input): SV_Target {
+    BackdropBlur blur = backdrop_blurs[input.blur_id];
+    int2 pixel = int2(floor(input.position.xy));
+    float4 color = blur.sigma <= 0.0
+        ? t_sprite.Load(int3(pixel, 0))
+        : gaussian_sum(pixel, int2(0, 1), backdrop_region(blur), blur.sigma);
+    float3 rgb = saturate_color(color.rgb, blur.saturation);
+    float coverage = saturate(0.5 - quad_sdf(input.position.xy, blur.bounds, blur.corner_radii));
+    PreparedRoundedMask mask = prepare_rounded_mask(blur.rounded_mask);
+    coverage *= rounded_mask_coverage(input.position.xy, mask);
+    return float4(rgb, coverage);
+}
+
