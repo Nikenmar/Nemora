@@ -1,0 +1,23 @@
+[package]
+name = "nemora-shell"
+description = "Desktop services shared by the web and native windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+nemora-app.workspace = true
+nemora-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4"
+percent-encoding = "2"
+specta = { version = "=2.0.0-rc.27", features = ["derive", "serde_json"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+
+[features]
+specta = ["dep:specta", "nemora-core/specta"]

@@ -5,7 +5,7 @@
 mod agent;
 mod agent_library;
 mod agent_setup;
-mod app;
+use nemora_shell::app;
 mod appdata;
 mod audio_session;
 mod bench;
@@ -17,7 +17,7 @@ mod dragout;
 mod duels;
 mod energy;
 mod engine;
-mod folders;
+use nemora_shell::folders;
 mod foryou;
 mod guessr;
 mod i18n;
@@ -39,10 +39,10 @@ mod tags_cmd;
 #[allow(unsafe_op_in_unsafe_fn)]
 mod taskbar;
 mod tastemap;
-mod trace;
-mod user_data;
+use nemora_shell::trace;
+use nemora_shell::user_data;
 mod versions;
-mod view;
+use nemora_shell::view;
 mod visuals;
 mod watch;
 mod widget_server;
@@ -52,26 +52,11 @@ mod window_reveal;
 #[allow(unsafe_op_in_unsafe_fn)]
 mod window_state;
 
-use std::path::{Path, PathBuf};
+use nemora_shell::profile::{PROFILE_DIR_ENV, legacy_profile, profile_dir};
+use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::{Emitter, Manager};
-
-/// Overrides where the profile lives; used by tests and by anyone running two builds side by side.
-const PROFILE_DIR_ENV: &str = "NEMORA_PROFILE_DIR";
-
-/// The profile folder under the roaming app data directory. A development build must never touch
-/// the profile of an installed Nemora: 2.0 imports 1.x data from `%APPDATA%\Nemora`, and a debug
-/// build writing there would corrupt the very data the release import reads.
-fn profile_dir(roaming: &Path, override_dir: Option<PathBuf>, debug: bool) -> PathBuf {
-    override_dir.unwrap_or_else(|| roaming.join(if debug { "Nemora-dev" } else { "Nemora" }))
-}
-
-/// Where first start reads 1.x stores: the profile itself, which is where 1.x kept them, unless a
-/// development run points elsewhere.
-fn legacy_profile(profile: &Path) -> PathBuf {
-    std::env::var_os(app::LEGACY_PROFILE_ENV).map(PathBuf::from).unwrap_or_else(|| profile.to_owned())
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -386,18 +371,4 @@ pub fn run() {
         })
         .run(bench::context(tauri::generate_context!()))
         .expect("error while running Nemora");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn debug_builds_never_use_the_installed_profile() {
-        let roaming = Path::new(r"C:\Users\someone\AppData\Roaming");
-        assert_eq!(profile_dir(roaming, None, true), roaming.join("Nemora-dev"));
-        assert_eq!(profile_dir(roaming, None, false), roaming.join("Nemora"));
-        let custom = PathBuf::from(r"D:\nemora-test");
-        assert_eq!(profile_dir(roaming, Some(custom.clone()), false), custom);
-    }
 }

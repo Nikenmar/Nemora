@@ -22,6 +22,7 @@ path = "src/lib.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+nemora-shell.workspace = true
 nemora-app.workspace = true
 nemora-core.workspace = true
 nemora-i18n.workspace = true
@@ -78,6 +79,7 @@ windows = { version = "0.62", features = [
 discord-rich-presence = "0.2"
 
 [dev-dependencies]
+nemora-shell = { workspace = true, features = ["specta"] }
 # PLAN/21 P21.2: the IPC types are read from the commands in a test (src/ipc_types.rs) and written to
 # the view; nothing of this reaches a release build.
 nemora-core = { workspace = true, features = ["specta"] }
