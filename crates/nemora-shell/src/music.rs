@@ -189,6 +189,13 @@ impl<H: Host> Music<H> {
 /// Takes the events of `crate::smtc` and `crate::taskbar` to the player.
 pub struct Keys<H: Host>(Sender<Message<H>>);
 
+impl<H: Host> Keys<H> {
+    /// As [`Music::act`], for work that goes on without the owner of the player.
+    pub fn act(&self, act: impl FnOnce(&mut Playback, &mut Desk<H>) + Send + 'static) {
+        let _ = self.0.send(Message::Act(Box::new(act)));
+    }
+}
+
 impl<H: Host> Clone for Keys<H> {
     fn clone(&self) -> Self {
         Self(self.0.clone())

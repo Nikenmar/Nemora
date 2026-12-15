@@ -240,7 +240,12 @@ pub fn version_tag(name: &str, sound: &Sound) -> String {
 
 /// The file a song with a sound is saved to: `Title (Name).wav`, without what Windows refuses.
 pub fn file_name(title: &str, name: &str) -> String {
-    format!("{title} ({name})").replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_") + ".wav"
+    without_refused(&format!("{title} ({name})")) + ".wav"
+}
+
+/// A file's name without the signs Windows refuses.
+pub fn without_refused(name: &str) -> String {
+    name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_")
 }
 
 /// Whose sound the panel shows and edits while it is heard instead of the panel's own.

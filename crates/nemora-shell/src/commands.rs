@@ -239,6 +239,11 @@ pub(crate) fn rows_for(db: &Db, ids: &[String]) -> nemora_core::Result<Vec<SongR
     library::rows_by_id(db, &variants)
 }
 
+/// The rows of these view ids, as the library has them now.
+pub fn song_rows(app: &App, ids: &[String]) -> Res<Vec<SongRow>> {
+    rows_for(&app.read(), ids).map_err(fail)
+}
+
 /// Orders rows as a 1.x sort type would.
 fn sort_rows(rows: &mut [SongRow], sort: &SongSort) {
     use nemora_core::search::fold::normalize;
