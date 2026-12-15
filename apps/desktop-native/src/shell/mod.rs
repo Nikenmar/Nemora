@@ -32,11 +32,13 @@ use crate::words::Words;
 mod keys;
 mod light;
 mod player_bar;
+mod search;
 mod sidebar;
 mod title_bar;
 
 use keys::Shortcut;
 use player_bar::PlayerBar;
+use search::SearchField;
 use sidebar::Sidebar;
 use title_bar::TitleBar;
 
@@ -82,6 +84,7 @@ pub struct Shell {
     navigation: Entity<Navigation>,
     look: Entity<Look>,
     title_bar: Entity<TitleBar>,
+    search: Entity<SearchField>,
     sidebar: Entity<Sidebar>,
     player_bar: Entity<PlayerBar>,
     songs: Entity<SongsPage>,
@@ -95,7 +98,7 @@ pub struct Shell {
 impl Shell {
     /// The window over a profile's library, with the player when it plays from it. It opens on the
     /// profile's start page.
-    pub fn new(library: Library, live: Option<Live>, cx: &mut Context<Self>) -> Self {
+    pub fn new(library: Library, live: Option<Live>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let covers = Rc::new(CoverCache::default());
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
@@ -117,21 +120,29 @@ impl Shell {
         })
         .detach();
         cx.observe_keystrokes(|shell, event, window, cx| {
+            if event.keystroke.key == "tab"
+                && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
+            {
+                return if event.keystroke.modifiers.shift { window.focus_prev(cx) } else { window.focus_next(cx) };
+            }
+            let is_typing = shell.search.read(cx).is_focused(window, cx);
             let focus = keys::Focus {
-                is_typing: false,
+                is_typing,
                 is_modal: shell.prompt.is_some(),
                 is_on_control: window.focused(cx).is_some(),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
-                shell.act(shortcut, cx);
+                shell.act(shortcut, window, cx);
             }
         })
         .detach();
         let look = cx.new(|cx| Look::new(library.look, &deck, cx));
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
+        let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));
         Self {
-            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), cx)),
+            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), search.clone(), cx)),
+            search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), covers.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
@@ -166,7 +177,7 @@ impl Shell {
     }
 
     /// Does what a key asks for.
-    fn act(&mut self, shortcut: Shortcut, cx: &mut Context<Self>) {
+    fn act(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
         let press = match shortcut {
             Shortcut::PlayPause => Press::PlayPause,
             Shortcut::Next => Press::Next,
@@ -185,7 +196,7 @@ impl Shell {
             Shortcut::Home => return self.navigation.update(cx, Navigation::home),
             Shortcut::PageBack => return self.navigation.update(cx, Navigation::back),
             Shortcut::PageForward => return self.navigation.update(cx, Navigation::forward),
-            Shortcut::Search => return,
+            Shortcut::Search => return self.search.update(cx, |search, cx| search.focus(window, cx)),
         };
         self.deck.read(cx).press(press);
     }

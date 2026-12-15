@@ -6,10 +6,11 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::search::SearchField;
 use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::navigation::Navigation;
-use crate::primitives::{Button, Size, glyph, icon, text};
+use crate::primitives::{Button, Size, glyph, text};
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -22,12 +23,18 @@ fn version() -> String {
 pub struct TitleBar {
     navigation: Entity<Navigation>,
     covers: Rc<CoverCache>,
+    search: Entity<SearchField>,
 }
 
 impl TitleBar {
-    pub fn new(navigation: Entity<Navigation>, covers: Rc<CoverCache>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        navigation: Entity<Navigation>,
+        covers: Rc<CoverCache>,
+        search: Entity<SearchField>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        Self { navigation, covers }
+        Self { navigation, covers, search }
     }
 
     /// `NavigationControlsContainer`: each button shows only while it leads somewhere, and keeps its
@@ -52,48 +59,6 @@ impl TitleBar {
             .gap(tw(0.5))
             .child(place(can_back.then_some(back)))
             .child(place(can_forward.then_some(forward)))
-    }
-
-    /// `TitleBarSearch`.
-    fn search(&self, cx: &App) -> Stateful<Div> {
-        let t = cx.global::<Tokens>();
-        div()
-            .id("title-search")
-            .occlude()
-            .w_full()
-            .max_w(css(512.0))
-            .mx_auto()
-            .h(tw(9.0))
-            .rounded_full()
-            .bg(t.surface_2)
-            .flex()
-            .items_center()
-            .gap(tw(2.5))
-            .pl(css(14.0))
-            .pr(tw(2.0))
-            .child(icon("search", 18.0, false, t.ink_dim))
-            // Measured: Chromium centres an input's placeholder as a line of height `normal`, the
-            // font's rounded ascent plus descent (12 + 4 px here), whatever `line-height` says.
-            .child(
-                text(cx.global::<Words>().t("titleBar.searchPlaceholder"), 13.5, 18.0, 400.0, t.ink_dim)
-                    .line_height(px(16.0))
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis(),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(18.8))
-                    .px(tw(1.5))
-                    .rounded(css(5.0))
-                    .border_1()
-                    .border_color(t.line)
-                    .flex()
-                    .items_center()
-                    .child(text("Ctrl K", 10.5, 15.75, 400.0, t.ink_faint)),
-            )
     }
 }
 
@@ -159,7 +124,7 @@ impl Render for TitleBar {
                     .gap(tw(3.0))
                     .pl(tw(3.0))
                     .child(self.steps(cx))
-                    .child(self.search(cx)),
+                    .child(self.search.clone()),
             )
             .child(
                 div()

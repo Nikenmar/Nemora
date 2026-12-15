@@ -194,8 +194,10 @@ fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -
         cx.set_global(Tokens::for_appearance(Appearance::Dark));
         cx.set_global(Words::saved(Some("en")));
     });
-    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(library, Some(live), cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(library, Some(live), window, cx));
     cx.simulate_resize(size(px(1600.0), px(900.0)));
+    // The focus is told of only in the window the user is in.
+    cx.update(|window, _| window.activate_window());
     Stand { shell, cx }
 }
 
@@ -266,6 +268,26 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("sidebar-album");
     assert_eq!(stand.notices()[0], "You are already in the current page.");
     stand.cx.simulate_keystrokes("ctrl-y");
+
+    // The search field drives its page; Space is a letter there.
+    let of = |keyword: &str| Page::Search { keyword: keyword.to_owned() };
+    stand.cx.simulate_keystrokes("ctrl-k");
+    assert_eq!(stand.page(), of(""));
+    stand.cx.simulate_input("a b");
+    assert_eq!(stand.page(), of("a b"));
+    stand.click("search-clear");
+    assert_eq!(stand.page(), of(""));
+    stand.cx.simulate_input("c");
+    stand.cx.simulate_keystrokes("escape");
+    assert_eq!(stand.page(), of(""));
+    stand.cx.simulate_keystrokes("escape alt-left");
+    assert_eq!(stand.page(), Page::Albums);
+    stand.click("title-search");
+    stand.cx.simulate_keystrokes("tab");
+    stand.cx.simulate_input("d");
+    assert_eq!(stand.page(), of(""));
+    stand.click("title-back");
+    stand.wait("nothing has played meanwhile", |bar| !bar.is_playing);
 
     stand.stop();
     drop(stand);
