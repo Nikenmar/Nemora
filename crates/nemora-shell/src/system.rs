@@ -37,6 +37,33 @@ fn read_power_state() -> Result<PowerState, String> {
     Ok(PowerState { is_on_battery_power: false })
 }
 
+/// The languages Windows is shown in, the first choice first (`navigator.languages` of the view).
+#[cfg(windows)]
+pub fn languages() -> Vec<String> {
+    use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    use windows::core::PWSTR;
+
+    let (mut count, mut length) = (0u32, 0u32);
+    // SAFETY: without a buffer the call only writes the length it needs, in UTF-16 units.
+    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut length) }.is_err() {
+        return Vec::new();
+    }
+    let mut names = vec![0u16; length as usize];
+    // SAFETY: the buffer is as long as `length` says.
+    let read = unsafe {
+        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(PWSTR(names.as_mut_ptr())), &mut length)
+    };
+    if read.is_err() {
+        return Vec::new();
+    }
+    names.split(|unit| *unit == 0).filter(|name| !name.is_empty()).map(String::from_utf16_lossy).collect()
+}
+
+#[cfg(not(windows))]
+pub fn languages() -> Vec<String> {
+    Vec::new()
+}
+
 pub async fn get_power_state() -> Result<PowerState, String> {
     read_power_state()
 }
