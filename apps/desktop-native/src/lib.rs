@@ -31,4 +31,5 @@ pub mod song_menu;
 pub mod sound_file;
 pub mod theme;
 pub mod timing;
+pub mod visuals;
 pub mod words;

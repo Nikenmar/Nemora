@@ -52,6 +52,13 @@ pub struct Preferences {
     /// Lyrics are translated into the language of the window, and written in Latin letters.
     pub translates_lyrics: bool,
     pub romanizes_lyrics: bool,
+    /// Bars moving with the music under the full screen's cover.
+    pub shows_spectrum: bool,
+    /// The full screen left alone shows the cover's light instead of its controls.
+    pub has_ambient: bool,
+    /// Nothing moves that can stand still: always, or while the battery is the only power.
+    pub reduces_motion: bool,
+    pub reduces_motion_on_battery: bool,
 }
 
 impl Preferences {
@@ -63,6 +70,10 @@ impl Preferences {
             keeps_screen_on: is_on("allowToPreventScreenSleeping"),
             translates_lyrics: is_on("autoTranslateLyrics"),
             romanizes_lyrics: is_on("autoConvertLyrics"),
+            shows_spectrum: is_on("isFullScreenSpectrum"),
+            has_ambient: is_on("isAmbientFullScreen"),
+            reduces_motion: is_on("isReducedMotion"),
+            reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
         }
     }
 }

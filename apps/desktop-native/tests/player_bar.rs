@@ -117,6 +117,12 @@ impl Stand<'_> {
         bar
     }
 
+    /// Turns a setting of the settings page on.
+    fn prefer(&mut self, key: &'static str) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        deck.read_with(self.cx, |deck, _| deck.live().unwrap().prefer(key, true));
+    }
+
     fn notices(&mut self) -> Vec<String> {
         let board = self.shell.read_with(self.cx, |shell, _| shell.notices().clone());
         board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
@@ -125,9 +131,9 @@ impl Stand<'_> {
     /// Waits for what another thread is asked for to be drawn.
     #[track_caller]
     fn wait_for(&mut self, id: &'static str) {
-        self.wait(id, |_| true);
         let until = Instant::now() + Duration::from_secs(10);
         while !self.has(id) {
+            self.bar();
             assert!(Instant::now() < until, "{id} is not drawn");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -362,6 +368,10 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     assert!(!stand.has("lyric-0"));
     stand.click("lyrics");
     assert!(stand.has("lyric-0"));
+    // The bars under the cover come when the user prefers them.
+    assert!(!stand.has("spectrum"));
+    stand.prefer("isFullScreenSpectrum");
+    stand.wait_for("spectrum");
     stand.cx.simulate_keystrokes("alt-down alt-down");
     stand.wait("the third line again", |bar| (12.0..13.0).contains(&seconds(bar)));
     stand.click("leave-full-screen");

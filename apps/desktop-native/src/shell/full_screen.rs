@@ -11,6 +11,7 @@ use super::backdrop::Backdrop;
 use super::controls::{PlayButton, volume_icon, volume_slider};
 use super::lyrics_view::LyricsView;
 use super::seek_bar::SeekBar;
+use super::spectrum::SpectrumBars;
 use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
@@ -23,6 +24,7 @@ use crate::primitives::link::cut;
 use crate::primitives::{Button, Size, Variant, tabular, text};
 use crate::shapes::Shape;
 use crate::theme::Tokens;
+use crate::timing::Stillness;
 use crate::words::Words;
 
 /// The volume goes after the mouse has been still for this long.
@@ -34,10 +36,11 @@ pub struct FullScreen {
     parts: Parts,
     seek_bar: Entity<SeekBar>,
     lyrics: Entity<LyricsView>,
+    spectrum: Entity<SpectrumBars>,
     backdrop: Backdrop,
     /// The mouse has moved over it lately.
     is_mouse_active: bool,
-    idle: Option<Task<()>>,
+    stillness: Stillness,
     /// Around the volume, which the keyboard shows too.
     volume_focus: FocusHandle,
     awake: ScreenSleepState,
@@ -62,11 +65,12 @@ impl FullScreen {
         .detach();
         Self {
             lyrics: cx.new(|cx| LyricsView::new(parts.clone(), Shape::Full, cx)),
+            spectrum: cx.new(|cx| SpectrumBars::new(parts.clone(), cx)),
             parts,
             seek_bar,
             backdrop: Backdrop::default(),
             is_mouse_active: false,
-            idle: None,
+            stillness: Stillness::default(),
             volume_focus: cx.focus_handle(),
             awake: ScreenSleepState::default(),
             is_awake: false,
@@ -91,7 +95,7 @@ impl FullScreen {
     }
 
     fn rest(&mut self, cx: &mut Context<Self>) {
-        self.idle = None;
+        self.stillness.stop();
         self.is_mouse_active = false;
         cx.notify();
     }
@@ -101,10 +105,7 @@ impl FullScreen {
             self.is_mouse_active = true;
             cx.notify();
         }
-        self.idle = Some(cx.spawn(async move |full, cx| {
-            cx.background_executor().timer(IDLE).await;
-            let _ = full.update(cx, Self::rest);
-        }));
+        self.stillness.touch(IDLE, Self::rest, cx);
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -238,6 +239,7 @@ impl Render for FullScreen {
             .children(cover.map(|cover| img(cover).size_full().rounded(css(12.0))));
         let lyrics = self.parts.lyrics.read(cx);
         let has_lyrics = lyrics.is_wanted_in(Shape::Full) && lyrics.has_lines();
+        let has_spectrum = self.spectrum.read(cx).are_wanted(cx);
         let column = div()
             .flex_none()
             .w(css(COLUMN))
@@ -245,6 +247,7 @@ impl Render for FullScreen {
             .flex_col()
             .gap(tw(4.0))
             .child(cover)
+            .when(has_spectrum, |d| d.child(div().mt(tw(-1.0)).child(self.spectrum.clone())))
             .children(self.names(&t, &bar, window, cx))
             .child(self.seek(&t, cx))
             .child(self.controls(&t, &bar, window, cx))

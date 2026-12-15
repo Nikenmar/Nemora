@@ -15,6 +15,7 @@ use crate::navigation::{Navigation, Page};
 use crate::player::Live;
 use crate::shapes::Shapes;
 use crate::shell::{SoundPanel, UpNext};
+use crate::visuals::Visuals;
 
 #[derive(Clone)]
 pub struct Parts {
@@ -25,6 +26,7 @@ pub struct Parts {
     pub sound_panel: Entity<SoundPanel>,
     pub up_next: Entity<UpNext>,
     pub lyrics: Entity<Lyrics>,
+    pub visuals: Entity<Visuals>,
     pub covers: Rc<CoverCache>,
 }
 

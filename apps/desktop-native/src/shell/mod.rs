@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::*;
 use nemora_app::notices::{Notice, NoticeButton};
 use nemora_i18n::{Options, Value};
@@ -30,6 +31,7 @@ use crate::primitives::EmptyState;
 use crate::prompts;
 use crate::shapes::{Shape, Shapes};
 use crate::theme::{Appearance, Tokens};
+use crate::visuals::Visuals;
 use crate::words::Words;
 
 mod backdrop;
@@ -44,6 +46,7 @@ mod search;
 mod seek_bar;
 mod sidebar;
 mod sound_panel;
+mod spectrum;
 mod title_bar;
 mod up_next;
 
@@ -216,8 +219,17 @@ impl Shell {
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
             up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
+            visuals: cx.new(|_| Visuals::new(deck.clone())),
             covers: covers.clone(),
         };
+        let mut is_still = deck.read(cx).is_still();
+        show_stillness(is_still, cx);
+        cx.observe(&deck, move |_, deck, cx| {
+            if std::mem::replace(&mut is_still, deck.read(cx).is_still()) != is_still {
+                show_stillness(is_still, cx);
+            }
+        })
+        .detach();
         Self {
             title_bar: cx.new(|cx| TitleBar::new(parts.clone(), search.clone(), cx)),
             search,
@@ -395,6 +407,12 @@ impl Shell {
             .children(light)
             .child(page)
     }
+}
+
+/// Nothing moves when the user prefers so here, or else as Windows says.
+fn show_stillness(is_still: bool, cx: &mut App) {
+    let preference = if is_still { ReduceMotionPreference::Reduce } else { ReduceMotionPreference::System };
+    set_reduce_motion_preference(preference, cx);
 }
 
 impl Render for Shell {

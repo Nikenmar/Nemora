@@ -1,11 +1,12 @@
 //! The player as every part of the window reaches it: what it shows now and what is asked of it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_channel::Receiver;
 use gpui_kit::Context;
 use nemora_app::lyrics::SongLyrics;
 use nemora_app::sound::{Change, Unit};
+use nemora_shell::system::read_power_state;
 
 use crate::data::{self, Library};
 use crate::player::{Bar, Live, Press};
@@ -42,8 +43,19 @@ impl Deck {
         &self.bar
     }
 
+    /// Whether the user prefers that nothing moves, with the power there is now.
+    pub fn is_still(&self) -> bool {
+        let preferences = self.bar.preferences;
+        preferences.reduces_motion
+            || preferences.reduces_motion_on_battery && read_power_state().is_ok_and(|power| power.is_on_battery_power)
+    }
+
     pub fn live(&self) -> Option<&Live> {
         self.live.as_ref()
+    }
+
+    pub fn profile(&self) -> &Path {
+        &self.profile
     }
 
     /// The place in the song at this moment, in seconds; the bar's goes by steps.
