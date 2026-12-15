@@ -32,6 +32,8 @@ enum Act {
     Open(Rc<Menu>),
     /// To the menu this submenu opened from.
     Back,
+    /// Nothing but to be dragged: a press only closes the menu.
+    Drag(OnPick),
 }
 
 #[derive(Clone)]
@@ -51,6 +53,11 @@ impl MenuItem {
     /// Opens `menu` in place of the one it is in.
     pub fn submenu(label: impl Into<SharedString>, menu: Menu) -> Self {
         Self::of(label.into(), Act::Open(Rc::new(menu)))
+    }
+
+    /// Does its work when it is dragged off the menu, the button still held.
+    pub fn handle(label: impl Into<SharedString>, on_drag: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Self::of(label.into(), Act::Drag(Rc::new(on_drag)))
     }
 
     fn of(label: SharedString, act: Act) -> Self {
@@ -267,6 +274,7 @@ impl Menus {
                 window.defer(cx, move |window, cx| on_pick(window, cx));
             }
             Act::Back => self.back(cx),
+            Act::Drag(_) => self.close(window, cx),
             Act::Open(inner) => {
                 let Some(open) = &mut self.open else { return };
                 let mut menu = Menu::new()
@@ -350,6 +358,11 @@ impl Menus {
         };
         let (ink, icon_ink) = if item.is_danger { (t.danger, t.danger) } else { (t.ink, t.ink_dim) };
         let name = format!("menu: {}", item.label);
+        let menus = cx.weak_entity();
+        let on_drag = match &item.act {
+            Act::Drag(on_drag) => Some(on_drag.clone()),
+            _ => None,
+        };
         div()
             .id(index)
             .debug_selector(|| name)
@@ -383,6 +396,17 @@ impl Menus {
             .on_click(cx.listener(move |menus, event: &ClickEvent, window, cx| {
                 menus.pick(index, event.is_keyboard(), window, cx);
             }))
+            .when_some(on_drag, |d, on_drag| {
+                d.cursor_grab().on_drag(Handle, move |_, _, window, cx| {
+                    let (menus, on_drag) = (menus.clone(), on_drag.clone());
+                    // The drag itself goes on from here as Windows's own.
+                    window.defer(cx, move |window, cx| {
+                        let _ = menus.update(cx, |menus, cx| menus.close(window, cx));
+                        on_drag(window, cx);
+                    });
+                    cx.new(|_| Handle)
+                })
+            })
             .into_any_element()
     }
 
@@ -422,6 +446,15 @@ impl Menus {
                     .child(line(head.title.clone(), 13.5, 18.0, 500.0, t.ink))
                     .child(under),
             )
+    }
+}
+
+/// An item that is being dragged, which nothing is drawn for.
+struct Handle;
+
+impl Render for Handle {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
     }
 }
 

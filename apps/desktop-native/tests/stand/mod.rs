@@ -322,6 +322,17 @@ impl Stand<'_> {
     #[track_caller]
     pub fn drag(&mut self, id: &'static str, from: f32, to: f32) {
         let (start, end) = (self.place(id, from), self.place(id, to) - point(px(0.0), px(200.0)));
+        self.carry(start, end);
+    }
+
+    /// Drags one thing onto another.
+    #[track_caller]
+    pub fn drag_onto(&mut self, id: &'static str, onto: &'static str) {
+        let (start, end) = (self.place(id, 0.5), self.place(onto, 0.5));
+        self.carry(start, end);
+    }
+
+    fn carry(&mut self, start: Point<Pixels>, end: Point<Pixels>) {
         let (button, modifiers) = (MouseButton::Left, Modifiers::default());
         let held = MouseDownEvent { position: start, button, modifiers, click_count: 1, first_mouse: false };
         self.cx.simulate_event(held);

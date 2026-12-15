@@ -1,7 +1,7 @@
 //! What the library gathers its songs into: artists, albums, genres and playlists, each as a card of
 //! a page shows it, and the songs of any of them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 
@@ -245,6 +245,14 @@ pub fn all(reader: &Reader, kind: Kind, sort: &str) -> Result<Vec<Thing>, String
 /// Those with these ids, in this order. An album's title is an id too, of every album with it.
 pub fn by_ids(reader: &Reader, kind: Kind, ids: &[String]) -> Result<Vec<Thing>, String> {
     read(reader, kind, Some(ids), "")
+}
+
+/// The playlists the user made, and which of them have this song.
+pub fn made_by_user(reader: &Reader, song: Option<&str>) -> Result<(Vec<Thing>, HashSet<String>), String> {
+    let raw = reader.db(|db| commands::read_raw_playlists(db, &[], true))?;
+    let has = |list: &&RawPlaylist| song.is_some_and(|song| list.songs.iter().any(|id| id == song));
+    let with = raw.iter().filter(has).map(|list| list.id.clone()).collect();
+    Ok((raw.into_iter().map(|list| Thing::playlist(list, reader)).collect(), with))
 }
 
 /// The albums with songs of this artist, from A to Z.

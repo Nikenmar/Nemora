@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::Size;
 use crate::css::{css, tw};
 use crate::deck::Deck;
+use crate::drag::Dragged;
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
@@ -14,6 +15,7 @@ use crate::pins::Pinned;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
 use crate::primitives::{Button, Size as ButtonSize, Variant, glyph, label, text};
+use crate::prompts::add_to_playlists;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -77,7 +79,7 @@ impl Sidebar {
         let focus = focus(&id, window, cx);
         let ring = focus.visible.then(|| outline(-2.0, None, 0.0, window, cx));
         let cover = self.parts.covers.cover(playlist.cover.as_deref(), playlist.stock(), css(22.0), window);
-        let hover = t.surface_2;
+        let (hover, over) = (t.surface_2, t.accent_soft);
         div()
             .id(id)
             .debug_selector(|| "pinned-playlist".into())
@@ -95,6 +97,11 @@ impl Sidebar {
             .hover(move |s| s.bg(hover))
             .track_focus(&focus.handle)
             .on_click(cx.listener(move |sidebar, _, _, cx| sidebar.parts.open(page.clone(), cx)))
+            .drag_over::<Dragged>(move |s, _, _, _| s.bg(over))
+            .on_drop({
+                let (parts, id) = (self.parts.clone(), playlist.id.clone());
+                move |dragged: &Dragged, _, cx| add_to_playlists::add(dragged.songs.clone(), id.clone(), &parts, cx)
+            })
             .on_mouse_down(MouseButton::Right, {
                 let (pins, id) = (self.parts.pins.clone(), playlist.id.clone());
                 move |event, window, cx| {

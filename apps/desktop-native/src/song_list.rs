@@ -13,6 +13,7 @@ use nemora_i18n::Options;
 
 use crate::covers::Stock;
 use crate::css::{css, tw};
+use crate::drag::{Chip, Dragged};
 use crate::fonts::SANS;
 use crate::layers::{Menu, MenuItem, Menus, Tip, shadow_float};
 use crate::navigation::Page;
@@ -53,12 +54,6 @@ pub type Extra = Rc<dyn Fn(usize, &[String], &App) -> Vec<MenuItem>>;
 
 /// Takes the row at the first place to the second one.
 type Arrange = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
-
-/// A row under the mouse on its way to another place.
-pub struct Dragged {
-    list: EntityId,
-    at: usize,
-}
 
 /// The row of the list that is being dragged.
 #[derive(Clone, Copy)]
@@ -479,7 +474,7 @@ impl SongList {
             .child(self.cover(at, song, is_current, t, cx))
             .child(self.words(at, song, is_current, size, t, &words, window, cx))
             .children(ring);
-        let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { row };
+        let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { self.carried_away(at, row, cx) };
         div().h(css(ROW)).child(row)
     }
 
@@ -617,7 +612,7 @@ impl SongList {
 
     fn draggable(&self, at: usize, row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let list = cx.weak_entity();
-        let dragged = Dragged { list: cx.entity_id(), at };
+        let dragged = self.dragged(at, cx);
         let row = row.on_key_down(cx.listener(move |list, event, window, cx| list.on_row_key(at, event, window, cx)));
         row.on_drag(dragged, move |_, held, _, cx| {
             let mut width = px(0.0);
@@ -628,6 +623,33 @@ impl SongList {
             });
             let list = list.clone();
             cx.new(|_| Ghost { list, at, width })
+        })
+    }
+
+    /// What is dragged with this row: every chosen song when it is one of them.
+    fn dragged(&self, at: usize, cx: &Context<Self>) -> Dragged {
+        let song = &self.songs[at];
+        let songs = self.parts.selection.read(cx).with(Kind::Songs, &song.id);
+        let files = if self.arrange.is_some() {
+            Vec::new()
+        } else if songs.len() == 1 {
+            song.path.iter().cloned().collect()
+        } else {
+            let is_taken = |song: &&SongItem| songs.iter().any(|id| *id == *song.id);
+            self.songs.iter().filter(is_taken).filter_map(|song| song.path.clone()).collect()
+        };
+        Dragged { list: cx.entity_id(), at, songs, files, cover: song.cover.clone() }
+    }
+
+    /// Lets the row be dragged to a playlist or out of the window.
+    fn carried_away(&self, at: usize, row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let title = self.songs[at].title.clone();
+        row.on_drag(self.dragged(at, cx), move |dragged, held, _, cx| {
+            let words = match dragged.songs.len() {
+                1 => title.clone(),
+                count => cx.global::<Words>().count("common.songWithCount", count),
+            };
+            cx.new(|_| Chip { words, held })
         })
     }
 

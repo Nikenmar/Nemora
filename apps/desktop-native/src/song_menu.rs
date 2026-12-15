@@ -1,7 +1,7 @@
 //! A song's context menu (`CurrentlyPlayingSongInfoContainer.tsx`, `SongsPage/Song.tsx`,
 //! `other/versionMenu.tsx`): its versions, its file, its pages, taking it out of the library.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{App, SharedString, Window};
@@ -15,10 +15,11 @@ use nemora_shell::{Host, tags_cmd};
 use crate::covers::Stock;
 use crate::css::css;
 use crate::data::NowPlaying;
+use crate::drag;
 use crate::layers::{Menu, MenuHead, MenuItem, Prompts};
 use crate::navigation::Page;
 use crate::parts::Parts;
-use crate::prompts::{block_songs, delete_songs, rename_version};
+use crate::prompts::{add_to_playlists, block_songs, delete_songs, rename_version};
 use crate::sound_file::{self, SoundFile};
 use crate::words::Words;
 
@@ -47,10 +48,17 @@ pub fn of_playing(parts: &Parts, window: &Window, cx: &App) -> Option<Menu> {
     });
 
     if bar.is_known {
+        let songs = vec![song.id.clone()];
+        let add = {
+            let parts = parts.clone();
+            MenuItem::new(words.t("song.addToPlaylists"), move |window, cx| {
+                add_to_playlists::open(songs.clone(), &parts, window, cx);
+            })
+        };
         let version = bar.sound.playing().filter(|playing| matches!(playing.owner, Owner::Version(_)));
         let version = version.map(|playing| (playing.name.as_str(), &playing.sound));
         let items = version_menu::items(&song.id, version, &song.id, &bar.sound, words.catalog());
-        menu = versions(menu, items, &song.id, &song.title, parts).line();
+        menu = versions(menu, items, &song.id, &song.title, parts).item(add.icon("playlist_add")).line();
     }
     let item = |key: &str, icon: &'static str, act: Do| {
         let parts = parts.clone();
@@ -58,7 +66,9 @@ pub fn of_playing(parts: &Parts, window: &Window, cx: &App) -> Option<Menu> {
     };
     let open = |page: Page| -> Do { Box::new(move |parts, _, cx| parts.open(page.clone(), cx)) };
     if let Some(path) = song.path.clone() {
+        let file = path.clone();
         menu = menu.item(item("song.showInFileExplorer", "folder_open", Box::new(move |_, _, _| reveal(&path))));
+        menu = menu.item(drag_out(file, song.cover.clone(), words));
     }
     if bar.is_known {
         menu = menu.item(item("common.info", "info", open(Page::Song { id: song.id.clone() })));
@@ -134,6 +144,14 @@ fn version(act: Act, song: &str, title: &str, parts: &Parts, window: &mut Window
             }
         }
     }
+}
+
+/// A handle to drag the song's file out of the window by.
+fn drag_out(file: PathBuf, cover: Option<PathBuf>, words: &Words) -> MenuItem {
+    MenuItem::handle(words.t("song.dragOutFile"), move |window, cx| {
+        drag::hand_over(vec![file.clone()], cover.clone(), window, cx);
+    })
+    .icon("drag_indicator")
 }
 
 fn reveal(path: &Path) {

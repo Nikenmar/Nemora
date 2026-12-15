@@ -111,3 +111,50 @@ fn home_shows_the_newest_songs_and_the_way_to_them_all(cx: &mut TestAppContext) 
     stand.wait("the same song is there, and pauses", |bar| title(bar) == playing && !bar.is_playing);
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn songs_go_to_playlists_by_the_dialog_and_by_the_mouse(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Playlists);
+    stand.wait_for("playlist-add");
+    stand.click("playlist-add");
+    stand.wait_for("playlist-save");
+    stand.cx.simulate_input("Aurora");
+    stand.cx.simulate_keystrokes("enter");
+    stand.wait_for("playlist-3");
+    stand.right_click("playlist-0");
+    stand.click("menu: Pin to sidebar");
+    stand.wait_for("pinned-playlist");
+
+    // The dialog offers the user's own playlists only, and the one chosen gets the song.
+    stand.open(Page::Songs);
+    stand.wait_for("song-2");
+    stand.right_click("song-0");
+    stand.click("menu: Add to playlist(s)");
+    stand.wait_for("to-playlist-0");
+    assert!(!stand.has("to-playlist-1"));
+    stand.click("to-playlist-0");
+    stand.click("to-playlists-add");
+    stand.wait_until("the song is added", |stand| {
+        stand.notices().iter().any(|said| said == "Added 1 song to 1 playlist") && !stand.has("to-playlists-add")
+    });
+
+    // All the chosen songs go with the one that is dragged.
+    let second = stand.place("song-1", 0.5);
+    stand.cx.simulate_click(second, Modifiers::control());
+    let third = stand.place("song-2", 0.5);
+    stand.cx.simulate_click(third, Modifiers::control());
+    stand.drag_onto("song-2", "pinned-playlist");
+    stand
+        .wait_until("both are added", |stand| stand.notices().iter().any(|said| said == "Added 2 songs to 1 playlist"));
+    stand.click("pinned-playlist");
+    stand.wait_for("song-2");
+
+    // The handle of the menu does nothing when it is only pressed.
+    stand.right_click("song-0");
+    stand.click("menu: Drag the file out");
+    assert!(!stand.has("menu"));
+    stand.stop();
+}

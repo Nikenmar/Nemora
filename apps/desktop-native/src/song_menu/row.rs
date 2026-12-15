@@ -9,14 +9,14 @@ use nemora_app::smart_shuffle::Steer;
 use nemora_app::version_menu;
 use nemora_i18n::Options;
 
-use super::{Do, reveal, versions};
+use super::{Do, drag_out, reveal, versions};
 use crate::covers::Stock;
 use crate::css::css;
 use crate::layers::{Menu, MenuHead, MenuItem};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Press, Source};
-use crate::prompts::{block_songs, delete_songs, why_song};
+use crate::prompts::{add_to_playlists, block_songs, delete_songs, why_song};
 use crate::selection::Kind;
 use crate::songs::SongItem;
 use crate::words::Words;
@@ -112,6 +112,12 @@ pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &A
         }),
     );
     menu = menu.item(like.filled(!is_many && is_liked));
+    let songs = chosen.clone();
+    menu = menu.item(item(
+        words.t("song.addToPlaylists"),
+        "playlist_add",
+        Box::new(move |parts, window, cx| add_to_playlists::open(songs.clone(), parts, window, cx)),
+    ));
 
     if !is_chosen {
         let version = song.version.as_ref().map(|(name, sound)| (name.as_str(), sound));
@@ -141,6 +147,9 @@ pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &A
         if let Some(path) = song.path.clone() {
             let show = Box::new(move |_: &Parts, _: &mut Window, _: &mut App| reveal(&path));
             menu = menu.item(item(words.t("song.showInFileExplorer"), "folder_open", show));
+        }
+        if let Some(path) = song.path.clone() {
+            menu = menu.item(drag_out(path, song.cover.clone(), words));
         }
         menu = menu.item(open("common.info", "info", Page::Song { id: id.clone() }));
     }

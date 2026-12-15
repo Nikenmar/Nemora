@@ -17,6 +17,7 @@ use crate::covers::CoverCache;
 use crate::css::css;
 use crate::data::Library;
 use crate::deck::Deck;
+use crate::drag::{self, Dragged};
 use crate::fonts::SANS;
 use crate::layers::showcase::Showcase;
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips};
@@ -502,7 +503,12 @@ fn show_stillness(is_still: bool, cx: &mut App) {
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let window = div().relative().size_full().font_family(SANS).text_color(t.ink);
+        let window = div()
+            .relative()
+            .size_full()
+            .font_family(SANS)
+            .text_color(t.ink)
+            .on_drag_move(|event: &DragMoveEvent<Dragged>, window, cx| drag::follow(event, window, cx));
         if self.shape(cx) == Shape::Mini {
             // No room for the dialogs and the notices: those wait for the window.
             return window.child(self.mini_player.clone()).child(self.menus.clone()).child(self.tips.clone());
