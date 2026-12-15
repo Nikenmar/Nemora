@@ -80,8 +80,17 @@ pub fn order(sort: &str) -> SongSort {
 
 /// Every song of the library under a filter and in an order, both by the view's names.
 pub fn all(reader: &Reader, filter: &str, sort: &str) -> Result<Vec<SongItem>, String> {
+    read(reader, filter, sort, i64::MAX)
+}
+
+/// The first `most` songs of the library in an order.
+pub fn first(reader: &Reader, sort: &str, most: usize) -> Result<Vec<SongItem>, String> {
+    read(reader, "notSelected", sort, most as i64)
+}
+
+fn read(reader: &Reader, filter: &str, sort: &str, most: i64) -> Result<Vec<SongItem>, String> {
     let scope = song_scope(Some(filter), None);
-    let page = reader.db(|db| library::songs(db, &scope, &order(sort), 0, i64::MAX))?;
+    let page = reader.db(|db| library::songs(db, &scope, &order(sort), 0, most))?;
     Ok(page.rows.iter().map(|row| SongItem::of(row, reader)).collect())
 }
 

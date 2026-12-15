@@ -127,6 +127,8 @@ pub struct SongList {
     reasons: Option<Rc<Vec<SharedString>>>,
     /// A line under every row, in their order.
     notes: Option<Rc<Vec<SharedString>>>,
+    /// The songs stand as short cards in so many columns, not as rows.
+    columns: Option<usize>,
     /// No more rows than this are drawn; the acts are for all of the songs.
     most: usize,
     shown: Shown,
@@ -156,6 +158,7 @@ impl SongList {
             has_tracks: false,
             reasons: None,
             notes: None,
+            columns: None,
             most: usize::MAX,
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
@@ -176,6 +179,12 @@ impl SongList {
     /// Lets the user put the rows in another order, by the mouse or with Shift and an arrow.
     pub fn arranged_by(mut self, arrange: impl Fn(usize, usize, &mut Window, &mut App) + 'static) -> Self {
         self.arrange = Some(Rc::new(arrange));
+        self
+    }
+
+    /// The songs stand as short cards in columns (`SongCard` with `compactDuration`).
+    pub fn in_columns(mut self) -> Self {
+        self.columns = Some(1);
         self
     }
 
@@ -268,6 +277,15 @@ impl SongList {
         cx.notify();
     }
 
+    /// Draws so many columns and rows of cards.
+    pub fn show_columns(&mut self, columns: usize, rows: usize, cx: &mut Context<Self>) {
+        if self.columns != Some(columns) {
+            self.columns = Some(columns);
+            cx.notify();
+        }
+        self.show_first(columns * rows, cx);
+    }
+
     /// Draws the first `most` songs only.
     pub fn show_first(&mut self, most: usize, cx: &mut Context<Self>) {
         if self.most != most {
@@ -307,9 +325,11 @@ impl SongList {
     /// Ctrl+A, and the page's own button for it.
     pub fn select_all(&self, cx: &mut App) {
         let songs = self.songs.clone();
-        self.parts
-            .selection
-            .update(cx, |selection, cx| selection.all(Kind::Songs, songs.iter().map(|song| song.id.as_ref()), cx));
+        // Of a shelf only the cards that are seen are chosen.
+        let most = if self.columns.is_some() { self.most } else { usize::MAX };
+        self.parts.selection.update(cx, |selection, cx| {
+            selection.all(Kind::Songs, songs.iter().take(most).map(|song| song.id.as_ref()), cx)
+        });
     }
 
     fn click(&mut self, at: usize, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -461,6 +481,138 @@ impl SongList {
             .children(ring);
         let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { row };
         div().h(css(ROW)).child(row)
+    }
+
+    /// `SongCard.tsx` with its length: the cover, the words, the heart and how long it plays.
+    fn card(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let songs = self.songs.clone();
+        let song = &songs[at];
+        let words = cx.global::<Words>().clone();
+        let selection = self.parts.selection.read(cx);
+        let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
+        let is_current = self.is_current(song);
+        let cover = self.parts.covers.picture(song.cover.as_deref(), Stock::Song, css(COVER));
+        let button = if is_choosing {
+            let (parts, id) = (self.parts.clone(), song.id.clone());
+            let check = Checkbox::new(("song-check", at), is_chosen).on_change(move |_, _, cx| {
+                cx.stop_propagation();
+                parts.selection.update(cx, |selection, cx| selection.toggle(Kind::Songs, &id, cx));
+            });
+            div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element()
+        } else {
+            self.card_button(at, is_current && self.shown.is_playing, t, cx).into_any_element()
+        };
+        let cover = div()
+            .relative()
+            .flex_none()
+            .size(tw(12.0))
+            .rounded(css(COVER))
+            .bg(t.surface_2)
+            .child(cover)
+            .when(song.is_blocked, |d| {
+                d.child(div().absolute().inset_0().rounded(css(COVER)).bg(Rgba { a: 0.5, ..t.shade }))
+            })
+            .child(button)
+            .when(is_chosen, |d| d.child(outline(2.0, Some(COVER), 0.0, window, cx)));
+        let tag = song.version_tag().or_else(|| self.shown.sounds.own_of(&song.id).map(own_name));
+        let (open, page) = (self.parts.clone(), Page::Song { id: song.id.to_string() });
+        let title = link(
+            ("song-title", at),
+            cut(text(song.title.clone(), 13.5, 18.0, 500.0, if is_current { t.echo } else { t.ink })),
+            move |_, cx| {
+                cx.stop_propagation();
+                open.open(page.clone(), cx);
+            },
+            window,
+            cx,
+        );
+        let title = title.child(Tip::of_cut_text(("song-title-tip", at), song.title.clone()));
+        let tag = tag.map(|tag| text(format!("- {tag}"), 12.5, 18.0, 400.0, t.ink_dim).flex_none());
+        let info = div()
+            .flex_1()
+            .min_w_0()
+            .px(tw(0.5))
+            .child(div().flex().min_w_0().gap(css(4.0)).child(title).children(tag))
+            .child(self.second_line(at, song, t, &words, window, cx).mt(tw(0.5)));
+        let length = tabular(text(song.duration.clone(), 12.0, 16.0, 400.0, t.ink_dim)).flex_none();
+        let focus = focus(&self.key(at), window, cx);
+        let ring = focus.visible.then(|| outline(-2.0, Some(COVER), 0.0, window, cx));
+        let hover = t.glass_hover;
+        div()
+            .id(self.key(at))
+            .debug_selector(|| format!("song-{at}"))
+            .group(ROW_GROUP)
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(tw(3.0))
+            .py(tw(1.5))
+            .pr(tw(2.0))
+            .rounded(css(COVER))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .track_focus(&focus.handle)
+            .on_click(cx.listener(move |list, event, window, cx| list.click(at, event, window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |list, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    list.show_menu(at, event.position, window, cx);
+                }),
+            )
+            .when(song.is_blocked, |d| {
+                let title = Options::new().text("title", song.title.to_string());
+                d.child(Tip::new(("song-blocked", at), words.with("notifications.songBlacklisted", &title)))
+            })
+            .child(cover)
+            .child(info)
+            .child(self.heart(at, song, t, &words, cx))
+            .child(length)
+            .children(ring)
+            .into_any_element()
+    }
+
+    /// The button over the cover of a card, there while the mouse is on the card or the song plays.
+    fn card_button(&self, at: usize, is_playing: bool, t: &Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
+        let shadow = BoxShadow::new(px(0.0), css(6.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(18.0) / 2.0);
+        div()
+            .id(("song-play", at))
+            .debug_selector(|| format!("song-play-{at}"))
+            .absolute()
+            .bottom(tw(1.0))
+            .right(tw(1.0))
+            .size(tw(10.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(t.accent)
+            .text_color(t.on_accent)
+            .shadow(vec![shadow])
+            .when(!is_playing, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .on_click(cx.listener(move |list, _, window, cx| {
+                cx.stop_propagation();
+                list.play(at, window, cx);
+            }))
+            .child(glyph(if is_playing { "pause" } else { "play_arrow" }, 24.0, true))
+    }
+
+    /// The cards, so many in a line.
+    fn cards(&self, columns: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let count = self.songs.len().min(self.most);
+        let mut lines = div().w_full().flex().flex_col().gap(tw(1.0));
+        for first in (0..count).step_by(columns) {
+            let mut line = div().w_full().flex().gap(tw(7.0));
+            for at in first..first + columns {
+                // A place without a song keeps the others as narrow as they are above.
+                let card = (at < count).then(|| self.card(at, t, window, cx));
+                line = line.child(card.unwrap_or_else(|| div().flex_1().into_any_element()));
+            }
+            lines = lines.child(line);
+        }
+        lines
     }
 
     fn draggable(&self, at: usize, row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -650,6 +802,9 @@ impl SongList {
     }
 }
 
+/// The corners of a card.
+const COVER: f32 = 6.0;
+
 const ROW_GROUP: &str = "song-row";
 
 /// A column of the row that takes this part of the free width (`minmax(0, <part>fr)`).
@@ -744,7 +899,11 @@ impl Render for Ghost {
 }
 
 impl Render for SongList {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(columns) = self.columns {
+            let t = cx.global::<Tokens>().clone();
+            return self.cards(columns, &t, window, cx);
+        }
         if !cx.has_active_drag() {
             self.carried = None;
         }

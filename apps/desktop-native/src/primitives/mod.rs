@@ -24,7 +24,7 @@ pub mod slider;
 pub mod text_field;
 pub mod windowed;
 
-pub use blocks::{EmptyState, Pulse, SectionTitle, TitleContainer, skeleton_rows};
+pub use blocks::{EmptyState, Pulse, SectionTitle, TitleContainer, skeleton_rows, skeleton_tiles};
 pub use button::{Button, Size, Variant};
 pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
 pub use hero::Hero;

@@ -82,6 +82,21 @@ fn skeleton(t: &Tokens, pulse: Pulse) -> Div {
     div().rounded(css(6.0)).bg(t.surface_2).opacity(pulse.0)
 }
 
+/// `SkeletonTiles`: placeholder cards, a cover and two lines.
+pub fn skeleton_tiles(t: &Tokens, count: usize, pulse: Pulse) -> Div {
+    div().w_full().flex().gap(tw(5.0)).children((0..count).map(|_| {
+        let cover = skeleton(t, pulse).w_full().aspect_square();
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(tw(2.0))
+            .child(cover)
+            .child(skeleton(t, pulse).h(tw(3.0)).w(relative(2.0 / 3.0)))
+            .child(skeleton(t, pulse).h(css(10.0)).w(relative(0.5)))
+    }))
+}
+
 /// `SkeletonRows`: placeholder song rows, a cover, two lines and the length.
 pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
     div().w_full().flex().flex_col().gap(tw(1.0)).children((0..count).map(|_| {

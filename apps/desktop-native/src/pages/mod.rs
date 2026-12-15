@@ -18,6 +18,7 @@ mod catalog;
 mod collection;
 mod folder;
 mod folders;
+pub mod home;
 mod order;
 mod queue;
 mod results;
@@ -31,6 +32,7 @@ use catalog::CatalogPage;
 use collection::CollectionPage;
 use folder::FolderPage;
 use folders::FoldersPage;
+use home::HomePage;
 use queue::QueuePage;
 use results::ResultsPage;
 use search::SearchPage;
@@ -76,6 +78,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     }
     let mut catalog = |kind| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
     match page {
+        Page::Home => Opened::new(cx.new(|cx| HomePage::new(parts, cx))),
         Page::Queue => Opened::new(cx.new(|cx| QueuePage::new(parts, cx))),
         Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),

@@ -3,13 +3,13 @@
 use gpui_kit::*;
 
 use crate::css::{ZOOM, css, tw};
+use crate::pages::home::room;
 use crate::parts::Parts;
 use crate::primitives::balanced::balanced;
 use crate::primitives::scrollbar::ROOM;
 use crate::primitives::sleeve::sleeve;
 use crate::primitives::{Button, Size, Variant, text, tracked};
 use crate::prompts::add_folders;
-use crate::shell;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -82,8 +82,7 @@ impl RenderOnce for Welcome {
         let view = window.viewport_size();
         let side = (view.height * 0.19).clamp(css(110.0), css(204.0));
         // 3cqw, in CSS pixels.
-        let width = view.width - shell::Size::of(window).sidebar() - css(26.0) - tw(4.0) - px(ROOM);
-        let title = (f32::from(width) / ZOOM * 0.03).clamp(26.0, 40.0);
+        let title = (f32::from(room(window)) / ZOOM * 0.03).clamp(26.0, 40.0);
         let hint = balanced(&words.t("homePage.emptyHint"), css(15.0), &window.text_style().font(), css(416.0), window);
         let line = |line: SharedString| text(line, 15.0, 20.0, 400.0, t.ink_dim);
         let add = Button::new("welcome-add")

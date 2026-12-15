@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{Modifiers, TestAppContext};
+use nemora_desktop_native::navigation::Page;
 use stand::*;
 
 #[gpui_kit::test]
@@ -79,5 +80,34 @@ fn songs_are_chosen_and_acted_on_together(cx: &mut TestAppContext) {
     stand.click("song-heart-1");
     stand.right_click("song-1");
     assert!(stand.has("menu: Add to favorites"));
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn home_shows_the_newest_songs_and_the_way_to_them_all(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-2");
+    stand.open(Page::Home);
+    stand.wait_for("newest-all");
+
+    // A card plays alone, and the queue stays as it was.
+    stand.double_click("song-1");
+    let bar = stand.wait("the card plays", |bar| bar.is_playing);
+    let playing = title(&bar).to_owned();
+    stand.right_click("song-1");
+    assert!(stand.has("menu: Play next"));
+    stand.cx.simulate_keystrokes("escape");
+
+    stand.cx.simulate_keystrokes("ctrl-a");
+    assert!(stand.has("song-check-2"));
+    stand.cx.simulate_keystrokes("escape");
+
+    stand.click("newest-all");
+    assert_eq!(stand.page(), Page::Songs);
+    stand.wait_for("song-2");
+    stand.double_click("song-1");
+    stand.wait("the same song is there, and pauses", |bar| title(bar) == playing && !bar.is_playing);
     stand.stop();
 }
