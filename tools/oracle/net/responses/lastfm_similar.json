@@ -1,0 +1,32 @@
+{
+  "found_several": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"similartracks\":{\"track\":[{\"name\":\"Война\",\"playcount\":1000,\"match\":0.5,\"url\":\"https://last.fm/t/voina\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"},\"image\":[]},{\"name\":\"Группа крови\",\"playcount\":5000,\"match\":1,\"url\":\"https://last.fm/t/gk\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"},\"image\":[]},{\"name\":\"Песня без слов\",\"playcount\":800,\"match\":0.75,\"url\":\"https://last.fm/t/pbs\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"},\"image\":[]},{\"name\":\"Неизвестная\",\"playcount\":200,\"match\":0.75,\"url\":\"https://last.fm/t/unk\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Альянс\",\"url\":\"https://last.fm/a/alians\"},\"image\":[]},{\"name\":\"ポリリズム\",\"playcount\":3000,\"match\":0.5,\"url\":\"https://last.fm/t/poly\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Perfume\",\"url\":\"https://last.fm/a/perfume\"},\"image\":[]},{\"name\":\"На заре\",\"playcount\":4000,\"match\":0.92,\"url\":\"https://last.fm/t/nazare\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"artist\":{\"name\":\"Альянс\",\"url\":\"https://last.fm/a/alians\"},\"image\":[]}],\"@attr\":{\"artist\":\"Кино\"}}}"
+  },
+  "found_empty": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"similartracks\":{\"track\":[],\"@attr\":{\"artist\":\"Кино\"}}}"
+  },
+  "not_found_error": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":6,\"message\":\"Track not found\"}"
+  },
+  "missing_similartracks": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{}"
+  },
+  "http_500": {
+    "status": 500,
+    "statusText": "Internal Server Error",
+    "body": "server error"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body>Gateway Timeout</body></html>"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "found_several": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":3135556,\"type\":\"track\",\"title\":\"Группа крови\",\"duration\":286,\"artist\":{\"id\":102,\"name\":\"Кино\",\"picture\":\"https://cdn-images.dzcdn.net/p\",\"picture_small\":\"\",\"picture_medium\":\"https://cdn-images.dzcdn.net/pm\",\"picture_big\":null,\"picture_xl\":\"https://cdn-images.dzcdn.net/pxl\"},\"album\":{\"id\":501,\"title\":\"Группа крови\",\"cover\":\"https://cdn-images.dzcdn.net/c\",\"cover_small\":\"https://cdn-images.dzcdn.net/cs\",\"cover_medium\":null,\"cover_big\":\"https://cdn-images.dzcdn.net/cb\",\"cover_xl\":\"\"}},{\"id\":9999,\"type\":\"album\",\"title\":\"Skipped Non-Track\",\"duration\":0,\"artist\":{\"id\":1,\"name\":\"Ignored\"},\"album\":{\"id\":2,\"title\":\"Ignored\"}},{\"id\":3135557,\"type\":\"track\",\"title\":\"\",\"duration\":180,\"artist\":null,\"album\":null}],\"total\":3}"
+  },
+  "not_found_empty": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[],\"total\":0}"
+  },
+  "error_body": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":{\"type\":\"DataException\",\"message\":\"no data\",\"code\":800}}"
+  },
+  "http_500": {
+    "status": 500,
+    "statusText": "Internal Server Error",
+    "body": "error"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html>Deezer down</html>"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "standard_3_sizes": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"id\":\"4cOdK2wGLETKBW3PvgPWqT\",\"name\":\"Sample Track\",\"album\":{\"images\":[{\"url\":\"https://i.scdn.co/image/large640\",\"width\":640,\"height\":640},{\"url\":\"https://i.scdn.co/image/med300\",\"width\":300,\"height\":300},{\"url\":\"https://i.scdn.co/image/thumb64\",\"width\":64,\"height\":64}]}}"
+  },
+  "unsorted_sizes": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[{\"url\":\"https://i.scdn.co/image/thumb64\",\"width\":64,\"height\":64},{\"url\":\"https://i.scdn.co/image/med300\",\"width\":300,\"height\":300},{\"url\":\"https://i.scdn.co/image/large640\",\"width\":640,\"height\":640}]}}"
+  },
+  "threshold_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[{\"url\":\"https://i.scdn.co/image/w640\",\"width\":640},{\"url\":\"https://i.scdn.co/image/w200\",\"width\":200},{\"url\":\"https://i.scdn.co/image/w199\",\"width\":199}]}}"
+  },
+  "only_small_thumbnails": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[{\"url\":\"https://i.scdn.co/image/w64\",\"width\":64},{\"url\":\"https://i.scdn.co/image/w120\",\"width\":120}]}}"
+  },
+  "ties_and_missing_width": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[null,{\"url\":\"\"},{\"url\":123},{\"url\":\"https://i.scdn.co/image/no_width_1\"},{\"url\":\"https://i.scdn.co/image/tie_a\",\"width\":300},{\"url\":\"https://i.scdn.co/image/tie_b\",\"width\":300},{\"url\":\"https://i.scdn.co/image/null_width\",\"width\":null}]}}"
+  },
+  "no_width_only": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[{\"url\":\"https://i.scdn.co/image/first\"},{\"url\":\"https://i.scdn.co/image/second\"}]}}"
+  },
+  "empty_images": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"images\":[]}}"
+  },
+  "missing_album": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{}"
+  },
+  "null_album": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":null}"
+  },
+  "http_404": {
+    "status": 404,
+    "statusText": "Not Found",
+    "body": "{\"error\":\"Track not found\"}"
+  },
+  "http_500": {
+    "status": 500,
+    "statusText": "Internal Server Error",
+    "body": "<html>Internal Server Error</html>"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<!doctype html><html><body>Deployment paused</body></html>"
+  },
+  "json_null": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "null"
+  }
+}

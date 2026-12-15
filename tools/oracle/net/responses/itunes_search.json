@@ -1,0 +1,37 @@
+{
+  "found_several": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"resultCount\":3,\"results\":[{\"wrapperType\":\"track\",\"kind\":\"song\",\"trackId\":1440857781,\"artistName\":\"Кино\",\"collectionName\":\"Группа крови\",\"trackName\":\"Группа крови\",\"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/100x100bb.jpg\",\"releaseDate\":\"1988-05-15T07:00:00Z\",\"trackTimeMillis\":286500,\"primaryGenreName\":\"Rock\"},{\"wrapperType\":\"track\",\"kind\":\"song\",\"trackId\":99001122,\"artistName\":\"高橋洋子\",\"collectionName\":\"EVANGELION\",\"trackName\":\"残酷な天使のテーゼ\",\"artworkUrl100\":\"https://example.invalid/covers/plain_no_dims.jpg\",\"releaseDate\":\"1995-10-25T12:00:00Z\",\"trackTimeMillis\":245000,\"primaryGenreName\":\"Anime\"},{\"wrapperType\":\"track\",\"kind\":\"song\",\"trackId\":777,\"artistName\":\"Empty Art\",\"collectionName\":\"Single\",\"trackName\":\"Empty Art Song\",\"artworkUrl100\":\"\",\"releaseDate\":\"2021-06-15T12:00:00Z\",\"trackTimeMillis\":123456,\"primaryGenreName\":\"Electronic\"}]}"
+  },
+  "found_bad_date": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"resultCount\":1,\"results\":[{\"trackId\":555,\"artistName\":\"Bad Date\",\"trackName\":\"Track\",\"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/60x60cc.png\",\"releaseDate\":\"not-a-date\",\"trackTimeMillis\":60000,\"primaryGenreName\":\"Pop\"}]}"
+  },
+  "empty_error_message": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"errorMessage\":\"\",\"resultCount\":1,\"results\":[{\"trackId\":888,\"artistName\":\"Artist\",\"trackName\":\"Title\",\"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/100x100bb.jpg\",\"releaseDate\":\"2020-07-04T12:00:00Z\",\"trackTimeMillis\":200000,\"primaryGenreName\":\"Indie\"}]}"
+  },
+  "not_found_zero": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"resultCount\":0,\"results\":[]}"
+  },
+  "error_message": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"errorMessage\":\"Invalid value(s) for key(s): [mediaType]\"}"
+  },
+  "http_403": {
+    "status": 403,
+    "statusText": "Forbidden",
+    "body": "rate limited"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body>Apple outage</body></html>"
+  }
+}

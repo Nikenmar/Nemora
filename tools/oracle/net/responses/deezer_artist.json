@@ -1,0 +1,52 @@
+{
+  "found_several": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":101,\"name\":\"Кинохроника\",\"link\":\"https://www.deezer.com/artist/101\",\"picture\":\"https://api.deezer.com/artist/101/image\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist/aaa111/56x56-000000-80-0-0.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist/aaa111/250x250-000000-80-0-0.jpg\",\"picture_big\":\"https://e-cdns-images.dzcdn.net/images/artist/aaa111/500x500-000000-80-0-0.jpg\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist/aaa111/1000x1000-000000-80-0-0.jpg\",\"nb_album\":2,\"nb_fan\":50,\"radio\":true,\"tracklist\":\"https://api.deezer.com/artist/101/top\",\"type\":\"artist\"},{\"id\":102,\"name\":\"Кино\",\"link\":\"https://www.deezer.com/artist/102\",\"picture\":\"https://api.deezer.com/artist/102/image\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist/bbb222/56x56-000000-80-0-0.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist/bbb222/250x250-000000-80-0-0.jpg\",\"picture_big\":\"https://e-cdns-images.dzcdn.net/images/artist/bbb222/500x500-000000-80-0-0.jpg\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist/bbb222/1000x1000-000000-80-0-0.jpg\",\"nb_album\":12,\"nb_fan\":90000,\"radio\":true,\"tracklist\":\"https://api.deezer.com/artist/102/top\",\"type\":\"artist\"}],\"total\":2}"
+  },
+  "found_fallback_images": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":201,\"name\":\"Perfume\",\"link\":\"https://www.deezer.com/artist/201\",\"picture\":\"\",\"picture_small\":\"\",\"picture_medium\":\"\",\"picture_big\":\"https://e-cdns-images.dzcdn.net/images/artist/ccc333/500x500.jpg\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist/ccc333/1000x1000.jpg\",\"nb_album\":8,\"nb_fan\":50000,\"radio\":true,\"tracklist\":\"\",\"type\":\"artist\"}],\"total\":1}"
+  },
+  "found_no_xl": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":202,\"name\":\"Perfume\",\"link\":\"https://www.deezer.com/artist/202\",\"picture\":\"\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist/ddd444/56x56.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist/ddd444/250x250.jpg\",\"picture_big\":\"\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist//1000x1000.jpg\",\"nb_album\":1,\"nb_fan\":10,\"radio\":false,\"tracklist\":\"\",\"type\":\"artist\"}],\"total\":1}"
+  },
+  "found_placeholder_images": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":203,\"name\":\"Кино\",\"link\":\"\",\"picture\":\"\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist//56x56.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist//250x250.jpg\",\"picture_big\":\"https://e-cdns-images.dzcdn.net/images/artist//500x500.jpg\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist//1000x1000.jpg\",\"nb_album\":1,\"nb_fan\":1,\"radio\":false,\"tracklist\":\"\",\"type\":\"artist\"}],\"total\":1}"
+  },
+  "found_placeholder_blocks_fallback": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":204,\"name\":\"Кино\",\"link\":\"\",\"picture\":\"\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist//56x56.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg\",\"picture_big\":\"https://e-cdns-images.dzcdn.net/images/artist/eee555/500x500.jpg\",\"picture_xl\":\"https://e-cdns-images.dzcdn.net/images/artist/eee555/1000x1000.jpg\",\"nb_album\":1,\"nb_fan\":1,\"radio\":false,\"tracklist\":\"\",\"type\":\"artist\"}],\"total\":1}"
+  },
+  "found_no_close_match": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[{\"id\":205,\"name\":\"Completely Different Band Name\",\"link\":\"\",\"picture\":\"\",\"picture_small\":\"https://e-cdns-images.dzcdn.net/images/artist/fff666/56x56.jpg\",\"picture_medium\":\"https://e-cdns-images.dzcdn.net/images/artist/fff666/250x250.jpg\",\"picture_big\":\"\",\"picture_xl\":\"\",\"nb_album\":1,\"nb_fan\":1,\"radio\":false,\"tracklist\":\"\",\"type\":\"artist\"}],\"total\":1}"
+  },
+  "not_found_zero": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"data\":[],\"total\":0}"
+  },
+  "error_body": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":{\"type\":\"QuotaException\",\"message\":\"Quota limit exceeded\",\"code\":4}}"
+  },
+  "http_502": {
+    "status": 502,
+    "statusText": "Bad Gateway",
+    "body": "<html>Bad Gateway</html>"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body>Deezer maintenance</body></html>"
+  }
+}

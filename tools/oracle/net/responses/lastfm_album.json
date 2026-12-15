@@ -1,0 +1,52 @@
+{
+  "found_multi_tracks": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"Кино\",\"mbid\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"name\":\"Группа крови\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE/Gruppa\",\"listeners\":\"120000\",\"playcount\":\"4500000\",\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/300x300/album.png\",\"size\":\"extralarge\"}],\"tags\":{\"tag\":[{\"name\":\"post-punk\",\"url\":\"https://www.last.fm/tag/post-punk\"},{\"name\":\"russian rock\",\"url\":\"https://www.last.fm/tag/russian+rock\"}]},\"tracks\":{\"track\":[{\"name\":\"Закрой за мной дверь\",\"url\":\"https://last.fm/t/3\",\"duration\":255,\"@attr\":{\"rank\":3},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"}},{\"name\":\"Группа крови\",\"url\":\"https://last.fm/t/1\",\"duration\":286,\"@attr\":{\"rank\":1},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"}},{\"name\":\"Война\",\"url\":\"https://last.fm/t/2\",\"duration\":244,\"@attr\":{\"rank\":2},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"}},{\"name\":\"Прохожий\",\"url\":\"https://last.fm/t/2b\",\"duration\":218,\"@attr\":{\"rank\":2},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"}},{\"name\":\"Бошетунмай\",\"url\":\"https://last.fm/t/5\",\"duration\":248,\"@attr\":{\"rank\":5},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Кино\",\"mbid\":\"\",\"url\":\"https://last.fm/a/kino\"}}]},\"wiki\":{\"published\":\"15 Jun 2010, 12:00\",\"summary\":\"Sixth studio album by Kino.\",\"content\":\"Sixth studio album full content.\"}}}"
+  },
+  "found_single_tag_object": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"Perfume\",\"mbid\":\"\",\"name\":\"GAME\",\"url\":\"https://last.fm/a/game\",\"listeners\":\"5000\",\"playcount\":\"100000\",\"image\":[],\"tags\":{\"tag\":{\"name\":\"j-pop\",\"url\":\"https://last.fm/tag/j-pop\"}},\"tracks\":{\"track\":[{\"name\":\"ポリリズム\",\"url\":\"https://last.fm/t/poly\",\"duration\":250,\"@attr\":{\"rank\":1},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Perfume\",\"mbid\":\"\",\"url\":\"https://last.fm/a/perfume\"}}]},\"wiki\":{\"published\":\"\",\"summary\":\"Japanese electropop album.\",\"content\":\"\"}}}"
+  },
+  "found_empty_tags_string": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"Test\",\"mbid\":\"\",\"name\":\"No Tags\",\"url\":\"https://last.fm/a/notags\",\"listeners\":\"1\",\"playcount\":\"1\",\"image\":[],\"tags\":\"\",\"tracks\":{\"track\":[{\"name\":\"Track A\",\"url\":\"https://last.fm/t/a\",\"duration\":120,\"@attr\":{\"rank\":1},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Test\",\"mbid\":\"\",\"url\":\"https://last.fm/a/test\"}}]},\"wiki\":null}}"
+  },
+  "found_single_track_object_with_wiki": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"Solo\",\"mbid\":\"\",\"name\":\"Single\",\"url\":\"https://last.fm/a/single\",\"listeners\":\"10\",\"playcount\":\"20\",\"image\":[],\"tags\":{\"tag\":[{\"name\":\"single\",\"url\":\"https://last.fm/tag/single\"}]},\"tracks\":{\"track\":{\"name\":\"Only One\",\"url\":\"https://last.fm/t/1\",\"duration\":200,\"@attr\":{\"rank\":1},\"streamable\":{\"fulltrack\":\"0\",\"#text\":\"0\"},\"artist\":{\"name\":\"Solo\",\"mbid\":\"\",\"url\":\"https://last.fm/a/solo\"}}},\"wiki\":{\"published\":\"\",\"summary\":\"Wiki summary that TS drops when tracks.track is not an array.\",\"content\":\"\"}}}"
+  },
+  "found_no_tracks_with_wiki": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"Ghost\",\"mbid\":\"\",\"name\":\"Empty\",\"url\":\"https://last.fm/a/empty\",\"listeners\":\"0\",\"playcount\":\"0\",\"image\":[],\"tags\":null,\"wiki\":{\"published\":\"\",\"summary\":\"Dropped wiki.\",\"content\":\"\"}}}"
+  },
+  "found_null_tag": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"album\":{\"artist\":\"NullTag\",\"mbid\":\"\",\"name\":\"NullTag\",\"url\":\"https://last.fm/a/nulltag\",\"listeners\":\"0\",\"playcount\":\"0\",\"image\":[],\"tags\":{\"tag\":null},\"tracks\":{\"track\":[]}}}"
+  },
+  "not_found_error": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":6,\"message\":\"Album not found\"}"
+  },
+  "missing_album_key": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{}"
+  },
+  "http_404": {
+    "status": 404,
+    "statusText": "Not Found",
+    "body": "not found"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body>Down for maintenance</body></html>"
+  }
+}
