@@ -122,12 +122,12 @@ impl Stand {
         });
         let (seen, started) = (Arc::new(Mutex::new(Seen::default())), Instant::now());
         let watched = Arc::clone(&seen);
-        let watch = Box::new(move |playback: &Playback, requests: &[Request]| {
+        let watch = Box::new(move |playback: &Playback, requests: &[Request], now: f64| {
             let mut seen = watched.lock().unwrap();
             let model = playback.model();
             seen.song = model.song_id().to_owned();
             seen.is_playing = model.player().get("isCurrentSongPlaying").is_some_and(Json::is_truthy);
-            seen.position = playback.player().position(started.elapsed().as_secs_f64() * 1000.0);
+            seen.position = playback.player().position(now);
             seen.is_liked = model.song().get("isAFavorite").is_some_and(Json::is_truthy);
             seen.requests.extend_from_slice(requests);
         });

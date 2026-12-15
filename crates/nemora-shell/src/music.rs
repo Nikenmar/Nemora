@@ -42,8 +42,9 @@ const WRITE_DELAY: f64 = 1500.0;
 /// How long the quit waits for the songs' files.
 const FILES_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Told after every step: the player as it is now, and what the window has to do.
-pub type Watch = Box<dyn FnMut(&Playback, &[Request]) + Send>;
+/// Told after every step: the player as it is now, what the window has to do, and the moment on the
+/// thread's clock, which the position is asked with ([`nemora_app::player::Player::position`]).
+pub type Watch = Box<dyn FnMut(&Playback, &[Request], f64) + Send>;
 /// Starts the audio engine, which reports to the function given.
 pub type OpenEngine = Box<dyn FnMut(Box<dyn Fn(Event) + Send>) -> Result<Player, String> + Send>;
 type Act<H> = Box<dyn FnOnce(&mut Playback, &mut Desk<H>) + Send>;
@@ -217,7 +218,7 @@ impl<H: Host> Room<H> {
             self.saved = state.clone();
             self.write_at = Some(self.desk.now() + WRITE_DELAY);
         }
-        (self.watch)(&self.playback, &told);
+        (self.watch)(&self.playback, &told, self.desk.now());
     }
 
     fn quit(&mut self, messages: &Receiver<Message<H>>) {
