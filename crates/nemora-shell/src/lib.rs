@@ -46,3 +46,26 @@ pub mod dragout;
 pub mod taskbar;
 
 pub mod smtc;
+
+pub mod commands;
+
+pub mod appdata;
+
+pub mod duels;
+
+pub mod energy;
+
+pub mod lyrics_library;
+
+pub mod visuals;
+
+pub mod tastemap;
+
+pub mod watch;
+
+/// The shared state needed by scans and jobs that outlive a command.
+pub trait Host: Events {
+    fn app(&self) -> &app::App;
+    fn folders(&self) -> &watch::FolderWatch;
+}
+pub mod startup;

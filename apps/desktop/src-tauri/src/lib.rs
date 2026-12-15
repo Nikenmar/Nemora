@@ -16,7 +16,6 @@ mod dragout;
 mod duels;
 mod energy;
 mod engine;
-use nemora_shell::folders;
 mod foryou;
 mod guessr;
 mod i18n;
@@ -36,19 +35,14 @@ mod system;
 mod tags_cmd;
 mod taskbar;
 mod tastemap;
-use nemora_shell::trace;
-use nemora_shell::user_data;
 mod versions;
 use nemora_shell::view;
 mod visuals;
-mod watch;
+use nemora_shell::watch;
 mod widget_server;
 mod window_backdrop;
 mod window_reveal;
 mod window_state;
-
-use nemora_shell::profile::{PROFILE_DIR_ENV, legacy_profile, profile_dir};
-use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::{Emitter, Manager};
@@ -295,56 +289,15 @@ pub fn run() {
         .manage(engine::Engine::default())
         .manage(agent::Agents::default())
         .manage(agent_library::UndoStack::default())
-        .manage(visuals::Visuals::default())
-        .manage(energy::EnergyJob::default())
-        .manage(lyrics_library::LyricsJob::default())
-        .manage(lyrics_library::LyricsIndex::default())
+        .manage(nemora_shell::visuals::Visuals::default())
+        .manage(nemora_shell::energy::EnergyJob::default())
+        .manage(nemora_shell::lyrics_library::LyricsJob::default())
+        .manage(nemora_shell::lyrics_library::LyricsIndex::default())
         .manage(tastemap::TasteMapCache::default())
         .setup(|tauri_app| {
             let roaming = tauri_app.path().data_dir()?;
-            let profile = bench::profile().unwrap_or_else(|| {
-                profile_dir(&roaming, std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from), cfg!(debug_assertions))
-            });
-            appdata::apply_staged(&profile)?;
-            tauri_app.manage(app::App::open(&profile)?);
-
-            // First start of a profile that 1.x used: scan its folders and import, without holding
-            // up the window. The view asks whether it is running and hears when it is done.
-            // The folders are watched from then on: the first scan is the import's own.
-            // A benchmark run starts from its own empty profile and never imports anything.
-            let legacy = if bench::dir().is_some() { profile.clone() } else { legacy_profile(&profile) };
-            bench::write_env(&profile, &legacy);
-            let needs_import = tauri_app.state::<app::App>().needs_first_start(&legacy);
-            let handle = tauri_app.handle().clone();
-            std::thread::spawn(move || {
-                if needs_import {
-                    let state = handle.state::<app::App>();
-                    match state.first_start(&legacy) {
-                        Ok(report) => {
-                            commands::report_partial_scan(&handle, &state, &report, true);
-                        }
-                        Err(error) => {
-                            eprintln!("[nemora] importing the 1.x profile failed: {error}");
-                        }
-                    }
-                    let _ = handle.emit("nemora://legacy-imported", ());
-                    commands::notify(
-                        &handle,
-                        &["songs", "artists", "albums", "genres", "playlists", "userData", "userData/musicFolder"],
-                    );
-                }
-                // Covers a scan left without a palette: a profile from before palettes, or a scan
-                // that was cut short.
-                match handle.state::<app::App>().fill_palettes() {
-                    Ok(0) => {}
-                    Ok(_) => commands::notify(&handle, &["songs", "genres"]),
-                    Err(error) => eprintln!("[nemora] cover palettes failed: {error}"),
-                }
-                if let Err(error) = watch::start(&handle) {
-                    eprintln!("[nemora] the music folders cannot be watched: {error}");
-                }
-            });
-
+            tauri_app.manage(nemora_shell::startup::open(&roaming)?);
+            nemora_shell::startup::start_library(Desktop(tauri_app.handle().clone()));
             let monitors = tauri_app.handle().clone();
             nemora_shell::system::spawn_system_watcher(Desktop(tauri_app.handle().clone()), move || {
                 system::monitor_fingerprint(&monitors)
@@ -354,10 +307,7 @@ pub fn run() {
             // Paint both layers before the first frame, from native code: the renderer's own call
             // arrives after the profile is readable, far too late for an immediate resize.
             if let Some(window) = tauri_app.get_webview_window("main") {
-                let is_dark = user_data::get(&tauri_app.state::<app::App>().read())
-                    .ok()
-                    .and_then(|data| data["theme"]["isDarkMode"].as_bool())
-                    .unwrap_or(true);
+                let is_dark = nemora_shell::startup::dark_theme(tauri_app.state::<app::App>().inner());
                 let _ = window.set_background_color(Some(window_backdrop::colour(is_dark)));
                 bench::keep_in_background(&window);
                 if let Err(error) = window_backdrop::install(&window, is_dark) {
@@ -381,5 +331,14 @@ struct Desktop(tauri::AppHandle);
 impl nemora_shell::Events for Desktop {
     fn emit<S: Serialize + Clone>(&self, name: &str, payload: S) -> Result<(), String> {
         self.0.emit(name, payload).map_err(|error| error.to_string())
+    }
+}
+
+impl nemora_shell::Host for Desktop {
+    fn app(&self) -> &app::App {
+        self.0.state::<app::App>().inner()
+    }
+    fn folders(&self) -> &watch::FolderWatch {
+        self.0.state::<watch::FolderWatch>().inner()
     }
 }

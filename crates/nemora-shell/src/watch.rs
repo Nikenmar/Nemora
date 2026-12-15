@@ -8,9 +8,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use tauri::{AppHandle, Manager};
-
-use crate::app::App;
 
 /// How long the folders must stay quiet before the rescan: copying a large album writes for a while.
 /// A rescan of an unchanged 1 779-song library takes about 3 ms, so the wait is all there is; a
@@ -59,14 +56,14 @@ fn changed_kinds(report: &nemora_core::scan::ScanReport) -> Vec<&'static str> {
 /// Limitation: OS directory watchers cannot subscribe to a root that is currently offline.
 /// When a disconnected drive or renamed root returns, running a manual rescan (`library_rescan`)
 /// rescans the tree and calls [`sync`] to re-attach the watcher.
-fn debounce(handle: AppHandle, changes: Receiver<()>) {
+fn debounce(handle: impl crate::Host, changes: Receiver<()>) {
     while changes.recv().is_ok() {
         while changes.recv_timeout(QUIET).is_ok() {}
-        let app = handle.state::<App>();
+        let app = handle.app();
         match app.scan() {
             Ok(report) => {
                 // Deliver deduplicated partial-scan warnings even when no rows changed.
-                crate::commands::report_partial_scan(&handle, &app, &report, true);
+                crate::commands::report_partial_scan(&handle, app, &report, true);
                 if report.added + report.updated + report.restored + report.missing > 0 {
                     crate::commands::notify(&handle, &changed_kinds(&report));
                 }
@@ -77,7 +74,7 @@ fn debounce(handle: AppHandle, changes: Receiver<()>) {
 }
 
 /// Starts watching; [`sync`] then follows the music folders as they are added and removed.
-pub fn start(handle: &AppHandle) -> notify::Result<()> {
+pub fn start(handle: &impl crate::Host) -> notify::Result<()> {
     let (tx, rx): (Sender<()>, Receiver<()>) = channel();
     let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
         if result.is_ok_and(|event| matters(&event)) {
@@ -86,21 +83,21 @@ pub fn start(handle: &AppHandle) -> notify::Result<()> {
     })?;
     let debounced = handle.clone();
     std::thread::spawn(move || debounce(debounced, rx));
-    *handle.state::<FolderWatch>().watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+    *handle.folders().watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
     sync(handle);
     Ok(())
 }
 
 /// Watches exactly the current music folders.
-pub fn sync(handle: &AppHandle) {
-    let roots: Vec<PathBuf> = match nemora_core::settings::music_folders(&handle.state::<App>().read()) {
+pub fn sync(handle: &impl crate::Host) {
+    let roots: Vec<PathBuf> = match nemora_core::settings::music_folders(&handle.app().read()) {
         Ok(folders) => folders.into_iter().map(|f| f.path).collect(),
         Err(error) => {
             eprintln!("[nemora] music folders could not be read for watching: {error}");
             return;
         }
     };
-    let state = handle.state::<FolderWatch>();
+    let state = handle.folders();
     let mut guard = state.watcher.lock().unwrap_or_else(|e| e.into_inner());
     let Some(watcher) = guard.as_mut() else { return };
     let mut watched = state.watched.lock().unwrap_or_else(|e| e.into_inner());

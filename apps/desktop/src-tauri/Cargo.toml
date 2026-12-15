@@ -45,30 +45,13 @@ tauri-plugin-http = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 percent-encoding = "2"
-notify = "8.2.0"
 # The agents' door (agent.rs, PLAN/22): a named pipe on the runtime Tauri already runs.
 tokio = { version = "1.53", features = ["net", "io-util", "sync", "time", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 # Must track the windows version tao and tauri-runtime-wry use, or HWND types differ.
-windows = { version = "0.62", features = [
-  "Win32_Foundation",
-  "Win32_UI_Shell",
-  "Win32_UI_Shell_Common",
-  "Win32_UI_WindowsAndMessaging",
-  "Win32_UI_Input_KeyboardAndMouse",
-  "Win32_System_Com",
-  "Win32_Graphics_Gdi",
-  "Win32_Graphics_Dwm",
-  "Win32_Storage_FileSystem",
-  "Win32_System_Power",
-  "Win32_Media_Audio",
-  "Win32_System_Diagnostics_ToolHelp",
-  "Win32_System_WinRT",
-  "Media",
-  "Storage_Streams",
-  "Foundation",
-] }
+windows = { version = "0.62", features = ["Win32_Foundation"] }
+
 [dev-dependencies]
 nemora-shell = { workspace = true, features = ["specta"] }
 # PLAN/21 P21.2: the IPC types are read from the commands in a test (src/ipc_types.rs) and written to

@@ -403,6 +403,9 @@ mod platform {
     }
 }
 
+#[cfg(windows)]
+pub use platform::{clear, set};
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -462,6 +465,3 @@ mod tests {
         assert!(button_specs(unsupported).into_iter().all(|button| !button.enabled));
     }
 }
-
-#[cfg(windows)]
-pub use platform::{clear, set};
