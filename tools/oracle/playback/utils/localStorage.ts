@@ -31,6 +31,12 @@ const setVolumeOptions = (type: string, data: Any) => {
 export default {
   getAllItems,
   setItem,
+  preferences: {
+    setPreferences: (type: string, data: Any) => {
+      const storage = getAllItems();
+      setAllItems({ ...storage, preferences: { ...storage.preferences, [type]: data } });
+    }
+  },
   playback: { setPlaybackOptions, setCurrentSongOptions, setVolumeOptions },
   queue: {
     setQueue: (queue: Any) => setAllItems({ ...getAllItems(), queue }),

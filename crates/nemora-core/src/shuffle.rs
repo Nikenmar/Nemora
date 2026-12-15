@@ -946,7 +946,7 @@ pub fn weights_prepared(
 }
 
 /// Why a song plays where it does (PLAN/14 C1): its parts and the facts behind them.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Explanation {
     pub song_id: String,

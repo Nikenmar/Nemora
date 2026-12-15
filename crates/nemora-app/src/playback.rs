@@ -13,12 +13,14 @@ use std::collections::{HashMap, HashSet};
 
 use nemora_core::mega_order::MegaData;
 use nemora_core::plays::{EndReason, Fact, Session, StartReason};
+use nemora_core::shuffle::{self, Explanation, Options};
 
 use crate::equalizer;
 use crate::json::{self, Json, Object};
 use crate::model::{Action, ActionKind, Model};
 use crate::player::{Engine, EngineEvent, Host, Media, Player, ReverbSize};
 use crate::queue::{Place, PlayQueue, ShuffleMode, Shuffler, Update};
+use crate::smart_shuffle::{Explained, Explanations, Mode, Question, Steer, Steering};
 use crate::sound::{Change, Sound, SoundBoard, Unit};
 use crate::view_state::Repeat;
 
@@ -56,8 +58,11 @@ pub enum Request {
     /// Answered by [`Playback::repaired`].
     Repair { token: u64, song: String },
     /// Read Smart Shuffle's weights of the whole library; answered by [`Playback::smart_data`].
-    /// With `turn_on` the mode goes on then, if any tierlist feeds it.
-    SmartData { turn_on: bool },
+    SmartData { purpose: Purpose, intensity: f64, options: Options, steering: Option<shuffle::Steering> },
+    /// Read why these songs play where they do; answered by [`Playback::explained`].
+    Explain { question: Question, intensity: f64, options: Options },
+    /// Energy flow needs every song's energy: go on with the analysis of the library.
+    AnalyseEnergy,
     /// Hand what was heard to the core (`nemora_core::plays::record_with`).
     RecordSession(Session, StartReason),
     /// Keep a small text of its own key in the profile.
@@ -66,6 +71,10 @@ pub enum Request {
     PlayingChanged(bool),
     /// Another song is in the player, at its beginning.
     SongChanged,
+    /// The position has jumped: a seek has landed.
+    Sought,
+    /// The length of the song has become known, or is another one now.
+    LengthChanged,
     /// A passing notice.
     Tell(Told),
     /// A dialog: this song cannot be played.
@@ -85,6 +94,18 @@ pub enum Told {
     SmartShuffleNeedsSongs,
     /// No tierlist influences the shuffle.
     SmartShuffleNeedsTierlist,
+}
+
+/// What Smart Shuffle's weights are read for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// For the queues to come: the saved one is in its smart order already, and a duel does not
+    /// move the songs.
+    Refresh,
+    /// The mode goes on, if any tierlist feeds it.
+    TurnOn,
+    /// What has not played yet is ordered again: other steering, other settings.
+    Reorder,
 }
 
 /// Why the player is asked to move on.
@@ -158,6 +179,8 @@ struct Core {
     model: Model,
     sound: SoundBoard,
     smart: MegaData,
+    steering: Steering,
+    explanations: Explanations,
     requests: Vec<Request>,
     /// Goes up with every choice of what plays: an answer to an older one is dropped.
     intent: u64,
@@ -249,7 +272,11 @@ impl<O: Outside> Host for Stage<'_, O> {
                 }
             }
             Media::Seeking => self.sought(ms(player.position(self.out.now()))),
-            Media::Seeked => self.remember(player, true),
+            Media::Seeked => {
+                self.remember(player, true);
+                self.ask(Request::Sought);
+            }
+            Media::DurationChange => self.ask(Request::LengthChanged),
             Media::Ended => {
                 let was = self.core.listening.as_ref().map(|listening| listening.started_at);
                 let is_repeated = self.core.model.repeat() == Repeat::One;
@@ -260,7 +287,7 @@ impl<O: Outside> Host for Stage<'_, O> {
                 }
             }
             Media::Error => self.refused(player),
-            Media::LoadStart | Media::DurationChange | Media::SpeedChange => {}
+            Media::LoadStart | Media::SpeedChange => {}
         }
     }
 }
@@ -268,6 +295,14 @@ impl<O: Outside> Host for Stage<'_, O> {
 impl<O: Outside> Stage<'_, O> {
     fn ask(&mut self, request: Request) {
         self.core.requests.push(request);
+    }
+
+    /// The weights, under what the user has set and steers by now.
+    fn ask_smart_data(&mut self, purpose: Purpose) {
+        let Core { steering, model, .. } = &*self.core;
+        let (intensity, options) = (steering.intensity(model), steering.options(model));
+        let steering = steering.for_core(model);
+        self.ask(Request::SmartData { purpose, intensity, options, steering });
     }
 
     // ----- the model and the engine that follows it ----------------------------------------------
@@ -729,6 +764,8 @@ impl Playback {
             model,
             sound,
             smart: MegaData::default(),
+            steering: Steering::default(),
+            explanations: Explanations::default(),
             requests: Vec::new(),
             intent: 0,
             pending: None,
@@ -773,13 +810,19 @@ impl Playback {
     /// When [`Playback::wake`] has something to do; a moment that has passed means at once.
     pub fn wakes_at(&self) -> Option<f64> {
         let reload = self.core.reload.map(|(at, _)| at);
-        self.player.wakes_at().into_iter().chain(reload).min_by(f64::total_cmp)
+        let explain = self.core.explanations.wakes_at();
+        self.player.wakes_at().into_iter().chain(reload).chain(explain).min_by(f64::total_cmp)
     }
 
     pub fn wake(&mut self, out: &mut impl Outside) {
         self.with(out, |stage, player| {
             if let Some((_, position)) = stage.core.reload.take_if(|(at, _)| *at <= stage.out.now()) {
                 stage.reload(player, position);
+            }
+            if let Some(question) = stage.core.explanations.wake(stage.out.now()) {
+                let Core { steering, model, .. } = &*stage.core;
+                let (intensity, options) = (steering.intensity(model), steering.options(model));
+                stage.ask(Request::Explain { question, intensity, options });
             }
             player.wake(stage);
         });
@@ -801,7 +844,7 @@ impl Playback {
             // The saved queue is in its smart order already: only the weights are read.
             if saved.get("isTierShuffling").is_some_and(Json::is_truthy) {
                 stage.change(player, ActionKind::ToggleTierShuffleState, Json::Bool(true));
-                stage.ask(Request::SmartData { turn_on: false });
+                stage.ask_smart_data(Purpose::Refresh);
             }
         });
     }
@@ -971,6 +1014,12 @@ impl Playback {
         self.with(out, |stage, player| stage.go_to(player, at));
     }
 
+    /// The plain shuffle's switch alone: the queue stays in its order, and only one made from now on
+    /// is shuffled.
+    pub fn set_shuffle(&mut self, on: bool, out: &mut impl Outside) {
+        self.with(out, |stage, player| stage.change(player, ActionKind::ToggleShuffleState, Json::Bool(on)));
+    }
+
     /// Smart Shuffle goes on or off; `None` turns it over. On, it orders the same queue by the
     /// weights and the song goes on playing; off, the order from before comes back.
     pub fn toggle_smart_shuffle(&mut self, on: Option<bool>, out: &mut impl Outside) {
@@ -986,37 +1035,84 @@ impl Playback {
             } else if stage.core.model.queue().songs.is_empty() {
                 stage.ask(Request::Tell(Told::SmartShuffleNeedsSongs));
             } else {
-                stage.ask(Request::SmartData { turn_on: true });
+                stage.ask_smart_data(Purpose::TurnOn);
             }
         });
     }
 
-    /// Answers [`Request::SmartData`]; `None`: no tierlist feeds the shuffle.
-    pub fn smart_data(&mut self, data: Option<MegaData>, turn_on: bool, out: &mut impl Outside) {
+    /// Answers [`Request::SmartData`], with its purpose; not called when the core has failed.
+    /// `None`, to [`Purpose::TurnOn`] only: no tierlist feeds the shuffle.
+    pub fn smart_data(&mut self, purpose: Purpose, data: Option<MegaData>, out: &mut impl Outside) {
         self.with(out, |stage, player| {
             let Some(data) = data else {
                 return stage.ask(Request::Tell(Told::SmartShuffleNeedsTierlist));
             };
             stage.core.smart = data;
-            if !turn_on {
-                return;
+            stage.core.explanations.forget();
+            match purpose {
+                Purpose::Refresh => {}
+                Purpose::TurnOn => {
+                    let (queue, ()) =
+                        stage.with_queue(|queue, shuffler| queue.smart_shuffle_on(shuffler.smart, shuffler.random));
+                    stage.set_queue(player, &queue);
+                    stage.change(player, ActionKind::ToggleShuffleState, Json::Bool(false));
+                    stage.change(player, ActionKind::ToggleTierShuffleState, Json::Bool(true));
+                    stage.ask(Request::Tell(Told::SmartShuffleOn));
+                }
+                Purpose::Reorder => {
+                    let not_now: HashSet<String> = stage.core.steering.not_now.iter().cloned().collect();
+                    let (queue, is_ordered) = stage
+                        .with_queue(|queue, shuffler| queue.reorder_rest(shuffler.smart, &not_now, shuffler.random));
+                    if is_ordered {
+                        stage.set_queue(player, &queue);
+                    }
+                }
             }
-            let (queue, ()) =
-                stage.with_queue(|queue, shuffler| queue.smart_shuffle_on(shuffler.smart, shuffler.random));
-            stage.set_queue(player, &queue);
-            stage.change(player, ActionKind::ToggleShuffleState, Json::Bool(false));
-            stage.change(player, ActionKind::ToggleTierShuffleState, Json::Bool(true));
-            stage.ask(Request::Tell(Told::SmartShuffleOn));
         });
     }
 
-    /// Orders what has not played yet by the weights again; `not_now` goes to its end.
-    pub fn reorder_rest(&mut self, not_now: &HashSet<String>, out: &mut impl Outside) {
-        self.with(out, |stage, player| {
-            let (queue, ()) =
-                stage.with_queue(|queue, shuffler| queue.reorder_rest(shuffler.smart, not_now, shuffler.random));
-            stage.set_queue(player, &queue);
-        });
+    /// What the user steers Smart Shuffle by this session.
+    pub fn steering(&self) -> &Steering {
+        &self.core.steering
+    }
+
+    /// Steers Smart Shuffle; while it is on, what has not played yet is ordered again and the song
+    /// goes on playing.
+    pub fn steer(&mut self, act: Steer, out: &mut impl Outside) {
+        if act == Steer::Mode(Some(Mode::Flow)) {
+            self.core.requests.push(Request::AnalyseEnergy);
+        }
+        self.core.steering.steer(act);
+        self.smart_settings_changed(out);
+    }
+
+    /// Smart Shuffle's settings have changed: the same as after steering.
+    pub fn smart_settings_changed(&mut self, out: &mut impl Outside) {
+        if self.core.model.shuffle_mode() == ShuffleMode::Smart {
+            self.with(out, |stage, _| stage.ask_smart_data(Purpose::Reorder));
+        }
+    }
+
+    /// A duel was played: its result counts from the next queue on.
+    pub fn duels_changed(&mut self, out: &mut impl Outside) {
+        if self.core.model.shuffle_mode() == ShuffleMode::Smart {
+            self.with(out, |stage, _| stage.ask_smart_data(Purpose::Refresh));
+        }
+    }
+
+    /// Why a song plays where it does; asks for it when it is not known yet.
+    pub fn explain(&mut self, song: &str, out: &impl Outside) -> Explained<'_> {
+        self.core.explanations.of(song, out.now())
+    }
+
+    /// Answers [`Request::Explain`]; with nothing when the core has failed.
+    pub fn explained(&mut self, question: Question, explanations: Vec<Explanation>) {
+        self.core.explanations.answered(question, explanations);
+    }
+
+    /// Saves one preference (`preferences.<key>`).
+    pub fn set_preference(&mut self, key: &str, value: Json, out: &mut impl Outside) {
+        self.with(out, |stage, player| stage.save(player, "preferences", key, value));
     }
 
     /// Off, the queue, the song; or the mode given.

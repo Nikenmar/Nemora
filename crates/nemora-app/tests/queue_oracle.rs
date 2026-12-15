@@ -83,7 +83,9 @@ fn a_queue_lives_as_the_views() {
                     }
                 }
                 "started" => queue.song_started(op[1].as_str().unwrap(), op[2] == true, place(&op[3])),
-                "reorder" => queue.reorder_rest(&smart, &not_now, &mut random),
+                "reorder" => {
+                    queue.reorder_rest(&smart, &not_now, &mut random);
+                }
                 other => panic!("{other}"),
             }
             assert_eq!(draws.next(), None, "numbers left, {at}");

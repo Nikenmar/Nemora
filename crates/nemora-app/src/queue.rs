@@ -205,11 +205,16 @@ impl PlayQueue {
     }
 
     /// Orders the part that has not played yet by the weights again; `not_now` goes to its end.
-    /// Turning Smart Shuffle off still restores the first order.
-    pub fn reorder_rest(&mut self, data: &MegaData, not_now: &HashSet<String>, random: &mut dyn FnMut() -> f64) {
+    /// Turning Smart Shuffle off still restores the first order. `false`: all of it has played.
+    pub fn reorder_rest(
+        &mut self,
+        data: &MegaData,
+        not_now: &HashSet<String>,
+        random: &mut dyn FnMut() -> f64,
+    ) -> bool {
         let from = self.current.map_or(0, |at| at + 1);
         if from >= self.songs.len() {
-            return;
+            return false;
         }
         let (mixed, _) = mixed_smartly(&self.songs[from..], None, data, random);
         let (last, first): (Vec<String>, Vec<String>) = mixed.into_iter().partition(|song| not_now.contains(song));
@@ -229,6 +234,7 @@ impl PlayQueue {
             }
         }
         self.songs.splice(from.., ordered);
+        true
     }
 
     /// A song has started: the queue's current place follows it. `target` is the place it was

@@ -14,6 +14,7 @@ pub mod persister;
 pub mod playback;
 pub mod player;
 pub mod queue;
+pub mod smart_shuffle;
 pub mod songs;
 pub mod sound;
 pub mod store;

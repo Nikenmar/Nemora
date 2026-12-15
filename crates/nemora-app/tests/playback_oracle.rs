@@ -7,13 +7,15 @@ use std::collections::HashMap;
 use nemora_app::equalizer;
 use nemora_app::json::{self, Json, Object};
 use nemora_app::model::Model;
-use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
+use nemora_app::playback::{Outside, Playback, Purpose, Request, Skip, Told};
 use nemora_app::player::{Engine, EngineEvent, ReverbSize};
 use nemora_app::queue::{Place, ShuffleMode, Update};
+use nemora_app::smart_shuffle::{Filter, Mode, Steer, Steered, Steering};
 use nemora_app::sound::{Change, Sound};
 use nemora_app::view_state::{Repeat, SLICES, slice_defaults};
 use nemora_core::mega_order::MegaData;
 use nemora_core::plays::Fact;
+use nemora_core::shuffle::{self, Options};
 use serde_json::{Value, json};
 
 /// The wall clock when the oracle's own stands at 0.
@@ -196,6 +198,96 @@ fn repeat(value: &Value) -> Option<Repeat> {
     })
 }
 
+fn options(options: &Options) -> Value {
+    json!({
+        "nudge": options.nudge,
+        "skipAware": options.skip_aware,
+        "learn": options.learn,
+        "adaptive": options.adaptive,
+        "implicitDuels": options.implicit_duels,
+        "freshnessByDays": options.freshness_by_days,
+        "fairRotation": options.fair_rotation,
+        "forgottenFavourites": options.forgotten_favourites,
+        "artistFatigue": options.artist_fatigue,
+        "night": options.night,
+        "followMap": options.follow_map,
+        "energyFlow": options.energy_flow,
+    })
+}
+
+/// Without what is not set, as JSON leaves out `undefined`.
+fn set_only(mut value: Value) -> Value {
+    value.as_object_mut().unwrap().retain(|_, value| !value.is_null());
+    value
+}
+
+fn core_steering(steering: &shuffle::Steering) -> Value {
+    set_only(json!({
+        "lessArtists": steering.less_artists,
+        "moreLike": steering.more_like,
+        "onlyUnheard": steering.only_unheard,
+        "onlyRanked": steering.only_ranked,
+        "boostNew": steering.boost_new,
+        "mode": steering.mode,
+        "lens": steering.lens,
+        "lensSongs": steering.lens_songs,
+    }))
+}
+
+/// The steering as the view keeps it, with what it leaves out until it is first set.
+fn steering(steering: &Steering, view: &Value) -> Value {
+    let first = |key: &str, value: Value| view.get(key).map(|_| value);
+    set_only(json!({
+        "lessArtists": steering.less_artists,
+        "moreLike": steering.more_like,
+        "onlyUnheard": steering.only_unheard,
+        "onlyRanked": steering.only_ranked,
+        "boostNew": steering.boost_new,
+        "notNow": steering.not_now,
+        "titles": steering.titles,
+        "mode": steering.mode.map(Mode::name),
+        "lens": steering.lens,
+        "lensSongs": first("lensSongs", json!(steering.lens_songs)),
+        "lensName": steering.lens_name,
+        "follow": first("follow", json!(steering.follow)),
+        "followName": steering.follow_name,
+    }))
+}
+
+fn steer(act: &Value) -> Steer {
+    let text = |key: &str| act[key].as_str().map(str::to_owned);
+    let (song, title) = (|| text("songId").unwrap(), || text("title").unwrap());
+    match act["kind"].as_str().unwrap() {
+        "lessArtist" => Steer::LessArtist(text("artist").unwrap()),
+        "moreLike" => Steer::MoreLike { song: song(), title: title() },
+        "notNow" => Steer::NotNow { song: song(), title: title() },
+        "filter" => {
+            let filter = match act["filter"].as_str().unwrap() {
+                "onlyUnheard" => Filter::OnlyUnheard,
+                "onlyRanked" => Filter::OnlyRanked,
+                _ => Filter::BoostNew,
+            };
+            Steer::Filter(filter, act["isOn"] == true)
+        }
+        "remove" => {
+            let list = match act["what"].as_str().unwrap() {
+                "lessArtists" => Steered::LessArtists,
+                "moreLike" => Steered::MoreLike,
+                _ => Steered::NotNow,
+            };
+            Steer::Remove(list, text("value").unwrap())
+        }
+        "mode" => Steer::Mode(act["mode"].as_str().and_then(Mode::named)),
+        "lens" => Steer::Lens {
+            tierlist: text("lens"),
+            songs: if act["songs"].is_array() { songs(&act["songs"]) } else { Vec::new() },
+            name: text("name"),
+        },
+        "follow" => Steer::Follow { on: act["on"] == true, name: text("name") },
+        _ => Steer::Clear,
+    }
+}
+
 struct Life {
     playback: Playback,
     out: Outer,
@@ -234,12 +326,27 @@ impl Life {
                         self.asked.push(("repair", token));
                         json!(["repair", song])
                     }
-                    Request::SmartData { turn_on } => {
-                        let is_fed = !turn_on || self.smart["hasInfluence"] == true;
+                    Request::SmartData { purpose, intensity, options: by, steering } => {
+                        // The view looks at the tierlists first, in a call of its own.
+                        if purpose == Purpose::TurnOn {
+                            self.asks.push(json!(["tierlists"]));
+                        }
+                        let is_fed = purpose != Purpose::TurnOn || self.smart["hasInfluence"] == true;
                         let data = is_fed.then(|| self.smart_data());
-                        self.playback.smart_data(data, turn_on, &mut self.out);
-                        json!(["smart", turn_on])
+                        self.playback.smart_data(purpose, data, &mut self.out);
+                        if !is_fed {
+                            continue;
+                        }
+                        json!(["smart", intensity, options(&by), steering.as_ref().map(core_steering)])
                     }
+                    Request::Explain { question, intensity, options: by } => {
+                        let ask = json!(["explain", question.songs, intensity, options(&by)]);
+                        self.playback.explained(question, Vec::new());
+                        ask
+                    }
+                    Request::AnalyseEnergy => json!(["energy"]),
+                    // For Windows' controls and Discord: they have an oracle of their own.
+                    Request::Sought | Request::LengthChanged => continue,
                     Request::RecordSession(session, start) => {
                         let fact = |fact: &Fact| match *fact {
                             Fact::Play { at_ms, position_ms } => {
@@ -342,6 +449,7 @@ impl Life {
                 "position": player.get("songPosition").and_then(Json::as_f64),
             },
             "sound": [media.varispeed(), media.speed()],
+            "steering": steering(self.playback.steering(), &self.state["steering"]),
             "media": {
                 "source": media.source(),
                 "position": media.position(self.out.now),
@@ -404,6 +512,18 @@ impl Life {
             "smart" => {
                 self.smart = op[2].clone();
                 playback.toggle_smart_shuffle(op[1].as_bool(), out);
+            }
+            "steer" => playback.steer(steer(&op[1]), out),
+            "smart setting" => {
+                playback.set_preference(text(1), to_json(&op[2]), out);
+                playback.smart_settings_changed(out);
+            }
+            "duel" => playback.duels_changed(out),
+            "explain" => {
+                for song in songs(&op[1]) {
+                    playback.explain(&song, out);
+                }
+                return self.pass_to(self.out.now + 30.0);
             }
             "repeat" => playback.toggle_repeat(repeat(&op[1]), out),
             "volume" => playback.set_volume(number(), out),
@@ -473,7 +593,7 @@ fn the_application_plays_as_the_view() {
             life.check(step, &format!("life {l} step {i}: {op}"));
         }
     }
-    assert!(steps.len() >= 24, "every kind of step is there: {steps:?}");
+    assert!(steps.len() >= 28, "every kind of step is there: {steps:?}");
 }
 
 #[test]
