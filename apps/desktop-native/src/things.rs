@@ -1,6 +1,7 @@
 //! What the library gathers its songs into: artists, albums, genres and playlists, each as a card of
 //! a page shows it, and the songs of any of them.
 
+use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext, Rgba, SharedString};
@@ -12,6 +13,7 @@ use nemora_shell::commands::{self, RawPlaylist};
 use nemora_shell::view::view_id;
 
 use crate::covers::Stock;
+use crate::data::Mosaic;
 use crate::navigation::Page;
 use crate::online::Online;
 use crate::parts::Parts;
@@ -22,6 +24,8 @@ use crate::songs;
 
 /// The thumbnail the cards and the banners use (`covers.rs`, `THUMB_SIZES`).
 pub const CARD_THUMB: u32 = 512;
+/// The most covers a mosaic is made of.
+const MOSAIC: usize = 10;
 
 /// The playlists the application keeps by itself.
 pub fn is_system(playlist: &str) -> bool {
@@ -82,6 +86,8 @@ pub struct Thing {
     /// Of an artist, from the internet; shown before the cover.
     pub online: Option<Online>,
     pub stock: Stock,
+    /// The covers of some of a playlist's songs, shown instead of its own; empty when it shows that.
+    pub mosaic: Vec<Option<PathBuf>>,
     /// The colour of a genre's card, from its cover.
     pub glow: Option<Rgba>,
     /// Of an artist.
@@ -101,6 +107,7 @@ impl Thing {
             cover: None,
             online: None,
             stock: kind.stock(),
+            mosaic: Vec::new(),
             glow: None,
             is_liked: false,
             created_at: 0,
@@ -236,6 +243,28 @@ pub fn all(reader: &Reader, kind: Kind, sort: &str) -> Result<Vec<Thing>, String
 /// Those with these ids, in this order. An album's title is an id too, of every album with it.
 pub fn by_ids(reader: &Reader, kind: Kind, ids: &[String]) -> Result<Vec<Thing>, String> {
     read(reader, kind, Some(ids), "")
+}
+
+/// The covers of some of these songs, enough for any [mosaic](crate::covers::CoverCache::mosaic).
+pub fn mosaic(reader: &Reader, mut songs: Vec<String>, order: Mosaic) -> Result<Vec<Option<PathBuf>>, String> {
+    if order == Mosaic::Shuffled {
+        let chance = RandomState::new();
+        songs.sort_by_cached_key(|song| chance.hash_one(song));
+    }
+    songs.truncate(MOSAIC);
+    let rows = reader.db(|db| commands::rows_for(db, &songs))?;
+    Ok(rows.iter().map(|row| reader.cover(row.cover_hash.as_deref(), CARD_THUMB)).collect())
+}
+
+/// Gives each playlist with enough songs the covers of some of them.
+pub fn lay_mosaics(reader: &Reader, playlists: &mut [Thing], order: Mosaic) -> Result<(), String> {
+    let mut raw = reader.db(|db| commands::read_raw_playlists(db, &[], false))?;
+    for playlist in playlists.iter_mut().filter(|playlist| playlist.song_count > 2) {
+        if let Some(raw) = raw.iter_mut().find(|raw| raw.id == *playlist.id) {
+            playlist.mosaic = mosaic(reader, std::mem::take(&mut raw.songs), order)?;
+        }
+    }
+    Ok(())
 }
 
 /// The songs of these, one after another, as the player knows them.

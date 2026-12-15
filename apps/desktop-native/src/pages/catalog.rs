@@ -8,6 +8,7 @@ use nemora_app::events::Batch;
 use super::PageView;
 use crate::cards::Cards;
 use crate::css::{css, tw};
+use crate::data::Mosaic;
 use crate::layers::{Menu, MenuItem, Menus, Prompts};
 use crate::parts::Parts;
 use crate::playlists;
@@ -36,6 +37,8 @@ pub struct CatalogPage {
     is_stale: bool,
     is_read: bool,
     reading: Task<()>,
+    /// How the playlists are shown, if by their songs' covers.
+    mosaics: Option<Mosaic>,
     /// A playlist's file being chosen and read.
     importing: Option<Task<()>>,
     scroll: Scroller,
@@ -59,6 +62,7 @@ impl CatalogPage {
             is_stale: true,
             is_read: false,
             reading: Task::ready(()),
+            mosaics: None,
             importing: None,
             scroll: Scroller::default(),
             parts: parts.clone(),
@@ -69,6 +73,7 @@ impl CatalogPage {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.is_stale = false;
         let (kind, is_liked, sort) = (self.kind, self.filter == FAVORITES, self.sort.clone());
+        let mosaics = self.mosaics;
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
@@ -77,6 +82,9 @@ impl CatalogPage {
             move |reader| {
                 let mut things = things::all(reader, kind, &sort)?;
                 things.retain(|thing| !is_liked || thing.is_liked);
+                if let Some(order) = mosaics {
+                    things::lay_mosaics(reader, &mut things, order)?;
+                }
                 Ok(things)
             },
             |page, things, cx| {
@@ -222,6 +230,11 @@ impl PageView for CatalogPage {
 
 impl Render for CatalogPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.kind == Kind::Playlists {
+            let mosaics = self.parts.deck.read(cx).bar().preferences.mosaics;
+            self.is_stale |= mosaics != self.mosaics;
+            self.mosaics = mosaics;
+        }
         if self.is_stale {
             self.read(cx);
         }

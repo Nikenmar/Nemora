@@ -30,6 +30,15 @@ const LARGE_THUMB: u32 = 512;
 /// How hard Smart Shuffle leans to what the user loves, unless its settings say otherwise.
 const INTENSITY: f64 = 0.6;
 
+/// Which songs' covers stand for a playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mosaic {
+    /// Of its first songs.
+    InOrder,
+    /// Of any of them, others each time.
+    Shuffled,
+}
+
 /// What the window asks of the saved settings (`localStorage.preferences`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Preferences {
@@ -39,6 +48,8 @@ pub struct Preferences {
     pub shows_remaining_time: bool,
     /// The artists' pictures stand beside the song that plays.
     pub shows_faces: bool,
+    /// Playlists are shown by the covers of their songs.
+    pub mosaics: Option<Mosaic>,
     /// What a turn of the wheel over the seek bar moves the song by, in seconds.
     pub wheel_seconds: f64,
     /// The places of a song the user keeps coming back to are marked on the seek bar.
@@ -79,6 +90,8 @@ impl Preferences {
             blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
             shows_remaining_time: is_on("showSongRemainingTime"),
             shows_faces: is_on("showArtistArtworkNearSongControls"),
+            mosaics: is_on("enableArtworkFromSongCovers")
+                .then(|| if is_on("shuffleArtworkFromSongCovers") { Mosaic::Shuffled } else { Mosaic::InOrder }),
             wheel_seconds: saved.get("seekbarScrollInterval").and_then(Json::as_f64).unwrap_or(5.0),
             marks_moments: is_on("isFavouriteMomentsEnabled"),
             keeps_screen_on: is_on("allowToPreventScreenSleeping"),

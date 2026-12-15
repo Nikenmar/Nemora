@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::covers::MosaicSize;
 use crate::css::{css, css_line, tw};
 use crate::layers::{Menus, Tip, shadow_float};
 use crate::parts::Parts;
@@ -172,7 +173,11 @@ impl Cards {
     fn sleeve(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Blank { at, card, is_chosen, check, t } = blank;
         let side = self.side();
-        let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0));
+        let cover = if thing.mosaic.is_empty() {
+            self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0))
+        } else {
+            self.parts.covers.mosaic(&thing.mosaic, MosaicSize::Small)
+        };
         let corner = match check {
             Some(check) => div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element(),
             None => self.play_button(at, &t, window, cx).into_any_element(),
