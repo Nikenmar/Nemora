@@ -7,9 +7,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{LyricsSession, LyricsType, SongLyrics, StoredLyrics};
+use nemora_app::queue::PlayQueue;
+use nemora_app::smart_shuffle::Steering;
 use nemora_app::sound::song_of;
 use nemora_app::store;
 use nemora_app::view_state::{Playback, ViewState};
@@ -71,6 +74,8 @@ pub struct Preferences {
     pub hides_reasons: bool,
     /// The acts that steer Smart Shuffle are not offered.
     pub hides_steering: bool,
+    /// What Smart Shuffle takes can be narrowed for the session.
+    pub filters_session: bool,
     /// The rows of the songs are numbered: by their place, and by their track on an album.
     pub numbers_songs: bool,
     pub numbers_by_track: bool,
@@ -105,6 +110,7 @@ impl Preferences {
             hides_taste_map: is_on("isTasteMapHidden"),
             hides_reasons: is_on("isShuffleReasonsHidden"),
             hides_steering: is_on("isShuffleSteeringHidden"),
+            filters_session: is_on("isSessionFiltersEnabled"),
             numbers_songs: is_on("isSongIndexingEnabled"),
             numbers_by_track: is_on("showTrackNumberAsSongIndex"),
             reduces_motion: is_on("isReducedMotion"),
@@ -139,6 +145,9 @@ pub struct Library {
     pub now_playing: Option<NowPlaying>,
     /// The player bar's controls: shuffles, repeat, mute and volume.
     pub playback: Playback,
+    pub queue: Arc<PlayQueue>,
+    /// What Smart Shuffle is steered by: nothing, unless the stand asks.
+    pub steering: Steering,
     pub preferences: Preferences,
     /// The order of each list, both by the view's names (`sortingStates`).
     pub sorts: HashMap<String, String>,
@@ -157,6 +166,8 @@ impl Library {
             profile: PathBuf::new(),
             now_playing: None,
             playback: ViewState::default().playback(),
+            queue: Arc::default(),
+            steering: Steering::default(),
             preferences: Preferences::default(),
             sorts: HashMap::new(),
             start_page: Page::Home,
@@ -175,6 +186,8 @@ pub struct ViewSource {
     pub fresh: bool,
     /// Values set over it, by dotted path (`playback.volume.isMuted` = `true`).
     pub sets: Vec<(String, Json)>,
+    /// The artists Smart Shuffle is to play less of: a session's own, so no view state has them.
+    pub less_of: Vec<String>,
 }
 
 impl ViewSource {
@@ -268,6 +281,8 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         profile: profile.to_owned(),
         now_playing,
         playback,
+        queue: Arc::new(view.slice("queue").map(PlayQueue::from_json).unwrap_or_default()),
+        steering: Steering { less_artists: source.less_of.clone(), ..Steering::default() },
         preferences: preferences.map(Preferences::of).unwrap_or_default(),
         sorts,
         start_page,
@@ -305,12 +320,13 @@ pub fn pinned_of(profile: &Path) -> Result<Vec<Pinned>, String> {
 }
 
 /// Why Smart Shuffle plays a song where it does, with its settings as they ship.
-pub fn explain(profile: &Path, song: &str) -> Result<Option<Explanation>, String> {
+pub fn explain(profile: &Path, songs: &[String]) -> Result<Vec<Explanation>, String> {
+    let songs: Vec<String> = songs.iter().map(|song| song_of(song).to_owned()).collect();
     let explained = || {
         let db = Db::open_read_only(&profile.join("nemora.db"))?;
-        shuffle::explain(&db, &[song_of(song).to_owned()], INTENSITY, &shuffle::Options::default())
+        shuffle::explain(&db, &songs, INTENSITY, &shuffle::Options::default())
     };
-    Ok(explained().map_err(|e| format!("explain the shuffle: {e}"))?.pop())
+    explained().map_err(|e| format!("explain the shuffle: {e}"))
 }
 
 /// The lyrics of the song at `path` that need no network, without keeping them.

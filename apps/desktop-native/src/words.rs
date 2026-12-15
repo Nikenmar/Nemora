@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::{Global, SharedString};
+use nemora_app::smart_shuffle::Mode;
 use nemora_core::db::Db;
 use nemora_core::time::local_day;
 use nemora_i18n::bundled::pick_language;
@@ -94,6 +95,17 @@ impl Words {
             .collect();
         words.push(self.count("time.secondWithCount", (seconds % 60) as usize));
         words.join(" ").into()
+    }
+
+    /// What Smart Shuffle leans to; `None` is its usual way.
+    pub fn shuffle_mode(&self, mode: Option<Mode>) -> SharedString {
+        self.t(match mode {
+            None => "smartShuffle.modeClassic",
+            Some(Mode::Comfort) => "smartShuffle.modeComfort",
+            Some(Mode::Discovery) => "smartShuffle.modeDiscovery",
+            Some(Mode::Rediscover) => "smartShuffle.modeRediscover",
+            Some(Mode::Flow) => "smartShuffle.modeFlow",
+        })
     }
 
     /// The string `key` with the day of a moment here as its `name`, the month in words.

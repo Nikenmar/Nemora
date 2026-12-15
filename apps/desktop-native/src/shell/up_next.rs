@@ -93,9 +93,9 @@ impl UpNext {
         if !deck.bar().shows_reasons() {
             return;
         }
-        let asked = deck.explain(song.clone());
+        let asked = deck.explain(vec![song.clone()]);
         cx.spawn(async move |next, cx| {
-            let Ok(Some(explanation)) = asked.recv().await else { return };
+            let Some(explanation) = asked.recv().await.ok().and_then(|mut found| found.remove(&song)) else { return };
             let _ = next.update(cx, |next, cx| {
                 if next.shown.as_ref().is_some_and(|shown| shown.id == song) {
                     next.reason = Some(main_reason(&explanation, nemora_core::time::now_ms()).kind);

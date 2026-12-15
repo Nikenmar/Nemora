@@ -23,10 +23,10 @@ pub fn open(song: String, title: String, parts: &Parts, window: &mut Window, cx:
 }
 
 pub fn prompt(song: String, title: String, parts: &Parts, cx: &mut App) -> Prompt {
-    let asked = parts.deck.read(cx).explain(song);
+    let asked = parts.deck.read(cx).explain(vec![song.clone()]);
     let view = cx.new(|cx| {
         cx.spawn(async move |view, cx| {
-            let found = asked.recv().await.ok().flatten();
+            let found = asked.recv().await.ok().and_then(|mut found| found.remove(&song));
             let _ = view.update(cx, |view: &mut WhySong, cx| {
                 view.found = Some(found);
                 cx.notify();

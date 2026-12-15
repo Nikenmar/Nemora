@@ -1,5 +1,6 @@
 //! The player as every part of the window reaches it: what it shows now and what is asked of it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -94,17 +95,17 @@ impl Deck {
         Some(asked)
     }
 
-    /// Why Smart Shuffle plays a song where it does; none when nothing is known of the song.
-    pub fn explain(&self, song: String) -> Receiver<Option<Explanation>> {
+    /// Why Smart Shuffle plays these songs where it does; one nothing is known of is left out.
+    pub fn explain(&self, songs: Vec<String>) -> Receiver<HashMap<String, Explanation>> {
         if let Some(live) = &self.live {
-            return live.explain(song);
+            return live.explain(songs);
         }
         let (answer, asked) = async_channel::bounded(1);
-        let found = data::explain(&self.profile, &song).unwrap_or_else(|error| {
+        let found = data::explain(&self.profile, &songs).unwrap_or_else(|error| {
             log::warn!("{error}");
-            None
+            Vec::new()
         });
-        let _ = answer.try_send(found);
+        let _ = answer.try_send(songs.into_iter().zip(found).collect());
         asked
     }
 

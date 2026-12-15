@@ -111,24 +111,18 @@ impl PlayerBar {
             MenuItem::new(label, move |_, cx| deck.read(cx).press(Press::Steer(act.clone()))).checked(is_taken)
         };
         let bar = deck.bar();
-        let modes = [
-            (None, "modeClassic"),
-            (Some(Mode::Comfort), "modeComfort"),
-            (Some(Mode::Discovery), "modeDiscovery"),
-            (Some(Mode::Rediscover), "modeRediscover"),
-            (Some(Mode::Flow), "modeFlow"),
-        ]
-        .map(|(mode, key)| steer(words.t(&format!("smartShuffle.{key}")), bar.mode == mode, Steer::Mode(mode)));
+        let modes = [None, Some(Mode::Comfort), Some(Mode::Discovery), Some(Mode::Rediscover), Some(Mode::Flow)]
+            .map(|mode| steer(words.shuffle_mode(mode), bar.steering.mode == mode, Steer::Mode(mode)));
         let menu = Menu::new().items(modes);
         let tierlists = deck.live().map(|live| live.tierlists()).unwrap_or_default();
         if tierlists.is_empty() {
             return menu;
         }
         let lens = |tierlist: Option<String>, name: Option<String>| Steer::Lens { tierlist, songs: Vec::new(), name };
-        let lenses = tierlists
-            .into_iter()
-            .map(|(id, name)| steer(name.clone().into(), bar.lens.as_ref() == Some(&id), lens(Some(id), Some(name))));
-        let none = steer(words.t("smartShuffle.lensNone"), bar.lens.is_none(), lens(None, None));
+        let lenses = tierlists.into_iter().map(|(id, name)| {
+            steer(name.clone().into(), bar.steering.lens.as_ref() == Some(&id), lens(Some(id), Some(name)))
+        });
+        let none = steer(words.t("smartShuffle.lensNone"), bar.steering.lens.is_none(), lens(None, None));
         let lenses = MenuItem::submenu(words.t("smartShuffle.lens"), Menu::new().item(none).items(lenses));
         menu.line().item(lenses.icon("filter_center_focus"))
     }

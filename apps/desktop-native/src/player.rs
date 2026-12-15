@@ -5,6 +5,7 @@
 //! `CurrentlyPlayingSongInfoContainer.tsx`, `SongsPage.tsx`); how the player answers is
 //! `nemora_app::playback`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
@@ -20,8 +21,8 @@ use nemora_app::model::{Action, ActionKind};
 use nemora_app::net::{NetClient, OnlineCheck, SystemOnlineCheck, translate_text};
 use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
-use nemora_app::queue::{ShuffleMode, Update};
-use nemora_app::smart_shuffle::{Mode, Steer};
+use nemora_app::queue::{Place as QueuePlace, PlayQueue, ShuffleMode, Update};
+use nemora_app::smart_shuffle::{Steer, Steering};
 use nemora_app::sound::{Change, SoundBoard, Unit};
 use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
@@ -60,9 +61,9 @@ pub struct Bar {
     pub repeat: Repeat,
     pub is_shuffling: bool,
     pub is_smart: bool,
-    /// What this session leans Smart Shuffle to, and the tierlist it looks through (its id).
-    pub mode: Option<Mode>,
-    pub lens: Option<String>,
+    /// What this session steers Smart Shuffle by.
+    pub steering: Steering,
+    pub queue: Arc<PlayQueue>,
     pub is_muted: bool,
     /// 0 to 100.
     pub volume: f64,
@@ -87,8 +88,8 @@ impl Bar {
             repeat: playback.repeat,
             is_shuffling: playback.shuffling,
             is_smart: playback.tier_shuffling,
-            mode: None,
-            lens: None,
+            steering: library.steering.clone(),
+            queue: library.queue.clone(),
             is_muted: playback.muted,
             volume: playback.volume,
             rate: playback.rate,
@@ -97,7 +98,8 @@ impl Bar {
         }
     }
 
-    fn of(playback: &Playback, now: f64) -> Self {
+    /// `queue` is the player's, made out already.
+    fn of(playback: &Playback, queue: Arc<PlayQueue>, now: f64) -> Self {
         let model = playback.model();
         let is_on = |object: &Json, key| object.get(key).is_some_and(Json::is_truthy);
         let mode = model.shuffle_mode();
@@ -112,8 +114,8 @@ impl Bar {
             repeat: model.repeat(),
             is_shuffling: mode == ShuffleMode::Random,
             is_smart: mode == ShuffleMode::Smart,
-            mode: playback.steering().mode,
-            lens: playback.steering().lens.clone(),
+            steering: playback.steering().clone(),
+            queue,
             is_muted,
             volume,
             rate: model.playback_rate(),
@@ -220,6 +222,19 @@ pub enum Press {
     /// Songs right after the one that plays.
     PlayNext(Vec<String>),
     AddToQueue(Vec<String>),
+    /// The song at this place of the queue.
+    GoTo(usize),
+    /// Mixes the queue; the song that plays comes first.
+    MixQueue,
+    /// Takes the song at a place of the queue to another place.
+    MoveInQueue {
+        song: String,
+        from: usize,
+        to: usize,
+    },
+    /// Takes songs out of the queue, by their places.
+    RemoveFromQueue(Vec<(usize, String)>),
+    ClearQueue,
 }
 
 /// What the window hears from the player and the core behind it.
@@ -515,22 +530,23 @@ impl Live {
         });
     }
 
-    /// Why Smart Shuffle plays a song where it does, as it is steered now; none when the core knows
-    /// nothing of the song.
-    pub fn explain(&self, song: String) -> Receiver<Option<Explanation>> {
+    /// Why Smart Shuffle plays these songs where it does, as it is steered now; a song the core knows
+    /// nothing of is left out.
+    pub fn explain(&self, songs: Vec<String>) -> Receiver<HashMap<String, Explanation>> {
         let (answer, asked) = async_channel::bounded(1);
         let host = self.host.clone();
         self.music.act(move |playback, _| {
             let (steering, model) = (playback.steering(), playback.model());
             let (intensity, options) = (Some(steering.intensity(model)), Some(steering.options(model)));
             host.run("nemora-explain", move |host| async move {
-                let songs = vec![song.clone()];
                 let explained = nemora_shell::duels::shuffle_explain(host.app(), songs, intensity, options).await;
                 let explained = explained.unwrap_or_else(|error| {
                     log::warn!("explain the shuffle: {error}");
                     serde_json::Value::Null
                 });
-                let _ = answer.try_send(Explanation::deserialize(&explained[song.as_str()]).ok());
+                let explained = explained.as_object().into_iter().flatten();
+                let known = |(song, said): (&String, _)| Some((song.clone(), Explanation::deserialize(said).ok()?));
+                let _ = answer.try_send(explained.filter_map(known).collect());
             });
         });
         asked
@@ -778,6 +794,9 @@ fn watch(
     wake: Sender<()>,
     hand: Sender<News>,
 ) -> impl FnMut(&Step) + Send {
+    // The queue as the player keeps it, and made out of that: a step seldom changes it.
+    let mut kept = Json::Undefined;
+    let mut queue = Arc::default();
     move |step| {
         let player = step.playback.player();
         let position = player.position(step.now);
@@ -795,7 +814,13 @@ fn watch(
             };
             let _ = hand.try_send(news);
         }
-        let is_new = Bar::of(step.playback, step.now);
+        let model = step.playback.model();
+        let now = model.local_storage().get("queue").unwrap_or(&Json::Null);
+        if *now != kept {
+            kept = now.clone();
+            queue = Arc::new(model.queue());
+        }
+        let is_new = Bar::of(step.playback, Arc::clone(&queue), step.now);
         let mut shown = bar.lock().unwrap_or_else(PoisonError::into_inner);
         if is_new.differs(&shown) {
             *shown = is_new;
@@ -855,6 +880,24 @@ fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
         Press::Play(song) => playback.play_song(&song, false, None, out),
         Press::PlayNext(songs) => playback.play_next(&songs, out),
         Press::AddToQueue(songs) => playback.add_to_queue(&songs, out),
+        Press::GoTo(at) => playback.go_to(at, out),
+        Press::MixQueue => playback.update_queue(Update { shuffle: true, ..Update::default() }, false, out),
+        // The queue may have changed since the window drew it.
+        Press::MoveInQueue { song, from, to } => {
+            if playback.model().queue().songs.get(from) == Some(&song) {
+                playback.move_in_queue(from, to, out);
+            }
+        }
+        Press::RemoveFromQueue(songs) => {
+            let queue = playback.model().queue();
+            let is_there = |(at, song): &(usize, String)| queue.songs.get(*at) == Some(song);
+            let places = songs.into_iter().filter(is_there).map(|(at, _)| at).collect();
+            playback.remove_from_queue(&places, out);
+        }
+        Press::ClearQueue => {
+            let update = Update { current: QueuePlace::Nowhere, songs: Some(Vec::new()), ..Update::default() };
+            playback.update_queue(update, false, out);
+        }
     }
 }
 
