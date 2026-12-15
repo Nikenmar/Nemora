@@ -97,6 +97,7 @@ pub struct Button {
     pending: bool,
     square: Option<f32>,
     icon_size: Option<f32>,
+    label_size: Option<f32>,
     wide: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
@@ -119,6 +120,7 @@ impl Button {
             pending: false,
             square: None,
             icon_size: None,
+            label_size: None,
             wide: None,
             tooltip: None,
             on_click: None,
@@ -186,6 +188,12 @@ impl Button {
     /// The size of its icon where it is not that of the button's size, in CSS pixels.
     pub fn icon_size(mut self, size: f32) -> Self {
         self.icon_size = Some(size);
+        self
+    }
+
+    /// The font size of its label where it is not that of the button's size, in CSS pixels.
+    pub fn label_size(mut self, size: f32) -> Self {
+        self.label_size = Some(size);
         self
     }
 
@@ -480,7 +488,8 @@ impl RenderOnce for Button {
         }
         if let Some(text) = self.label {
             // `leading-none`: the label's line is its font size.
-            button = button.child(label(text, sizing.label, sizing.label, 500.0));
+            let size = self.label_size.unwrap_or(sizing.label);
+            button = button.child(label(text, size, size, 500.0));
         }
         button.children(tip)
     }

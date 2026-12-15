@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use nemora_app::lyrics::SongLyrics;
 use nemora_app::sound::{Change, Unit};
 use nemora_core::shuffle::Explanation;
@@ -80,11 +80,11 @@ impl Deck {
 
     /// The lyrics of the playing song, and then the same lyrics translated into `language` and in
     /// Latin letters, if the user prefers so. None for a song without a file.
-    pub fn lyrics(&self, language: String) -> Option<Receiver<Option<SongLyrics>>> {
+    pub fn lyrics(&self, language: String, cx: &App) -> Option<Receiver<Option<SongLyrics>>> {
         let song = self.bar.song.as_ref()?;
         let path = song.path.as_deref()?;
         if let Some(live) = &self.live {
-            return Some(live.lyrics(song.title.clone(), path, self.bar.preferences, language));
+            return Some(live.lyrics(song.title.clone(), path, self.bar.preferences, language, cx));
         }
         let (answer, asked) = async_channel::bounded(1);
         let found = data::lyrics(&self.profile, &song.title, path).unwrap_or_else(|error| {

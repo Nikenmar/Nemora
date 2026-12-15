@@ -3,7 +3,6 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use nemora_app::net::{OnlineWatch, is_connected_to_internet};
 
 use super::search::SearchField;
 use crate::covers::Stock;
@@ -25,43 +24,20 @@ fn version() -> String {
 pub struct TitleBar {
     parts: Parts,
     search: Entity<SearchField>,
-    is_online: bool,
-    _watch: Option<OnlineWatch>,
 }
 
 impl TitleBar {
     pub fn new(parts: Parts, search: Entity<SearchField>, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.shapes, |_, _, cx| cx.notify()).detach();
-        // A window that only shows a profile asks nothing of the network.
-        if parts.live(cx).is_none() {
-            return Self { parts, search, is_online: true, _watch: None };
-        }
-        let (wake, changed) = async_channel::bounded(1);
-        let watch = OnlineWatch::start(move || {
-            let _ = wake.try_send(());
-        });
-        cx.spawn(async move |bar, cx| {
-            while changed.recv().await.is_ok() {
-                let is_online = is_connected_to_internet();
-                let kept = bar.update(cx, |bar, cx| {
-                    if std::mem::replace(&mut bar.is_online, is_online) != is_online {
-                        cx.notify();
-                    }
-                });
-                if kept.is_err() {
-                    return;
-                }
-            }
-        })
-        .detach();
-        Self { parts, search, is_online: is_connected_to_internet(), _watch: watch }
+        cx.observe(&parts.network, |_, _, cx| cx.notify()).detach();
+        Self { parts, search }
     }
 
     /// `NetworkIndicator`: there while there is no network.
     fn offline(&self, t: &Tokens, cx: &App) -> Option<Div> {
         let (ink, hover) = (t.ink_dim, t.echo);
-        (!self.is_online).then(|| {
+        (!self.parts.network.read(cx).is_online()).then(|| {
             div().mr(tw(1.0)).child(
                 div()
                     .id("offline")

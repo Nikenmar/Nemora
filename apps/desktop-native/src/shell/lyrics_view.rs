@@ -1,5 +1,5 @@
 //! `LyricLine.tsx`, `LyricsMetadata.tsx` and the players' `LyricsContainer.tsx`: the lines of the
-//! playing song, the one sung now in the middle.
+//! playing song, the one sung now in the middle, in the players and on the page of the lyrics.
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -11,6 +11,7 @@ use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::lyrics::{Credit, Found, Line, Lyrics, Text, Word, is_sung};
 use crate::parts::Parts;
 use crate::primitives::balanced::{Balanced, balanced, width_of};
+use crate::primitives::scrollbar::{self, scrollbar};
 use crate::primitives::text;
 use crate::prompts::moment_card;
 use crate::shapes::Shape;
@@ -23,8 +24,10 @@ const REST: f32 = 0.86;
 const BAR: f32 = 4.0;
 /// Between the words of a line whose words have times, in CSS pixels.
 const WORD_GAP: f32 = 12.0;
-/// What a translation translates, in both players.
+/// What a translation translates.
 const ABOVE: Type = Type { size: 20.0, line: 28.0 };
+/// The head of the page of the lyrics, in CSS pixels.
+pub const HEAD: f32 = 48.0;
 
 /// A font size and a line height in CSS pixels.
 #[derive(Clone, Copy)]
@@ -33,7 +36,7 @@ struct Type {
     line: f32,
 }
 
-/// The lines as one of the players sets them.
+/// The lines as their page or one of the players sets them.
 #[derive(Clone, Copy)]
 struct Setting {
     line: Type,
@@ -43,11 +46,39 @@ struct Setting {
 }
 
 impl Setting {
-    fn of(shape: Shape) -> Self {
+    fn of(shape: Shape, has_times: bool) -> Self {
         match shape {
+            Shape::Normal if has_times => {
+                Self { line: Type { size: 28.0, line: 33.6 }, after: 20.0, is_centered: true }
+            }
+            Shape::Normal => Self { line: Type { size: 24.0, line: 28.8 }, after: 20.0, is_centered: true },
             Shape::Mini => Self { line: Type { size: 20.0, line: 28.0 }, after: 8.0, is_centered: true },
-            _ => Self { line: Type { size: 40.0, line: 46.0 }, after: 24.0, is_centered: false },
+            Shape::Full => Self { line: Type { size: 40.0, line: 46.0 }, after: 24.0, is_centered: false },
         }
+    }
+}
+
+/// Where the song is against a line.
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// It is sung at this place in the song.
+    Sung(f64),
+    /// Another line is sung.
+    Rest,
+    /// The lyrics have no times.
+    Untimed,
+}
+
+impl Stage {
+    fn sung_at(self) -> Option<f64> {
+        match self {
+            Self::Sung(position) => Some(position),
+            _ => None,
+        }
+    }
+
+    fn scale(self) -> f32 {
+        if self == Self::Rest { REST } else { 1.0 }
     }
 }
 
@@ -65,8 +96,14 @@ impl Room {
     fn of(shape: Shape, window: &Window) -> Self {
         let Size { width, height } = window.viewport_size();
         match shape {
+            Shape::Normal => {
+                // Between the title bar with the page's head and the player.
+                let room = height - css(48.0 + HEAD + 76.0);
+                let width = super::Size::of(window).page() - px(scrollbar::ROOM) - tw(16.0);
+                Self { width, height: room, above: height * 0.1, below: height * 0.1 }
+            }
             Shape::Mini => Self { width: width - tw(8.0), height, above: tw(12.0), below: tw(12.0) },
-            _ => {
+            Shape::Full => {
                 let content = width.min(css(1344.0)) - tw(32.0) - css(384.0) - tw(16.0);
                 Self { width: content * 0.88, height: height - tw(24.0), above: height * 0.18, below: height * 0.4 }
             }
@@ -140,12 +177,16 @@ struct Laid {
     above: Option<Block>,
     /// Without the bar.
     height: Pixels,
+    /// Which line it is, whatever it is translated into.
+    sung: SharedString,
 }
 
 pub struct LyricsView {
     parts: Parts,
-    /// The player it is in.
+    /// The player it is in, or the application for the page.
     shape: Shape,
+    /// The line sung now is kept in the middle.
+    is_following: bool,
     scroll: ScrollHandle,
     lines: Vec<Laid>,
     /// The lyrics and the width the lines are laid out for.
@@ -157,46 +198,70 @@ pub struct LyricsView {
 impl LyricsView {
     pub fn new(parts: Parts, shape: Shape, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.lyrics, |_, _, cx| cx.notify()).detach();
-        Self { parts, shape, scroll: ScrollHandle::new(), lines: Vec::new(), laid_for: None, centered: None }
+        Self {
+            parts,
+            shape,
+            is_following: true,
+            scroll: ScrollHandle::new(),
+            lines: Vec::new(),
+            laid_for: None,
+            centered: None,
+        }
     }
 
-    fn lay_out(&mut self, lines: &[Line], edition: usize, width: Pixels, window: &Window) {
+    pub fn is_following(&self) -> bool {
+        self.is_following
+    }
+
+    pub fn toggle_following(&mut self, cx: &mut Context<Self>) {
+        self.is_following = !self.is_following;
+        self.centered = None;
+        cx.notify();
+    }
+
+    fn lay_out(&mut self, lines: &[Line], edition: usize, size: Type, width: Pixels, window: &Window) {
         if self.laid_for == Some((edition, width)) {
             return;
         }
-        let size = Setting::of(self.shape).line;
+        let is_same = lines.len() == self.lines.len() && lines.iter().zip(&self.lines).all(|(a, b)| a.sung == b.sung);
         let laid = |line: &Line| {
             let text = Block::new(&line.text, size.size, width, window);
             let above = line.above.as_ref().map(|above| Block::new(above, ABOVE.size, width, window));
             let height = text.height(size.line) + above.as_ref().map_or(px(0.0), |above| above.height(ABOVE.line));
-            Laid { text, above, height }
+            Laid { text, above, height, sung: line.sung.clone() }
         };
         self.lines = lines.iter().map(laid).collect();
         self.laid_for = Some((edition, width));
         self.centered = None;
-        self.scroll.set_offset(Point::default());
+        if !is_same {
+            self.scroll.set_offset(Point::default());
+        }
     }
 
     /// Brings the line sung now into the middle, once: the user may then look at the others.
-    fn center(&mut self, now: Option<usize>, room: Room) {
-        let Some(now) = now.filter(|now| self.centered != Some((*now, room.height))) else { return };
+    fn center(&mut self, now: Option<usize>, room: Room, after: Pixels) {
+        let Some(now) = now.filter(|now| self.is_following && self.centered != Some((*now, room.height))) else {
+            return;
+        };
         self.centered = Some((now, room.height));
-        let after = css(Setting::of(self.shape).after);
         let before: Pixels = self.lines[..now].iter().map(|line| line.height + after).sum();
         let middle = room.above + tw(8.0) + before + self.lines[now].height / 2.0;
         self.scroll.set_offset(point(px(0.0), (room.height / 2.0 - middle).round().min(px(0.0))));
     }
 
-    fn line(&self, at: usize, line: &Line, is_now: bool, position: f64, room: Room, cx: &App) -> Stateful<Div> {
+    fn line(&self, at: usize, line: &Line, stage: Stage, room: Room, cx: &App) -> Stateful<Div> {
         let t = cx.global::<Tokens>();
         let laid = &self.lines[at];
-        let setting = Setting::of(self.shape);
-        let scale = if is_now { 1.0 } else { REST };
-        let white = |a: f32| Rgba { a, ..t.on_media };
+        let has_times = stage != Stage::Untimed;
+        let setting = Setting::of(self.shape, has_times);
+        let (sung_at, scale) = (stage.sung_at(), stage.scale());
+        let is_now = sung_at.is_some();
+        let ink = if self.shape == Shape::Normal { t.ink } else { t.on_media };
+        let ink = move |a: f32| Rgba { a, ..ink };
         let has_rows = laid.text.rows() > 1 || laid.above.as_ref().is_some_and(|above| above.rows() > 1);
         let widest = laid.above.as_ref().map_or(px(0.0), Block::width).max(laid.text.width());
         let width = if has_rows { room.width } else { widest };
-        let bar = is_now.then(|| {
+        let bar = sung_at.map(|position| {
             let part = line.progress(position);
             div()
                 .mt(css(BAR))
@@ -206,9 +271,9 @@ impl LyricsView {
                 .bg(Rgba { a: 0.25, ..t.echo })
                 .child(div().h_full().w(relative(part)).rounded(css(6.0)).bg(Rgba { a: 0.4, ..t.echo }))
         });
-        let sung_at = is_now.then_some(position);
         let above = laid.above.as_ref().zip(line.above.as_ref()).map(|(block, text)| {
-            self.block("above", block, text, ABOVE, sung_at, t).when(is_now, |d| d.text_color(Rgba { a: 0.5, ..t.ink }))
+            let block = self.block("above", block, text, ABOVE, stage, t);
+            block.when(is_now, |d| d.text_color(Rgba { a: 0.5, ..t.ink }))
         });
         let words = cx.global::<Words>();
         let time = |seconds: f64| Value::Number((seconds * 100.0).round() / 100.0);
@@ -216,9 +281,9 @@ impl LyricsView {
         let length = self.parts.deck.read(cx).bar().song.as_ref().map_or(0.0, |song| song.duration_ms as f64 / 1000.0);
         let end = if line.end.is_finite() { line.end } else { length };
         let times = Options::new().with("start", time(line.start)).with("end", time(end));
-        let tip = words.with("lyricsEditingPage.fromTo", &times);
+        let tip = has_times.then(|| words.with("lyricsEditingPage.fromTo", &times));
         // A line whose words have times goes by its words.
-        let is_whole = matches!(line.text, Text::Plain(_));
+        let is_whole = has_times && matches!(line.text, Text::Plain(_));
         let (deck, start, sung) = (self.parts.deck.clone(), line.start, line.sung.clone());
         let (shape, parts) = (self.shape, self.parts.clone());
         div()
@@ -234,9 +299,9 @@ impl LyricsView {
             .justify_center()
             .when(setting.is_centered, |d| d.items_center())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(white(if is_now { 1.0 } else { 0.25 }))
-            .when(!is_now, |d| d.hover(move |s| s.text_color(white(0.6))))
-            .cursor_pointer()
+            .text_color(ink(if stage == Stage::Rest { 0.25 } else { 1.0 }))
+            .when(stage == Stage::Rest, |d| d.hover(move |s| s.text_color(ink(0.6))))
+            .when(has_times, |d| d.cursor_pointer())
             .when(is_whole, |d| d.on_click(move |_, _, cx| deck.update(cx, |deck, cx| deck.seek(start, cx))))
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 cx.stop_propagation();
@@ -251,8 +316,9 @@ impl LyricsView {
                     Shape::Mini => menu,
                     _ => {
                         let parts = parts.clone();
+                        let start = has_times.then_some(start);
                         let share = move |window: &mut Window, cx: &mut App| {
-                            moment_card::open(line.clone(), Some(start), &parts, window, cx);
+                            moment_card::open(line.clone(), start, &parts, window, cx);
                         };
                         menu.item(MenuItem::new(words.t("moment.share"), share).icon("ios_share"))
                     }
@@ -260,24 +326,24 @@ impl LyricsView {
                 Menus::show(menu, event.position, window, cx);
             })
             .children(above)
-            .child(self.block("text", &laid.text, &line.text, setting.line, sung_at, t))
+            .child(self.block("text", &laid.text, &line.text, setting.line, stage, t))
             .children(bar)
-            .child(Tip::new(("lyric-tip", at), tip).slow())
+            .children(tip.map(|tip| Tip::new(("lyric-tip", at), tip).slow()))
     }
 
-    /// A text of a line; `sung_at` is the place in the song while the line is sung.
+    /// A text of a line.
     fn block(
         &self,
         name: &'static str,
         block: &Block,
         text: &Text,
         size: Type,
-        sung_at: Option<f64>,
+        stage: Stage,
         t: &Tokens,
     ) -> Stateful<Div> {
+        let (sung_at, scale) = (stage.sung_at(), stage.scale());
         let is_now = sung_at.is_some();
-        let scale = if is_now { 1.0 } else { REST };
-        let is_centered = Setting::of(self.shape).is_centered;
+        let is_centered = self.shape != Shape::Full;
         let row = || div().flex_none().h(css_line(size.line * scale)).flex().whitespace_nowrap();
         let rows: Vec<Div> = match (block, text) {
             (Block::Plain(text), _) => text.lines.iter().map(|line| row().child(line.clone())).collect(),
@@ -312,7 +378,7 @@ impl LyricsView {
     /// Where the lyrics come from.
     fn credit(&self, credit: &Credit, cx: &App) -> Option<Div> {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
-        let is_mini = self.shape == Shape::Mini;
+        let (is_mini, is_centered) = (self.shape == Shape::Mini, self.shape != Shape::Full);
         let (size, line) = if is_mini { (12.0, 16.0) } else { (14.0, 20.0) };
         let small = |words: SharedString| text(words, size, line, 400.0, t.ink_dim).whitespace_normal();
         let source = credit.source.clone().map(|source| {
@@ -341,7 +407,7 @@ impl LyricsView {
                 .flex()
                 .flex_col()
                 .gap(tw(2.0))
-                .when(is_mini, |d| d.items_center().text_center())
+                .when(is_centered, |d| d.items_center().text_center())
                 .children(lines)
         })
     }
@@ -377,19 +443,27 @@ impl Render for LyricsView {
             let lyrics = lyrics.read(cx);
             (lyrics.found().clone(), lyrics.edition(), lyrics.line())
         };
-        let (lines, credit) = match &found {
-            Found::Synced { lines, credit } => (lines, credit),
-            Found::Unsynced if is_mini => return self.says("lyricsPage.noSyncedLyrics", 0.75, cx),
+        let is_page = self.shape == Shape::Normal;
+        let (lines, credit, has_times) = match &found {
+            Found::Synced { lines, credit } => (lines, credit, true),
+            Found::Unsynced { lines, credit } if is_page => (lines, credit, false),
+            Found::Unsynced { .. } if is_mini => return self.says("lyricsPage.noSyncedLyrics", 0.75, cx),
             Found::Nothing if is_mini => return self.says("lyricsPage.noLyrics", 1.0, cx),
             _ => return div(),
         };
         let room = Room::of(self.shape, window);
-        self.lay_out(lines, edition, room.width, window);
-        self.center(now, room);
+        let setting = Setting::of(self.shape, has_times);
+        let after = css(setting.after);
+        self.lay_out(lines, edition, setting.line, room.width, window);
+        self.center(now, room, after);
         let position = lyrics.read(cx).position(cx);
+        let stage = |number: usize| match has_times {
+            false => Stage::Untimed,
+            true if now == Some(number) => Stage::Sung(position),
+            true => Stage::Rest,
+        };
 
         // Only the lines in sight are drawn; the others leave their room.
-        let after = css(Setting::of(self.shape).after);
         let (top, mut at) = (-self.scroll.offset().y, room.above + tw(8.0));
         let (mut before, mut drawn, mut behind) = (px(0.0), Vec::new(), px(0.0));
         for (number, line) in lines.iter().enumerate() {
@@ -399,7 +473,7 @@ impl Render for LyricsView {
             } else if at > top + room.height * 2.0 {
                 behind += height;
             } else {
-                drawn.push(self.line(number, line, now == Some(number), position, room, cx));
+                drawn.push(self.line(number, line, stage(number), room, cx));
             }
             at += height;
         }
@@ -414,13 +488,16 @@ impl Render for LyricsView {
             .pt(room.above)
             .pb(room.below)
             .when(is_mini, |d| d.px(tw(4.0)).items_center())
+            .when(is_page, |d| d.pl(tw(8.0)).pr(tw(8.0) + px(scrollbar::ROOM)).items_center())
             .child(gap(before))
             .children(drawn)
             .child(gap(behind))
             .children(self.credit(credit, cx));
-        match is_mini {
-            true => div().size_full().child(list),
-            false => div().size_full().child(edge_fade(0.14, 0.2, div().size_full().child(list))),
+        let view = div().relative().size_full();
+        match self.shape {
+            Shape::Normal => view.child(list).child(scrollbar("lyrics-scrollbar", &self.scroll, cx)),
+            Shape::Mini => view.child(list),
+            Shape::Full => view.child(edge_fade(0.14, 0.2, div().size_full().child(list))),
         }
     }
 }

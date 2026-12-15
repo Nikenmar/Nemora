@@ -19,6 +19,7 @@ mod collection;
 mod folder;
 mod folders;
 pub mod home;
+mod lyrics;
 mod order;
 mod queue;
 mod results;
@@ -34,6 +35,7 @@ use collection::CollectionPage;
 use folder::FolderPage;
 use folders::FoldersPage;
 use home::HomePage;
+use lyrics::LyricsPage;
 use queue::QueuePage;
 use results::ResultsPage;
 use search::SearchPage;
@@ -83,6 +85,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     match page {
         Page::Home => Opened::new(cx.new(|cx| HomePage::new(parts, cx))),
         Page::Queue => Opened::new(cx.new(|cx| QueuePage::new(parts, cx))),
+        Page::Lyrics => Opened::new(cx.new(|cx| LyricsPage::new(parts, cx))),
         Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
         Page::Artists => catalog(Kind::Artists),

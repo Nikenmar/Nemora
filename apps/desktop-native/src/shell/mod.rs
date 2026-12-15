@@ -24,6 +24,7 @@ use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips};
 use crate::look::Look;
 use crate::lyrics::Lyrics;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
+use crate::network::Network;
 use crate::outside;
 use crate::pages::{self, Opened};
 use crate::parts::Parts;
@@ -45,7 +46,7 @@ mod faces;
 mod full_screen;
 mod keys;
 mod light;
-mod lyrics_view;
+pub mod lyrics_view;
 mod mini_player;
 mod player_bar;
 mod search;
@@ -269,7 +270,7 @@ impl Shell {
         let parts = Parts {
             deck: deck.clone(),
             navigation: navigation.clone(),
-            lyrics: cx.new(|cx| Lyrics::new(deck.clone(), shapes.clone(), cx)),
+            lyrics: cx.new(|cx| Lyrics::new(deck.clone(), shapes.clone(), navigation.clone(), cx)),
             shapes,
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
@@ -280,6 +281,7 @@ impl Shell {
             shelf,
             selection: cx.new(|_| Selection::default()),
             picks,
+            network: cx.new(|cx| Network::new(deck.read(cx).live().is_some(), cx)),
             covers,
         };
         let mut is_still = deck.read(cx).is_still();

@@ -184,7 +184,7 @@ impl FullScreen {
         // 3.0.5 says nothing when there are no lines to show.
         let tip = match lyrics.found() {
             Found::Nothing if is_wanted => "lyricsPage.noLyrics",
-            Found::Unsynced if is_wanted => "lyricsPage.noSyncedLyrics",
+            Found::Unsynced { .. } if is_wanted => "lyricsPage.noSyncedLyrics",
             _ => "player.lyrics",
         };
         let has_lines = lyrics.has_lines();

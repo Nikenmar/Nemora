@@ -1,14 +1,18 @@
-//! The lyrics of the playing song as the mini player and the full screen show them
-//! (`LyricsContainer.tsx`, `useSkipLyricsLines.ts`): asked for while one of them shows lyrics, and
-//! followed line by line.
+//! The lyrics of the playing song as their page, the mini player and the full screen show them
+//! (`LyricsPage.tsx`, `LyricsContainer.tsx`, `useSkipLyricsLines.ts`): asked for while one of them
+//! is open, and followed line by line.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{Context, Entity, SharedString, Task};
 use nemora_app::lyrics::{LyricLine, LyricsLineText, SongLyrics};
 
 use crate::deck::Deck;
+use crate::navigation::{Navigation, Page};
+use crate::parts::Parts;
+use crate::player::{LyricsChange, LyricsLook};
+use crate::playlists::notice;
 use crate::shapes::{Shape, Shapes};
 use crate::timing::Ticker;
 use crate::words::Words;
@@ -38,14 +42,15 @@ pub enum Text {
 }
 
 impl Text {
-    fn of(text: &LyricsLineText) -> Self {
+    /// `offset` is in seconds (the `[offset:…]` of the lyrics).
+    fn of(text: &LyricsLineText, offset: f64) -> Self {
         match text {
             LyricsLineText::Plain(text) => Self::Plain(text.trim().to_owned().into()),
             LyricsLineText::Words(words) => {
                 let word = |word: &nemora_app::lyrics::SyncedLyricsLineWord| Word {
                     text: word.text.clone().into(),
-                    start: word.start,
-                    end: word.end,
+                    start: word.start + offset,
+                    end: word.end + offset,
                 };
                 Self::Words(words.iter().map(word).collect())
             }
@@ -82,17 +87,19 @@ pub struct Line {
 }
 
 impl Line {
-    fn of(line: &LyricLine) -> Self {
-        let sung = Text::of(&line.original_text);
-        let romanized = line.romanized_text.as_ref().map(Text::of).filter(|text| !text.is_empty());
+    fn of(line: &LyricLine, offset: f64) -> Self {
+        let read = |text: &LyricsLineText| Text::of(text, offset);
+        let sung = read(&line.original_text);
+        let romanized = line.romanized_text.as_ref().map(read).filter(|text| !text.is_empty());
         let copy = sung.joined();
         let own = romanized.unwrap_or(sung);
-        let translated = line.translated_texts.first().map(|translated| Text::of(&translated.text));
+        let translated = line.translated_texts.first().map(|translated| read(&translated.text));
         let (text, above) = match translated {
             Some(translated) => (translated, Some(own)),
             None => (own, None),
         };
-        Self { text, above, sung: copy, start: line.start.unwrap_or(0.0), end: line.end.unwrap_or(0.0) }
+        let at = |seconds: Option<f64>| seconds.unwrap_or(0.0) + offset;
+        Self { text, above, sung: copy, start: at(line.start), end: at(line.end) }
     }
 
     /// How much of it is sung at `position`, 0 to 1.
@@ -114,8 +121,11 @@ pub enum Found {
     /// Nobody has answered yet.
     Waiting,
     Nothing,
-    /// Lyrics without times, which the players do not show.
-    Unsynced,
+    /// Lyrics without times, which only their page shows.
+    Unsynced {
+        lines: Vec<Line>,
+        credit: Credit,
+    },
     Synced {
         lines: Vec<Line>,
         credit: Credit,
@@ -125,24 +135,42 @@ pub enum Found {
 impl Found {
     fn of(lyrics: Option<&SongLyrics>) -> Self {
         let Some(SongLyrics { source, lyrics, .. }) = lyrics else { return Self::Nothing };
-        if !lyrics.is_synced || lyrics.parsed_lyrics.is_empty() {
-            return Self::Unsynced;
-        }
-        let mut lines: Vec<Line> = lyrics.parsed_lyrics.iter().map(Line::of).collect();
-        let first = lines[0].start;
-        if first != 0.0 {
-            let before = SharedString::from(BEFORE);
-            let end = first + lyrics.offset.unwrap_or(0.0);
-            let text = Text::Plain(before.clone());
-            lines.insert(0, Line { text, above: None, sung: before, start: 0.0, end });
-        }
+        let offset = if lyrics.is_synced { lyrics.offset.unwrap_or(0.0) } else { 0.0 };
+        let mut lines: Vec<Line> = lyrics.parsed_lyrics.iter().map(|line| Line::of(line, offset)).collect();
+        let Some(first) = lines.first().map(|line| line.start) else { return Self::Nothing };
         let credit = Credit {
             source: (source != OWN).then(|| capitalized(source).into()),
             copyright: lyrics.copyright.clone().filter(|text| !text.is_empty()).map(Into::into),
             is_translated: lyrics.is_translated,
         };
+        if !lyrics.is_synced {
+            return Self::Unsynced { lines, credit };
+        }
+        if first > 0.0 {
+            let before = SharedString::from(BEFORE);
+            let text = Text::Plain(before.clone());
+            lines.insert(0, Line { text, above: None, sung: before, start: 0.0, end: first });
+        }
         Self::Synced { lines, credit }
     }
+}
+
+/// What the user asks of the lyrics on their page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    /// Shows what the network has, beside what is kept.
+    ShowOnline,
+    /// Asks the network again and keeps the answer.
+    Refresh,
+    /// Shows what is kept.
+    ShowSaved,
+    /// Keeps what is shown as the user's own.
+    Save,
+    Translate,
+    /// Writes the lines in Latin letters.
+    Romanize,
+    /// Takes the last two off.
+    Reset,
 }
 
 /// `toCapitalCase.ts`.
@@ -161,6 +189,13 @@ type Place = (Option<usize>, Option<usize>, u8);
 pub struct Lyrics {
     deck: Entity<Deck>,
     shapes: Entity<Shapes>,
+    navigation: Entity<Navigation>,
+    /// As they were found, and as the user has had them changed.
+    song: Option<SongLyrics>,
+    /// The library keeps what is shown.
+    is_kept: bool,
+    /// What the user has asked for and waits for.
+    busy: Option<Act>,
     found: Found,
     /// Changes with what is found.
     edition: usize,
@@ -177,12 +212,22 @@ pub struct Lyrics {
 }
 
 impl Lyrics {
-    pub fn new(deck: Entity<Deck>, shapes: Entity<Shapes>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        deck: Entity<Deck>,
+        shapes: Entity<Shapes>,
+        navigation: Entity<Navigation>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&deck, |lyrics, _, cx| lyrics.follow(cx)).detach();
         cx.observe(&shapes, |lyrics, _, cx| lyrics.follow(cx)).detach();
+        cx.observe(&navigation, |lyrics, _, cx| lyrics.follow(cx)).detach();
         Self {
             deck,
             shapes,
+            navigation,
+            song: None,
+            is_kept: true,
+            busy: None,
             found: Found::Waiting,
             edition: 0,
             had_lines: false,
@@ -199,14 +244,47 @@ impl Lyrics {
         &self.found
     }
 
+    /// What is shown, in the core's own words.
+    pub fn song(&self) -> Option<&SongLyrics> {
+        self.song.as_ref()
+    }
+
+    pub fn is_kept(&self) -> bool {
+        self.is_kept
+    }
+
+    /// They come from the network, whether the library keeps them or not.
+    pub fn is_found(&self) -> bool {
+        self.song.as_ref().is_some_and(|song| song.source != OWN)
+    }
+
+    /// The line to tell of at `position`, and when it is sung: the last one begun, or the first.
+    pub fn moment(&self, position: f64) -> Option<(SharedString, Option<f64>)> {
+        let (lines, has_times) = match &self.found {
+            Found::Synced { lines, .. } => (lines, true),
+            Found::Unsynced { lines, .. } => (lines, false),
+            _ => return None,
+        };
+        let mut lines = lines.iter().filter(|line| !line.sung.is_empty() && line.sung.as_ref() != BEFORE).peekable();
+        let first = *lines.peek()?;
+        let begun = |line: &&Line| has_times && line.start <= position + EARLY;
+        let line = lines.rfind(begun).unwrap_or(first);
+        Some((line.sung.clone(), has_times.then_some(line.start)))
+    }
+
+    pub fn busy(&self) -> Option<Act> {
+        self.busy
+    }
+
     /// Changes with what is found.
     pub fn edition(&self) -> usize {
         self.edition
     }
 
+    /// Whether the user wants them in this shape of the window; in the application they have a page.
     pub fn is_wanted_in(&self, shape: Shape) -> bool {
         match shape {
-            Shape::Normal => false,
+            Shape::Normal => true,
             Shape::Mini => self.in_mini,
             Shape::Full => self.in_full,
         }
@@ -255,7 +333,83 @@ impl Lyrics {
     }
 
     fn is_shown(&self, cx: &Context<Self>) -> bool {
-        self.is_wanted_in(self.shapes.read(cx).shape())
+        match self.shapes.read(cx).shape() {
+            Shape::Normal => *self.navigation.read(cx).page() == Page::Lyrics,
+            shape => self.is_wanted_in(shape),
+        }
+    }
+
+    /// Does what the user asks of the lyrics; nothing over a profile that is only read.
+    pub fn act(act: Act, parts: &Parts, cx: &mut gpui_kit::App) {
+        let this = parts.lyrics.read(cx);
+        if this.busy.is_some() {
+            return;
+        }
+        let (Some(live), Some(playing)) = (parts.live(cx), parts.deck.read(cx).bar().song.clone()) else { return };
+        let Some(file) = playing.path.clone() else { return };
+        let shown = this.song.clone();
+        if act == Act::Save {
+            let Some(shown) = shown else { return };
+            let saved = live.save_lyrics(&shown, &file, cx);
+            parts.lyrics.update(cx, |lyrics, cx| lyrics.wait(act, cx));
+            return parts.after(saved, cx, move |is_saved, parts, cx| {
+                let kept = is_saved.then(|| SongLyrics { source: OWN.to_owned(), ..shown });
+                parts.lyrics.update(cx, |lyrics, cx| lyrics.answer(act, &file, kept, cx));
+            });
+        }
+        let find = |look| live.find_lyrics(playing.title.clone(), &file, look, cx);
+        let change = |change| shown.clone().map(|shown| live.change_lyrics(shown, change, cx));
+        let answer = match act {
+            Act::ShowOnline => Some(find(LyricsLook::Online { is_kept: false })),
+            Act::Refresh => Some(find(LyricsLook::Online { is_kept: true })),
+            Act::ShowSaved => Some(find(LyricsLook::Saved)),
+            Act::Translate => change(LyricsChange::Translated(cx.global::<Words>().language().to_owned())),
+            Act::Romanize => change(LyricsChange::Latin),
+            Act::Reset => change(LyricsChange::AsSung),
+            Act::Save => None,
+        };
+        let Some(answer) = answer else { return };
+        parts.lyrics.update(cx, |lyrics, cx| lyrics.wait(act, cx));
+        parts.after(answer, cx, move |found, parts, cx| {
+            let told = match act {
+                Act::ShowOnline => Some(("lyricsUpdateFailed", "lyricsPage.noOnlineLyrics")),
+                Act::Refresh => Some(("OnlineLyricsRefreshFailed", "lyricsPage.onlineLyricsRefreshFailed")),
+                Act::ShowSaved => Some(("offlineLyricsFetchFailed", "lyricsPage.noOfflineLyrics")),
+                // These say themselves how it went.
+                _ => None,
+            };
+            if let Some((id, key)) = told.filter(|_| found.is_none()) {
+                let words = cx.global::<Words>().t(key);
+                parts.tell(notice(id, words).icon("warning"), cx);
+            }
+            parts.lyrics.update(cx, |lyrics, cx| lyrics.answer(act, &file, found, cx));
+        });
+    }
+
+    fn wait(&mut self, act: Act, cx: &mut Context<Self>) {
+        self.busy = Some(act);
+        cx.notify();
+    }
+
+    /// Takes what came of `act` for the song in `file`. What is shown stays when nothing did.
+    fn answer(&mut self, act: Act, file: &Path, found: Option<SongLyrics>, cx: &mut Context<Self>) {
+        self.busy = None;
+        cx.notify();
+        let Some(found) = found.filter(|_| self.asked.as_deref() == Some(file)) else { return };
+        self.is_kept = match act {
+            Act::ShowOnline => false,
+            Act::Refresh | Act::ShowSaved | Act::Save => true,
+            Act::Translate | Act::Romanize | Act::Reset => self.is_kept,
+        };
+        self.take(Found::of(Some(&found)), cx);
+        self.song = Some(found);
+        self.follow(cx);
+    }
+
+    /// Looks for them again: they have been written anew.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        self.asked = None;
+        self.follow(cx);
     }
 
     /// Asks for the lyrics of a new song, and keeps the place in them.
@@ -278,18 +432,22 @@ impl Lyrics {
     fn ask(&mut self, cx: &mut Context<Self>) {
         self.had_lines = self.has_lines();
         self.asking = None;
+        self.song = None;
+        self.is_kept = true;
         let language = cx.global::<Words>().language().to_owned();
-        let Some(answers) = self.deck.read(cx).lyrics(language) else { return self.take(Found::Nothing, cx) };
+        let Some(answers) = self.deck.read(cx).lyrics(language, cx) else { return self.take(Found::Nothing, cx) };
         self.take(Found::Waiting, cx);
         // Over a profile that only is read they are there at once, for the first frame.
         while let Ok(lyrics) = answers.try_recv() {
             self.take(Found::of(lyrics.as_ref()), cx);
+            self.song = lyrics;
         }
         self.asking = Some(cx.spawn(async move |this, cx| {
             while let Ok(lyrics) = answers.recv().await {
                 let found = Found::of(lyrics.as_ref());
                 let is_there = this.update(cx, |this, cx| {
                     this.take(found, cx);
+                    this.song = lyrics;
                     this.follow(cx);
                 });
                 if is_there.is_err() {
@@ -371,8 +529,20 @@ mod tests {
 
     #[test]
     fn lyrics_without_times_and_none_are_told_apart() {
-        assert_eq!(Found::of(Some(&lyrics("one\ntwo", "LRCLIB"))), Found::Unsynced);
+        let Found::Unsynced { lines, .. } = Found::of(Some(&lyrics("one\ntwo", "LRCLIB"))) else { panic!() };
+        let shown: Vec<_> = lines.iter().map(|line| line.sung.as_ref()).collect();
+        assert_eq!(shown, ["one", "two"]);
         assert_eq!(Found::of(None), Found::Nothing);
+    }
+
+    #[test]
+    fn the_offset_moves_every_time() {
+        let text = "[offset:500]\n[00:02.00]one\n[00:04.00]two <00:05.00>words";
+        let found = lines(Found::of(Some(&lyrics(text, "LRCLIB"))));
+        let times: Vec<_> = found.iter().map(|line| (line.start, line.end)).collect();
+        assert_eq!(times, [(0.0, 2.5), (2.5, 4.5), (4.5, f64::INFINITY)]);
+        let Text::Words(words) = &found[2].text else { panic!() };
+        assert_eq!((words[0].start, words[1].start), (4.5, 5.5));
     }
 
     #[test]

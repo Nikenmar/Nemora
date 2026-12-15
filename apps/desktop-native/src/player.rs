@@ -14,12 +14,7 @@ use async_channel::{Receiver, Sender};
 use gpui_kit::{AppContext, Task};
 use nemora_app::for_you::Question;
 use nemora_app::json::{self, Json};
-use nemora_app::lyrics::{
-    LyricsMessage, LyricsRepository, LyricsRequestType, LyricsSession, LyricsType, SongLyrics, StoredLyrics,
-    asks_network,
-};
 use nemora_app::model::{Action, ActionKind};
-use nemora_app::net::{NetClient, OnlineCheck, SystemOnlineCheck, translate_text};
 use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{Place as QueuePlace, PlayQueue, ShuffleMode, Update};
@@ -45,6 +40,10 @@ use serde::Deserialize;
 use crate::data::{self, Library, NowPlaying, Preferences};
 use crate::pins::Pinned;
 use crate::sound_file::SoundFile;
+
+mod lyrics;
+
+pub use lyrics::{Change as LyricsChange, Look as LyricsLook};
 
 /// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
 /// position (`SeekBarSlider.tsx`), in milliseconds.
@@ -378,51 +377,6 @@ impl Live {
     pub fn position(&self) -> f64 {
         let place = *self.place.lock().unwrap_or_else(PoisonError::into_inner);
         place.position + place.at.elapsed().as_secs_f64() * place.pace
-    }
-
-    /// The lyrics of a song as soon as they are found, then the same ones translated into `language`
-    /// and in Latin letters, if the user prefers so. What comes of that is told by messages.
-    pub fn lyrics(
-        &self,
-        title: String,
-        path: &Path,
-        preferences: Preferences,
-        language: String,
-    ) -> Receiver<Option<SongLyrics>> {
-        let path = path.to_string_lossy().into_owned();
-        let (answer, asked) = async_channel::unbounded();
-        let mut notices = LyricsNotices(self.hand.clone());
-        let is_offline = self.is_offline;
-        self.host.run("nemora-lyrics", move |host| async move {
-            let network = !is_offline && asks_network(LyricsRequestType::Any, SystemOnlineCheck.is_online());
-            let stored = nemora_shell::commands::lyrics_get(host.app(), path, network).await;
-            let stored = stored.unwrap_or_else(|error| {
-                log::warn!("the lyrics: {error}");
-                None
-            });
-            let stored =
-                stored.map(|found| StoredLyrics { text: found.text, source: found.source, synced: found.synced });
-            let mut session = LyricsSession::default();
-            let found = session.found(&title, LyricsType::Any, stored).cloned();
-            let _ = answer.try_send(found.clone());
-            let Some(lyrics) = found.map(|found| found.lyrics).filter(|lyrics| !lyrics.is_reset) else { return };
-            if preferences.translates_lyrics && !lyrics.is_translated {
-                let client = NetClient::new();
-                let translated =
-                    session.translate(&mut notices, &language, |text, into| translate_text(&client, text, into));
-                let _ = answer.try_send(translated.cloned());
-            }
-            if preferences.romanizes_lyrics && !lyrics.is_romanized {
-                let converted = match lyrics.original_language.as_deref() {
-                    Some("zh") => session.to_pinyin(&mut notices),
-                    Some("ja") => session.romanize(&mut notices),
-                    Some("ko") => session.to_romaja(&mut notices),
-                    _ => return,
-                };
-                let _ = answer.try_send(converted.cloned());
-            }
-        });
-        asked
     }
 
     /// Wakes after the bar has changed; it ends with the player.
@@ -807,25 +761,6 @@ impl Live {
             *place = Place { at: Instant::now(), position, ..*place };
         }
         self.music.act(move |playback, desk| do_press(playback, press, desk));
-    }
-}
-
-/// What translating and romanizing lyrics tell the user.
-struct LyricsNotices(Sender<News>);
-
-impl LyricsRepository for LyricsNotices {
-    fn custom_lrc_save_location(&self) -> Option<String> {
-        None
-    }
-
-    fn write_text_file(&mut self, path: &str, _: &str) -> Result<(), String> {
-        Err(format!("the player writes no lyrics files: {path}"))
-    }
-
-    fn send_message(&mut self, message: LyricsMessage) -> Result<(), String> {
-        let data = message.data.as_ref().and_then(|data| data.as_object()).cloned();
-        let _ = self.0.try_send(News::Message(Message { code: message.message_code, data }));
-        Ok(())
     }
 }
 
