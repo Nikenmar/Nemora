@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -17,7 +17,7 @@
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
 //! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says
-//! otherwise. `--input` (repeatable: `hover:X,Y`, `click:X,Y`, `menu:X,Y`, `tab:N`, `key:NAME`,
+//! otherwise. `--input` (repeatable: `hover:X,Y`, `click:X,Y`, `menu:X,Y`, `drag:X,Y,X,Y`, `tab:N`, `key:NAME`,
 //! `type:TEXT`, `wait:MS`) is sent once the window has settled, as the stand's web driver sends its own
 //! over CDP.
 
@@ -96,6 +96,7 @@ impl Args {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
                     args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
                 }
+                "--less-of" => args.view.less_of.push(raw.next().ok_or("--less-of takes an artist")?),
                 "--fresh-view" => args.view.fresh = true,
                 "--set" => args.view.sets.push(ViewSource::parse_set(&raw.next().ok_or("--set takes <path>=<JSON>")?)?),
                 "--input" => args.input.push(capture::Input::parse(&raw.next().ok_or("--input takes a step")?)?),

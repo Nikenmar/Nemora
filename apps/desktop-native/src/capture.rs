@@ -24,6 +24,8 @@ pub enum Input {
     Click(f32, f32),
     /// `menu:X,Y`: the same with the right button.
     Menu(f32, f32),
+    /// `drag:X,Y,X,Y`: what is at the first point is dragged to the second one and held there.
+    Drag([f32; 4]),
     /// `tab:N`: Tab is pressed N times.
     Tab(u32),
     /// `key:NAME`: a key is pressed, by GPUI's name for it (`ctrl-up`).
@@ -40,7 +42,7 @@ impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
         let bad = || {
             format!(
-                "--input takes hover:X,Y, click:X,Y, menu:X,Y, tab:N, key:NAME, type:TEXT, wheel:N or wait:MS, got {step}"
+                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N or wait:MS, got {step}"
             )
         };
         let (name, value) = step.split_once(':').ok_or_else(bad)?;
@@ -52,6 +54,10 @@ impl Input {
             "hover" => at().map(|(x, y)| Input::Hover(x, y)),
             "click" => at().map(|(x, y)| Input::Click(x, y)),
             "menu" => at().map(|(x, y)| Input::Menu(x, y)),
+            "drag" => {
+                let points: Option<Vec<f32>> = value.split(',').map(|side| side.parse().ok()).collect();
+                points.and_then(|points| points.try_into().ok()).map(Input::Drag)
+            }
             "tab" => value.parse().ok().map(Input::Tab),
             "key" => Some(Input::Key(value.to_owned())),
             "type" => Some(Input::Type(value.to_owned())),
@@ -158,6 +164,18 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
         Input::Hover(x, y) => move_to(point(px(x), px(y)), window, cx),
         Input::Click(x, y) => press(MouseButton::Left, point(px(x), px(y)), window, cx),
         Input::Menu(x, y) => press(MouseButton::Right, point(px(x), px(y)), window, cx),
+        Input::Drag([x, y, to_x, to_y]) => {
+            let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+            let (position, to) = (point(px(x), px(y)), point(px(to_x), px(to_y)));
+            move_to(position, window, cx);
+            let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+            window.dispatch_event(PlatformInput::MouseDown(down), cx);
+            // A drag begins once the mouse has gone a little way.
+            for position in [position + point(px(0.0), px(8.0)), to] {
+                let event = MouseMoveEvent { position, pressed_button: Some(button), modifiers };
+                window.dispatch_event(PlatformInput::MouseMove(event), cx);
+            }
+        }
         Input::Tab(count) => {
             for _ in 0..count {
                 let before = window.focused(cx);
