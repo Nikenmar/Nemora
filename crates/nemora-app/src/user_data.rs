@@ -108,6 +108,34 @@ pub fn toggle_pinned_playlist(db: &Db, playlist: &str) -> nemora_core::Result<Ve
     Ok(pinned)
 }
 
+/// The most searches that are kept.
+const RECENT_SEARCHES: usize = 11;
+
+/// What was searched for, the latest first.
+pub fn recent_searches(db: &Db) -> nemora_core::Result<Vec<String>> {
+    let kept = settings::device(db, "recentSearches")?;
+    Ok(kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
+}
+
+/// Puts a search before the others; a blank one is not kept.
+pub fn remember_search(db: &Db, search: &str) -> nemora_core::Result<()> {
+    if search.trim().is_empty() {
+        return Ok(());
+    }
+    let mut recent = recent_searches(db)?;
+    recent.retain(|kept| kept != search);
+    recent.insert(0, search.to_owned());
+    recent.truncate(RECENT_SEARCHES);
+    set_quiet_if_changed(db, "recentSearches", &json!(recent)).map(|_| ())
+}
+
+/// Forgets this search, or all of them.
+pub fn forget_search(db: &Db, search: Option<&str>) -> nemora_core::Result<()> {
+    let mut recent = recent_searches(db)?;
+    recent.retain(|kept| search.is_some_and(|search| kept != search));
+    set_quiet_if_changed(db, "recentSearches", &json!(recent)).map(|_| ())
+}
+
 /// Writes a quiet local key only if its stored value actually differs from `value`.
 pub fn set_quiet_if_changed(db: &Db, key: &str, value: &Value) -> nemora_core::Result<bool> {
     let default_map = defaults();
@@ -122,6 +150,24 @@ pub fn set_quiet_if_changed(db: &Db, key: &str, value: &Value) -> nemora_core::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_latest_searches_are_kept_once_each() {
+        let db = Db::open_in_memory().unwrap();
+        remember_search(&db, "  ").unwrap();
+        assert!(recent_searches(&db).unwrap().is_empty());
+        for at in 0..12 {
+            remember_search(&db, &format!("song {at}")).unwrap();
+        }
+        remember_search(&db, "song 5").unwrap();
+        let recent = recent_searches(&db).unwrap();
+        assert_eq!((recent.len(), recent[0].as_str(), recent[1].as_str()), (11, "song 5", "song 11"));
+        assert!(!recent.contains(&"song 0".to_owned()));
+        forget_search(&db, Some("song 11")).unwrap();
+        assert_eq!(recent_searches(&db).unwrap()[..2], ["song 5", "song 10"]);
+        forget_search(&db, None).unwrap();
+        assert!(recent_searches(&db).unwrap().is_empty());
+    }
 
     #[test]
     fn playlists_are_pinned_in_order_and_unpinned() {
