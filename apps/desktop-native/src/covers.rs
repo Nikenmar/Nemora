@@ -13,13 +13,19 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui_kit::{App, AppContext, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas};
-use image::{DynamicImage, GenericImageView, ImageReader, Rgba, RgbaImage};
+use gpui_kit::{
+    App, AppContext, Bounds, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas, point, px,
+};
+use image::{DynamicImage, ImageReader};
 
 use crate::css::css;
-use crate::filter::{Filter, apply_to_cover};
 use crate::gradient::render_image;
 use crate::online::{Downloads, Online};
+
+mod painting;
+
+pub use painting::{FAN, MosaicSize};
+use painting::{Fan, Mosaic, backdrop, laid, middle, reflection, scaled};
 
 /// The application's own pictures (`assets/images/webp/` of the view).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -67,60 +73,10 @@ enum Source {
     Mosaic(Mosaic),
     /// A picture blurred behind a page's head: from the file or the application's own, by this much.
     Backdrop(Option<PathBuf>, Stock, u32),
-}
-
-/// Covers laid side by side, turned and cut by their box (`MultipleArtworksCover.tsx`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Mosaic {
-    files: Vec<Option<PathBuf>>,
-    size: MosaicSize,
-    /// A hundred CSS pixels in device ones.
-    unit: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MosaicSize {
-    /// Five covers in three columns.
-    Small,
-    /// Ten in five.
-    Large,
-}
-
-impl MosaicSize {
-    /// Where the covers stand, in columns and rows, and how many of both each takes: what the view's
-    /// grid comes to.
-    fn places(self) -> &'static [(u32, u32, u32)] {
-        match self {
-            Self::Small => &[(0, 0, 1), (1, 0, 2), (0, 1, 1), (0, 2, 2), (2, 2, 1)],
-            Self::Large => &[
-                (0, 0, 2),
-                (2, 0, 1),
-                (3, 0, 2),
-                (2, 1, 1),
-                (0, 2, 2),
-                (2, 2, 1),
-                (3, 2, 2),
-                (2, 3, 1),
-                (0, 4, 2),
-                (2, 4, 1),
-            ],
-        }
-    }
-
-    fn columns(self) -> u32 {
-        match self {
-            Self::Small => 3,
-            Self::Large => 5,
-        }
-    }
-
-    /// The corners of its small covers, in CSS pixels; a big one has the second.
-    fn corners(self) -> (f32, f32) {
-        match self {
-            Self::Small => (2.0, 6.0),
-            Self::Large => (6.0, 6.0),
-        }
-    }
+    /// The light of a song's cover behind its card on Home, blurred by this much.
+    Reflection(Option<PathBuf>, u32),
+    /// The covers of the mix.
+    Fan(Fan),
 }
 
 impl Source {
@@ -129,7 +85,7 @@ impl Source {
             // By what is in the file: one from the internet has no extension.
             Source::File(path) => ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok(),
             Source::Stock(stock) => image::load_from_memory(stock.bytes()).ok(),
-            Source::Mosaic(_) | Source::Backdrop(..) => None,
+            _ => None,
         }
     }
 }
@@ -340,23 +296,10 @@ impl CoverCache {
 
     /// The covers of songs as one picture filling its place.
     pub fn mosaic(self: &Rc<Self>, files: &[Option<PathBuf>], size: MosaicSize) -> Canvas<Option<Arc<RenderImage>>> {
-        let (covers, files) = (self.clone(), files.to_vec());
-        canvas(
-            move |bounds, window, _| {
-                let unit = device(css(100.0), window);
-                let source = Source::Mosaic(Mosaic { files, size, unit });
-                let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
-                covers.ask((source, width, height), Stock::Song, window)
-            },
-            move |bounds, image, window, _| {
-                if let Some(image) = image
-                    && let Err(error) = window.paint_image(bounds, bounds, Corners::default(), image, 0, false)
-                {
-                    log::warn!("a mosaic: {error}");
-                }
-            },
-        )
-        .size_full()
+        let files = files.to_vec();
+        self.made(Stock::Song, move |_, window| {
+            Source::Mosaic(Mosaic { files, size, unit: device(css(100.0), window) })
+        })
     }
 
     /// The picture behind the head of a page: the same one the head shows.
@@ -366,21 +309,65 @@ impl CoverCache {
         file: Option<&Path>,
         or: Stock,
     ) -> Canvas<Option<Arc<RenderImage>>> {
-        let (covers, online, file) = (self.clone(), online.cloned(), file.map(Path::to_owned));
+        let (online, file) = (online.cloned(), file.map(Path::to_owned));
+        self.made(or, move |covers, window| {
+            let file = covers.file_of(online.as_ref(), file, window);
+            Source::Backdrop(file, or, device(css(56.0), window))
+        })
+    }
+
+    /// The light of a song's cover behind its card on Home.
+    pub fn reflection(self: &Rc<Self>, file: Option<&Path>) -> Canvas<Option<Arc<RenderImage>>> {
+        let file = file.map(Path::to_owned);
+        self.made(Stock::Song, move |_, window| Source::Reflection(file, device(css(34.0), window)))
+    }
+
+    /// The covers of the mix as a fan, in the middle of a square [`FAN`] times larger than a sleeve.
+    ///
+    /// The picture of it is a little larger, for it starts at a whole device pixel where the turned
+    /// covers do not.
+    pub fn fan(self: &Rc<Self>, files: &[Option<PathBuf>]) -> Canvas<(Option<Arc<RenderImage>>, Bounds<Pixels>)> {
+        let (covers, files) = (self.clone(), files.to_vec());
         canvas(
             move |bounds, window, _| {
-                let file = covers.file_of(online.as_ref(), file, window);
-                let source = Source::Backdrop(file, or, device(css(56.0), window));
+                let scale = window.scale_factor();
+                let sleeve = (bounds.size.width + window.last_layout_size_residual().width) * scale / FAN;
+                let half = f32::from(sleeve) / 2.0;
+                let size = bounds.size + window.last_layout_size_residual();
+                // Chromium starts what is turned at a whole pixel too.
+                let middle = bounds.origin + window.last_layout_residual() + point(size.width, size.height) / 2.0;
+                let middle = middle.map(|at| px(((f32::from(at) * scale - half).round() + half) / scale));
+                let side = (f32::from(size.width) * scale).ceil() + 1.0;
+                let start = |middle: Pixels| (f32::from(middle) * scale - side / 2.0).floor();
+                let start = point(px(start(middle.x) / scale), px(start(middle.y) / scale));
+                let eighths = |length: Pixels| (f32::from(length) * 8.0).round() as u32;
+                let fan = Fan {
+                    files,
+                    sleeve: eighths(sleeve),
+                    middle: [eighths((middle.x - start.x) * scale), eighths((middle.y - start.y) * scale)],
+                    unit: device(css(100.0), window),
+                };
+                let image = covers.ask((Source::Fan(fan), side as u32, side as u32), Stock::Song, window);
+                (image, Bounds::new(start, gpui_kit::size(px(side / scale), px(side / scale))))
+            },
+            |_, (image, bounds), window, _| paint(image, bounds, window),
+        )
+        .size_full()
+    }
+
+    /// A picture made for its place, which it fills.
+    fn made(
+        self: &Rc<Self>,
+        or: Stock,
+        source: impl FnOnce(&Self, &Window) -> Source + 'static,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        let covers = self.clone();
+        canvas(
+            move |bounds, window, _| {
                 let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
-                covers.ask((source, width, height), or, window)
+                covers.ask((source(&covers, window), width, height), or, window)
             },
-            move |bounds, image, window, _| {
-                if let Some(image) = image
-                    && let Err(error) = window.paint_image(bounds, bounds, Corners::default(), image, 0, false)
-                {
-                    log::warn!("a backdrop: {error}");
-                }
-            },
+            |bounds, image, window, _| paint(image, bounds, window),
         )
         .size_full()
     }
@@ -448,6 +435,14 @@ impl CoverCache {
 }
 
 /// A side in whole device pixels of the window.
+fn paint(image: Option<Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
+    if let Some(image) = image
+        && let Err(error) = window.paint_image(bounds, bounds, Corners::default(), image, 0, false)
+    {
+        log::warn!("a picture made of covers: {error}");
+    }
+}
+
 fn device(side: Pixels, window: &Window) -> u32 {
     (f32::from(side) * window.scale_factor()).round() as u32
 }
@@ -462,197 +457,18 @@ fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
         Source::Backdrop(file, or, blur) => {
             backdrop(&CoverCache::whole(file.as_deref(), *or)?.into_rgba8(), *width, *height, *blur)
         }
+        Source::Reflection(file, blur) => {
+            reflection(&CoverCache::whole(file.as_deref(), Stock::Song)?.into_rgba8(), *width, *height, *blur)
+        }
+        Source::Fan(fan) => fan.painted(*width),
         _ => scaled(middle(source.open()?), *width, *height),
     };
     Some(render_image(picture))
 }
 
-/// The picture filling a wide box as the head of a page has it behind: blurred, its colours stronger,
-/// and then a quarter larger (`scale-125 blur-[56px] saturate-[1.2]`), so past its faded edges there
-/// is nothing at the corners only. One pixel stands for several of the box's.
-fn backdrop(picture: &RgbaImage, width: u32, height: u32, blur: u32) -> RgbaImage {
-    let filter = Filter { blur: blur as f32, saturate: 1.2, ..Filter::default() };
-    let blurred = apply_to_cover(picture, width, height, filter);
-    let (scale, pad) = (blurred.scale as f32, blurred.pad as f32);
-    let place = |at: u32, side: u32| {
-        let middle = side as f32 / 2.0;
-        (((at as f32 + 0.5) * BACKDROP_STEP as f32 - middle) / 1.25 + middle + pad) / scale - 0.5
-    };
-    RgbaImage::from_fn(width.div_ceil(BACKDROP_STEP), height.div_ceil(BACKDROP_STEP), |x, y| {
-        between(&blurred.image, place(x, width), place(y, height))
-    })
-}
-
-const BACKDROP_STEP: u32 = 4;
-
-/// How much larger than its box a mosaic is (`scale-150`).
-const LARGER: f32 = 1.5;
-
-fn laid(mosaic: &Mosaic, width: u32, height: u32) -> RgbaImage {
-    let Mosaic { files, size, unit } = mosaic;
-    // The covers lie straight at the size they are drawn at, then the whole is turned.
-    let css = |length: f32| length * *unit as f32 / 100.0 * LARGER;
-    let (gap, columns) = (css(4.0), size.columns());
-    let wide = width as f32 * LARGER;
-    let side = (wide - gap * (columns + 1) as f32) / columns as f32;
-    let places = size.places();
-    let rows = places.iter().map(|(_, row, span)| row + span).max().unwrap_or(0);
-    let tall = side * rows as f32 + gap * (rows + 1) as f32;
-    let mut sheet = RgbaImage::new(wide.ceil() as u32 + 1, tall.ceil() as u32 + 1);
-    for ((column, row, span), file) in places.iter().zip(files.iter().cycle()) {
-        let whole = side * *span as f32 + gap * (span - 1) as f32;
-        let picture = file.as_ref().and_then(|file| Source::File(file.clone()).open());
-        let Some(picture) = picture.or_else(|| Source::Stock(Stock::Song).open()) else { continue };
-        let edge = whole.round().max(1.0) as u32;
-        let cover = scaled(middle(picture), edge, edge);
-        let corner = css(if *span > 1 { size.corners().1 } else { size.corners().0 });
-        let at = |place: u32| (gap + (side + gap) * place as f32).round() as u32;
-        for (x, y, pixel) in cover.enumerate_pixels() {
-            let (x_there, y_there) = (at(*column) + x, at(*row) + y);
-            if x_there < sheet.width() && y_there < sheet.height() {
-                let mut pixel = *pixel;
-                pixel[3] = (f32::from(pixel[3]) * within(x, y, edge, corner)).round() as u8;
-                sheet.put_pixel(x_there, y_there, pixel);
-            }
-        }
-    }
-    let (across, down) = (wide / 2.0, tall / 2.0);
-    let turn = std::f32::consts::FRAC_1_SQRT_2;
-    RgbaImage::from_fn(width, height, |x, y| {
-        // The middle of the turn is the grid's, which is taller than the box.
-        let (dx, dy) = (x as f32 + 0.5 - across / LARGER, y as f32 + 0.5 - down / LARGER);
-        between(&sheet, across + (dx + dy) * turn - 0.5, down + (dy - dx) * turn - 0.5)
-    })
-}
-
-/// How much of a pixel is inside a square of this side with round corners.
-fn within(x: u32, y: u32, side: u32, corner: f32) -> f32 {
-    let into = |place: u32| {
-        let place = place as f32 + 0.5;
-        (corner - place.min(side as f32 - place)).max(0.0)
-    };
-    (corner - into(x).hypot(into(y)) + 0.5).clamp(0.0, 1.0)
-}
-
-/// The colour between four pixels, each as strong as it is opaque; nothing past the edges.
-fn between(sheet: &RgbaImage, x: f32, y: f32) -> Rgba<u8> {
-    let (left, top) = (x.floor(), y.floor());
-    let mut sum = [0.0f32; 4];
-    for (column, row) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-        let share = (1.0 - (x - left - column).abs()) * (1.0 - (y - top - row).abs());
-        let (column, row) = (left + column, top + row);
-        if column < 0.0 || row < 0.0 {
-            continue;
-        }
-        let Some(pixel) = sheet.get_pixel_checked(column as u32, row as u32) else { continue };
-        let alpha = f32::from(pixel[3]) * share;
-        for channel in 0..3 {
-            sum[channel] += f32::from(pixel[channel]) * alpha;
-        }
-        sum[3] += alpha;
-    }
-    let alpha = sum[3].max(f32::EPSILON);
-    Rgba([sum[0] / alpha, sum[1] / alpha, sum[2] / alpha, sum[3]].map(|channel| channel.round() as u8))
-}
-
-/// The square in the middle of a picture (`object-cover`).
-fn middle(picture: DynamicImage) -> RgbaImage {
-    let (width, height) = picture.dimensions();
-    let side = width.min(height);
-    if width == height {
-        return picture.into_rgba8();
-    }
-    picture.crop_imm((width - side) / 2, (height - side) / 2, side, side).into_rgba8()
-}
-
-/// How far Skia moves from a halved picture towards the sharper one before it.
-const SHARPER: f32 = 0.5;
-
-/// A square picture at another size, as Chromium draws it (Skia's trilinear sampling): from the two
-/// halved copies of the picture nearest to the size, each read between its pixels, mixed by how near
-/// they are. Measured on covers of 512 px drawn at 84, 129 and 175: no pixel further than 8 from the
-/// reference's, where an even shrinking left up to a fifth of them.
-fn scaled(picture: RgbaImage, width: u32, height: u32) -> RgbaImage {
-    if picture.dimensions() == (width, height) {
-        return picture;
-    }
-    let halvings = ((picture.width() as f32 / width.max(1) as f32).log2() - SHARPER).max(0.0);
-    let (whole, part) = (halvings as u32, halvings.fract());
-    let mut sharp = picture;
-    for _ in 0..whole {
-        sharp = halved(&sharp);
-    }
-    let soft = if part > 0.0 && sharp.width() > 1 { halved(&sharp) } else { sharp.clone() };
-    let (sharp, soft) = (Between::new(&sharp, width, height), Between::new(&soft, width, height));
-    RgbaImage::from_fn(width, height, |x, y| {
-        let (near, far) = (sharp.at(x, y), soft.at(x, y));
-        Rgba(std::array::from_fn(|channel| (near[channel] + (far[channel] - near[channel]) * part).round() as u8))
-    })
-}
-
-/// A picture read at the pixels of another size, between its own (bilinear).
-struct Between<'a> {
-    picture: &'a RgbaImage,
-    columns: Vec<(u32, u32, f32)>,
-    rows: Vec<(u32, u32, f32)>,
-}
-
-impl<'a> Between<'a> {
-    fn new(picture: &'a RgbaImage, width: u32, height: u32) -> Self {
-        // Where each new pixel falls among the old ones, and how far past the first of the two.
-        let places = |old: u32, new: u32| {
-            (0..new)
-                .map(|at| {
-                    let place = (at as f32 + 0.5) * old as f32 / new as f32 - 0.5;
-                    let before = place.floor();
-                    (before.max(0.0) as u32, ((before + 1.0) as u32).min(old - 1), place - before)
-                })
-                .collect()
-        };
-        Self { picture, columns: places(picture.width(), width), rows: places(picture.height(), height) }
-    }
-
-    fn at(&self, x: u32, y: u32) -> [f32; 4] {
-        let ((left, right, over), (top, bottom, down)) = (self.columns[x as usize], self.rows[y as usize]);
-        let corner = |x, y| self.picture.get_pixel(x, y).0.map(f32::from);
-        let (a, b, c, d) = (corner(left, top), corner(right, top), corner(left, bottom), corner(right, bottom));
-        std::array::from_fn(|channel| {
-            let upper = a[channel] + (b[channel] - a[channel]) * over;
-            let lower = c[channel] + (d[channel] - c[channel]) * over;
-            upper + (lower - upper) * down
-        })
-    }
-}
-
-/// Every four pixels as one.
-fn halved(picture: &RgbaImage) -> RgbaImage {
-    RgbaImage::from_fn(picture.width() / 2, picture.height() / 2, |x, y| {
-        let four =
-            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(right, down)| picture.get_pixel(x * 2 + right, y * 2 + down).0);
-        Rgba(std::array::from_fn(|channel| {
-            let sum: u32 = four.iter().map(|pixel| u32::from(pixel[channel])).sum();
-            ((sum + 2) / 4) as u8
-        }))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pictures_keep_their_middle_and_their_look() {
-        let grey = |width, height| RgbaImage::from_pixel(width, height, Rgba([90, 120, 30, 255]));
-        let made = scaled(middle(DynamicImage::ImageRgba8(grey(512, 300))), 175, 174);
-        assert_eq!(made, grey(175, 174));
-        // Larger than it is.
-        assert_eq!(scaled(grey(10, 10), 38, 38), grey(38, 38));
-
-        // Left half black, right half white: the halves stay where they were.
-        let split = RgbaImage::from_fn(128, 128, |x, _| Rgba(if x < 64 { [0, 0, 0, 255] } else { [255; 4] }));
-        let made = scaled(split, 38, 38);
-        assert_eq!((made.get_pixel(17, 5).0[0], made.get_pixel(20, 5).0[0]), (0, 255));
-    }
 
     #[test]
     fn the_applications_pictures_decode() {
