@@ -4,6 +4,7 @@
 
 pub mod json;
 pub mod model;
+pub mod net;
 pub mod persister;
 pub mod songs;
 pub mod store;
