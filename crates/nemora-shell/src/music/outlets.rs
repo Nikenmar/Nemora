@@ -134,6 +134,11 @@ impl Outlets {
         self.taskbar.set_system_dark_mode(is_dark);
     }
 
+    /// The OBS widget shows what comes next at the moments the window does.
+    pub(super) fn set_up_next(&mut self, song: Option<&Json>) {
+        self.widget.report_up_next(song);
+    }
+
     /// The colour of a cover asked for by [`Outlets::cover_to_read`]; a later one may have been
     /// asked for since.
     pub(super) fn cover_read(&mut self, cover: &str, accent: Option<CoverAccent>) {

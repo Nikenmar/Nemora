@@ -75,6 +75,8 @@ enum Message<H: Host> {
     /// An agent asks; the answer goes out on the channel.
     Ask(ViewRequest, oneshot::Sender<Answer>),
     SystemDark(bool),
+    /// The song the window says comes next, or that it does not any more.
+    UpNext(Option<Json>),
     /// The colour of a cover the widget is drawn in.
     Cover(String, Option<CoverAccent>),
     Quit,
@@ -184,6 +186,11 @@ impl<H: Host> Music<H> {
     pub fn system_dark(&self, is_dark: bool) {
         let _ = self.inbox.send(Message::SystemDark(is_dark));
     }
+
+    /// The window shows which song comes next, or hides it again; the OBS widget does the same.
+    pub fn show_up_next(&self, song: Option<Json>) {
+        let _ = self.inbox.send(Message::UpNext(song));
+    }
 }
 
 /// Takes the events of `crate::smtc` and `crate::taskbar` to the player.
@@ -265,6 +272,7 @@ impl<H: Host> Room<H> {
                 Ok(Message::Engine(event)) => playback.on_engine(event, desk),
                 Ok(Message::Ask(request, reply)) => outlets.ask(request, reply, playback, desk),
                 Ok(Message::SystemDark(is_dark)) => outlets.set_system_dark(is_dark),
+                Ok(Message::UpNext(song)) => outlets.set_up_next(song.as_ref()),
                 Ok(Message::Cover(cover, accent)) => outlets.cover_read(&cover, accent),
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {}

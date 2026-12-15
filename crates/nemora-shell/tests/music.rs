@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use nemora_app::json::Json;
+use nemora_app::json::{self, Json};
 use nemora_app::outside::taskbar;
 use nemora_app::playback::{Request, Skip, Told};
 use nemora_app::player::ReverbSize;
@@ -339,6 +339,13 @@ fn others_see_the_player_and_reach_it() {
     stand.wait("the widget", |_| widget_state(port)["playing"] == true);
     let state = widget_state(port);
     assert_eq!((&state["title"], &state["accent"]), (&json!("c"), &json!("99 151 241")), "{state}");
+    let next = json::parse(r#"{"title":"d","artists":[{"name":"one"},{"name":"two"}]}"#).unwrap();
+    stand.music().show_up_next(Some(next));
+    stand.wait("the next song", |_| {
+        widget_state(port)["upNext"] == json!({ "title": "d", "artist": "one", "extra": 1 })
+    });
+    stand.music().show_up_next(None);
+    stand.wait("no next song", |_| widget_state(port)["upNext"].is_null());
 
     // An agent waits for the next song while the media keys are pressed.
     let waiting = {
