@@ -91,7 +91,10 @@ pub fn use_up(model: &mut Model, song: &str) {
 /// of [`Search::song`], ticket after ticket.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Search {
+    /// The tickets not asked about yet, the one asked about first.
     tickets: Vec<Ticket>,
+    /// The songs that turned out to have no duel.
+    gone: Vec<String>,
 }
 
 /// What the search comes to.
@@ -111,7 +114,7 @@ impl Search {
             set_tickets(model, []);
             return None;
         }
-        Some(Self { tickets })
+        Some(Self { tickets, gone: Vec::new() })
     }
 
     /// The song that needs an opponent.
@@ -119,26 +122,19 @@ impl Search {
         &self.tickets[0].song
     }
 
-    /// The core's answer. When it has failed, the tickets stay for another time.
+    /// The core's answer. When it has failed, the tickets stay for another time. At the end of the
+    /// search only those without a duel go: one earned or used up meanwhile is as it was saved.
     pub fn answered<P>(mut self, pair: Result<Option<P>, String>, model: &mut Model) -> Found<P> {
-        match pair {
-            Ok(Some(pair)) => {
-                set_tickets(model, self.tickets);
-                Found::Duel(pair)
-            }
-            Ok(None) => {
-                self.tickets.remove(0);
-                if self.tickets.is_empty() {
-                    set_tickets(model, []);
-                    return Found::Nothing;
-                }
-                Found::Next(self)
-            }
-            Err(_) => {
-                set_tickets(model, self.tickets);
-                Found::Nothing
+        if matches!(pair, Ok(None)) {
+            self.gone.push(self.tickets.remove(0).song);
+            if !self.tickets.is_empty() {
+                return Found::Next(self);
             }
         }
+        let mut tickets = tickets(model);
+        tickets.retain(|ticket| !self.gone.contains(&ticket.song));
+        set_tickets(model, tickets);
+        pair.ok().flatten().map_or(Found::Nothing, Found::Duel)
     }
 }
 

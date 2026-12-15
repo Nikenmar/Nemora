@@ -30,20 +30,25 @@ export const setDuelTickets = (tickets: DuelTicket[]) => {
  */
 export const peekFirstAliveDuelPair = async (): Promise<DuelPair | null> => {
   let tickets = getDuelTickets();
+  // NATIVE: 3.0.5 saved the tickets as they were when the search began: one earned meanwhile was lost,
+  // one used up came back.
+  const gone = new Set<string>();
+  const keep = () => setDuelTickets(getDuelTickets().filter((ticket) => !gone.has(ticket.anchorSongId)));
   while (tickets.length > 0) {
     try {
       const pair = await window.api.eloDuels.getDuelPair(tickets[0].anchorSongId);
       if (pair) {
-        setDuelTickets(tickets);
+        keep();
         return pair;
       }
     } catch (error) {
       console.error(error);
-      setDuelTickets(tickets);
+      keep();
       return null;
     }
+    gone.add(tickets[0].anchorSongId);
     tickets = tickets.slice(1);
   }
-  setDuelTickets(tickets);
+  keep();
   return null;
 };
