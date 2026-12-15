@@ -145,7 +145,8 @@ pub(super) fn from_core(sound: &SongSound) -> Sound {
     }
 }
 
-fn version(name: String, sound: &Sound) -> Version {
+/// A sound as a version is kept, not yet of any song.
+pub fn version(name: String, sound: &Sound) -> Version {
     Version {
         id: 0,
         song_id: String::new(),

@@ -271,7 +271,8 @@ pub struct Change {
 }
 
 impl Change {
-    fn over(self, sound: Sound) -> Sound {
+    /// `sound` with this changed.
+    pub fn over(self, sound: Sound) -> Sound {
         Sound {
             semitones: self.semitones.unwrap_or(sound.semitones),
             keep_pitch: self.keep_pitch.unwrap_or(sound.keep_pitch),

@@ -40,6 +40,7 @@ use crate::{Events, Host};
 
 mod outlets;
 mod sounds;
+pub use sounds::version;
 
 pub use outlets::Errand;
 use outlets::Outlets;
@@ -342,6 +343,11 @@ impl<H: Host> Desk<H> {
     /// How the sound has gone out so far; `None` before the engine was needed.
     pub fn telemetry(&self) -> Option<TelemetrySnapshot> {
         self.player.as_ref().map(Player::telemetry_snapshot)
+    }
+
+    /// Whether a sample went past full scale since the last ask.
+    pub fn take_clipped(&self) -> bool {
+        self.player.as_ref().is_some_and(Player::take_clipped)
     }
 
     fn send(&self, act: impl FnOnce(&mut Playback, &mut Self) + Send + 'static) {
