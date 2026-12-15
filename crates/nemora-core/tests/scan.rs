@@ -532,3 +532,24 @@ fn s5_classifier_and_mock_fs_cover_partial_errors_overlaps_and_scale() {
         assert_eq!(classify_known_path(&obs, &p), KnownPathDecision::ConfirmedMissing);
     }
 }
+
+#[test]
+fn a_folder_taken_out_of_the_blacklist_is_no_music_folder() {
+    use nemora_core::settings::{add_music_folder, excluded_folders, music_folders, set_folder_excluded};
+    let root = common::temp_dir("blacklisted-folder");
+    let music = root.join("music");
+    let live = music.join("Live").to_string_lossy().into_owned();
+    let db = Db::open(&root.join("nemora.db")).unwrap();
+    add_music_folder(&db, &music).unwrap();
+    let roots = || music_folders(&db).unwrap().into_iter().map(|folder| folder.path).collect::<Vec<_>>();
+
+    set_folder_excluded(&db, &live, true).unwrap();
+    assert_eq!(excluded_folders(&db).unwrap(), std::slice::from_ref(&live));
+    set_folder_excluded(&db, &live, false).unwrap();
+    assert!(excluded_folders(&db).unwrap().is_empty());
+    assert_eq!(roots(), std::slice::from_ref(&music));
+    // Nor does taking out what was never in it make one, or lose one.
+    set_folder_excluded(&db, &live, false).unwrap();
+    set_folder_excluded(&db, &music.to_string_lossy(), false).unwrap();
+    assert_eq!(roots(), std::slice::from_ref(&music));
+}

@@ -120,11 +120,21 @@ pub fn excluded_folders(db: &Db) -> Result<Vec<String>> {
     Ok(rows)
 }
 
+/// Puts a folder in the blacklist or takes it out.
 pub fn set_folder_excluded(db: &Db, path: &str, excluded: bool) -> Result<()> {
-    db.conn().execute(
-        "INSERT INTO folders (uri, excluded) VALUES (?1, ?2) ON CONFLICT(uri) DO UPDATE SET excluded = excluded.excluded",
-        params![path, i64::from(excluded)],
-    )?;
+    if excluded {
+        db.conn().execute(
+            "INSERT INTO folders (uri, excluded) VALUES (?1, 1) ON CONFLICT(uri) DO UPDATE SET excluded = 1",
+            [path],
+        )?;
+    } else {
+        // What is not excluded is a music folder, and a restored subfolder is not one: only a folder
+        // that has files of its own was one before.
+        let has_files = "EXISTS (SELECT 1 FROM locations l WHERE l.folder_id = folders.folder_id)";
+        db.conn()
+            .execute(&format!("DELETE FROM folders WHERE uri = ?1 AND excluded = 1 AND NOT {has_files}"), [path])?;
+        db.conn().execute("UPDATE folders SET excluded = 0 WHERE uri = ?1", [path])?;
+    }
     db.touch();
     Ok(())
 }

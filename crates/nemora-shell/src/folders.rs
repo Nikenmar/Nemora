@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use nemora_core::db::Db;
 use nemora_core::library;
+use nemora_core::search::fold::normalize;
 use serde_json::{Value, json};
 
 use crate::view::view_id;
@@ -75,6 +76,27 @@ pub fn structure(node: &Node) -> Value {
     })
 }
 
+/// Whether the folder is in the blacklist itself or is below one that is.
+pub fn is_blacklisted(path: &str, blacklisted: &[String]) -> bool {
+    blacklisted
+        .iter()
+        .any(|b| path.strip_prefix(b.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(separator(b))))
+}
+
+/// Orders folders by the view's name of the order; any other name leaves them as they are.
+pub fn sort(nodes: &mut [&Node], order: &str) {
+    match order {
+        "aToZ" => nodes.sort_by_cached_key(|node| normalize(&node.path)),
+        "zToA" => {
+            nodes.sort_by_cached_key(|node| normalize(&node.path));
+            nodes.reverse();
+        }
+        "noOfSongsAscending" => nodes.sort_by_key(|node| node.songs.len()),
+        "noOfSongsDescending" => nodes.sort_by_key(|node| std::cmp::Reverse(node.songs.len())),
+        _ => {}
+    }
+}
+
 /// 1.x `MusicFolder`: the structure with its songs and whether it is blacklisted.
 pub fn music_folder(node: &Node, blacklisted: &[String]) -> Value {
     json!({
@@ -83,7 +105,7 @@ pub fn music_folder(node: &Node, blacklisted: &[String]) -> Value {
         "subFolders": node.children.values().map(|c| music_folder(c, blacklisted)).collect::<Vec<_>>(),
         "noOfSongs": node.songs.len(),
         "songIds": node.songs,
-        "isBlacklisted": blacklisted.iter().any(|b| node.path == *b || node.path.starts_with(&format!("{b}{}", separator(b)))),
+        "isBlacklisted": is_blacklisted(&node.path, blacklisted),
     })
 }
 

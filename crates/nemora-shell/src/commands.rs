@@ -1908,19 +1908,12 @@ pub async fn library_folders(
         } else {
             crate::folders::select(trees.iter(), &wanted, &mut nodes);
         }
+        let sort_type = sort_type.unwrap_or_default();
+        crate::folders::sort(&mut nodes, &sort_type);
         let mut out: Vec<Value> = nodes.into_iter().map(|n| crate::folders::music_folder(n, &blacklisted)).collect();
-        use nemora_core::search::fold::normalize;
-        let count = |f: &Value| f["noOfSongs"].as_u64().unwrap_or(0);
-        match sort_type.as_deref() {
-            Some("aToZ") => out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or(""))),
-            Some("zToA") => {
-                out.sort_by_cached_key(|f| normalize(f["path"].as_str().unwrap_or("")));
-                out.reverse();
-            }
-            Some("noOfSongsAscending") => out.sort_by_key(count),
-            Some("noOfSongsDescending") => out.sort_by_key(|f| std::cmp::Reverse(count(f))),
-            Some("blacklistedFolders") => out.retain(|f| f["isBlacklisted"] == true),
-            Some("whitelistedFolders") => out.retain(|f| f["isBlacklisted"] == false),
+        match sort_type.as_str() {
+            "blacklistedFolders" => out.retain(|f| f["isBlacklisted"] == true),
+            "whitelistedFolders" => out.retain(|f| f["isBlacklisted"] == false),
             _ => {}
         }
         Ok(out)
