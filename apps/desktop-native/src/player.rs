@@ -435,6 +435,17 @@ impl Live {
         });
     }
 
+    /// Where the user keeps coming back to in this song, in milliseconds, the most visited first.
+    pub fn moments(&self, song: String) -> Receiver<Vec<i64>> {
+        self.ask("nemora-moments", |host| async move {
+            let moments = nemora_shell::guessr::song_moments(host.app(), song).await.unwrap_or_else(|error| {
+                log::warn!("a song's moments: {error}");
+                Vec::new()
+            });
+            moments.into_iter().map(|(at, _)| at).collect()
+        })
+    }
+
     /// Puts songs in the blacklist or takes them out of it.
     pub fn block(&self, songs: Vec<String>, is_blocked: bool) {
         let app = self.host.app();

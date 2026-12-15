@@ -10,7 +10,7 @@ use nemora_app::view_state::Repeat;
 use super::Size;
 use super::controls::{PlayButton, volume_icon, volume_slider};
 use super::light::bar_light;
-use super::seek_bar::SeekBar;
+use super::seek_row::SeekRow;
 use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
@@ -28,7 +28,7 @@ use crate::words::Words;
 
 pub struct PlayerBar {
     parts: Parts,
-    seek_bar: Entity<SeekBar>,
+    seek_row: Entity<SeekRow>,
 }
 
 impl PlayerBar {
@@ -37,9 +37,8 @@ impl PlayerBar {
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
-        let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
-        cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
-        Self { parts, seek_bar }
+        let seek_row = cx.new(|cx| SeekRow::new(parts.deck.clone(), cx));
+        Self { parts, seek_row }
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -286,22 +285,7 @@ impl PlayerBar {
                     .child(play.draw(&self.parts.deck, window, cx))
                     .child(after),
             )
-            .child(self.seek_row(t, cx))
-    }
-
-    /// `SeekBarContainer`: the time, the bar and the length.
-    fn seek_row(&self, t: &Tokens, cx: &App) -> Div {
-        let (now, length) = self.seek_bar.read(cx).times(cx);
-        let time = |time: String| tabular(text(time, 11.5, 14.0, 400.0, t.ink_dim)).flex_none().w(tw(10.0)).flex();
-        let slider = SeekBar::slider(&self.seek_bar, "seek-bar", cx).coverage(&[0.91, 1.0, 1.0, 0.236]).echo_on_hover();
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(tw(2.5))
-            .child(time(now).justify_end())
-            .child(div().flex_1().min_w_0().child(slider))
-            .child(time(length))
+            .child(div().w_full().child(self.seek_row.clone()))
     }
 
     /// Slowed & reverb: lit, with the speed beside it, while an effect is on.

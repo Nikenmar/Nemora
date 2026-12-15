@@ -45,6 +45,7 @@ mod mini_player;
 mod player_bar;
 mod search;
 mod seek_bar;
+mod seek_row;
 mod sidebar;
 mod sound_panel;
 mod spectrum;

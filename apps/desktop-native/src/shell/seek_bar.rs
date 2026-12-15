@@ -6,9 +6,6 @@ use crate::data::clock;
 use crate::deck::Deck;
 use crate::primitives::Slider;
 
-/// What a turn of the wheel moves the song by (`seekbarScrollInterval`), in seconds.
-const WHEEL_SECONDS: f64 = 5.0;
-
 pub struct SeekBar {
     deck: Entity<Deck>,
     /// Where the slider is while the mouse holds it.
@@ -59,7 +56,10 @@ impl SeekBar {
                 bar.seek_to(place, cx);
             }))
             .on_wheel(on(|bar, turn, cx| {
-                bar.deck.update(cx, |deck, cx| deck.seek_by(f64::from(turn) * WHEEL_SECONDS, cx));
+                bar.deck.update(cx, |deck, cx| {
+                    let seconds = deck.bar().preferences.wheel_seconds;
+                    deck.seek_by(f64::from(turn) * seconds, cx);
+                });
             }))
     }
 

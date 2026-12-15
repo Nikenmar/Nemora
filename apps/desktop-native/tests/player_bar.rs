@@ -10,9 +10,12 @@ use gpui_kit::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext,
     VisualTestContext, point, px, size,
 };
+use nemora_app::songs::song_sort;
 use nemora_app::version_menu::FileFormat;
 use nemora_app::view_state::Repeat;
 use nemora_audio::Player;
+use nemora_core::library::{self, SongScope};
+use nemora_core::plays::{self, EndReason, Fact, Session};
 use nemora_desktop_native::data::{self, ViewSource};
 use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Bar, Live};
@@ -65,6 +68,26 @@ impl Place {
         }
         let app = App::open(&dir.join("profile")).unwrap();
         app.write(|db| nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))).unwrap();
+        // The user has gone back to the same place of `b` twice.
+        app.write(|db| {
+            let songs = library::songs(db, &SongScope::All, &song_sort(None, ""), 0, 10)?;
+            let song_id = songs.rows.into_iter().find(|song| song.title == "b").unwrap().song_id;
+            for started_at in [1_000_000, 2_000_000] {
+                let facts = vec![
+                    Fact::Play { at_ms: 0, position_ms: 0 },
+                    Fact::Seek { at_ms: 17_000, from_ms: 17_000, to_ms: 5_000 },
+                    Fact::End { at_ms: 32_000, position_ms: 20_000, reason: EndReason::Finished },
+                ];
+                let (song_id, duration_ms) = (song_id.clone(), 20_000);
+                let (source_kind, source_id, utc_offset_min) = (None, None, 0);
+                plays::record(
+                    db,
+                    &Session { song_id, started_at, utc_offset_min, duration_ms, source_kind, source_id, facts },
+                )?;
+            }
+            Ok::<_, nemora_core::Error>(())
+        })
+        .unwrap();
         Self(dir)
     }
 
@@ -295,6 +318,19 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("the middle of the song", |bar| (10.0..12.0).contains(&seconds(bar)) && bar.is_playing);
     stand.click("play-pause");
     stand.wait("a pause", |bar| !bar.is_playing);
+    // The time under the mouse goes with it, and what the user goes back to is marked when wanted.
+    assert!(!stand.has("seek-time") && !stand.has("moment"));
+    let middle = stand.place("seek-bar", 0.5);
+    stand.cx.simulate_mouse_move(middle, None, Modifiers::none());
+    assert!(stand.has("seek-time"));
+    let time = stand.cx.debug_bounds("seek-time").unwrap();
+    assert!((time.center().x - middle.x).abs() < px(1.0) && time.bottom() < middle.y);
+    stand.cx.simulate_mouse_move(middle - point(px(0.0), px(200.0)), None, Modifiers::none());
+    assert!(!stand.has("seek-time"));
+    stand.prefer("isFavouriteMomentsEnabled");
+    stand.wait_for("moment");
+    let (mark, place_of) = (stand.cx.debug_bounds("moment").unwrap(), stand.place("seek-bar", 0.25));
+    assert!((mark.center().x - place_of.x).abs() < px(1.0));
 
     stand.drag("volume-bar", 0.9, 0.25);
     // The thumb's centre runs between its halves: a quarter of 120 px is (30 - 6) / 108.

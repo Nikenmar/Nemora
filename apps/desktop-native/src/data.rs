@@ -41,12 +41,16 @@ pub struct SongItem {
 }
 
 /// What the window asks of the saved settings (`localStorage.preferences`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Preferences {
     /// A song goes into the blacklist without a question.
     pub blocks_at_once: bool,
     /// The player counts down to the song's end.
     pub shows_remaining_time: bool,
+    /// What a turn of the wheel over the seek bar moves the song by, in seconds.
+    pub wheel_seconds: f64,
+    /// The places of a song the user keeps coming back to are marked on the seek bar.
+    pub marks_moments: bool,
     /// The screen stays on while the full screen is open.
     pub keeps_screen_on: bool,
     /// Lyrics are translated into the language of the window, and written in Latin letters.
@@ -61,12 +65,20 @@ pub struct Preferences {
     pub reduces_motion_on_battery: bool,
 }
 
+impl Default for Preferences {
+    fn default() -> Self {
+        Self::of(&Json::Object(Default::default()))
+    }
+}
+
 impl Preferences {
     pub fn of(saved: &Json) -> Self {
         let is_on = |key: &str| saved.get(key).is_some_and(Json::is_truthy);
         Self {
             blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
             shows_remaining_time: is_on("showSongRemainingTime"),
+            wheel_seconds: saved.get("seekbarScrollInterval").and_then(Json::as_f64).unwrap_or(5.0),
+            marks_moments: is_on("isFavouriteMomentsEnabled"),
             keeps_screen_on: is_on("allowToPreventScreenSleeping"),
             translates_lyrics: is_on("autoTranslateLyrics"),
             romanizes_lyrics: is_on("autoConvertLyrics"),
