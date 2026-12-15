@@ -185,12 +185,8 @@ pub fn parse_response(response: &HttpResponse) -> Result<LastFmTrackInfoApi, Las
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
-        let reason = obj
-            .get("message")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("Unknown reason")
-            .to_owned();
+        let reason =
+            obj.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Unknown reason").to_owned();
         return Err(LastFmSongInfoError::ApiError { code, reason });
     }
     serde_json::from_value(payload).map_err(|e| LastFmSongInfoError::InvalidPayload(e.to_string()))

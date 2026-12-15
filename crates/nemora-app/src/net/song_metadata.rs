@@ -172,8 +172,8 @@ pub fn parse_js_date_year(input: &str, utc_offset_minutes: i32) -> Option<i32> {
     };
 
     let days = days_from_civil(year, month, day);
-    let utc_secs = days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second)
-        - i64::from(tz_min) * 60;
+    let utc_secs =
+        days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second) - i64::from(tz_min) * 60;
     let local_secs = utc_secs + i64::from(utc_offset_minutes) * 60;
     let local_days = local_secs.div_euclid(86_400);
     Some(civil_year_from_days(local_days))
@@ -373,12 +373,7 @@ pub fn parse_itunes_search_response_with_tz(
 /// Mirrors TS: `artist` is omitted when `None` or empty `""`, and an empty `api_key` (`""`) is
 /// allowed because TS checks `typeof LAST_FM_API_KEY !== 'string'`.
 pub fn build_lastfm_search_request(api_key: &str, song_title: &str, song_artist: Option<&str>) -> HttpRequest {
-    let mut params = vec![
-        ("method", "track.getInfo"),
-        ("format", "json"),
-        ("api_key", api_key),
-        ("track", song_title),
-    ];
+    let mut params = vec![("method", "track.getInfo"), ("format", "json"), ("api_key", api_key), ("track", song_title)];
     if let Some(artist) = song_artist.filter(|a| !a.is_empty()) {
         params.push(("artist", artist));
     }
@@ -485,12 +480,8 @@ pub fn parse_deezer_search_response(response: &HttpResponse) -> Result<Vec<SongM
         if hit.get("type").and_then(Value::as_str) != Some("track") {
             continue;
         }
-        let title = hit
-            .get("title")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("Unknown Title")
-            .to_owned();
+        let title =
+            hit.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Unknown Title").to_owned();
         let artist_obj = hit.get("artist").and_then(Value::as_object);
         let artists = artist_obj
             .and_then(|a| a.get("name"))
@@ -511,8 +502,7 @@ pub fn parse_deezer_search_response(response: &HttpResponse) -> Result<Vec<SongM
         );
         let duration = hit.get("duration").and_then(Value::as_f64);
         let source_id = value_id_to_string(
-            hit.get("id")
-                .ok_or_else(|| SongMetadataError::InvalidPayload("Deezer hit missing id".to_owned()))?,
+            hit.get("id").ok_or_else(|| SongMetadataError::InvalidPayload("Deezer hit missing id".to_owned()))?,
         )?;
         results.push(SongMetadataResult {
             title,
@@ -546,9 +536,7 @@ pub fn build_deezer_track_request(deezer_song_id: &str) -> HttpRequest {
 }
 
 /// Parses a Deezer `/track/{id}` HTTP response using UTC (`utc_offset_minutes = 0`).
-pub fn parse_deezer_track_response(
-    response: &HttpResponse,
-) -> Result<Option<SongMetadataResult>, SongMetadataError> {
+pub fn parse_deezer_track_response(response: &HttpResponse) -> Result<Option<SongMetadataResult>, SongMetadataError> {
     parse_deezer_track_response_with_tz(response, 0)
 }
 
@@ -569,12 +557,8 @@ pub fn parse_deezer_track_response_with_tz(
         .get("contributors")
         .and_then(Value::as_array)
         .ok_or_else(|| SongMetadataError::InvalidPayload("Deezer track missing contributors".to_owned()))?;
-    let title = data
-        .get("title")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Unknown Title")
-        .to_owned();
+    let title =
+        data.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Unknown Title").to_owned();
     let artists: Vec<String> = contributors
         .iter()
         .filter_map(|c| c.get("name").and_then(Value::as_str))
@@ -584,11 +568,7 @@ pub fn parse_deezer_track_response_with_tz(
 
     let album_obj = data.get("album").and_then(Value::as_object);
     let mut artwork_paths = Vec::new();
-    push_truthy_str(
-        &mut artwork_paths,
-        album_obj,
-        &["cover", "cover_big", "cover_medium", "cover_small", "cover_xl"],
-    );
+    push_truthy_str(&mut artwork_paths, album_obj, &["cover", "cover_big", "cover_medium", "cover_small", "cover_xl"]);
     for contributor in contributors {
         push_truthy_str(
             &mut artwork_paths,
@@ -605,12 +585,9 @@ pub fn parse_deezer_track_response_with_tz(
         .to_owned();
     let release_date = data.get("release_date").and_then(Value::as_str).unwrap_or("");
     // JS `new Date(release_date).getFullYear() || undefined`: year 0 and NaN both become omitted.
-    let released_year = parse_js_date_year(release_date, utc_offset_minutes)
-        .filter(|&y| y != 0)
-        .map(Some);
+    let released_year = parse_js_date_year(release_date, utc_offset_minutes).filter(|&y| y != 0).map(Some);
     let source_id = value_id_to_string(
-        data.get("id")
-            .ok_or_else(|| SongMetadataError::InvalidPayload("Deezer track missing id".to_owned()))?,
+        data.get("id").ok_or_else(|| SongMetadataError::InvalidPayload("Deezer track missing id".to_owned()))?,
     )?;
 
     Ok(Some(SongMetadataResult {
@@ -728,11 +705,9 @@ pub fn fetch_song_metadata_from_internet_with_tz<T: HttpTransport, O: OnlineChec
     utc_offset_minutes: i32,
 ) -> Option<SongMetadataResult> {
     match source {
-        SongMetadataSource::LastFm => cache
-            .last_fm_hit
-            .as_ref()
-            .filter(|(id, _)| id == source_id)
-            .map(|(_, data)| data.clone()),
+        SongMetadataSource::LastFm => {
+            cache.last_fm_hit.as_ref().filter(|(id, _)| id == source_id).map(|(_, data)| data.clone())
+        }
         SongMetadataSource::Itunes => cache.itunes_hits.iter().find(|hit| hit.source_id == source_id).cloned(),
         SongMetadataSource::Deezer => {
             let req = build_deezer_track_request(source_id);

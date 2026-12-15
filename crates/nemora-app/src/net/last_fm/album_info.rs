@@ -230,7 +230,8 @@ pub fn parse_response<R: NetworkRepository + ?Sized>(
     sorted_all_album_tracks.extend(unavailable.iter().cloned());
     sort_tracks(&mut sorted_all_album_tracks);
 
-    let mut sorted_all_tracks = Vec::with_capacity(available_linked.len() + available_unlinked.len() + unavailable.len());
+    let mut sorted_all_tracks =
+        Vec::with_capacity(available_linked.len() + available_unlinked.len() + unavailable.len());
     sorted_all_tracks.extend(available_linked.iter().cloned());
     sorted_all_tracks.extend(available_unlinked.iter().cloned());
     sorted_all_tracks.extend(unavailable.iter().cloned());

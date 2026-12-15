@@ -63,8 +63,7 @@ pub fn build_request(text: &str, target_language: &str) -> HttpRequest {
         None,
         &[("client", "gtx"), ("dt", "t"), ("dj", "1"), ("sl", "auto"), ("tl", tl)],
     );
-    let headers =
-        vec![("Content-Type".to_owned(), "application/x-www-form-urlencoded;charset=utf-8".to_owned())];
+    let headers = vec![("Content-Type".to_owned(), "application/x-www-form-urlencoded;charset=utf-8".to_owned())];
     let body = encode_form_body(&[("q", text)]);
     HttpRequest::post(url, headers, body, PrivacyEntry::Translation)
 }

@@ -50,10 +50,8 @@ mod platform {
     /// Mirrors Chromium's `NetworkChangeNotifierWin` local-adapter check behind `navigator.onLine`:
     /// purely local IP Helper inspection, no sockets opened and no remote servers probed.
     pub(super) fn is_online() -> bool {
-        let flags = GAA_FLAG_SKIP_ANYCAST
-            | GAA_FLAG_SKIP_MULTICAST
-            | GAA_FLAG_SKIP_DNS_SERVER
-            | GAA_FLAG_SKIP_FRIENDLY_NAME;
+        let flags =
+            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
         let family = u32::from(AF_UNSPEC.0);
 
         let mut bytes_needed = 16_384u32;

@@ -239,8 +239,11 @@ pub fn normalize_win32_path(value: &str) -> String {
 
     let mut root = String::new();
     if drive.is_empty()
-        && let Some(after_slashes) =
-            rest.strip_prefix("\\\\").or_else(|| rest.strip_prefix("//")).or_else(|| rest.strip_prefix("\\/")).or_else(|| rest.strip_prefix("/\\"))
+        && let Some(after_slashes) = rest
+            .strip_prefix("\\\\")
+            .or_else(|| rest.strip_prefix("//"))
+            .or_else(|| rest.strip_prefix("\\/"))
+            .or_else(|| rest.strip_prefix("/\\"))
         && let Some(sep1) = after_slashes.find(['/', '\\'])
         && sep1 > 0
     {

@@ -65,12 +65,7 @@ pub fn build_request(
     if api_key.is_empty() {
         return Err(LastFmSimilarError::MissingApiKey);
     }
-    let artists_str = artists
-        .unwrap_or(&[])
-        .iter()
-        .map(|artist| artist.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let artists_str = artists.unwrap_or(&[]).iter().map(|artist| artist.name.as_str()).collect::<Vec<_>>().join(", ");
     let url = build_url_with_query(
         LAST_FM_BASE_URL,
         None,

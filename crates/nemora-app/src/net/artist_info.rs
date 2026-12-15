@@ -242,6 +242,18 @@ pub fn get_artist_info_from_net<T: HttpTransport, O: OnlineCheck, E: BuildEnv, R
         return Err(ArtistInfoError::FetchFailed);
     };
 
+    // Match 3.0.5's exact evaluation order: palette generation, similar-artist lookup, and
+    // persisting `onlineArtworkPaths` + emitting `artists/artworks` all happen BEFORE reading
+    // `artistInfo.artist.bio.summary` in the return literal.
+    let artist_palette = repository.generate_palette(&artworks.picture_medium);
+    let similar_artists = parse_similar_artists(repository, &artist_info, &artists);
+
+    if cached_artworks.is_none() {
+        artists[index].online_artwork_paths = Some(artworks.clone());
+        repository.set_artists(artists);
+        repository.emit_data_update("artists/artworks", None);
+    }
+
     let Some(artist_data) = artist_info.artist.as_ref().and_then(|opt| opt.as_ref()) else {
         return Err(ArtistInfoError::MissingBio);
     };
@@ -257,15 +269,6 @@ pub fn get_artist_info_from_net<T: HttpTransport, O: OnlineCheck, E: BuildEnv, R
         .and_then(|opt| opt.as_ref())
         .cloned()
         .unwrap_or_default();
-
-    let artist_palette = repository.generate_palette(&artworks.picture_medium);
-    let similar_artists = parse_similar_artists(repository, &artist_info, &artists);
-
-    if cached_artworks.is_none() {
-        artists[index].online_artwork_paths = Some(artworks.clone());
-        repository.set_artists(artists);
-        repository.emit_data_update("artists/artworks", None);
-    }
 
     Ok(ArtistInfoFromNet {
         artist_artworks: Some(artworks),
