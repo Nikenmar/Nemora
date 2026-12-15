@@ -2,6 +2,7 @@
 //! shows songs, which says what plays from it, what its menu adds and what its rows are numbered by.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -12,7 +13,8 @@ use nemora_i18n::Options;
 
 use crate::covers::Stock;
 use crate::css::{css, tw};
-use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::fonts::SANS;
+use crate::layers::{Menu, MenuItem, Menus, Tip, shadow_float};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press, Source};
@@ -47,6 +49,40 @@ pub enum Plays {
 /// for: all the chosen ones when the row is among them.
 pub type Extra = Rc<dyn Fn(usize, &[String], &App) -> Vec<MenuItem>>;
 
+/// Takes the row at the first place to the second one.
+type Arrange = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
+
+/// A row under the mouse on its way to another place.
+pub struct Dragged {
+    list: EntityId,
+    at: usize,
+}
+
+/// The row of the list that is being dragged.
+#[derive(Clone, Copy)]
+struct Carried {
+    at: usize,
+    /// How far under the row's top the mouse holds it.
+    grip: Pixels,
+}
+
+/// The row as it follows the mouse.
+struct Ghost {
+    list: WeakEntity<SongList>,
+    at: usize,
+    width: Pixels,
+}
+
+/// The row that stands at `place` while the one at `from` is held over `to`.
+fn standing(place: usize, from: usize, to: usize) -> usize {
+    match place {
+        place if place == to => from,
+        place if from <= place && place < to => place + 1,
+        place if to < place && place <= from => place - 1,
+        place => place,
+    }
+}
+
 /// What the rows show of the player.
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
@@ -76,6 +112,13 @@ pub struct SongList {
     songs: Rc<Vec<SongItem>>,
     plays: Plays,
     extra: Option<Extra>,
+    /// The rows can be dragged to other places.
+    arrange: Option<Arrange>,
+    carried: Option<Carried>,
+    /// What tells the rows apart where a song may be there twice; empty where it is not.
+    keys: Vec<SharedString>,
+    /// Which of the rows with the song that plays is the one playing, where that is known.
+    current: Option<usize>,
     /// The rows know their place on an album.
     has_tracks: bool,
     /// Under each song, why it is here.
@@ -102,6 +145,10 @@ impl SongList {
             songs: Rc::default(),
             plays,
             extra: None,
+            arrange: None,
+            carried: None,
+            keys: Vec::new(),
+            current: None,
             has_tracks: false,
             reasons: None,
             most: usize::MAX,
@@ -121,6 +168,12 @@ impl SongList {
         self
     }
 
+    /// Lets the user put the rows in another order, by the mouse or with Shift and an arrow.
+    pub fn arranged_by(mut self, arrange: impl Fn(usize, usize, &mut Window, &mut App) + 'static) -> Self {
+        self.arrange = Some(Rc::new(arrange));
+        self
+    }
+
     /// What the queue made from the list is said to be made from.
     pub fn play_from(&mut self, source: Source) {
         self.plays = Plays::List(source);
@@ -131,8 +184,71 @@ impl SongList {
     }
 
     pub fn show(&mut self, songs: Vec<SongItem>, cx: &mut Context<Self>) {
+        self.keys = if self.arrange.is_some() { keys(&songs) } else { Vec::new() };
         self.songs = Rc::new(songs);
         cx.notify();
+    }
+
+    /// Says which row plays, where the song that plays may be in the list twice.
+    pub fn show_current(&mut self, current: Option<usize>, cx: &mut Context<Self>) {
+        if self.current != current {
+            self.current = current;
+            cx.notify();
+        }
+    }
+
+    /// Whether a row is being dragged.
+    pub fn is_carrying(&self, cx: &App) -> bool {
+        self.carried.is_some() && cx.has_active_drag()
+    }
+
+    /// The place of the dragged row and the one it would take if it were let go now.
+    fn landing(&self, window: &Window, cx: &App) -> Option<(usize, usize)> {
+        let carried = self.carried.filter(|_| cx.has_active_drag())?;
+        let (spot, mouse) = (self.spot.get(), window.mouse_position());
+        if mouse.x < spot.bounds.left() || mouse.x > spot.bounds.right() || spot.row <= px(0.0) {
+            return Some((carried.at, carried.at));
+        }
+        let middle = mouse.y - carried.grip + spot.row / 2.0;
+        let to = ((middle - spot.bounds.top()) / spot.row).max(0.0) as usize;
+        Some((carried.at, to.min(self.songs.len().saturating_sub(1))))
+    }
+
+    fn drop_row(&mut self, dragged: &Dragged, window: &mut Window, cx: &mut Context<Self>) {
+        let landing = self.carried.filter(|_| dragged.list == cx.entity_id()).map(|carried| {
+            // The drag is over by now, and the place is still to be told.
+            let (spot, mouse) = (self.spot.get(), window.mouse_position());
+            let middle = mouse.y - carried.grip + spot.row / 2.0;
+            ((middle - spot.bounds.top()) / spot.row).max(0.0) as usize
+        });
+        self.carried = None;
+        if let Some(to) = landing {
+            self.take(dragged.at, to.min(self.songs.len().saturating_sub(1)), window, cx);
+        }
+        cx.notify();
+    }
+
+    fn take(&self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(arrange) = self.arrange.clone().filter(|_| from != to) {
+            // The page that owns the list changes it.
+            window.defer(cx, move |window, cx| arrange(from, to, window, cx));
+        }
+    }
+
+    fn on_row_key(&self, at: usize, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if !key.modifiers.shift || key.modifiers.number_of_modifiers() != 1 {
+            return;
+        }
+        let to = match key.key.as_str() {
+            "up" => at.checked_sub(1),
+            "down" => Some(at + 1).filter(|to| *to < self.songs.len()),
+            _ => return,
+        };
+        cx.stop_propagation();
+        if let Some(to) = to {
+            self.take(at, to, window, cx);
+        }
     }
 
     /// Gives every row, in their order, the reason it is here.
@@ -205,7 +321,7 @@ impl SongList {
             extra: self.extra.as_ref().map(|extra| extra(at, &chosen, cx)).unwrap_or_default(),
             chosen,
             is_liked: self.is_liked(song),
-            has_reason: self.reasons.is_some(),
+            has_reason: self.reasons.as_ref().and_then(|reasons| reasons.get(at)).is_some_and(|why| !why.is_empty()),
             play: Rc::new(move |window, cx| {
                 let _ = list.update(cx, |list, cx| list.play(at, window, cx));
             }),
@@ -216,6 +332,10 @@ impl SongList {
 
     fn is_current(&self, song: &SongItem) -> bool {
         self.shown.current.as_deref() == Some(song.id.as_ref())
+    }
+
+    fn key(&self, at: usize) -> ElementId {
+        ElementId::Name(self.keys.get(at).unwrap_or(&self.songs[at].id).clone())
     }
 
     fn is_liked(&self, song: &SongItem) -> bool {
@@ -233,7 +353,17 @@ impl SongList {
     fn rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = cx.global::<Tokens>().clone();
         // The list may have become shorter since the layout.
-        range.filter(|at| *at < self.songs.len()).map(|at| self.row(at, &t, window, cx).into_any_element()).collect()
+        let range = range.filter(|at| *at < self.songs.len());
+        let Some((from, to)) = self.landing(window, cx) else {
+            return range.map(|at| self.row(at, &t, window, cx).into_any_element()).collect();
+        };
+        range
+            .map(|place| match standing(place, from, to) {
+                // Its place is kept free for it.
+                at if at == from => div().h(css(ROW)).into_any_element(),
+                at => self.row(at, &t, window, cx).into_any_element(),
+            })
+            .collect()
     }
 
     /// `Song.tsx`.
@@ -244,7 +374,7 @@ impl SongList {
         let words = cx.global::<Words>().clone();
         let selection = self.parts.selection.read(cx);
         let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
-        let is_current = self.is_current(song);
+        let is_current = self.is_current(song) && self.current.is_none_or(|current| current == at);
 
         let mark = if is_choosing {
             let (parts, id) = (self.parts.clone(), song.id.clone());
@@ -274,11 +404,11 @@ impl SongList {
             })
         };
 
-        let focus = focus(&ElementId::Name(song.id.clone()), window, cx);
+        let focus = focus(&self.key(at), window, cx);
         let ring = focus.visible.then(|| outline(-2.0, Some(8.0), 0.0, window, cx));
         let (fill, hover) = if is_chosen { (Some(t.accent_soft), t.accent_soft) } else { (None, t.surface_2) };
         let row = div()
-            .id(ElementId::Name(song.id.clone()))
+            .id(self.key(at))
             .debug_selector(|| format!("song-{at}"))
             .group(ROW_GROUP)
             .relative()
@@ -305,7 +435,24 @@ impl SongList {
             .child(self.cover(at, song, is_current, t, cx))
             .child(self.words(at, song, is_current, size, t, &words, window, cx))
             .children(ring);
+        let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { row };
         div().h(css(ROW)).child(row)
+    }
+
+    fn draggable(&self, at: usize, row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let list = cx.weak_entity();
+        let dragged = Dragged { list: cx.entity_id(), at };
+        let row = row.on_key_down(cx.listener(move |list, event, window, cx| list.on_row_key(at, event, window, cx)));
+        row.on_drag(dragged, move |_, held, _, cx| {
+            let mut width = px(0.0);
+            let _ = list.update(cx, |list, cx| {
+                list.carried = Some(Carried { at, grip: held.y });
+                width = list.spot.get().bounds.size.width;
+                cx.notify();
+            });
+            let list = list.clone();
+            cx.new(|_| Ghost { list, at, width })
+        })
     }
 
     /// The cover with its play button, there while the mouse is on the row or the song plays.
@@ -541,13 +688,66 @@ fn bars(t: &Tokens) -> Div {
     )
 }
 
+/// The ids of the songs, told apart where one is there again.
+fn keys(songs: &[SongItem]) -> Vec<SharedString> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut keys = Vec::with_capacity(songs.len());
+    for SongItem { id, .. } in songs {
+        let count = seen.entry(id.as_ref()).or_default();
+        *count += 1;
+        keys.push(if *count == 1 { id.clone() } else { format!("{id}#{count}").into() });
+    }
+    keys
+}
+
+impl Render for Ghost {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let row = self.list.update(cx, |list, cx| {
+            (self.at < list.songs.len()).then(|| list.row(self.at, &t, window, cx).into_any_element())
+        });
+        div()
+            .w(self.width - tw(3.0))
+            .h(css(50.0))
+            // It is drawn outside of the shell that gives the others their font.
+            .font_family(SANS)
+            .text_color(t.ink)
+            .rounded(css(8.0))
+            .bg(t.surface_2)
+            .shadow(vec![shadow_float(&t)])
+            .child(div().w(self.width).children(row.ok().flatten()))
+    }
+}
+
 impl Render for SongList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !cx.has_active_drag() {
+            self.carried = None;
+        }
         let list = cx.entity();
         let rows: Windowed =
             windowed::rows("songs", self.songs.len().min(self.most), css(ROW), move |range, window, cx| {
                 list.update(cx, |list, cx| list.rows(range, window, cx))
             });
-        div().w_full().child(rows.keep(&self.spot))
+        div()
+            .w_full()
+            .when(self.arrange.is_some(), |d| {
+                d.on_drop(cx.listener(|list, dragged: &Dragged, window, cx| list.drop_row(dragged, window, cx)))
+            })
+            .child(rows.keep(&self.spot))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::standing;
+
+    #[test]
+    fn rows_make_room_for_the_one_dragged() {
+        let order = |from, to| (0..5).map(|place| standing(place, from, to)).collect::<Vec<_>>();
+        assert_eq!(order(1, 3), [0, 2, 3, 1, 4]);
+        assert_eq!(order(3, 1), [0, 3, 1, 2, 4]);
+        assert_eq!(order(0, 4), [1, 2, 3, 4, 0]);
+        assert_eq!(order(2, 2), [0, 1, 2, 3, 4]);
     }
 }

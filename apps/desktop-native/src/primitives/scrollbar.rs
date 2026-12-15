@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder;
@@ -76,6 +77,20 @@ pub struct Scroller {
     handle: ScrollHandle,
     /// The content was longer than the box when last drawn.
     is_long: Rc<Cell<bool>>,
+    /// When the content was last moved by [`Self::pull`].
+    pulled: Cell<Option<Instant>>,
+}
+
+/// How fast the content goes up, in pixels a second, with the mouse `at` from the top of a box this
+/// tall: still in the middle half of it, and the fastest from a twentieth to the edge.
+fn pull_speed(at: Pixels, tall: Pixels) -> f32 {
+    const FASTEST: f32 = 1500.0;
+    if tall <= px(0.0) {
+        return 0.0;
+    }
+    let from_top = at / tall;
+    let near = |share: f32| ((0.25 - share) / 0.2).clamp(0.0, 1.0).powi(2) * FASTEST;
+    near(1.0 - from_top) - near(from_top)
 }
 
 /// The room the scrollbar takes.
@@ -83,7 +98,7 @@ pub const ROOM: f32 = 9.0;
 
 impl Default for Scroller {
     fn default() -> Self {
-        Self { handle: ScrollHandle::new(), is_long: Rc::new(Cell::new(true)) }
+        Self { handle: ScrollHandle::new(), is_long: Rc::new(Cell::new(true)), pulled: Cell::new(None) }
     }
 }
 
@@ -94,6 +109,35 @@ impl Scroller {
 
     pub fn to_top(&self) {
         self.handle.set_offset(Point::default());
+    }
+
+    /// Scrolls so that what is `at` in the content, this tall, stands in the middle of the box. `false`
+    /// before the box was drawn.
+    pub fn center(&self, at: Pixels, tall: Pixels) -> bool {
+        let room = self.handle.bounds().size.height;
+        if room <= px(0.0) {
+            return false;
+        }
+        let y = (at - (room - tall) / 2.0).clamp(px(0.0), self.handle.max_offset().y.max(px(0.0)));
+        self.handle.set_offset(point(px(0.0), -y));
+        true
+    }
+
+    /// Scrolls on while the mouse holds something near the top or the bottom of the box, the faster the
+    /// nearer. Called while the view that shows this is drawn, and draws it again as long as it moves.
+    pub fn pull(&self, window: &mut Window) {
+        let now = Instant::now();
+        let frame = self.pulled.replace(Some(now)).map_or(Duration::ZERO, |before| now - before);
+        let (mouse, bounds) = (window.mouse_position().y, self.handle.bounds());
+        let speed = pull_speed(mouse - bounds.top(), bounds.size.height);
+        let offset = self.handle.offset();
+        // After a pause the first frame is no step.
+        let step = speed * frame.min(Duration::from_millis(50)).as_secs_f32();
+        let y = (offset.y - px(step)).clamp(-self.handle.max_offset().y.max(px(0.0)), px(0.0));
+        if speed != 0.0 {
+            self.handle.set_offset(point(offset.x, y));
+            window.request_animation_frame();
+        }
     }
 
     pub fn show(&self, id: &'static str, content: impl IntoElement, cx: &App) -> Div {

@@ -1,13 +1,14 @@
 //! A song as a line of a list, and how lists of them are read.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gpui_kit::SharedString;
 use nemora_app::player::ReverbSize;
 use nemora_app::songs::{month_start, song_scope, song_sort};
-use nemora_app::sound::{Sound, version_tag};
+use nemora_app::sound::{Sound, song_of, version_tag};
 use nemora_core::library::{self, SongRow, SongSort};
-use nemora_shell::view::row_view_id;
+use nemora_shell::view::{row_view_id, version_of};
 
 use crate::data::clock;
 use crate::shelf::Reader;
@@ -88,6 +89,23 @@ pub fn all(reader: &Reader, filter: &str, sort: &str) -> Result<Vec<SongItem>, S
 pub fn by_ids(reader: &Reader, ids: &[String]) -> Result<Vec<SongItem>, String> {
     let rows = reader.db(|db| nemora_shell::commands::rows_for(db, ids))?;
     Ok(rows.iter().map(|row| SongItem::of(row, reader)).collect())
+}
+
+/// The rows of a queue, each with its place in it; a song that is gone has none, and one that is there
+/// twice has two.
+pub fn of_queue(reader: &Reader, ids: &[String]) -> Result<Vec<(usize, SongItem)>, String> {
+    let mut seen = HashSet::new();
+    let once: Vec<String> = ids.iter().filter(|id| seen.insert(id.as_str())).cloned().collect();
+    let songs = by_ids(reader, &once)?;
+    let by_id: HashMap<&str, &SongItem> = songs.iter().map(|song| (song.id.as_ref(), song)).collect();
+    // A file of a song that is the only one left is known by the song's own id.
+    let by_song: HashMap<&str, &SongItem> =
+        songs.iter().filter(|song| song.version.is_none()).map(|song| (song_of(&song.id), song)).collect();
+    let find = |id: &String| {
+        let of_song = || version_of(id).is_none().then(|| by_song.get(song_of(id))).flatten();
+        by_id.get(id.as_str()).or_else(of_song).map(|song| SongItem::clone(song))
+    };
+    Ok(ids.iter().enumerate().filter_map(|(at, id)| Some((at, find(id)?))).collect())
 }
 
 /// The order a playlist's songs were added in, the view's name of it.
