@@ -3,6 +3,9 @@
 // over a core it wrote itself. Three --bench runs of <nemora.exe> on a copy of <profile dir>'s
 // database in <run dir>; the profile itself is only read.
 //   node tools/refactor/handoff-probe.mjs <nemora.exe> <profile dir> <run dir>
+//   With `--native <playback_tour.exe> <song id>,<song id>,...` (an example of nemora-shell) the
+//   real player of the native build plays on the profile in between and writes all of it: the view
+//   must then hold every slice as that player left it. 9 checks more.
 // 11 checks. A build with the hand-off passes all 11; 3.0.5 passes 2 (the view has a blob, no
 // restart), the 9 about the hand-off fail.
 import { spawn, execFileSync } from 'node:child_process';
@@ -11,6 +14,7 @@ import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [EXE, GOLDEN, DIR] = process.argv.slice(2);
+const NATIVE = process.argv.indexOf('--native');
 const PORT = 9377;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DB = join(DIR, 'profile', 'nemora.db');
@@ -154,4 +158,37 @@ await run('own core differs', async (r) => {
   expect('the blob kept its sort', r.blob?.sortingStates?.songsPage === 'zToA', r.blob?.sortingStates?.songsPage);
   expect('no restart', r.reloaded === null, r.reloaded);
 });
+// 4. The native build's player itself plays on the profile; the view goes on from what it left.
+if (NATIVE > 0) {
+  execFileSync(process.argv[NATIVE + 1], [join(DIR, 'profile'), process.argv[NATIVE + 2]], { stdio: 'ignore' });
+  const left = settings();
+  expect('the core names the native build', left['view.writtenBy'] === 'native', left['view.writtenBy']);
+  const slices = ['preferences', 'playback', 'queue', 'sortingStates', 'equalizerPreset', 'duels'];
+  // Keys in order of name: the order inside an object says nothing.
+  const plain = (value) =>
+    JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  const native = JSON.parse(left['view.playback']);
+  const stopped = JSON.parse(left['view.local.nemora.resumePosition']).position;
+  await run('after the native player', async (r, cdp) => {
+    for (const slice of slices) {
+      const [wanted, got] = [plain(JSON.parse(left[`view.${slice}`])), plain(r.blob?.[slice])];
+      // The place in the queue is kept beside it (`queueCheckpoint`) and put in as the view starts.
+      if (slice === 'playback') {
+        // Bringing the song back puts 0 here until the next pause (`appReducer.tsx`); where the
+        // player stands is checked below.
+        const { currentSong, ...rest } = r.blob?.playback ?? {};
+        const { currentSong: song, ...wantedRest } = native;
+        expect('the view holds the native playback', currentSong?.songId === song.songId && plain(rest) === plain(wantedRest), `${got} instead of ${wanted}`);
+        continue;
+      }
+      const same = slice === 'queue' ? plain(r.blob?.queue?.queue) === plain(JSON.parse(left['view.queue']).queue) : wanted === got;
+      expect(`the view holds the native ${slice}`, same, `${got?.slice(0, 300)} instead of ${wanted.slice(0, 300)}`);
+    }
+    const shown = await cdp.eval(`return document.querySelector('.current-song-duration')?.textContent`);
+    const seconds = String(Math.floor(stopped)).padStart(2, '0');
+    expect('the song stands where the native player left it', shown?.trim() === `00:${seconds}`, `${shown} instead of 00:${seconds}`);
+    const at = JSON.stringify(r.blob?.queue?.currentSongIndex);
+    expect('the view is at the same place of the queue', at === JSON.stringify(left['view.queueCheckpoint'].currentSongIndex), `${at} instead of ${JSON.stringify(left['view.queueCheckpoint'])}`);
+  });
+}
 console.log(existsSync(DB) ? `profile: ${DB}` : '');
