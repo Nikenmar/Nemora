@@ -10,9 +10,24 @@ repository.workspace = true
 
 [dependencies]
 nemora-core.workspace = true
+getrandom.workspace = true
 nemora-i18n.workspace = true
 regex.workspace = true
 unicode-normalization.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ureq.workspace = true
+aes = { version = "0.8", default-features = false }
+cbc = { version = "0.1", default-features = false, features = ["alloc", "block-padding"] }
+scrypt = { version = "0.11", default-features = false }
+strsim = "0.11"
+url = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+] }

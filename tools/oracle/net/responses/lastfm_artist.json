@@ -1,0 +1,37 @@
+{
+  "found_full": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"artist\":{\"name\":\"Кино\",\"mbid\":\"11111111-2222-3333-4444-555555555555\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE\",\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/34s/artist.png\",\"size\":\"small\"}],\"streamable\":\"0\",\"ontour\":\"0\",\"stats\":{\"listeners\":\"650000\",\"playcount\":\"25000000\"},\"similar\":{\"artist\":[{\"name\":\"Nautilus Pompilius\",\"url\":\"https://www.last.fm/music/Nautilus+Pompilius\",\"image\":[]},{\"name\":\"ДДТ\",\"url\":\"https://www.last.fm/music/%D0%94%D0%94%D0%A2\",\"image\":[]},{\"name\":\"Земфира\",\"url\":\"https://www.last.fm/music/%D0%97%D0%B5%D0%BC%D1%84%D0%B8%D1%80%D0%B0\",\"image\":[]}]},\"tags\":{\"tag\":[{\"name\":\"russian rock\",\"url\":\"https://www.last.fm/tag/russian+rock\"},{\"name\":\"post-punk\",\"url\":\"https://www.last.fm/tag/post-punk\"}]},\"bio\":{\"links\":{\"link\":{\"#text\":\"\",\"rel\":\"original\",\"href\":\"https://last.fm/music/Kino/+wiki\"}},\"published\":\"12 May 2006, 15:00\",\"summary\":\"Kino was a Soviet rock band formed in Leningrad.\",\"content\":\"Full bio text here.\"}}}"
+  },
+  "found_minimal": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"artist\":{\"name\":\"Perfume\",\"mbid\":\"\",\"url\":\"https://www.last.fm/music/Perfume\",\"image\":[],\"streamable\":\"0\",\"ontour\":\"0\",\"stats\":{\"listeners\":\"100\",\"playcount\":\"200\"},\"similar\":{},\"tags\":null,\"bio\":{\"links\":{\"link\":{\"#text\":\"\",\"rel\":\"original\",\"href\":\"\"}},\"published\":\"\",\"summary\":\"\",\"content\":\"\"}}}"
+  },
+  "found_missing_bio": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"artist\":{\"name\":\"NoBio\",\"mbid\":\"\",\"url\":\"https://www.last.fm/music/NoBio\",\"image\":[],\"streamable\":\"0\",\"ontour\":\"0\",\"stats\":{\"listeners\":\"1\",\"playcount\":\"1\"},\"similar\":{\"artist\":[]},\"tags\":{\"tag\":[]}}}"
+  },
+  "not_found_error": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":6,\"message\":\"The artist you supplied could not be found\",\"links\":[]}"
+  },
+  "http_503": {
+    "status": 503,
+    "statusText": "Service Unavailable",
+    "body": "<html>Service Unavailable</html>"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<!DOCTYPE html><html><title>Bad Gateway</title></html>"
+  },
+  "json_null": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "null"
+  }
+}

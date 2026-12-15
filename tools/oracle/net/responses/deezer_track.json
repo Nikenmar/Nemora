@@ -1,0 +1,37 @@
+{
+  "found_full": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"id\":3135556,\"title\":\"Группа крови\",\"release_date\":\"1988-05-15\",\"duration\":286,\"album\":{\"id\":501,\"title\":\"Группа крови\",\"cover\":\"https://cdn.dzcdn.net/c\",\"cover_small\":\"https://cdn.dzcdn.net/cs\",\"cover_medium\":\"\",\"cover_big\":\"https://cdn.dzcdn.net/cb\",\"cover_xl\":\"https://cdn.dzcdn.net/cxl\"},\"contributors\":[{\"id\":102,\"name\":\"Кино\",\"picture\":\"https://cdn.dzcdn.net/a1\",\"picture_small\":null,\"picture_medium\":\"https://cdn.dzcdn.net/a1m\",\"picture_big\":\"\",\"picture_xl\":\"https://cdn.dzcdn.net/a1xl\"},{\"id\":103,\"name\":\"\",\"picture\":\"https://cdn.dzcdn.net/a2\",\"picture_small\":\"https://cdn.dzcdn.net/a2s\",\"picture_medium\":null,\"picture_big\":null,\"picture_xl\":null},{\"id\":104,\"name\":\"Виктор Цой\",\"picture\":null,\"picture_small\":null,\"picture_medium\":null,\"picture_big\":null,\"picture_xl\":\"https://cdn.dzcdn.net/a3xl\"}]}"
+  },
+  "found_missing_album_and_bad_date": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"id\":42,\"title\":\"\",\"release_date\":\"not-a-date\",\"album\":null,\"contributors\":[{\"id\":1,\"name\":\"Solo Artist\",\"picture\":\"\",\"picture_small\":\"\",\"picture_medium\":\"\",\"picture_big\":\"\",\"picture_xl\":\"\"}]}"
+  },
+  "found_empty_album_title_and_zero_date": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"id\":43,\"title\":\"Track 43\",\"release_date\":\"0000-06-15\",\"album\":{\"id\":2,\"title\":\"\",\"cover\":null,\"cover_small\":null,\"cover_medium\":null,\"cover_big\":null,\"cover_xl\":null},\"contributors\":[]}"
+  },
+  "json_null": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "null"
+  },
+  "error_body": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":{\"type\":\"DataException\",\"message\":\"no data\",\"code\":800}}"
+  },
+  "http_404": {
+    "status": 404,
+    "statusText": "Not Found",
+    "body": "not found"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body>502</body></html>"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "found_full": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"track\":{\"name\":\"Звезда по имени Солнце\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE/_/%D0%97%D0%B2%D0%B5%D0%B7%D0%B4%D0%B0\",\"duration\":\"225000\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"listeners\":\"245123\",\"playcount\":\"1890456\",\"artist\":{\"name\":\"Кино\",\"mbid\":\"11111111-2222-3333-4444-555555555555\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE\"},\"album\":{\"artist\":\"Кино\",\"title\":\"Звезда по имени Солнце\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE/%D0%97%D0%B2%D0%B5%D0%B7%D0%B4%D0%B0\",\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/34s/abc.png\",\"size\":\"small\"},{\"#text\":\"\",\"size\":\"medium\"},{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/300x300/abc.png\",\"size\":\"extralarge\"}]},\"toptags\":{\"tag\":[{\"name\":\"russian rock\",\"url\":\"https://www.last.fm/tag/russian+rock\"},{\"name\":\"post-punk\",\"url\":\"https://www.last.fm/tag/post-punk\"}]},\"wiki\":{\"published\":\"01 Jan 2020, 00:00\",\"summary\":\"Classic track.\",\"content\":\"Classic track full content.\"}}}"
+  },
+  "found_no_album_no_tags": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"track\":{\"name\":\"残酷な天使のテーゼ\",\"url\":\"https://www.last.fm/music/Yoko+Takahashi/_/Zankoku\",\"duration\":\"245000\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"listeners\":\"99999\",\"playcount\":\"555555\",\"artist\":{\"name\":\"高橋洋子\",\"url\":\"https://www.last.fm/music/Yoko+Takahashi\"}}}"
+  },
+  "found_empty_album_title": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"track\":{\"name\":\"No Album Name\",\"url\":\"https://www.last.fm/music/Test/_/No+Album+Name\",\"duration\":\"0\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"listeners\":\"10\",\"playcount\":\"20\",\"artist\":{\"name\":\"Test Artist\",\"url\":\"https://www.last.fm/music/Test\"},\"album\":{\"artist\":\"Test Artist\",\"title\":\"\",\"url\":\"\",\"image\":[]},\"toptags\":{\"tag\":[]}}}"
+  },
+  "found_null_album": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"track\":{\"name\":\"Null Fields\",\"url\":\"https://www.last.fm/music/Test/_/Null\",\"duration\":\"180000\",\"streamable\":{\"#text\":\"0\",\"fulltrack\":\"0\"},\"listeners\":\"1\",\"playcount\":\"2\",\"artist\":{\"name\":\"Test Artist\",\"url\":\"https://www.last.fm/music/Test\"},\"album\":null,\"toptags\":null}}"
+  },
+  "not_found_error": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":6,\"message\":\"Track not found\",\"links\":[]}"
+  },
+  "error_no_message": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":10,\"message\":\"\"}"
+  },
+  "error_zero": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{\"error\":0}"
+  },
+  "empty_object": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "{}"
+  },
+  "http_500": {
+    "status": 500,
+    "statusText": "Internal Server Error",
+    "body": "upstream timeout"
+  },
+  "html_200": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "<html><body><h1>503 Maintenance</h1></body></html>"
+  },
+  "json_null": {
+    "status": 200,
+    "statusText": "OK",
+    "body": "null"
+  }
+}

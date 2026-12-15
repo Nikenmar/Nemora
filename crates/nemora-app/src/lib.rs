@@ -8,6 +8,7 @@ pub mod excerpt;
 pub mod guessr;
 pub mod json;
 pub mod model;
+pub mod net;
 pub mod notices;
 pub mod persister;
 pub mod playback;
