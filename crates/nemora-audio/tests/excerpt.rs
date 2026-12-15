@@ -10,6 +10,47 @@ fn start(wav: &Wav, token: u64, start: f64, length: Option<f64>) -> Command {
 }
 
 #[test]
+fn the_paused_main_song_and_its_counters_stay_untouched() {
+    use std::sync::atomic::Ordering;
+    let (main, mut callback) = nemora_audio::output::Output::detached(48000, 2);
+    main.shared.buffer.lock().unwrap().extend([0.125; 960]);
+    let mut out = [0.0; 960];
+    callback.fill(&mut out);
+    let before = main.shared.telemetry.snapshot();
+    let wav = Wav::new("isolated", 48000, 1, &[0.75; 7200]);
+    let (mut voice, mut renderer) = Voice::detached(48000, 2, |_| {});
+    voice.command(start(&wav, 1, 0.02, Some(0.1)));
+    voice.pump();
+    renderer.fill(&mut out);
+    assert_eq!(out[959], 0.75);
+    voice.command(Command::Stop);
+    assert!(main.shared.paused.load(Ordering::SeqCst));
+    assert_eq!(main.shared.consumed.load(Ordering::SeqCst), 0);
+    assert_eq!(*main.shared.buffer.lock().unwrap(), [0.125; 960]);
+    assert_eq!(main.shared.telemetry.snapshot(), before);
+}
+
+#[test]
+#[ignore = "opens the default audio device, for a manual WASAPI check"]
+fn device_drains_a_silent_snippet() {
+    use std::time::Duration;
+    let wav = Wav::new("device", 48000, 1, &vec![0.0; 48000]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let player = nemora_audio::excerpt::Player::open(move |e| tx.send(e).unwrap()).unwrap();
+    player.send(start(&wav, 1, 0.5, Some(0.1))).unwrap();
+    let mut progressed = false;
+    loop {
+        match rx.recv_timeout(Duration::from_secs(3)).unwrap() {
+            Event::Position { token: 1, .. } => progressed = true,
+            Event::Ended { token: 1 } => break,
+            Event::Started { token: 1, .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(progressed);
+}
+
+#[test]
 fn the_whole_rung_is_full_scale_with_linear_ramps_outside_it() {
     let wav = Wav::new("envelope", 48000, 1, &vec![1.0; 48000]);
     let (mut voice, mut renderer) = Voice::detached(48000, 2, |_| {});
