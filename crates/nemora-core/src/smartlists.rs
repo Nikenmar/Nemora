@@ -91,7 +91,8 @@ pub struct Entry {
     pub reason: Reason,
 }
 
-/// A smart list with its songs, in their order.
+// A smart list with its songs, in their order. Not a doc comment: that would be printed in the
+// types the web view reads (`generated.ts`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
