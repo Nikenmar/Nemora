@@ -56,6 +56,23 @@ fn cached(profile: &std::path::Path, song_id: &str) -> PathBuf {
     profile.join("visuals").join(format!("{name}.v{}.bin", nemora_audio::visuals::VERSION))
 }
 
+/// Synchronous track visuals read for native windows (`outside::visuals::Load::finish`).
+pub fn track_visuals_sync(app: &App, visuals: &Visuals, song_id: &str) -> Res<Vec<u8>> {
+    if let Some(bytes) = visuals.get(song_id) {
+        return Ok(bytes.to_vec());
+    }
+    let path = {
+        let db = app.read();
+        rows_for(&db, &[song_id.to_owned()]).map_err(fail)?.into_iter().next().and_then(|r| r.path)
+    };
+    let Some(path) = path else { return Ok(Vec::new()) };
+    let bytes = envelope(&app.profile, song_id, &path, true);
+    if !bytes.is_empty() {
+        visuals.keep(song_id.to_owned(), Arc::new(bytes.clone()));
+    }
+    Ok(bytes)
+}
+
 /// The envelope of `song_id` as raw bytes (layout in `nemora_audio::visuals`); empty when the song
 /// is unknown or cannot be decoded, so the view simply draws nothing.
 pub async fn track_visuals(app: &App, visuals: &Visuals, song_id: String) -> Res<Vec<u8>> {

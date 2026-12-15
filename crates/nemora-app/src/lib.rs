@@ -13,6 +13,7 @@ pub mod lyrics;
 pub mod model;
 pub mod net;
 pub mod notices;
+pub mod outside;
 pub mod persister;
 pub mod playback;
 pub mod player;

@@ -12,8 +12,8 @@
 //! - **A log** (`agent.log`, the latest 200) of what agents changed, shown in Settings.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -199,20 +199,48 @@ pub type Answer = Result<Value, String>;
 /// One JSON line returned over the pipe, including the request id.
 pub type Reply = Value;
 
+/// One `view.<method>` request handed to a native window without a web view.
+#[derive(Debug, Clone)]
+pub struct ViewRequest {
+    pub id: u64,
+    /// Method name without the `view.` prefix (for example `"now"`, `"play"`, `"wait_change"`).
+    pub method: String,
+    pub params: Value,
+    pub agent: String,
+}
+
+/// Starts one `view.*` request in a native window and sends the answer on the oneshot channel.
+pub type ViewHandler = Arc<dyn Fn(ViewRequest, oneshot::Sender<Answer>) + Send + Sync>;
+
 /// Returns the pipe server to spawn. A stand or bench run opens it only under its own name (`NEMORA_AGENT_PIPE`).
 pub fn server(handle: impl crate::Host) -> Option<impl Future<Output = ()> + Send + 'static> {
+    server_inner(handle, None)
+}
+
+/// Returns the pipe server for a window without a web view, answering `view.*` requests through `view`.
+pub fn server_with(
+    handle: impl crate::Host,
+    view: impl Fn(ViewRequest, oneshot::Sender<Answer>) + Send + Sync + 'static,
+) -> Option<impl Future<Output = ()> + Send + 'static> {
+    server_inner(handle, Some(Arc::new(view)))
+}
+
+fn server_inner(
+    handle: impl crate::Host,
+    view: Option<ViewHandler>,
+) -> Option<impl Future<Output = ()> + Send + 'static> {
     if crate::bench::dir().is_some() && std::env::var_os(PIPE_ENV).is_none() {
         return None;
     }
     Some(async move {
-        if let Err(error) = serve(handle).await {
+        if let Err(error) = serve(handle, view).await {
             log::warn!("the agents' pipe is closed: {error}");
         }
     })
 }
 
 #[cfg(windows)]
-async fn serve(handle: impl crate::Host) -> std::io::Result<()> {
+async fn serve(handle: impl crate::Host, view: Option<ViewHandler>) -> std::io::Result<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
     let name = pipe_name();
     // The first instance: another program holding the name is never served in its place.
@@ -222,6 +250,7 @@ async fn serve(handle: impl crate::Host) -> std::io::Result<()> {
         let client = server;
         server = ServerOptions::new().reject_remote_clients(true).create(&name)?;
         let handle = handle.clone();
+        let view = view.clone();
         tokio::spawn(async move {
             let (read, mut write) = tokio::io::split(client);
             let mut line = String::new();
@@ -231,7 +260,7 @@ async fn serve(handle: impl crate::Host) -> std::io::Result<()> {
             let reply: Reply = match serde_json::from_str::<Request>(&line) {
                 Ok(request) => {
                     let id = request.id.clone();
-                    match dispatch(&handle, request).await {
+                    match dispatch(&handle, request, view.as_ref()).await {
                         Ok(result) => json!({ "id": id, "result": result }),
                         Err(error) => json!({ "id": id, "error": error }),
                     }
@@ -245,11 +274,16 @@ async fn serve(handle: impl crate::Host) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-async fn serve(_handle: impl crate::Host) -> std::io::Result<()> {
+async fn serve(_handle: impl crate::Host, _view: Option<ViewHandler>) -> std::io::Result<()> {
     Ok(())
 }
 
-async fn dispatch(handle: &impl crate::Host, request: Request) -> Answer {
+/// Runs one agent request using `view` to answer `view.*` methods instead of emitting to a web view.
+pub async fn dispatch_with(handle: &impl crate::Host, request: Request, view: &ViewHandler) -> Answer {
+    dispatch(handle, request, Some(view)).await
+}
+
+async fn dispatch(handle: &impl crate::Host, request: Request, view: Option<&ViewHandler>) -> Answer {
     let app = handle.app();
     let need = level_of(&request.method).ok_or_else(|| format!("Nemora knows no method `{}`.", request.method))?;
     let agent = request.agent.clone().unwrap_or_else(|| "an agent".to_owned());
@@ -273,7 +307,11 @@ async fn dispatch(handle: &impl crate::Host, request: Request) -> Answer {
     let result = match request.method.as_str() {
         "app.status" => Ok(json!({ "version": env!("CARGO_PKG_VERSION"), "access": allowed.name() })),
         method if method.starts_with("view.") => {
-            ask_view(handle, &method["view.".len()..], &request.params, &agent).await
+            let short = &method["view.".len()..];
+            match view {
+                Some(handler) => ask_handler(handle, handler, short, &request.params, &agent).await,
+                None => ask_view(handle, short, &request.params, &agent).await,
+            }
         }
         method if method.starts_with("library.") || method.starts_with("files.") => {
             crate::agent_library::run(handle, method, &request.params, allowed).await
@@ -288,18 +326,41 @@ async fn dispatch(handle: &impl crate::Host, request: Request) -> Answer {
     Ok(result)
 }
 
+fn view_timeout(method: &str, params: &Value) -> Duration {
+    if method == "wait_change" {
+        let asked = params.get("timeoutSeconds").and_then(Value::as_f64).unwrap_or(120.0).clamp(1.0, 600.0);
+        Duration::from_secs_f64(asked + 5.0).min(WAIT_LIMIT)
+    } else {
+        VIEW_TIMEOUT
+    }
+}
+
+/// Asks a native view handler, applying the same request ids and timeouts as [`ask_view`].
+async fn ask_handler(
+    handle: &impl crate::Host,
+    handler: &ViewHandler,
+    method: &str,
+    params: &Value,
+    agent: &str,
+) -> Answer {
+    let id = handle.agents().next.fetch_add(1, Ordering::Relaxed) + 1;
+    let (tx, rx) = oneshot::channel();
+    let timeout = view_timeout(method, params);
+    handler(ViewRequest { id, method: method.to_owned(), params: params.clone(), agent: agent.to_owned() }, tx);
+    match tokio::time::timeout(timeout, rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("Nemora's window closed before it answered.".to_owned()),
+        Err(_) => Err("Nemora's window did not answer in time.".to_owned()),
+    }
+}
+
 /// Asks the view, which owns playback, the queue and the pages.
 async fn ask_view(handle: &impl crate::Host, method: &str, params: &Value, agent: &str) -> Answer {
     let agents = handle.agents();
     let id = agents.next.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = oneshot::channel();
     agents.waiting.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
-    let timeout = if method == "wait_change" {
-        let asked = params.get("timeoutSeconds").and_then(Value::as_f64).unwrap_or(120.0).clamp(1.0, 600.0);
-        Duration::from_secs_f64(asked + 5.0).min(WAIT_LIMIT)
-    } else {
-        VIEW_TIMEOUT
-    };
+    let timeout = view_timeout(method, params);
     handle.emit(
         "nemora://agent-request",
         json!({ "requestId": id, "method": method, "params": params, "agent": agent }),
@@ -445,5 +506,98 @@ mod tests {
         let long = json!({ "songIds": vec!["abcdefghijklmnopqrstuvwxyz"; 20] });
         assert!(summary("view.play", &long).chars().count() < 200);
         assert_eq!(summary("view.pause", &json!({})), "view.pause");
+    }
+
+    #[test]
+    fn dispatch_with_routes_view_methods_to_native_handler_with_access_and_logging() {
+        let dir = std::env::temp_dir().join(format!("nemora-agent-native-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let host = crate::native::Native::new(App::open(&dir).unwrap(), |_, _| {});
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+
+        let seen: Arc<Mutex<Vec<ViewRequest>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen);
+        let handler: ViewHandler = Arc::new(move |req, reply| {
+            seen_clone.lock().unwrap().push(req.clone());
+            let answer = match req.method.as_str() {
+                "now" => Ok(json!({ "songId": null, "playing": false })),
+                "open" => Ok(json!({ "opened": "Settings" })),
+                "drop" => return,
+                other => Err(format!("the view knows no {other}")),
+            };
+            let _ = reply.send(answer);
+        });
+
+        let now = runtime
+            .block_on(dispatch_with(
+                &host,
+                Request {
+                    id: json!(1),
+                    method: "view.now".to_owned(),
+                    params: json!({}),
+                    agent: Some("Bot".to_owned()),
+                },
+                &handler,
+            ))
+            .unwrap();
+        assert_eq!(now, json!({ "songId": null, "playing": false }));
+
+        let opened = runtime
+            .block_on(dispatch_with(
+                &host,
+                Request {
+                    id: json!(2),
+                    method: "view.open".to_owned(),
+                    params: json!({ "page": "settings" }),
+                    agent: Some("Bot".to_owned()),
+                },
+                &handler,
+            ))
+            .unwrap();
+        assert_eq!(opened, json!({ "opened": "Settings" }));
+
+        // Control call is logged; read call is not.
+        let settings = agent_settings(crate::Host::app(&host)).unwrap();
+        assert_eq!(settings.log.len(), 1);
+        assert_eq!(settings.log[0].method, "view.open");
+        assert_eq!(settings.log[0].agent, "Bot");
+
+        // Turning access to `read` blocks `view.open` before calling the native handler.
+        agent_set_access(crate::Host::app(&host), "read".to_owned()).unwrap();
+        let blocked = runtime
+            .block_on(dispatch_with(
+                &host,
+                Request {
+                    id: json!(3),
+                    method: "view.open".to_owned(),
+                    params: json!({ "page": "home" }),
+                    agent: Some("Bot".to_owned()),
+                },
+                &handler,
+            ))
+            .unwrap_err();
+        assert!(blocked.contains("read only"), "{blocked}");
+
+        let calls = seen.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].method, "now");
+        assert_eq!(calls[1].method, "open");
+        assert!(calls[1].id > calls[0].id);
+        drop(calls);
+
+        // Dropping the reply sender reports window closed.
+        let closing: ViewHandler = Arc::new(|_req, _reply| {});
+        let closed = runtime
+            .block_on(dispatch_with(
+                &host,
+                Request { id: json!(4), method: "view.now".to_owned(), params: json!({}), agent: None },
+                &closing,
+            ))
+            .unwrap_err();
+        assert_eq!(closed, "Nemora's window closed before it answered.");
+
+        drop(host);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

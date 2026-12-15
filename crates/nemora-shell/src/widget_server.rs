@@ -209,6 +209,39 @@ fn art_source_from(url: Option<String>) -> ArtSource {
     ArtSource::None
 }
 
+impl From<nemora_app::outside::widget::UpNext> for UpNext {
+    fn from(value: nemora_app::outside::widget::UpNext) -> Self {
+        Self { title: value.title, artist: value.artist, extra: value.extra }
+    }
+}
+
+impl From<nemora_app::outside::widget::State> for WidgetStateInput {
+    fn from(value: nemora_app::outside::widget::State) -> Self {
+        Self {
+            title: value.title,
+            tag: value.tag,
+            artists: value.artists,
+            playing: value.playing,
+            up_next: value.up_next.map(Into::into),
+            art: value.art,
+            accent: Some(value.accent),
+        }
+    }
+}
+
+/// Synchronous entry point for native windows without an async runtime.
+pub fn set_state(state: WidgetStateInput) -> Result<(), String> {
+    apply_state(state)
+}
+
+/// Applies one request emitted by [`nemora_app::outside::widget::Feed`].
+pub fn apply(request: nemora_app::outside::widget::Request) -> Result<(), String> {
+    match request {
+        nemora_app::outside::widget::Request::Enabled(enabled) => set_enabled(enabled),
+        nemora_app::outside::widget::Request::State(state) => set_state(state.into()),
+    }
+}
+
 /// Accepts a state push from the renderer.
 ///
 /// Everything is compared before `version` moves, because the widget polls

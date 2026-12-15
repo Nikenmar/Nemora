@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "paths": {
+      "@platform/ipc": ["../playback/ipc.ts"],
+      "@tauri-apps/api/event": ["../playback/tauriEvent.ts"]
+    }
+  }
+}

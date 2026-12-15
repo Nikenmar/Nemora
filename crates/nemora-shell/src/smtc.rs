@@ -19,6 +19,20 @@ pub struct NowPlaying {
     pub playing: bool,
 }
 
+impl From<nemora_app::outside::media_controls::NowPlaying> for NowPlaying {
+    fn from(value: nemora_app::outside::media_controls::NowPlaying) -> Self {
+        Self {
+            title: value.title,
+            artist: value.artist,
+            album: value.album,
+            artwork: value.artwork,
+            duration: value.duration,
+            position: value.position,
+            playing: value.playing,
+        }
+    }
+}
+
 #[cfg(windows)]
 mod platform {
     use std::cell::RefCell;
