@@ -37,8 +37,8 @@ const FULLWIDTH_SPACE_LEFT_ID: u32 = 9;
 const FULLWIDTH_SPACE_RIGHT_ID: u32 = 9;
 const FULLWIDTH_SPACE_COST: i32 = 1287;
 
-const SPACING_FIXES: [(&str, &str); 8] =
-    [("  ", " "), (" ,", ","), (" .", "."), (" ?", "?"), (" !", "!"), (" ;", ";"), (" )", ")"), ("( ", "(")];
+const SPACING_FIXES: [(&str, &str); 7] =
+    [(" ,", ","), (" .", "."), (" ?", "?"), (" !", "!"), (" ;", ";"), (" )", ")"), ("( ", "(")];
 
 static IPADIC: LazyLock<Dictionary> =
     LazyLock::new(|| load_dictionary("embedded://ipadic").expect("the dictionary is in the binary"));
@@ -250,17 +250,10 @@ fn tokenize_sentence(dict: &Dictionary, sentence: &str, out: &mut Vec<JapaneseTo
                     end_pos += 1;
                 }
             }
-            // Kuromoji counts a group of several characters in UTF-16 units and everything else in
-            // characters, so a row of two emoji reaches over the two characters after it, which the
-            // path then skips: they are missing from the romanized line.
-            let reach = match &chars[pos..end_pos] {
-                [_] => end_pos,
-                group => pos + group.iter().map(|c| c.len_utf16()).sum::<usize>(),
-            };
             for &unk_id in dict.unknown_dictionary.lookup_word_ids(head_cat) {
                 let entry = dict.unknown_dictionary.word_entry(unk_id);
                 let costs = (entry.left_id(), entry.right_id(), i32::from(entry.word_cost()));
-                add(reach, LatticeNode::new(NodeKind::Unknown(unk_id), pos + 1, end_pos, costs));
+                add(end_pos, LatticeNode::new(NodeKind::Unknown(unk_id), pos + 1, end_pos, costs));
             }
         }
     }
@@ -514,6 +507,39 @@ fn resolve_tsu(node: &TrieNode) -> TrieNode {
     out
 }
 
+/// Sounds of other languages, which WanaKana spells letter by letter (ヴァ "vua", ティ "tei").
+const FOREIGN: [(&str, &str); 29] = [
+    ("ゔぁ", "va"),
+    ("ゔぃ", "vi"),
+    ("ゔぇ", "ve"),
+    ("ゔぉ", "vo"),
+    ("ふぁ", "fa"),
+    ("ふぃ", "fi"),
+    ("ふぇ", "fe"),
+    ("ふぉ", "fo"),
+    ("てぃ", "ti"),
+    ("てゅ", "tyu"),
+    ("とぅ", "tu"),
+    ("でぃ", "di"),
+    ("でゅ", "dyu"),
+    ("どぅ", "du"),
+    ("うぃ", "wi"),
+    ("うぇ", "we"),
+    ("うぉ", "wo"),
+    ("いぇ", "ye"),
+    ("つぁ", "tsa"),
+    ("つぃ", "tsi"),
+    ("つぇ", "tse"),
+    ("つぉ", "tso"),
+    ("くぁ", "kwa"),
+    ("くぃ", "kwi"),
+    ("くぇ", "kwe"),
+    ("くぉ", "kwo"),
+    ("ぐぁ", "gwa"),
+    ("すぃ", "si"),
+    ("ずぃ", "zi"),
+];
+
 fn build_wanakana_hepburn_trie() -> TrieNode {
     let mut root = TrieNode::default();
 
@@ -596,8 +622,6 @@ fn build_wanakana_hepburn_trie() -> TrieNode {
     for (k, v) in BASIC_ROMAJI {
         root.set(k, v);
     }
-    // WanaKana also lists `ゔぁ`, `ゔぃ`, `ゔぇ` and `ゔぉ`, but under two letters at the root of its
-    // tree, where the search by one letter never finds them: ヴァ is "vua" there.
 
     const SPECIAL_SYMBOLS: [(&str, &str); 19] = [
         ("。", "."),
@@ -674,9 +698,20 @@ fn build_wanakana_hepburn_trie() -> TrieNode {
         root.set(&format!("ん{kana}"), format!("n'{val}"));
     }
 
-    // Custom mapping used by `romanizeLyrics.ts`: `{ customRomajiMapping: { '「': '「', '」': '」' } }`.
+    // `romanizeLyrics.ts` keeps these two as they are.
     root.set("「", "「");
     root.set("」", "」");
+
+    for (kana, romaji) in FOREIGN {
+        let initial = romaji.chars().next().and_then(sokuon_prefix).map(String::from).unwrap_or_default();
+        root.set(kana, romaji);
+        root.set(&format!("っ{kana}"), format!("{initial}{romaji}"));
+        match romaji.as_bytes()[0] {
+            b'w' => root.set(&format!("ん{kana}"), format!("n{romaji}")),
+            b'y' => root.set(&format!("ん{kana}"), format!("n'{romaji}")),
+            _ => {}
+        }
+    }
 
     root
 }
@@ -777,9 +812,20 @@ pub fn wanakana_to_romaji(input: &str) -> String {
 /// Converts a Japanese lyric line to Hepburn Romaji matching `romanizeLyrics.ts::convertText`.
 pub fn convert_text(input: &str) -> String {
     let kana = to_katakana_spaced(input);
-    let mut converted = format!(" {} ", wanakana_to_romaji(&kana));
-    for (from, to) in SPACING_FIXES {
-        converted = converted.replace(from, to);
+    let converted = format!(" {} ", wanakana_to_romaji(&kana));
+    fix_spacing(&converted)
+}
+
+/// No more than one space between words, and none between a word and its mark.
+pub(super) fn fix_spacing(text: &str) -> String {
+    let mut fixed = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c != ' ' || !fixed.ends_with(' ') {
+            fixed.push(c);
+        }
     }
-    converted.trim_matches(is_js_whitespace).to_owned()
+    for (from, to) in SPACING_FIXES {
+        fixed = fixed.replace(from, to);
+    }
+    fixed.trim_matches(is_js_whitespace).to_owned()
 }

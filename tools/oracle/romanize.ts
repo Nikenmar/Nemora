@@ -5,6 +5,8 @@
  * all 11,172 Hangul syllables, all 532 jongseong x choseong sound-change pairs,
  * and 60+ mixed-script lines).
  *
+ * Three mistakes of 3.0.5 are corrected, where a comment says NATIVE.
+ *
  * Every line is newly written synthetic text (no real song lyrics, no user data).
  *
  * Regenerate from the worktree root:
@@ -14,6 +16,7 @@ import { join } from 'node:path';
 import Kuroshiro from '@sglkc/kuroshiro';
 import KuromojiAnalyzer from '@sglkc/kuroshiro-analyzer-kuromoji';
 import kuromoji from '@sglkc/kuromoji';
+import ViterbiLattice from '@sglkc/kuromoji/src/viterbi/ViterbiLattice';
 import { toRomaji } from 'wanakana';
 import { pinyin } from 'pinyin-pro';
 import detectChinese from '@neos21/detect-chinese';
@@ -21,11 +24,60 @@ import { romanize as romajaRomanize } from 'romaja/src/romanize.js';
 import isHangul from 'romaja/src/hangul/isHangul.js';
 import parseLyrics, { INSTRUMENTAL_LYRIC_IDENTIFIER } from './app-lyrics/src/common/parseLyrics';
 
+// NATIVE: kuromoji counts a word it does not know in UTF-16 units and everything else in characters,
+// so a row of emoji reached over the characters after it, and they were missing from the line.
+const append = ViterbiLattice.prototype.append;
+ViterbiLattice.prototype.append = function (node: { length: number; surface_form: string }) {
+  node.length = [...node.surface_form].length;
+  append.call(this, node);
+};
+
+// NATIVE: sounds of other languages, which WanaKana spells letter by letter (ヴァ "vua", ティ "tei").
+const FOREIGN: Record<string, string> = {
+  ゔぁ: 'va',
+  ゔぃ: 'vi',
+  ゔぇ: 've',
+  ゔぉ: 'vo',
+  ふぁ: 'fa',
+  ふぃ: 'fi',
+  ふぇ: 'fe',
+  ふぉ: 'fo',
+  てぃ: 'ti',
+  てゅ: 'tyu',
+  とぅ: 'tu',
+  でぃ: 'di',
+  でゅ: 'dyu',
+  どぅ: 'du',
+  うぃ: 'wi',
+  うぇ: 'we',
+  うぉ: 'wo',
+  いぇ: 'ye',
+  つぁ: 'tsa',
+  つぃ: 'tsi',
+  つぇ: 'tse',
+  つぉ: 'tso',
+  くぁ: 'kwa',
+  くぃ: 'kwi',
+  くぇ: 'kwe',
+  くぉ: 'kwo',
+  ぐぁ: 'gwa',
+  すぃ: 'si',
+  ずぃ: 'zi',
+};
+const ROMAJI: Record<string, string> = { '「': '「', '」': '」' };
+for (const [kana, romaji] of Object.entries(FOREIGN)) {
+  ROMAJI[kana] = romaji;
+  ROMAJI[`っ${kana}`] = romaji[0] === 'y' ? romaji : romaji[0] + romaji;
+  if (romaji[0] === 'w') ROMAJI[`ん${kana}`] = `n${romaji}`;
+  if (romaji[0] === 'y') ROMAJI[`ん${kana}`] = `n'${romaji}`;
+}
+
 const STRS_TO_REPLACE = ['  ', ' ,', ' .', ' ?', ' !', ' ;', ' )', '( '];
 const STRS_REPLACE = [' ', ',', '.', '?', '!', ';', ')', '('];
 
 const cleanSpacing = (text: string): string => {
-  let out = text;
+  // NATIVE: 3.0.5 went over the line once, which leaves two spaces of three.
+  let out = text.replace(/ {2,}/g, ' ');
   for (let j = 0; j < STRS_TO_REPLACE.length; j += 1) {
     out = out.replaceAll(STRS_TO_REPLACE[j], STRS_REPLACE[j]);
   }
@@ -76,6 +128,16 @@ const convertRomajaText = (
 // Synthetic Japanese corpus (450+ original lines, zero real song lyrics)
 // ============================================================================
 const JAPANESE_LINES: string[] = [
+  // --- Sounds of other languages and rows of emoji (what 3.0.5 got wrong) ---
+  'ヴァイオリンとヴィーナスとヴェールとヴォーカル',
+  'ファイト フィルム フェンス フォーク フュージョン',
+  'ティー ディスコ トゥモロー ドゥ デュエット テュ',
+  'サンウィッチ ウィンク ウェーブ ウォッチ イェイ ンイェ',
+  'ツァ ツィ ツェ ツォ クァ クィ クェ クォーツ グァム スィ ズィ',
+  'カッティング オッフェ ベッドゥ シェア ジェット チェック',
+  '🎉🎉さくらが咲く',
+  'さくら🎉🎉🎉歌う夜',
+  'hello world さくら  二つ',
   // --- Ordinary sentences: daily life, seasons, weather, travel (60) ---
   '今日はよく晴れていて風が気持ちいいです。',
   '明日の朝は早起きして駅まで歩こうと思います。',
@@ -1225,7 +1287,7 @@ async function main() {
     ]);
     const kana = await kuroshiro.convert(line, { to: 'katakana', mode: 'spaced' });
     const romajiRaw =
-      ' ' + toRomaji(kana, { customRomajiMapping: { '「': '「', '」': '」' } }) + ' ';
+      ' ' + toRomaji(kana, { customRomajiMapping: ROMAJI }) + ' ';
     const output = cleanSpacing(romajiRaw);
     return { input: line, hasConvertible, tokens, kana, output };
   };
@@ -1278,7 +1340,7 @@ async function main() {
   const convertJaLine = async (str: string) => {
     const kana = await kuroshiro.convert(str, { to: 'katakana', mode: 'spaced' });
     const convertedText =
-      ' ' + toRomaji(kana, { customRomajiMapping: { '「': '「', '」': '」' } }) + ' ';
+      ' ' + toRomaji(kana, { customRomajiMapping: ROMAJI }) + ' ';
     return cleanSpacing(convertedText);
   };
 

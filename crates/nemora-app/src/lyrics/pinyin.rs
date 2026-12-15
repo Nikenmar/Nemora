@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::net::similarity::is_js_whitespace;
+use super::romanize::fix_spacing;
 
 const DICT1_DATA: &str = include_str!("data/pinyin_dict1.txt");
 const PHRASES_DATA: &str = include_str!("data/pinyin_phrases.txt");
@@ -16,9 +16,6 @@ const DETECT_CHINESE_DATA: &str = include_str!("data/detect_chinese_ranges.txt")
 const PROB_UNKNOWN: f64 = 1e-13;
 const PROB_RULE: f64 = 1e-12;
 const PROB_DICT: f64 = 2e-8;
-
-const SPACING_FIXES: [(&str, &str); 8] =
-    [("  ", " "), (" ,", ","), (" .", "."), (" ?", "?"), (" !", "!"), (" ;", ";"), (" )", ")"), ("( ", "(")];
 
 /// Script classification returned by `@neos21/detect-chinese` (`detectChinese.detect(str).language`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -445,9 +442,5 @@ pub fn pinyin_consecutive(text: &str) -> String {
 /// Converts a single lyric line to Pinyin with `convertToPinyin.ts`'s punctuation spacing cleanup
 /// and JavaScript whitespace trimming.
 pub fn convert_text(text: &str) -> String {
-    let mut out = pinyin_consecutive(text);
-    for (from, to) in SPACING_FIXES {
-        out = out.replace(from, to);
-    }
-    out.trim_matches(is_js_whitespace).to_owned()
+    fix_spacing(&pinyin_consecutive(text))
 }
