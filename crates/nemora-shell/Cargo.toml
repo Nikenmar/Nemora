@@ -9,36 +9,31 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-nemora-i18n.workspace = true
-regex.workspace = true
-nemora-audio.workspace = true
-tokio = { version = "1.53", features = ["rt"] }
 nemora-app.workspace = true
+nemora-audio.workspace = true
 nemora-core.workspace = true
+nemora-i18n.workspace = true
+image.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log = "0.4"
+notify = "8.2.0"
 percent-encoding = "2"
 specta = { version = "=2.0.0-rc.27", features = ["derive", "serde_json"], optional = true }
-
+# The agents' door (agent.rs, PLAN/22): a named pipe on the desktop runtime.
+tokio = { version = "1.53", features = ["net", "io-util", "sync", "time", "macros", "rt"] }
 # scrypt key derivation with the parameters 1.x used for stored credentials (secrets.rs).
 scrypt = { version = "0.11", default-features = false }
 # The OBS now-playing widget on 127.0.0.1 (widget_server.rs).
 tiny_http = "0.12"
-
 # Native drag-out of a song file (dragout.rs): an OLE drag carrying CF_HDROP.
 drag = "2.1.1"
 raw-window-handle = "0.6"
-image.workspace = true
-
-notify = "8.2.0"
 
 [target.'cfg(windows)'.dependencies]
-
 # Discord Rich Presence speaks over a named pipe.
 discord-rich-presence = "0.2"
-
-
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_UI_Shell",

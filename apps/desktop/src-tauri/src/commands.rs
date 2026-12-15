@@ -5,7 +5,7 @@ use nemora_shell::commands::{
     Count, LibraryCounts, LikesChanged, OrderedSongKeys, PlaylistAddResult, SearchPreviewLimits, SessionInput,
     StoredLyrics,
 };
-pub use nemora_shell::commands::{Outcome, Res, Success};
+use nemora_shell::commands::{Outcome, Res, Success};
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
@@ -400,17 +400,4 @@ pub async fn library_rescan(handle: AppHandle, app: State<'_, App>) -> Res<Value
 #[cfg_attr(test, specta::specta)]
 pub async fn library_listening(handle: AppHandle, song_ids: Vec<String>) -> Res<Vec<Value>> {
     nemora_shell::commands::library_listening(crate::Desktop(handle), song_ids).await
-}
-
-pub use nemora_shell::commands::fail;
-pub fn notify(handle: &AppHandle, types: &[&str]) {
-    nemora_shell::commands::notify(&crate::Desktop(handle.clone()), types);
-}
-pub fn report_partial_scan(
-    handle: &AppHandle,
-    app: &App,
-    report: &nemora_core::scan::ScanReport,
-    background: bool,
-) -> bool {
-    nemora_shell::commands::report_partial_scan(&crate::Desktop(handle.clone()), app, report, background)
 }

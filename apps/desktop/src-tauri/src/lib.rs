@@ -1,11 +1,8 @@
-//! Nemora 2.0 desktop shell. The data lives in `nemora-core`; this crate hands it to the view in the
-//! shapes the 1.1.9 renderer reads (`commands`, `view`) and owns what a webview cannot reach: the
-//! ranged media protocol, the tray, taskbar buttons, Discord, the OBS widget and window geometry.
+//! Tauri entry point for the desktop player. The shared shell supplies the commands and native
+//! services. This crate connects them to the webview, plugins and ranged media protocol.
 
 mod agent;
-mod agent_library;
 mod agent_setup;
-use nemora_shell::app;
 mod appdata;
 mod bench;
 mod color;
@@ -26,7 +23,6 @@ mod order;
 mod persist;
 mod protocol;
 mod secrets;
-// Win32 code carried over from 1.1.9 (edition 2021), where an unsafe fn body was one unsafe block.
 mod shellops;
 mod smtc;
 mod sounds;
@@ -37,13 +33,12 @@ mod taskbar;
 mod tastemap;
 mod versions;
 mod visuals;
-use nemora_shell::watch;
 mod widget_server;
 mod window_backdrop;
 mod window_reveal;
 mod window_state;
 
-use nemora_shell::startup::CoreInfo;
+use nemora_shell::{agent_library, app, startup::CoreInfo, watch};
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
@@ -274,7 +269,7 @@ pub fn run() {
         .manage(nemora_shell::shellops::ScreenSleepState::default())
         .manage(watch::FolderWatch::default())
         .manage(engine::Engine::default())
-        .manage(agent::Agents::default())
+        .manage(nemora_shell::agent::Agents::default())
         .manage(agent_library::UndoStack::default())
         .manage(nemora_shell::visuals::Visuals::default())
         .manage(nemora_shell::energy::EnergyJob::default())
@@ -290,7 +285,9 @@ pub fn run() {
                 system::monitor_fingerprint(&monitors)
             });
             // The door for AI agents (PLAN/22): nemora-mcp talks to the running app through it.
-            agent::start(tauri_app.handle());
+            if let Some(server) = nemora_shell::agent::server(Desktop(tauri_app.handle().clone())) {
+                tauri::async_runtime::spawn(server);
+            }
             // Paint both layers before the first frame, from native code: the renderer's own call
             // arrives after the profile is readable, far too late for an immediate resize.
             if let Some(window) = tauri_app.get_webview_window("main") {
@@ -322,6 +319,12 @@ impl nemora_shell::Events for Desktop {
 }
 
 impl nemora_shell::Host for Desktop {
+    fn agents(&self) -> &nemora_shell::agent::Agents {
+        self.0.state::<nemora_shell::agent::Agents>().inner()
+    }
+    fn undo(&self) -> &agent_library::UndoStack {
+        self.0.state::<agent_library::UndoStack>().inner()
+    }
     fn app(&self) -> &app::App {
         self.0.state::<app::App>().inner()
     }

@@ -169,7 +169,7 @@ mod platform {
 }
 
 /// What Windows shows as now playing; `None` clears it.
-/// Call on the main window thread.
+/// Call on the main window thread. The handle is resolved only when creating the controls.
 pub fn smtc_update(
     main: &impl crate::Events,
     #[cfg(windows)] main_window: impl FnOnce() -> Option<windows::Win32::Foundation::HWND>,

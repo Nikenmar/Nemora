@@ -15,7 +15,7 @@ use crate::view::{View, parse_view_id, view_id};
 
 pub type Res<T> = Result<T, String>;
 
-pub fn fail(e: impl std::fmt::Display) -> String {
+pub(crate) fn fail(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -577,7 +577,7 @@ fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<Strin
 }
 
 pub fn artists_toggle_like(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     artist_ids: Vec<String>,
     like: Option<bool>,
@@ -615,7 +615,12 @@ pub struct LikesChanged {
 }
 
 /// Keeps the pictures the network found for an artist.
-pub fn artist_set_online_artworks(handle: impl crate::Host, app: &App, artist_id: String, artworks: Value) -> Res<()> {
+pub fn artist_set_online_artworks(
+    handle: impl crate::Events,
+    app: &App,
+    artist_id: String,
+    artworks: Value,
+) -> Res<()> {
     app.write(|db| {
         let mut online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_else(|| json!({}));
         online[&artist_id] = artworks;
@@ -1176,7 +1181,7 @@ pub(crate) fn message(handle: &impl crate::Events, code: &str, data: Value) {
 
 /// Emits a localized partial-scan warning (without leaking full private paths) when a scan
 /// encountered unreadable roots or directories. Returns true when the report was partial.
-pub fn report_partial_scan(
+pub(crate) fn report_partial_scan(
     handle: &impl crate::Events,
     app: &App,
     report: &nemora_core::scan::ScanReport,
@@ -1198,7 +1203,7 @@ pub fn report_partial_scan(
 }
 
 pub fn playlist_create(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     name: String,
     song_ids: Option<Vec<String>>,
@@ -1295,7 +1300,7 @@ pub(crate) fn add_songs_to_playlist_inner(app: &App, playlist_id: &str, song_ids
 
 /// Adds songs to a playlist, leaving out those already in it; adding to Favorites hearts them.
 pub fn playlist_add_songs(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     playlist_id: String,
     song_ids: Vec<String>,
@@ -1311,7 +1316,7 @@ pub fn playlist_add_songs(
     Ok(result)
 }
 
-pub fn playlist_rename(handle: impl crate::Host, app: &App, playlist_id: String, name: String) -> Res<()> {
+pub fn playlist_rename(handle: impl crate::Events, app: &App, playlist_id: String, name: String) -> Res<()> {
     if find_playlist(&app.read(), &playlist_id).map_err(fail)?.is_none() {
         message(&handle, "PLAYLIST_NOT_FOUND", Value::Null);
         return Ok(());
@@ -1322,14 +1327,19 @@ pub fn playlist_rename(handle: impl crate::Host, app: &App, playlist_id: String,
     Ok(())
 }
 
-pub fn playlist_remove(handle: impl crate::Host, app: &App, playlist_ids: Vec<String>) -> Res<bool> {
+pub fn playlist_remove(handle: impl crate::Events, app: &App, playlist_ids: Vec<String>) -> Res<bool> {
     app.write(|db| playlist_ids.iter().try_for_each(|id| playlists::delete(db, id))).map_err(fail)?;
     notify(&handle, &["playlists/deletedPlaylist"]);
     Ok(true)
 }
 
 /// Removes every occurrence of a song from a playlist; from Favorites it takes the heart away.
-pub fn playlist_remove_song(handle: impl crate::Host, app: &App, playlist_id: String, song_id: String) -> Res<Success> {
+pub fn playlist_remove_song(
+    handle: impl crate::Events,
+    app: &App,
+    playlist_id: String,
+    song_id: String,
+) -> Res<Success> {
     let song = parse_view_id(&song_id).0.to_owned();
     if playlist_id == "Favorites" {
         app.write(|db| playlists::set_favorite(db, &song, false)).map_err(fail)?;
@@ -1369,7 +1379,7 @@ pub struct Outcome {
     pub success: bool,
 }
 
-pub fn playlist_set_artwork(handle: impl crate::Host, app: &App, playlist_id: String, path: String) -> Res<Value> {
+pub fn playlist_set_artwork(handle: impl crate::Events, app: &App, playlist_id: String, path: String) -> Res<Value> {
     let picture = std::fs::read(&path).map_err(fail)?;
     let hash = app.write(|db| playlists::set_custom_cover(db, &app.covers, &playlist_id, &picture)).map_err(fail)?;
     notify(&handle, &["playlists"]);
@@ -1377,7 +1387,7 @@ pub fn playlist_set_artwork(handle: impl crate::Host, app: &App, playlist_id: St
 }
 
 /// Imports an M3U/M3U8 file: into the playlist of the same name if there is one, else as a new one.
-pub fn playlist_import(handle: impl crate::Host, app: &App, path: String) -> Res<()> {
+pub fn playlist_import(handle: impl crate::Events, app: &App, path: String) -> Res<()> {
     let file = std::path::Path::new(&path);
     let name = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let bytes = std::fs::read(file).map_err(fail)?;
@@ -1410,7 +1420,7 @@ pub fn playlist_import(handle: impl crate::Host, app: &App, path: String) -> Res
     Ok(())
 }
 
-pub fn playlist_export(handle: impl crate::Host, app: &App, playlist_id: String, path: String) -> Res<()> {
+pub fn playlist_export(handle: impl crate::Events, app: &App, playlist_id: String, path: String) -> Res<()> {
     let name = find_playlist(&app.read(), &playlist_id).map_err(fail)?.map(|p| p.name).unwrap_or_default();
     let written = playlists::export_m3u(&app.read(), &playlist_id)
         .map_err(fail)
@@ -1423,7 +1433,7 @@ pub fn playlist_export(handle: impl crate::Host, app: &App, playlist_id: String,
 }
 
 /// Clears the History playlist. The sessions stay: they are the statistics.
-pub fn history_clear(handle: impl crate::Host, app: &App, now: i64) -> Res<Success> {
+pub fn history_clear(handle: impl crate::Events, app: &App, now: i64) -> Res<Success> {
     app.write(|db| nemora_core::settings::set_device(db, "history.clearedAt", &json!(now))).map_err(fail)?;
     notify(&handle, &["playlists/history"]);
     Ok(Success { success: true })
@@ -1431,7 +1441,7 @@ pub fn history_clear(handle: impl crate::Host, app: &App, now: i64) -> Res<Succe
 
 /// Recomputes Rediscover: songs the user rated or loved but has not heard for `threshold_days`.
 pub fn rediscover_refresh(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     threshold_days: Option<i64>,
     today: String,
@@ -1498,7 +1508,7 @@ pub struct StoredLyrics {
 /// went; the command stays for one that will); like any found text they
 /// never replace the user's own, and replace a found text only when they are synced and it is not.
 pub fn lyrics_store_found(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     path: String,
     text: String,
@@ -1516,7 +1526,7 @@ pub fn lyrics_store_found(
 }
 
 /// Keeps the user's lyrics for the song at `path`; a found text never replaces them.
-pub fn lyrics_save(handle: impl crate::Host, app: &App, path: String, text: String) -> Res<bool> {
+pub fn lyrics_save(handle: impl crate::Events, app: &App, path: String, text: String) -> Res<bool> {
     let Some(song) = song_for_path(&app.read(), &path).map_err(fail)? else { return Ok(false) };
     app.write(|db| nemora_core::lyrics::save(db, &song, &text, "user")).map_err(fail)?;
     notify(&handle, &["songs/lyrics"]);
@@ -1652,7 +1662,7 @@ pub fn stats_export(app: &App, path: String, tier_shuffle_intensity: Option<f64>
 
 /// Merges a stats export into this profile. Counters merge by maximum per source and day, so the
 /// 1.x choice between "separate devices" and "same origin" has nothing left to decide.
-pub fn stats_import(handle: impl crate::Host, app: &App, path: String) -> Res<Value> {
+pub fn stats_import(handle: impl crate::Events, app: &App, path: String) -> Res<Value> {
     let text = std::fs::read_to_string(&path).map_err(fail)?;
     let preferences =
         serde_json::from_str::<Value>(&text).ok().map(|v| v["preferences"].clone()).filter(|p| p.is_object());
@@ -1783,7 +1793,7 @@ pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionIn
 // ----- hearts and blacklist -------------------------------------------------------------------
 
 pub fn favorites_toggle(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     song_ids: Vec<String>,
     like: Option<bool>,
@@ -1812,7 +1822,7 @@ pub fn library_blacklist(app: &App) -> Res<Value> {
     }))
 }
 
-pub fn blacklist_songs(handle: impl crate::Host, app: &App, song_ids: Vec<String>, value: bool) -> Res<()> {
+pub fn blacklist_songs(handle: impl crate::Events, app: &App, song_ids: Vec<String>, value: bool) -> Res<()> {
     app.write(|db| song_ids.iter().try_for_each(|id| playlists::set_blacklisted(db, parse_view_id(id).0, value)))
         .map_err(fail)?;
     notify(&handle, &["blacklist", "blacklist/songBlacklist", "songs"]);
@@ -1822,7 +1832,7 @@ pub fn blacklist_songs(handle: impl crate::Host, app: &App, song_ids: Vec<String
 /// Blacklists or restores folders. A music folder itself cannot be blacklisted: that is removing
 /// it, which has its own action.
 pub fn blacklist_folders(
-    handle: impl crate::Host,
+    handle: impl crate::Events,
     app: &App,
     folder_paths: Vec<String>,
     value: Option<bool>,

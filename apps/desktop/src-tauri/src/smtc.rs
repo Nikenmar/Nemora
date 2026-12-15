@@ -1,6 +1,6 @@
 //! Tauri bindings for smtc.
 
-use crate::commands::Res;
+use nemora_shell::commands::Res;
 use nemora_shell::smtc::NowPlaying;
 use tauri::{AppHandle, Manager};
 

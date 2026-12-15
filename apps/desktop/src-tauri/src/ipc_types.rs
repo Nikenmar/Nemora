@@ -1,7 +1,7 @@
 //! PLAN/21 P21.2: the IPC types, read from the commands themselves.
 //!
 //! Test-only: specta is a dev-dependency, every command carries `#[cfg_attr(test, specta::specta)]`
-//! and every type it takes or answers `#[cfg_attr(test, derive(specta::Type))]`, so a release
+//! and the desktop tests enable the shell’s optional Specta derives, so a release
 //! build is the same code as before. The test writes nothing unless asked; it fails when the view's
 //! copy (`src/platform/ipc/generated.ts`) is not what the commands say, or when a command is
 //! registered with Tauri but missing here.

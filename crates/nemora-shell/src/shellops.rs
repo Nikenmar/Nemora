@@ -542,6 +542,7 @@ pub async fn paths_share_volume(first: String, second: String) -> Result<bool, S
         .map_err(|error| error.to_string())
 }
 
+/// Applies a start-at-login preference and reads it back from the OS.
 pub trait AutoLaunchBackend {
     fn enable(&self) -> Result<(), String>;
     fn disable(&self) -> Result<(), String>;

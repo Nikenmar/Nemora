@@ -24,7 +24,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 nemora-shell.workspace = true
 nemora-core.workspace = true
-log = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-ico", "devtools"] }
@@ -40,9 +39,6 @@ tauri-plugin-http = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 percent-encoding = "2"
-# The agents' door (agent.rs, PLAN/22): a named pipe on the runtime Tauri already runs.
-tokio = { version = "1.53", features = ["net", "io-util", "sync", "time", "macros"] }
-
 [target.'cfg(windows)'.dependencies]
 # Must track the windows version tao and tauri-runtime-wry use, or HWND types differ.
 windows = { version = "0.62", features = ["Win32_Foundation"] }

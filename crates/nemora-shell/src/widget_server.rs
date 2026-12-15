@@ -149,6 +149,7 @@ fn art_token(version: u64) -> String {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+/// What the widget receives when it polls the current song.
 pub struct StatePayload<'a> {
     pub version: u64,
     pub title: Option<&'a String>,

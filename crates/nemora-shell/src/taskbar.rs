@@ -366,6 +366,7 @@ mod platform {
         Ok(&mut *raw)
     }
 
+    /// Installs or updates the taskbar buttons on the window thread.
     pub fn set(hwnd: HWND, click: Click, buttons: TaskbarButtonState) -> Result<(), String> {
         unsafe {
             let state = match existing_state(hwnd) {
@@ -378,6 +379,7 @@ mod platform {
         }
     }
 
+    /// Hides the buttons without discarding the window subclass.
     pub fn clear(hwnd: HWND) -> Result<(), String> {
         unsafe {
             if let Some(state) = existing_state(hwnd) {

@@ -3177,7 +3177,6 @@ dependencies = [
 name = "nemora-desktop"
 version = "3.0.6-stable"
 dependencies = [
- "log",
  "nemora-core",
  "nemora-shell",
  "percent-encoding",
@@ -3198,7 +3197,6 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
- "tokio",
  "windows 0.62.2",
 ]
 
