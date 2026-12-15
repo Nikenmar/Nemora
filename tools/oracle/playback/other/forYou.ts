@@ -26,20 +26,23 @@ let mixRequestSeq = 0;
 let appliedMixSeq = 0;
 let freshMixEpoch = 0;
 let lastMixKey: string | null = null;
-let mixDirty = false;
+// NATIVE: 3.0.5 kept a flag that any answer cleared, also one to a question asked before the change.
+let mixChangedAt = 0;
 let inFlightReadMix: { key: string; promise: Promise<Mix> } | null = null;
 let inFlightFreshCount = 0;
 
 let smartListsSeq = 0;
 let appliedSmartListsSeq = 0;
 let lastSmartListsKey: string | null = null;
-let smartListsDirty = false;
+let smartListsChangedAt = 0;
 let inFlightSmartLists: { key: string; promise: Promise<SmartList[]> } | null = null;
 
 /** Marks the cached mix/smart lists stale so the next load refreshes from the core. */
 export const invalidateForYouCache = () => {
-  mixDirty = true;
-  smartListsDirty = true;
+  mixChangedAt = mixRequestSeq;
+  smartListsChangedAt = smartListsSeq;
+  inFlightReadMix = null;
+  inFlightSmartLists = null;
 };
 
 /** Test-only reset for module-level caches and stores. */
@@ -48,13 +51,13 @@ export const resetForYouStateForTest = () => {
   appliedMixSeq = 0;
   freshMixEpoch = 0;
   lastMixKey = null;
-  mixDirty = false;
+  mixChangedAt = 0;
   inFlightReadMix = null;
   inFlightFreshCount = 0;
   smartListsSeq = 0;
   appliedSmartListsSeq = 0;
   lastSmartListsKey = null;
-  smartListsDirty = false;
+  smartListsChangedAt = 0;
   inFlightSmartLists = null;
   mixStore.setState(() => null);
   smartListsStore.setState(() => null);
@@ -67,7 +70,7 @@ export const loadMix = async (fresh = false): Promise<Mix> => {
   const key = JSON.stringify({ day, options, intensity });
 
   if (!fresh) {
-    if (!mixDirty && inFlightFreshCount === 0 && lastMixKey === key && mixStore.state !== null) {
+    if (appliedMixSeq > mixChangedAt && inFlightFreshCount === 0 && lastMixKey === key && mixStore.state !== null) {
       return mixStore.state;
     }
     if (inFlightFreshCount === 0 && inFlightReadMix && inFlightReadMix.key === key) {
@@ -82,7 +85,6 @@ export const loadMix = async (fresh = false): Promise<Mix> => {
         }
         appliedMixSeq = seq;
         lastMixKey = key;
-        mixDirty = false;
         const prev = mixStore.state;
         if (!prev || JSON.stringify(prev) !== JSON.stringify(mix)) {
           mixStore.setState(() => mix);
@@ -105,7 +107,6 @@ export const loadMix = async (fresh = false): Promise<Mix> => {
     if (seq >= appliedMixSeq) {
       appliedMixSeq = seq;
       lastMixKey = key;
-      mixDirty = false;
       mixStore.setState(() => mix);
     }
     return mixStore.state ?? mix;
@@ -119,7 +120,7 @@ export const loadSmartLists = async (): Promise<SmartList[]> => {
   const intensity = currentIntensity();
   const key = JSON.stringify({ options, intensity });
 
-  if (!smartListsDirty && lastSmartListsKey === key && smartListsStore.state !== null) {
+  if (appliedSmartListsSeq > smartListsChangedAt && lastSmartListsKey === key && smartListsStore.state !== null) {
     return smartListsStore.state;
   }
   if (inFlightSmartLists && inFlightSmartLists.key === key) {
@@ -134,7 +135,6 @@ export const loadSmartLists = async (): Promise<SmartList[]> => {
       }
       appliedSmartListsSeq = seq;
       lastSmartListsKey = key;
-      smartListsDirty = false;
       const prev = smartListsStore.state;
       if (!prev || JSON.stringify(prev) !== JSON.stringify(lists)) {
         smartListsStore.setState(() => lists);

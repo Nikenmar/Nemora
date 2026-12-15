@@ -52,26 +52,33 @@ impl Question {
 struct Kept<T> {
     value: Option<T>,
     key: Option<Key>,
-    is_stale: bool,
     asked: u64,
     /// The number of the question `value` is the answer to.
     applied: u64,
+    /// The last question before the songs changed: no answer up to it is good for long.
+    changed_at: u64,
     reading: Option<(Key, u64)>,
 }
 
 impl<T> Default for Kept<T> {
     fn default() -> Self {
-        Self { value: None, key: None, is_stale: false, asked: 0, applied: 0, reading: None }
+        Self { value: None, key: None, asked: 0, applied: 0, changed_at: 0, reading: None }
     }
 }
 
 impl<T: PartialEq> Kept<T> {
     fn knows(&self, key: &Key) -> bool {
-        !self.is_stale && self.value.is_some() && self.key.as_ref() == Some(key)
+        self.applied > self.changed_at && self.value.is_some() && self.key.as_ref() == Some(key)
     }
 
     fn is_reading(&self, key: &Key) -> bool {
         self.reading.as_ref().is_some_and(|(read, _)| read == key)
+    }
+
+    /// What is here or on its way is of the songs before: it is still shown, and asked for again.
+    fn songs_changed(&mut self) {
+        self.changed_at = self.asked;
+        self.reading = None;
     }
 
     fn number(&mut self) -> u64 {
@@ -87,7 +94,6 @@ impl<T: PartialEq> Kept<T> {
     fn keep(&mut self, question: Question, value: T) -> bool {
         self.applied = question.number;
         self.key = Some(question.key);
-        self.is_stale = false;
         let is_new = self.value.as_ref() != Some(&value);
         self.value = Some(value);
         is_new
@@ -114,8 +120,8 @@ impl ForYou {
 
     /// The library or the listening has changed: the next load asks the core again.
     pub fn songs_changed(&mut self) {
-        self.mix.is_stale = true;
-        self.lists.is_stale = true;
+        self.mix.songs_changed();
+        self.lists.songs_changed();
     }
 
     /// The mix of `today` is to be shown. `None`: it is here, or on its way.
