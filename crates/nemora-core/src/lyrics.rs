@@ -609,24 +609,34 @@ pub fn get(db: &crate::db::Db, song_id: &str, network: bool) -> crate::Result<Op
 /// that were found before (a file, the tags, an earlier search); the user's own are never replaced.
 /// Answers whether the stored text changed.
 pub fn refresh(db: &crate::db::Db, song_id: &str) -> crate::Result<bool> {
+    if is_users_own(db, song_id)? {
+        return Ok(false);
+    }
+    let Some(text) = lookup(db, song_id)?.and_then(|song| song.fetch_online()) else { return Ok(false) };
+    replace_found(db, song_id, &text)
+}
+
+fn is_users_own(db: &crate::db::Db, song_id: &str) -> crate::Result<bool> {
     let edited: Option<i64> = rusqlite::OptionalExtension::optional(db.conn().query_row(
         "SELECT user_edited FROM lyrics WHERE song_id = ?1",
         [song_id],
         |r| r.get(0),
     ))?;
-    if edited == Some(1) {
-        return Ok(false);
-    }
-    let Some(text) = lookup(db, song_id)?.and_then(|song| song.fetch_online()) else { return Ok(false) };
-    if stored(db, song_id)?.is_some_and(|(current, _)| current == text) {
+    Ok(edited == Some(1))
+}
+
+/// Puts what LRCLIB has answered in place of lyrics that were found before; the user's own stay.
+/// Answers whether the stored text changed.
+pub fn replace_found(db: &crate::db::Db, song_id: &str, text: &str) -> crate::Result<bool> {
+    if is_users_own(db, song_id)? || stored(db, song_id)?.is_some_and(|(current, _)| current == text) {
         return Ok(false);
     }
     db.conn().execute("DELETE FROM lyrics WHERE song_id = ?1", [song_id])?;
-    save(db, song_id, &text, "lrclib")
+    save(db, song_id, text, "lrclib")
 }
 
 /// What a lyrics search needs to know about a song: its file, and the tags LRCLIB matches on.
-pub(crate) struct SongLookup {
+pub struct SongLookup {
     pub(crate) uri: String,
     pub(crate) title: String,
     pub(crate) album: Option<String>,
@@ -635,7 +645,8 @@ pub(crate) struct SongLookup {
 }
 
 impl SongLookup {
-    fn fetch_online(&self) -> Option<String> {
+    /// What LRCLIB has for it. It asks the network and not the library, so nothing waits for it.
+    pub fn fetch_online(&self) -> Option<String> {
         lrclib::fetch(
             &self.title,
             self.artist.as_deref().unwrap_or(""),
@@ -647,7 +658,8 @@ impl SongLookup {
     }
 }
 
-pub(crate) fn lookup(db: &crate::db::Db, song_id: &str) -> crate::Result<Option<SongLookup>> {
+/// None for a song without a file.
+pub fn lookup(db: &crate::db::Db, song_id: &str) -> crate::Result<Option<SongLookup>> {
     Ok(rusqlite::OptionalExtension::optional(db.conn().query_row(
         "SELECT l.uri, v.title, v.album, t.duration_ms,
                 (SELECT name FROM variant_artists a WHERE a.variant_id = v.variant_id AND a.role = 'artist' ORDER BY position LIMIT 1)
@@ -720,5 +732,19 @@ mod tests {
         assert!(save(&db, &s, "my own", "user").unwrap());
         assert!(!save(&db, &s, "[00:01.00]found again", "lrclib").unwrap());
         assert_eq!(stored(&db, &s).unwrap().unwrap(), ("my own".to_owned(), "user".to_owned()));
+    }
+
+    #[test]
+    fn a_new_answer_takes_the_place_of_what_was_found_only() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let s = "s".repeat(26);
+        db.conn().execute("INSERT INTO tracks VALUES (?1, 'flac', 44100, 16, 2, 1, NULL, 0, 0)", [&s]).unwrap();
+        assert!(save(&db, &s, "[00:01.00]in the file", "tags").unwrap());
+        assert!(replace_found(&db, &s, "plain words").unwrap(), "also when the times go");
+        assert!(!replace_found(&db, &s, "plain words").unwrap(), "nothing has changed");
+        assert_eq!(stored(&db, &s).unwrap().unwrap(), ("plain words".to_owned(), "lrclib".to_owned()));
+        assert!(save(&db, &s, "my own", "user").unwrap());
+        assert!(!replace_found(&db, &s, "[00:01.00]found again").unwrap());
+        assert_eq!(stored(&db, &s).unwrap().unwrap().0, "my own");
     }
 }

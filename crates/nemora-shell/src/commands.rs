@@ -1511,6 +1511,21 @@ pub async fn lyrics_get(app: &App, path: String, network: bool) -> Res<Option<St
     Ok(Some(StoredLyrics { source, synced: nemora_core::lyrics::is_synced(&text), text }))
 }
 
+/// What LRCLIB has for the song at `path`, whatever is stored. With `is_kept` it takes the place of
+/// lyrics found before; the user's own are never replaced.
+pub fn lyrics_online(handle: impl crate::Events, app: &App, path: String, is_kept: bool) -> Res<Option<StoredLyrics>> {
+    if crate::bench::dir().is_some() {
+        return Ok(None);
+    }
+    let Some(song) = song_for_path(&app.read(), &path).map_err(fail)? else { return Ok(None) };
+    let lookup = nemora_core::lyrics::lookup(&app.read(), &song).map_err(fail)?;
+    let Some(text) = lookup.and_then(|lookup| lookup.fetch_online()) else { return Ok(None) };
+    if is_kept && app.write(|db| nemora_core::lyrics::replace_found(db, &song, &text)).map_err(fail)? {
+        notify(&handle, &["songs/lyrics"]);
+    }
+    Ok(Some(StoredLyrics { source: "lrclib".to_owned(), synced: nemora_core::lyrics::is_synced(&text), text }))
+}
+
 /// A song's stored lyrics: the text, where it came from, whether it is synced (PLAN/21: typed).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
