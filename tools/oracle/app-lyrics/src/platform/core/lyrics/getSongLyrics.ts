@@ -9,7 +9,7 @@
 import { ipc } from '@platform/ipc';
 
 import parseLyrics from '../../../common/parseLyrics';
-import { getLrcLyricLinesFromParsedLyrics, getLrcLyricsMetadata } from './saveLyricsToLrcFile';
+import { getLrcLyricLinesFromParsedLyrics, getLrcLyricsMetadata, offsetTag } from './saveLyricsToLrcFile';
 
 let cachedLyrics = undefined as SongLyrics | undefined;
 
@@ -76,17 +76,10 @@ export const toLrc = (songLyrics: SongLyrics): string => {
   if (artist) head.push(`[ar:${artist}]`);
   if (album) head.push(`[al:${album}]`);
   if (lang) head.push(`[lang:${lang}]`);
-  if (offset) head.push(`[offset:${offset}]`);
+  if (offset) head.push(offsetTag(offset));
   if (copyright) head.push(`[copyright:${copyright}]`);
-  if (!songLyrics.lyrics.isSynced) {
-    const lines = songLyrics.lyrics.parsedLyrics.map((line) =>
-      typeof line.originalText === 'string'
-        ? line.originalText
-        : line.originalText.map((word) => word.text).join(' ')
-    );
-    return [...head, ...lines].join('\n');
-  }
-  return [...head, ...getLrcLyricLinesFromParsedLyrics(songLyrics.lyrics.parsedLyrics)].join('\n');
+  // NATIVE: 3.0.5 left the translations of lyrics without times out.
+  return [...head, ...getLrcLyricLinesFromParsedLyrics(songLyrics.lyrics.parsedLyrics, songLyrics.lyrics.isSynced)].join('\n');
 };
 
 export default getSongLyrics;

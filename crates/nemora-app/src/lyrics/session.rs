@@ -7,7 +7,7 @@
 //! answer to [`LyricsSession::found`].
 
 use super::{
-    lrc::{APP_VERSION, format_js_number, get_lrc_lyric_lines_from_parsed_lyrics, get_lrc_lyrics_metadata},
+    lrc::{APP_VERSION, get_lrc_lyrics_metadata, lrc_lines, offset_tag},
     parse_lyrics, pinyin,
     repository::LyricsRepository,
     romaja, romanize,
@@ -258,7 +258,7 @@ fn translated_lines<R: LyricsRepository + ?Sized>(
 }
 
 /// Puts the translated lines beside the original ones, as 3.0.5 does: through an LRC text of all of
-/// it, parsed again. That is why lyrics without times come back with every line at 0:00.
+/// it, parsed again.
 fn add_translation(song: &mut SongLyrics, translated: Vec<String>, into: &str, version: &str) {
     let meta = get_lrc_lyrics_metadata(song);
     for (line, text) in song.lyrics.parsed_lyrics.iter_mut().zip(translated) {
@@ -278,12 +278,12 @@ fn add_translation(song: &mut SongLyrics, translated: Vec<String>, into: &str, v
     ];
     let tags = [("ar", meta.artist), ("al", meta.album), ("lang", meta.lang), ("length", meta.length)];
     lrc.extend(tags.into_iter().filter_map(|(tag, value)| value.map(|value| format!("[{tag}:{value}]"))));
-    lrc.extend(meta.offset.map(|offset| format!("[offset:{}]", format_js_number(offset))));
+    lrc.extend(meta.offset.map(offset_tag));
     lrc.extend(meta.copyright.map(|copyright| {
         let added = if copyright.contains(GOOGLE_TRANSLATE_COPYRIGHT) { "" } else { GOOGLE_TRANSLATE_COPYRIGHT };
         format!("[copyright:{copyright}.{added}]")
     }));
-    lrc.extend(get_lrc_lyric_lines_from_parsed_lyrics(&song.lyrics.parsed_lyrics));
+    lrc.extend(lrc_lines(&song.lyrics));
 
     let mut lyrics = parse_lyrics(&lrc.join("\n"));
     let mut romanized = song.lyrics.parsed_lyrics.iter_mut().map(|line| line.romanized_text.take());

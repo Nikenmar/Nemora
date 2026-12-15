@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::path_utils::{basename, dirname, extname, join};
 use super::repository::LyricsRepository;
-use super::types::{INSTRUMENTAL_LYRIC_IDENTIFIER, LyricLine, LyricsLineText, SongLyrics};
+use super::types::{INSTRUMENTAL_LYRIC_IDENTIFIER, LyricsData, LyricsLineText, SongLyrics};
 
 /// Application version written into `[ve:...]` tags by default (matches `apps/desktop/package.json`).
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -128,46 +128,45 @@ pub fn convert_seconds_to_lrc_time(seconds: f64) -> String {
     format!("{min_str}:{sec_str}.{h_str}")
 }
 
-/// Formats a single `f64` as JavaScript's `Number.prototype.toString()` for LRC `[offset:...]`.
-pub(crate) fn format_js_number(value: f64) -> String {
-    let normalized = if value == 0.0 { 0.0 } else { value };
-    normalized.to_string()
+/// The `[offset:…]` tag, which is in milliseconds.
+pub(crate) fn offset_tag(seconds: f64) -> String {
+    format!("[offset:{}]", (seconds * 1000.0 + 0.5).floor() as i64)
 }
 
-fn generate_lrc_lyric_line(text: &LyricsLineText, start: Option<f64>, lang: Option<&str>) -> String {
-    let language = match lang {
-        Some(l) if !l.is_empty() => format!("[lang:{l}]"),
-        _ => String::new(),
-    };
-    let start_sec = start.unwrap_or(0.0);
-
-    match text {
-        LyricsLineText::Plain(s) => {
-            let lrc_time = convert_seconds_to_lrc_time(start_sec);
-            let body = if s.is_empty() { INSTRUMENTAL_LYRIC_IDENTIFIER } else { s.as_str() };
-            format!("[{lrc_time}]{language} {body}")
+/// One line, with its time when the lyrics have times.
+fn lrc_line(text: &LyricsLineText, start: Option<f64>, lang: Option<&str>) -> String {
+    let mut line = start.map_or_else(String::new, |start| format!("[{}]", convert_seconds_to_lrc_time(start)));
+    if let Some(lang) = lang.filter(|lang| !lang.is_empty()) {
+        line.push_str(&format!("[lang:{lang}]"));
+    }
+    let mut add = |part: &str| {
+        if !line.is_empty() {
+            line.push(' ');
         }
+        line.push_str(part);
+    };
+    match text {
+        LyricsLineText::Plain(text) if text.is_empty() => add(INSTRUMENTAL_LYRIC_IDENTIFIER),
+        LyricsLineText::Plain(text) => add(text),
         LyricsLineText::Words(words) => {
-            let mut parts = Vec::with_capacity(words.len() + 1);
-            let lrc_time = convert_seconds_to_lrc_time(start_sec);
-            parts.push(format!("[{lrc_time}]{language}"));
             for word in words {
-                let word_time = convert_seconds_to_lrc_time(word.start);
-                parts.push(format!("<{word_time}> {}", word.text));
+                match start {
+                    Some(_) => add(&format!("<{}> {}", convert_seconds_to_lrc_time(word.start), word.text)),
+                    None => add(&word.text),
+                }
             }
-            parts.join(" ")
         }
     }
+    line
 }
 
-/// Converts parsed lyric lines (and their translations) into LRC timestamped lines.
-pub fn get_lrc_lyric_lines_from_parsed_lyrics(parsed_lyrics: &[LyricLine]) -> Vec<String> {
+/// The lyrics' lines, each followed by its translations.
+pub fn lrc_lines(lyrics: &LyricsData) -> Vec<String> {
     let mut lines = Vec::new();
-    for lyric in parsed_lyrics {
-        lines.push(generate_lrc_lyric_line(&lyric.original_text, lyric.start, None));
-        for translated in &lyric.translated_texts {
-            lines.push(generate_lrc_lyric_line(&translated.text, lyric.start, Some(&translated.lang)));
-        }
+    for line in &lyrics.parsed_lyrics {
+        let start = lyrics.is_synced.then(|| line.start.unwrap_or(0.0));
+        lines.push(lrc_line(&line.original_text, start, None));
+        lines.extend(line.translated_texts.iter().map(|text| lrc_line(&text.text, start, Some(&text.lang))));
     }
     lines
 }
@@ -188,12 +187,12 @@ pub fn convert_lyrics_to_lrc_format(song_lyrics: &SongLyrics, app_version: &str)
     // 3.0.5 quirk preserved: `saveLyricsToLrcFile.ts` checks `typeof length === 'number'`, which is
     // always false because `getDurationFromLyricsString` returns `string | undefined`.
     if let Some(offset) = meta.offset {
-        out.push(format!("[offset:{}]", format_js_number(offset)));
+        out.push(offset_tag(offset));
     }
     if let Some(copyright) = meta.copyright.filter(|s| !s.is_empty()) {
         out.push(format!("[copyright:{copyright}]"));
     }
-    out.extend(get_lrc_lyric_lines_from_parsed_lyrics(&song_lyrics.lyrics.parsed_lyrics));
+    out.extend(lrc_lines(&song_lyrics.lyrics));
     out.join("\n")
 }
 
@@ -215,24 +214,13 @@ pub fn to_lrc(song_lyrics: &SongLyrics) -> String {
         && offset != 0.0
         && !offset.is_nan()
     {
-        head.push(format!("[offset:{}]", format_js_number(offset)));
+        head.push(offset_tag(offset));
     }
     if let Some(copyright) = meta.copyright.filter(|s| !s.is_empty()) {
         head.push(format!("[copyright:{copyright}]"));
     }
 
-    if !song_lyrics.lyrics.is_synced {
-        for line in &song_lyrics.lyrics.parsed_lyrics {
-            let text = match &line.original_text {
-                LyricsLineText::Plain(s) => s.clone(),
-                LyricsLineText::Words(words) => words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "),
-            };
-            head.push(text);
-        }
-        return head.join("\n");
-    }
-
-    head.extend(get_lrc_lyric_lines_from_parsed_lyrics(&song_lyrics.lyrics.parsed_lyrics));
+    head.extend(lrc_lines(&song_lyrics.lyrics));
     head.join("\n")
 }
 

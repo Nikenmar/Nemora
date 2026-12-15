@@ -6,7 +6,7 @@
 import { version } from '../../../../package.json';
 import parseLyrics, { INSTRUMENTAL_LYRIC_IDENTIFIER } from '../../../common/parseLyrics';
 import { getCachedLyrics, updateCachedLyrics } from './getSongLyrics';
-import { getLrcLyricLinesFromParsedLyrics, getLrcLyricsMetadata } from './saveLyricsToLrcFile';
+import { getLrcLyricLinesFromParsedLyrics, getLrcLyricsMetadata, offsetTag } from './saveLyricsToLrcFile';
 import { logger } from './logger';
 import type { LyricsRepository } from './repository';
 
@@ -60,7 +60,7 @@ const getTranslatedLyrics = async (repository: LyricsRepository, languageCode: s
       if (album) lyricsArr.push(`[al:${album}]`);
       if (lang) lyricsArr.push(`[lang:${lang}]`);
       if (length) lyricsArr.push(`[length:${length}]`);
-      if (typeof offset === 'number') lyricsArr.push(`[offset:${offset}]`);
+      if (typeof offset === 'number') lyricsArr.push(offsetTag(offset));
       if (copyright)
         lyricsArr.push(
           `[copyright:${copyright}.${!copyright.includes(GOOGLE_TRANSLATE_COPYRIGHT_STRING) ? GOOGLE_TRANSLATE_COPYRIGHT_STRING : ''}]`
@@ -86,7 +86,7 @@ const getTranslatedLyrics = async (repository: LyricsRepository, languageCode: s
         }
       }
 
-      const lrcLyricsLines = getLrcLyricLinesFromParsedLyrics(parsedLyrics);
+      const lrcLyricsLines = getLrcLyricLinesFromParsedLyrics(parsedLyrics, cachedLyrics.lyrics.isSynced);
       lyricsArr.push(...lrcLyricsLines);
 
       if (cachedLyrics.lyrics.translatedLanguages) {

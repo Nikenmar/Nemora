@@ -49,7 +49,14 @@ const convertSecondsToLrcTime = (seconds: number) => {
   return { time, lrcTime };
 };
 
-const generateLrcLyricLine = (text: string | SyncedLyricsLineWord[], start = 0, lang?: string) => {
+// NATIVE: 3.0.5 wrote the seconds it keeps, which no reader of the tag takes (it is in milliseconds).
+export const offsetTag = (seconds: number) => `[offset:${Math.round(seconds * 1000)}]`;
+
+const generateLrcLyricLine = (
+  text: string | SyncedLyricsLineWord[],
+  start: number | undefined,
+  lang?: string
+) => {
   const language = lang ? `[lang:${lang}]` : '';
 
   if (typeof text === 'string') {
@@ -61,8 +68,9 @@ const generateLrcLyricLine = (text: string | SyncedLyricsLineWord[], start = 0, 
       return `[${lrcTime}]${language} ${text || '♪'}`;
     }
     // lyrics is unsynced
-    return language ? `${language} text` : '♪';
+    return `${language ? `${language} ` : ''}${text || '♪'}`;
   }
+  if (start === undefined) return text.map((word) => word.text).join(' ');
 
   // lyrics is enhanced synced
   const words: string[] = [];
@@ -78,11 +86,13 @@ const generateLrcLyricLine = (text: string | SyncedLyricsLineWord[], start = 0, 
   return words.join(' ');
 };
 
-export const getLrcLyricLinesFromParsedLyrics = (parsedLyrics: LyricLine[]) => {
+// NATIVE: 3.0.5 wrote lyrics without times as if every line were sung at 0:00.
+export const getLrcLyricLinesFromParsedLyrics = (parsedLyrics: LyricLine[], isSynced: boolean) => {
   const lines: string[] = [];
 
   for (const lyric of parsedLyrics) {
-    const { originalText, translatedTexts, start = 0 } = lyric;
+    const { originalText, translatedTexts } = lyric;
+    const start = isSynced ? (lyric.start ?? 0) : undefined;
 
     lines.push(generateLrcLyricLine(originalText, start));
     for (const translatedText of translatedTexts) {
@@ -109,10 +119,10 @@ const convertLyricsToLrcFormat = (songLyrics: SongLyrics) => {
   if (album) lyricsArr.push(`[al:${album}]`);
   if (typeof length === 'number')
     lyricsArr.push(`[length:${Math.floor(length / 60)}:${length % 60}]`);
-  if (typeof offset === 'number') lyricsArr.push(`[offset:${offset}]`);
+  if (typeof offset === 'number') lyricsArr.push(offsetTag(offset));
   if (copyright) lyricsArr.push(`[copyright:${copyright}]`);
 
-  lyricsArr.push(...getLrcLyricLinesFromParsedLyrics(parsedLyrics));
+  lyricsArr.push(...getLrcLyricLinesFromParsedLyrics(parsedLyrics, lyrics.isSynced));
 
   return lyricsArr.join('\n');
 };

@@ -1,6 +1,6 @@
 /*
- * Oracle: runs the 3.0.5 app-layer lyrics modules (copied unchanged into
- * tools/oracle/app-lyrics/src/) against deterministic stubs for IPC, filesystem,
+ * Oracle: runs the 3.0.5 app-layer lyrics modules (copied into tools/oracle/app-lyrics/src/,
+ * corrected where a comment says NATIVE) against deterministic stubs for IPC, filesystem,
  * and fetch, printing every input, recorded side effect, cache state, and output
  * as JSON for crates/nemora-app/tests/app_lyrics_oracle.rs.
  *
@@ -370,7 +370,7 @@ async function runLrcCases() {
     resetWrittenFiles();
     const { repo } = makeRepo({ customLrcFilesSaveLocation: item.customDir });
     const meta = getLrcLyricsMetadata(item.songLyrics);
-    const lrcLines = getLrcLyricLinesFromParsedLyrics(item.songLyrics.lyrics.parsedLyrics);
+    const lrcLines = getLrcLyricLinesFromParsedLyrics(item.songLyrics.lyrics.parsedLyrics, item.songLyrics.lyrics.isSynced);
     const toLrcText = toLrc(item.songLyrics);
     await saveLyricsToLRCFile(repo, item.songPath, item.songLyrics);
     cases.push({
@@ -617,6 +617,30 @@ async function runTranslateCases() {
             { src_translit: 'trailing metadata without trans' }
           ]
         })
+      }
+    },
+    {
+      name: 'unsynced_stays_without_times',
+      initialStored: {
+        text: '[offset:-300]\nFirst plain line [x2]\nSecond plain line',
+        source: 'user',
+        synced: false
+      },
+      languageCode: 'zh-CN',
+      response: {
+        status: 200,
+        statusText: 'OK',
+        body: JSON.stringify({ src: 'en', sentences: [{ trans: '第一行 [x2]\n' }, { trans: '第二行' }] })
+      }
+    },
+    {
+      name: 'synced_into_a_language_with_a_region',
+      initialStored: { text: '[00:01.00]First line\n[00:03.00]Second line', source: 'user', synced: true },
+      languageCode: 'zh-CN',
+      response: {
+        status: 200,
+        statusText: 'OK',
+        body: JSON.stringify({ src: 'en', sentences: [{ trans: '第一行\n' }, { trans: '第二行' }] })
       }
     },
     {

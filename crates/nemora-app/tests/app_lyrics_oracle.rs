@@ -109,7 +109,7 @@ fn lrc_text_and_file() {
         let name = case["name"].as_str().unwrap();
         let song: SongLyrics = serde_json::from_value(case["songLyrics"].clone()).unwrap();
         same(&lrc::get_lrc_lyrics_metadata(&song), &case["metadata"], name);
-        same(&lrc::get_lrc_lyric_lines_from_parsed_lyrics(&song.lyrics.parsed_lyrics), &case["lrcLines"], name);
+        same(&lrc::lrc_lines(&song.lyrics), &case["lrcLines"], name);
         assert_eq!(to_lrc(&song), case["toLrc"], "{name}");
 
         let mut repository =
