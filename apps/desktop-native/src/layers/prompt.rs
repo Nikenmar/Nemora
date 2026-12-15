@@ -16,17 +16,25 @@ use crate::theme::Tokens;
 use crate::words::Words;
 
 type Content = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+type TakeFocus = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A dialog's content, drawn anew with every frame. What changes in it lives in an entity of its
 /// own, which the content then shows.
 #[derive(Clone)]
 pub struct Prompt {
     content: Content,
+    take_focus: Option<TakeFocus>,
 }
 
 impl Prompt {
     pub fn new<E: IntoElement>(content: impl Fn(&mut Window, &mut App) -> E + 'static) -> Self {
-        Self { content: Rc::new(move |window, cx| content(window, cx).into_any_element()) }
+        Self { content: Rc::new(move |window, cx| content(window, cx).into_any_element()), take_focus: None }
+    }
+
+    /// Gives the keyboard to a control of the content when the dialog appears.
+    pub fn focusing(mut self, take_focus: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.take_focus = Some(Rc::new(take_focus));
+        self
     }
 }
 
@@ -130,6 +138,9 @@ impl Prompts {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll = ScrollHandle::new();
         window.focus(&self.focus, cx);
+        if let Some(take_focus) = self.open.as_ref().and_then(|open| open.prompts[open.at].take_focus.clone()) {
+            take_focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -190,7 +201,7 @@ impl Render for Prompts {
         let width = css(896.0).min(viewport.width * 0.92);
         let content = (open.prompts[open.at].content)(window, cx);
         // The scrollbar takes its width of a content that does not fit.
-        let is_scrolled = self.scroll.max_offset().y > px(0.0);
+        let is_scrolled = self.scroll.max_offset().y >= scrollbar::LEAST;
         let content = div()
             .id("prompt-content")
             .min_h_0()

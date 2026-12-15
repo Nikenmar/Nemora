@@ -134,11 +134,14 @@ pub struct Checkbox {
     checked: bool,
     label: Option<SharedString>,
     disabled: bool,
+    on_change: Option<OnChange>,
 }
+
+type OnChange = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
 impl Checkbox {
     pub fn new(id: impl Into<ElementId>, checked: bool) -> Self {
-        Self { id: id.into(), checked, label: None, disabled: false }
+        Self { id: id.into(), checked, label: None, disabled: false, on_change: None }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -148,6 +151,12 @@ impl Checkbox {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Hears what the box is to be after a click.
+    pub fn on_change(mut self, on_change: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Box::new(on_change));
         self
     }
 }
@@ -175,8 +184,10 @@ impl RenderOnce for Checkbox {
                     b.border_color(t.ink_dim).group_hover(group.clone(), move |s| s.border_color(hover_border))
                 }
             });
+        let (checked, name) = (self.checked, self.id.to_string());
         div()
             .id(self.id)
+            .debug_selector(|| name)
             .group(group.clone())
             .flex_none()
             .flex()
@@ -185,6 +196,9 @@ impl RenderOnce for Checkbox {
             .text_color(t.ink)
             .when(self.disabled, |b| b.opacity(0.5))
             .when(!self.disabled, |b| b.cursor_pointer())
+            .when_some(self.on_change.filter(|_| !self.disabled), |b, on_change| {
+                b.on_click(move |_, window, cx| on_change(&!checked, window, cx))
+            })
             .when_some(focus, |b, focus| b.track_focus(&focus.handle))
             .child(mark)
             .when_some(self.label, |b, content| b.child(div().ml(tw(3.0)).child(label(content, 13.5, 18.0, 400.0))))

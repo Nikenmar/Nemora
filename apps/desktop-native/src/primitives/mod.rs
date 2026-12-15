@@ -16,11 +16,13 @@ pub mod controls;
 pub mod focus;
 pub mod scrollbar;
 pub mod slider;
+pub mod text_field;
 
 pub use blocks::{EmptyState, Pulse, TitleContainer, skeleton_rows};
 pub use button::{Button, Size, Variant};
 pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
 pub use slider::Slider;
+pub use text_field::TextField;
 
 /// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
 pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {

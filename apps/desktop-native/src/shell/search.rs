@@ -2,13 +2,13 @@
 //! and drives it through the page's keyword; on that page the field shows the keyword, elsewhere it
 //! is empty.
 
-use gpui_kit::base::input::{Input, InputEditorStyle, InputEvent, InputState};
+use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::css::{css, tw};
 use crate::navigation::{Navigation, Page};
-use crate::primitives::{glyph, icon, text};
+use crate::primitives::{glyph, icon, text, text_field};
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -98,13 +98,7 @@ impl Render for SearchField {
         let is_focused = self.is_focused(window, cx);
         let is_empty = self.input.read(cx).value().is_empty();
         self.input.update(cx, |input, _| {
-            input.set_editor_style(InputEditorStyle {
-                foreground: t.ink.into(),
-                muted_foreground: t.ink_dim.into(),
-                caret: t.ink.into(),
-                selection: t.accent_soft.into(),
-                ..InputEditorStyle::default()
-            });
+            input.set_editor_style(text_field::colors(&t));
         });
 
         let lit = Hsla::from(t.line).opacity(0.6);

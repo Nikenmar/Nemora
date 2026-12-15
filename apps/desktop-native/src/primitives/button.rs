@@ -29,6 +29,8 @@ pub enum Variant {
     Floating,
     /// Destructive actions.
     Danger,
+    /// The answer of a dialog that removes something for good: a solid red block of its own size.
+    Remove,
 }
 
 /// `size`: `sm`, `md` (the default) or `lg`.
@@ -253,6 +255,13 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: t.danger.into(),
             hover_ink: t.on_accent.into(),
         },
+        Variant::Remove => Colors {
+            fill: Some(t.danger.into()),
+            ink: t.on_media.into(),
+            border: None,
+            hover_fill: t.danger.into(),
+            hover_ink: t.on_media.into(),
+        },
     }
 }
 
@@ -320,6 +329,10 @@ impl RenderOnce for Button {
         } else {
             button.gap(css(sizing.gap)).px(css(sizing.padding))
         };
+        if look == Variant::Remove {
+            // `h-10 w-48 rounded-lg`.
+            button = button.w(css(192.0)).h(css(40.0)).rounded(css(8.0));
+        }
         if self.disabled {
             button = button.opacity(0.4);
         } else {
@@ -360,7 +373,7 @@ impl RenderOnce for Button {
             button = button.track_focus(&focus.handle);
             if focus.visible {
                 let border = if colors.border.is_some() { 1.0 } else { 0.0 };
-                button = button.child(outline(2.0, None, border, window, cx));
+                button = button.child(outline(2.0, (look == Variant::Remove).then_some(8.0), border, window, cx));
             }
         }
         if pending_now {
