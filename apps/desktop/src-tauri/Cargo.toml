@@ -27,7 +27,6 @@ nemora-app.workspace = true
 nemora-core.workspace = true
 nemora-i18n.workspace = true
 log = "0.4"
-nemora-audio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
@@ -57,7 +56,6 @@ nemora-shell = { workspace = true, features = ["specta"] }
 # PLAN/21 P21.2: the IPC types are read from the commands in a test (src/ipc_types.rs) and written to
 # the view; nothing of this reaches a release build.
 nemora-core = { workspace = true, features = ["specta"] }
-nemora-audio = { workspace = true, features = ["specta"] }
 tauri = { version = "2", features = ["specta"] }
 specta = { version = "=2.0.0-rc.27", features = ["derive", "function", "serde_json"] }
 specta-serde = "=0.0.14"

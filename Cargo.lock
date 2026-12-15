@@ -3180,7 +3180,6 @@ dependencies = [
  "image",
  "log",
  "nemora-app",
- "nemora-audio",
  "nemora-core",
  "nemora-i18n",
  "nemora-shell",

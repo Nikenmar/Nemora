@@ -69,3 +69,11 @@ pub trait Host: Events {
     fn folders(&self) -> &watch::FolderWatch;
 }
 pub mod startup;
+
+pub mod engine;
+
+pub mod correction;
+
+pub mod versions;
+
+pub mod sounds;
