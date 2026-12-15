@@ -19,6 +19,7 @@ use crate::fonts::SANS;
 use crate::gradient::{RadialLayer, radial_over, render_image};
 use crate::layers::Prompt;
 use crate::layers::showcase::Showcase;
+use crate::outside;
 use crate::player::{Bar, Live, Press};
 use crate::primitives::{glyph, icon, tabular, text, tracked};
 use crate::strings::song_sort_label;
@@ -128,8 +129,12 @@ impl Shell {
         self
     }
 
-    /// Draws the bar again whenever the player changes it.
-    pub fn following(self, cx: &mut Context<Self>) -> Self {
+    /// Draws the bar again whenever the player changes it, and does what other programs need of the
+    /// window.
+    pub fn following(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if let Some(live) = &self.live {
+            outside::serve(live, window, cx);
+        }
         if let Some(changed) = self.live.as_ref().map(Live::changed) {
             cx.spawn(
                 async move |shell, cx| {
@@ -139,6 +144,13 @@ impl Shell {
             .detach();
         }
         self
+    }
+
+    /// Tells the player whether Windows is dark, which the taskbar's buttons are drawn for.
+    pub(crate) fn follow_system(&self, window: &Window) {
+        if let Some(live) = &self.live {
+            live.system_dark(outside::is_dark(window));
+        }
     }
 
     /// Takes the player's state as it is now.

@@ -5279,6 +5279,8 @@ dependencies = [
  "aes",
  "cbc",
  "getrandom 0.4.4",
+ "lindera",
+ "log",
  "nemora-core",
  "nemora-i18n",
  "regex",

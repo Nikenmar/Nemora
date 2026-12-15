@@ -13,8 +13,9 @@ use nemora_app::json::Json;
 use nemora_app::playback::{Outside, Playback, Request, Skip};
 use nemora_app::queue::{ShuffleMode, Update};
 use nemora_app::view_state::Repeat;
+use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
-use nemora_shell::music::{Music, OpenEngine, Shared};
+use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
 
@@ -138,23 +139,36 @@ pub enum Press {
 
 /// The player of an open profile. It stops, with everything kept, when this is dropped.
 pub struct Live {
+    /// Shut before the player it asks.
+    _door: Option<Door>,
     music: Music<Native>,
+    profile: PathBuf,
     bar: Arc<Mutex<Bar>>,
     changed: Receiver<()>,
+    errands: Receiver<Errand>,
 }
 
 impl Live {
     /// Opens the profile for writing and goes on from where it stopped.
     pub fn open(profile: &Path, engine: OpenEngine) -> Result<Self, String> {
-        let app = App::open(profile).map_err(|e| format!("open the profile: {e}"))?;
+        // Windows opens the cover of its media controls only by a whole path with its own slashes.
+        let profile = std::path::absolute(profile).map_err(|e| format!("the profile's path: {e}"))?;
+        let app = App::open(&profile).map_err(|e| format!("open the profile: {e}"))?;
         // The lists of the window do not follow the library yet, so nobody listens here.
         let host = Native::new(app, |_, _| {});
         let bar = Arc::new(Mutex::new(Bar::saved(&Library::empty())));
         // One wake-up waiting is enough: whoever takes it reads the bar as it is then.
         let (wake, changed) = async_channel::bounded(1);
-        let watch = watch(Arc::clone(&bar), wake);
-        let music = Music::start(host, Shared::default(), engine, None, Box::new(watch))?;
-        Ok(Self { music, bar, changed })
+        let (hand, errands) = async_channel::unbounded();
+        let watch = watch(Arc::clone(&bar), wake, hand);
+        let music = Music::start(host.clone(), Shared::default(), engine, None, Box::new(watch))?;
+        // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
+        // a copy of the profile. So this build answers them only under a name given to it.
+        let door = match std::env::var_os(agent::PIPE_ENV) {
+            Some(_) => Door::open(host, music.agents())?,
+            None => None,
+        };
+        Ok(Self { _door: door, music, profile, bar, changed, errands })
     }
 
     pub fn bar(&self) -> Bar {
@@ -166,20 +180,42 @@ impl Live {
         self.changed.clone()
     }
 
+    /// What other programs need of the window ([`crate::outside`]); it ends with the player.
+    pub fn errands(&self) -> Receiver<Errand> {
+        self.errands.clone()
+    }
+
+    /// The media keys and the taskbar's buttons.
+    pub fn keys(&self) -> Keys<Native> {
+        self.music.keys()
+    }
+
+    /// Whether Windows is dark, for the taskbar's buttons.
+    pub fn system_dark(&self, is_dark: bool) {
+        self.music.system_dark(is_dark);
+    }
+
+    pub fn profile(&self) -> &Path {
+        &self.profile
+    }
+
     pub fn press(&self, press: Press) {
         self.music.act(move |playback, desk| do_press(playback, press, desk));
     }
 }
 
-fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>) -> impl FnMut(&Playback, &[Request], f64) + Send {
-    move |playback, requests, now| {
-        for request in requests {
+fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>, hand: Sender<Errand>) -> impl FnMut(&Step) + Send {
+    move |step| {
+        for errand in step.errands {
+            let _ = hand.try_send(errand.clone());
+        }
+        for request in step.requests {
             // The notices and dialogs come with their surfaces (docs/gpui/05-ui-port.md, U2).
             if let Request::Tell(_) | Request::Unplayable(_) = request {
                 log::info!("the player says: {request:?}");
             }
         }
-        let is_new = Bar::of(playback, now);
+        let is_new = Bar::of(step.playback, step.now);
         let mut shown = bar.lock().unwrap_or_else(PoisonError::into_inner);
         if is_new.differs(&shown) {
             *shown = is_new;

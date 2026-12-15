@@ -209,7 +209,7 @@ fn main() {
             cx.new(|cx| {
                 let shell = Shell::new(library, &tokens).with_prompt(prompt);
                 match live {
-                    Some(live) => shell.with_live(live, cx).following(cx),
+                    Some(live) => shell.with_live(live, cx).following(window, cx),
                     None => shell,
                 }
             })

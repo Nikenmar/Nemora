@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod geometry;
 pub mod gradient;
 pub mod layers;
+pub mod outside;
 pub mod player;
 pub mod primitives;
 pub mod reveal;
