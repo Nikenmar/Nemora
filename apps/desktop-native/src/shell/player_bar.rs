@@ -13,11 +13,13 @@ use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::{NowPlaying, clock};
 use crate::deck::Deck;
+use crate::layers::Tip;
 use crate::navigation::{Navigation, Page};
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::{Button, Size as ButtonSize, Slider, Variant, icon, tabular, text};
 use crate::theme::Tokens;
+use crate::words::Words;
 
 /// What a turn of the wheel moves the song by (`seekbarScrollInterval`), in seconds.
 const WHEEL_SECONDS: f64 = 5.0;
@@ -55,7 +57,7 @@ impl PlayerBar {
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
-    fn song(&self, t: &Tokens, bar: &Bar, size: Size, window: &Window) -> Div {
+    fn song(&self, t: &Tokens, words: &Words, bar: &Bar, size: Size, window: &Window) -> Div {
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
         let Some(song) = &bar.song else { return side };
         let cover = self.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
@@ -73,15 +75,19 @@ impl PlayerBar {
             }])
             .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
         // As wide as its text, so the heart sits right after the title.
-        let words = div()
+        let cut = |id: &'static str, line: Div, words: &str| {
+            line.overflow_hidden().text_ellipsis().child(Tip::of_cut_text(id, words.to_owned()))
+        };
+        let lines = div()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(tw(0.5))
-            .child(text(song.title.clone(), 14.0, 20.0, 600.0, t.ink).overflow_hidden().text_ellipsis())
-            .child(text(song.artists.clone(), 12.0, 16.0, 400.0, t.ink_dim).overflow_hidden().text_ellipsis());
-        side.when(!size.is_narrow(), |d| d.child(cover)).child(words).child(
+            .child(cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title))
+            .child(cut("playing-artists", text(song.artists.clone(), 12.0, 16.0, 400.0, t.ink_dim), &song.artists));
+        side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
             Button::new("like")
+                .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
                 .icon("favorite")
                 .active(bar.is_liked)
                 .disabled(!bar.is_known)
@@ -91,22 +97,39 @@ impl PlayerBar {
 
     /// `SongControlsAndSeekbarContainer`.
     fn controls(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let toggle = |id: &'static str, icon: &'static str, is_on: bool| Button::new(id).icon(icon).active(is_on);
-        let skip = |id: &'static str, icon: &'static str| {
-            Button::new(id).icon(icon).variant(Variant::Plain).active(true).size(ButtonSize::Large).square(36.0)
+        let words = cx.global::<Words>();
+        let toggle = |id: &'static str, icon: &'static str, is_on: bool, key: &str| {
+            Button::new(id).icon(icon).active(is_on).tooltip(words.t(key))
+        };
+        let skip = |id: &'static str, icon: &'static str, key: &str| {
+            Button::new(id)
+                .tooltip(words.t(key))
+                .icon(icon)
+                .variant(Variant::Plain)
+                .active(true)
+                .size(ButtonSize::Large)
+                .square(36.0)
         };
         let half = || div().flex_none().flex().items_center().gap(tw(1.5));
         let is_lyrics = *self.navigation.read(cx).page() == Page::Lyrics;
         let repeat_icon = if bar.repeat == Repeat::One { "repeat_one" } else { "repeat" };
 
         let before = half()
-            .child(toggle("smart-shuffle", "auto_fix", bar.is_smart).on_click(self.press(Press::SmartShuffle)))
-            .child(toggle("shuffle", "shuffle", bar.is_shuffling).on_click(self.press(Press::Shuffle)))
-            .child(skip("previous", "skip_previous").on_click(self.press(Press::Back)));
+            .child(
+                toggle("smart-shuffle", "auto_fix", bar.is_smart, "player.tierShuffle")
+                    .on_click(self.press(Press::SmartShuffle)),
+            )
+            .child(
+                toggle("shuffle", "shuffle", bar.is_shuffling, "player.shuffle").on_click(self.press(Press::Shuffle)),
+            )
+            .child(skip("previous", "skip_previous", "player.prevSong").on_click(self.press(Press::Back)));
         let after = half()
-            .child(skip("next", "skip_next").on_click(self.press(Press::Next)))
-            .child(toggle("repeat", repeat_icon, bar.repeat != Repeat::Off).on_click(self.press(Press::Repeat)))
-            .child(toggle("lyrics", "lyrics", is_lyrics).on_click(self.toggle_page(Page::Lyrics)));
+            .child(skip("next", "skip_next", "player.nextSong").on_click(self.press(Press::Next)))
+            .child(
+                toggle("repeat", repeat_icon, bar.repeat != Repeat::Off, "player.repeat")
+                    .on_click(self.press(Press::Repeat)),
+            )
+            .child(toggle("lyrics", "lyrics", is_lyrics, "player.lyrics").on_click(self.toggle_page(Page::Lyrics)));
 
         // Three equal gaps in the 76 px bar: 12 above play, 12 between play and the seek track, 12
         // below it. The seek row is 24 px with its 4 px track in the middle, so it sits 2 px under
@@ -150,6 +173,7 @@ impl PlayerBar {
             .track_focus(&focus.handle)
             .child(icon(if bar.is_playing { "pause" } else { "play_arrow" }, 24.0, true, t.canvas))
             .children(ring)
+            .child(Tip::new("play-pause", cx.global::<Words>().t("player.playPause")).focused(focus.visible))
             .on_click(cx.listener(|this, _, window, cx| {
                 window.blur(cx);
                 let deck = this.deck.read(cx);
@@ -230,7 +254,11 @@ impl PlayerBar {
                 let volume = deck.bar().volume + f64::from(turn) * WHEEL_VOLUME;
                 deck.press(Press::Volume(volume.clamp(0.0, 100.0)));
             }));
-        let queue = Button::new("queue").icon("queue_music").active(is_queue).on_click(self.toggle_page(Page::Queue));
+        let words = cx.global::<Words>();
+        let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));
+        let queue = button("queue", "queue_music", "player.currentQueue")
+            .active(is_queue)
+            .on_click(self.toggle_page(Page::Queue));
         div()
             .flex_1()
             .min_w_0()
@@ -241,14 +269,18 @@ impl PlayerBar {
             .gap(tw(1.0))
             .pr(tw(4.0))
             .when(!size.is_narrow(), |d| {
-                d.child(queue)
-                    .child(Button::new("mini-player").icon("pip"))
-                    .child(Button::new("full-screen").icon("open_in_full"))
+                d.child(queue).child(button("mini-player", "pip", "player.openInMiniPlayer")).child(button(
+                    "full-screen",
+                    "open_in_full",
+                    "player.openInFullScreen",
+                ))
             })
-            .child(Button::new("sound").icon("speed"))
-            .child(Button::new("mute").icon(volume_icon).active(bar.is_muted).on_click(self.press(Press::Mute)))
+            .child(button("sound", "speed", "sound.title"))
+            .child(
+                button("mute", volume_icon, "player.muteUnmute").active(bar.is_muted).on_click(self.press(Press::Mute)),
+            )
             .child(div().w(css(120.0)).min_w(css(80.0)).child(slider))
-            .child(Button::new("player-more").icon("more_horiz"))
+            .child(button("player-more", "more_horiz", "player.otherSettings"))
     }
 }
 
@@ -287,7 +319,7 @@ impl Render for PlayerBar {
                     .size_full()
                     .flex()
                     .gap(if size.is_small() { tw(2.0) } else { tw(4.0) })
-                    .child(self.song(&t, &bar, size, window))
+                    .child(self.song(&t, cx.global::<Words>(), &bar, size, window))
                     .child(self.controls(&t, &bar, window, cx))
                     .child(self.other(&bar, size, cx)),
             )

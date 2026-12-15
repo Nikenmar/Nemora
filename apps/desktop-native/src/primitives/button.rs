@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::focus::{focus, outline};
 use super::{glyph, label};
 use crate::css::{css, tw};
+use crate::layers::Tip;
 use crate::theme::Tokens;
 
 /// `ButtonVariant`: what the button weighs on the page.
@@ -72,6 +73,7 @@ pub struct Button {
     pending: bool,
     autofocus: bool,
     square: Option<f32>,
+    tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
     on_menu: Option<OnMenu>,
 }
@@ -89,6 +91,7 @@ impl Button {
             pending: false,
             autofocus: false,
             square: None,
+            tooltip: None,
             on_click: None,
             on_menu: None,
         }
@@ -141,6 +144,12 @@ impl Button {
     /// The side of an icon button that is not its size's own (`!h-9 !w-9`), in CSS pixels.
     pub fn square(mut self, side: f32) -> Self {
         self.square = Some(side);
+        self
+    }
+
+    /// `tooltipLabel`: what an icon does, or more than the label says.
+    pub fn tooltip(mut self, words: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(words.into());
         self
     }
 
@@ -263,6 +272,11 @@ impl RenderOnce for Button {
         let pending_now = self.pending && self.disabled;
         let filled = self.active || look == Variant::Primary;
 
+        let tip = self.tooltip.filter(|words| self.label.as_ref() != Some(words)).map(|words| {
+            let tip = Tip::new(self.id.clone(), words).focused(focus.as_ref().is_some_and(|focus| focus.visible));
+            if icon_only { tip } else { tip.slow() }
+        });
+
         let name = self.id.to_string();
         let mut button = div()
             .id(self.id)
@@ -324,6 +338,6 @@ impl RenderOnce for Button {
             // `leading-none`: the label's line is its font size.
             button = button.child(label(text, sizing.label, sizing.label, 500.0));
         }
-        button
+        button.children(tip)
     }
 }

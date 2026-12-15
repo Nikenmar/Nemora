@@ -117,15 +117,20 @@ impl Render for Sidebar {
                 );
         }
 
-        let dock =
-            |id: &'static str, icon: &'static str| Button::new(id).icon(icon).size(ButtonSize::Large).square(36.0);
-        let settings = dock("dock-settings", "settings").when(is_settings, |b| b.variant(Variant::Primary)).on_click(
-            cx.listener(|sidebar, _, _, cx| {
+        let dock = |id: &'static str, icon: &'static str, words: &str| {
+            Button::new(id).icon(icon).size(ButtonSize::Large).square(36.0).tooltip(cx.global::<Words>().t(words))
+        };
+        let settings = dock("dock-settings", "settings", "settingsPage.settings")
+            .when(is_settings, |b| b.variant(Variant::Primary))
+            .on_click(cx.listener(|sidebar, _, _, cx| {
                 sidebar.navigation.update(cx, |navigation, cx| navigation.open(Page::Settings { section: None }, cx));
-            }),
-        );
+            }));
         // SongGuessr and the duels open with their games (docs/gpui/05-ui-port.md, U5).
-        let docks = [dock("dock-songguessr", "graphic_eq"), dock("dock-duel", "swords"), settings];
+        let docks = [
+            dock("dock-songguessr", "graphic_eq", "songGuessr.dockName"),
+            dock("dock-duel", "swords", "eloDuels.startDuel"),
+            settings,
+        ];
         let cell = |button: Button| div().flex_1().flex().justify_center().child(button);
 
         div()

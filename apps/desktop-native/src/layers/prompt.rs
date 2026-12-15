@@ -3,6 +3,7 @@
 
 use gpui_kit::*;
 
+use super::shadow_float;
 use crate::css::{css, tw};
 use crate::primitives::Button;
 use crate::theme::Tokens;
@@ -27,14 +28,6 @@ impl RenderOnce for Prompt {
         let t = cx.global::<Tokens>().clone();
         let viewport = window.viewport_size();
         let width = css(896.0).min(viewport.width * 0.92);
-        // `--shadow-float`: 0 18px 50px, black at 55% dark and 18% light; CSS blurs by half the
-        // radius as a sigma, GPUI takes the sigma.
-        let alpha = match t.appearance {
-            crate::theme::Appearance::Dark => 0.55,
-            crate::theme::Appearance::Light => 0.18,
-        };
-        let shadow =
-            BoxShadow::new(px(0.0), css(18.0), Rgba { a: alpha, ..t.shade }.into()).blur_radius(css(50.0) / 2.0);
         let header = div()
             .flex_none()
             .w_full()
@@ -60,7 +53,7 @@ impl RenderOnce for Prompt {
             .bg(t.surface_1)
             .pb(tw(6.0))
             .text_color(t.ink)
-            .shadow(vec![shadow])
+            .shadow(vec![shadow_float(&t)])
             .child(header)
             // The inner block computes `padding-bottom: 32px` in the reference dump (its class says `pb-2`).
             .child(div().pl(tw(7.0)).pr(tw(7.0)).pt(tw(1.0)).pb(tw(8.0)).child(self.content));

@@ -15,8 +15,8 @@ use crate::css::css;
 use crate::data::Library;
 use crate::deck::Deck;
 use crate::fonts::SANS;
-use crate::layers::Prompt;
 use crate::layers::showcase::Showcase;
+use crate::layers::{Prompt, Tips};
 use crate::look::Look;
 use crate::navigation::{Navigation, Page};
 use crate::outside;
@@ -80,6 +80,7 @@ pub struct Shell {
     player_bar: Entity<PlayerBar>,
     songs: Entity<SongsPage>,
     prompt: Option<OpenPrompt>,
+    tips: Entity<Tips>,
     page_light: Option<Arc<RenderImage>>,
 }
 
@@ -103,6 +104,7 @@ impl Shell {
             navigation,
             look,
             prompt: None,
+            tips: Tips::of_app(cx),
             page_light,
         }
     }
@@ -116,6 +118,12 @@ impl Shell {
     pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.deck.update(cx, |deck, cx| deck.keep_up(cx));
         outside::serve(&self.deck, window, cx);
+        cx.observe_window_activation(window, |shell, window, cx| {
+            if !window.is_window_active() {
+                shell.tips.update(cx, Tips::dismiss);
+            }
+        })
+        .detach();
         self
     }
 
@@ -179,5 +187,6 @@ impl Render for Shell {
             .when_some(self.prompt, |root, prompt| match prompt {
                 OpenPrompt::Showcase => root.child(Prompt::new(Showcase::new())),
             })
+            .child(self.tips.clone())
     }
 }

@@ -35,13 +35,15 @@ impl TitleBar {
     fn steps(&self, cx: &mut Context<Self>) -> Div {
         let navigation = self.navigation.read(cx);
         let (can_back, can_forward) = (navigation.can_go_back(), navigation.can_go_forward());
-        let step = |id: &'static str, icon: &'static str| Button::new(id).icon(icon).size(Size::Medium).square(28.0);
+        let step = |id: &'static str, icon: &'static str, words: &str| {
+            Button::new(id).icon(icon).size(Size::Medium).square(28.0).tooltip(cx.global::<Words>().t(words))
+        };
         // The buttons take the mouse from the drag area under them.
         let place =
             |button: Option<Button>| div().size(tw(7.0)).when_some(button, |d, button| d.occlude().child(button));
-        let back = step("title-back", "arrow_back")
+        let back = step("title-back", "arrow_back", "titleBar.goBack")
             .on_click(cx.listener(|bar, _, _, cx| bar.navigation.update(cx, Navigation::back)));
-        let forward = step("title-forward", "arrow_forward")
+        let forward = step("title-forward", "arrow_forward", "titleBar.goForward")
             .on_click(cx.listener(|bar, _, _, cx| bar.navigation.update(cx, Navigation::forward)));
         div()
             .flex_none()
