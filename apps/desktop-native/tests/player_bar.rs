@@ -256,6 +256,16 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     let bar = stand.wait("the second song plays", |bar| title(bar) == "b" && bar.is_playing && seconds(bar) > 0.4);
     assert_eq!(bar.song.unwrap().duration_ms, 20_000);
 
+    // What comes next takes the artists' place for a while, sooner after two presses of Ctrl.
+    stand.cx.executor().advance_clock(Duration::from_secs(46));
+    assert!(stand.has("next-song"));
+    stand.cx.executor().advance_clock(Duration::from_secs(11));
+    assert!(!stand.has("next-song"));
+    for modifiers in [Modifiers::control(), Modifiers::none(), Modifiers::control(), Modifiers::none()] {
+        stand.cx.simulate_modifiers_change(modifiers);
+    }
+    assert!(stand.has("next-song"));
+
     stand.click("next");
     stand.wait("the next one", |bar| title(bar) == "c" && bar.is_playing);
     stand.click("previous");

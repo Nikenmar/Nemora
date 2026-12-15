@@ -18,6 +18,7 @@ use nemora_app::smart_shuffle::{Mode, Steer};
 use nemora_app::sound::{Change, SoundBoard, Unit};
 use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
+use nemora_core::library::SongRow;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
@@ -36,6 +37,8 @@ const POSITION_STEP: i64 = 500;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
     pub song: Option<NowPlaying>,
+    /// The row that plays after it, when that is another one.
+    pub next: Option<String>,
     pub is_playing: bool,
     /// Waiting for the song to load: play does nothing meanwhile.
     pub is_stalled: bool,
@@ -64,6 +67,7 @@ impl Bar {
         let playback = &library.playback;
         Self {
             song: library.now_playing.clone(),
+            next: None,
             is_playing: false,
             is_stalled: false,
             is_liked: false,
@@ -88,6 +92,7 @@ impl Bar {
         let (volume, is_muted) = model.volume();
         Self {
             song: song_of(model.song(), playback.player().position(now)),
+            next: model.next_song().filter(|next| *next != model.song_id()).map(str::to_owned),
             is_playing: is_on(model.player(), "isCurrentSongPlaying"),
             is_stalled: is_on(model.player(), "isPlayerStalled"),
             is_liked: is_on(model.song(), "isAFavorite"),
@@ -187,6 +192,14 @@ pub enum News {
     Told(Told),
     /// A song cannot be played, and why.
     Unplayable(Option<String>),
+}
+
+/// The song after the one that plays, as the window names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextSong {
+    pub id: String,
+    pub title: String,
+    pub artists: Vec<String>,
 }
 
 /// A song's file, for the question whether to delete it.
@@ -347,6 +360,29 @@ impl Live {
         });
     }
 
+    /// The song of this row, to be shown as the next one.
+    pub fn next_song(&self, song: &str) -> Option<NextSong> {
+        let row = self.rows(&[song.to_owned()]).pop()?;
+        Some(NextSong { id: song.to_owned(), title: row.title, artists: row.artists })
+    }
+
+    /// Tells the OBS widget what the window shows as the next song.
+    pub fn show_up_next(&self, song: Option<&NextSong>) {
+        let song = song.map(|song| {
+            let artists: Vec<_> = song.artists.iter().map(|name| serde_json::json!({ "name": name })).collect();
+            let song = serde_json::json!({ "title": song.title, "artists": artists });
+            json::parse(&song.to_string()).expect("JSON")
+        });
+        self.music.show_up_next(song);
+    }
+
+    fn rows(&self, songs: &[String]) -> Vec<SongRow> {
+        nemora_shell::commands::song_rows(self.host.app(), songs).unwrap_or_else(|error| {
+            log::warn!("read songs: {error}");
+            Vec::new()
+        })
+    }
+
     /// Keeps a setting of `localStorage.preferences`.
     pub fn prefer(&self, key: &'static str, is_on: bool) {
         self.music.act(move |playback, desk| {
@@ -356,11 +392,8 @@ impl Live {
 
     /// The files of these rows; a song without one on this device is left out.
     pub fn files(&self, songs: &[String]) -> Vec<SongFile> {
-        let rows = nemora_shell::commands::song_rows(self.host.app(), songs).unwrap_or_else(|error| {
-            log::warn!("the songs' files: {error}");
-            Vec::new()
-        });
-        rows.into_iter()
+        self.rows(songs)
+            .into_iter()
             .filter_map(|row| {
                 let song = nemora_shell::view::row_view_id(&row);
                 Some(SongFile { song, title: row.title, path: row.path?.into() })

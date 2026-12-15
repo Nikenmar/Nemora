@@ -14,6 +14,7 @@ pub mod blocks;
 pub mod button;
 pub mod controls;
 pub mod focus;
+pub mod link;
 pub mod scrollbar;
 pub mod slider;
 pub mod text_field;

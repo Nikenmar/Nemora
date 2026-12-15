@@ -9,6 +9,7 @@ use nemora_app::view_state::Repeat;
 
 use super::Size;
 use super::light::bar_light;
+use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::data::clock;
@@ -17,6 +18,7 @@ use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
+use crate::primitives::link::{cut, link, piece};
 use crate::primitives::{Button, Size as ButtonSize, Slider, Variant, icon, tabular, text};
 use crate::prompts;
 use crate::song_menu;
@@ -39,6 +41,7 @@ impl PlayerBar {
         cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
         Self { parts, seeking: None }
     }
 
@@ -139,10 +142,8 @@ impl PlayerBar {
             }])
             .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
         // As wide as its text, so the heart sits right after the title.
-        let cut = |id: &'static str, line: Div, words: &str| {
-            line.overflow_hidden().text_ellipsis().child(Tip::of_cut_text(id, words.to_owned()))
-        };
-        let title = cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title);
+        let title = cut(text(song.title.clone(), 14.0, 20.0, 600.0, t.ink))
+            .child(Tip::of_cut_text("playing-title", song.title.clone()));
         let title = if bar.is_known {
             link("playing-title", title, self.open_page(Page::Song { id: song.id.clone() }), window, cx)
         } else {
@@ -173,7 +174,10 @@ impl PlayerBar {
                         )
                     }),
             )
-            .child(self.artists(&song.artists, bar.is_known, t, window, cx));
+            .child(
+                up_next::line(&self.parts, window, cx)
+                    .unwrap_or_else(|| self.artists(&song.artists, bar.is_known, t, window, cx)),
+            );
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
             Button::new("like")
                 .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
@@ -194,11 +198,7 @@ impl PlayerBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let line = |words: SharedString, at: usize| {
-            let mut line = text(words, 12.0, 16.0, 400.0, t.ink_dim).min_w_0().overflow_hidden().text_ellipsis();
-            line.style().flex_shrink = Some(shrink(at));
-            line
-        };
+        let line = |words: SharedString, at: usize| piece(cut(text(words, 12.0, 16.0, 400.0, t.ink_dim)), at);
         let row = div().relative().flex().min_w_0();
         if names.is_empty() {
             return row.child(line(cx.global::<Words>().t("common.unknownArtist"), 0));
@@ -212,9 +212,8 @@ impl PlayerBar {
             }
             let words = line(name.into(), 0);
             let id = ElementId::NamedInteger("playing-artist".into(), at as u64);
-            let mut artist = link(id, words, self.open_page(Page::Artist { id: name.clone() }), window, cx);
-            artist.style().flex_shrink = Some(shrink(at));
-            comma.chain([artist.into_any_element()]).collect()
+            let artist = link(id, words, self.open_page(Page::Artist { id: name.clone() }), window, cx);
+            comma.chain([piece(artist, at).into_any_element()]).collect()
         });
         row.children(links)
             // The tooltip measures the whole line in this font.
@@ -454,36 +453,6 @@ fn open_menu(
         let menu = menu(bar.read(cx), cx);
         Menus::show(menu, at, window, cx);
     }
-}
-
-/// How much a piece of a line gives way: each one is gone before the piece on its left is cut.
-fn shrink(at: usize) -> f32 {
-    1000_f32.powi(at.min(8) as i32)
-}
-
-/// Words that open a page: underlined under the mouse, and in the way of Tab.
-fn link(
-    id: impl Into<ElementId>,
-    words: Div,
-    open: impl Fn(&mut Window, &mut App) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let id = id.into();
-    let focus = focus(&id, window, cx);
-    let ring = focus.visible.then(|| outline(1.0, Some(4.0), 0.0, window, cx));
-    let name = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(|| name)
-        .relative()
-        .min_w_0()
-        .cursor_pointer()
-        .hover(|s| s.underline())
-        .track_focus(&focus.handle)
-        .on_click(move |_, window, cx| open(window, cx))
-        .child(words)
-        .children(ring)
 }
 
 /// A slider's callback on the bar.

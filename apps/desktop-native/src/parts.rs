@@ -12,7 +12,7 @@ use crate::deck::Deck;
 use crate::layers::NoticeBoard;
 use crate::navigation::{Navigation, Page};
 use crate::player::Live;
-use crate::shell::SoundPanel;
+use crate::shell::{SoundPanel, UpNext};
 
 #[derive(Clone)]
 pub struct Parts {
@@ -20,6 +20,7 @@ pub struct Parts {
     pub navigation: Entity<Navigation>,
     pub notices: Entity<NoticeBoard>,
     pub sound_panel: Entity<SoundPanel>,
+    pub up_next: Entity<UpNext>,
     pub covers: Rc<CoverCache>,
 }
 

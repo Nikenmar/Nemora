@@ -37,6 +37,7 @@ mod search;
 mod sidebar;
 mod sound_panel;
 mod title_bar;
+mod up_next;
 
 use keys::Shortcut;
 use player_bar::PlayerBar;
@@ -44,6 +45,7 @@ use search::SearchField;
 use sidebar::Sidebar;
 pub use sound_panel::SoundPanel;
 use title_bar::TitleBar;
+pub use up_next::UpNext;
 
 /// The window's width, for the view's breakpoints (`tailwind.config.js`, `screens`). A media query
 /// reads it in the window's own pixels: the page's zoom is not in it.
@@ -159,6 +161,7 @@ impl Shell {
         })
         .detach();
         cx.observe_keystrokes(|shell, event, window, cx| {
+            shell.parts.up_next.update(cx, |next, cx| next.on_key(&event.keystroke, cx));
             if event.keystroke.key == "tab"
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
             {
@@ -191,6 +194,7 @@ impl Shell {
             navigation: navigation.clone(),
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
+            up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
             covers: covers.clone(),
         };
         Self {
