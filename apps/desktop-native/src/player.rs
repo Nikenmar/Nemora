@@ -1,0 +1,242 @@
+//! The player behind the window: `nemora_shell::music` over the profile, what the player bar shows
+//! of it, and what its controls ask of it.
+//!
+//! The controls do what the web view's do (`SongControlsAndSeekbarContainer.tsx`,
+//! `CurrentlyPlayingSongInfoContainer.tsx`, `SongsPage.tsx`); how the player answers is
+//! `nemora_app::playback`.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use async_channel::{Receiver, Sender};
+use nemora_app::json::Json;
+use nemora_app::playback::{Outside, Playback, Request, Skip};
+use nemora_app::queue::{ShuffleMode, Update};
+use nemora_app::view_state::Repeat;
+use nemora_shell::app::App;
+use nemora_shell::music::{Music, OpenEngine, Shared};
+use nemora_shell::native::Native;
+use nemora_shell::view::local_path_from_asset_url;
+
+use crate::data::{Library, NowPlaying};
+
+/// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
+/// position (`SeekBarSlider.tsx`), in milliseconds.
+const POSITION_STEP: i64 = 500;
+
+/// What the player bar shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bar {
+    pub song: Option<NowPlaying>,
+    pub is_playing: bool,
+    /// Waiting for the song to load: play does nothing meanwhile.
+    pub is_stalled: bool,
+    pub is_liked: bool,
+    /// A song of the library, which can be a favourite; a file opened from outside cannot.
+    pub is_known: bool,
+    pub repeat: Repeat,
+    pub is_shuffling: bool,
+    pub is_smart: bool,
+    pub is_muted: bool,
+    /// 0 to 100.
+    pub volume: f64,
+}
+
+impl Bar {
+    /// The bar over a profile that is only read: the saved song and controls, paused.
+    pub fn saved(library: &Library) -> Self {
+        let playback = &library.playback;
+        Self {
+            song: library.now_playing.clone(),
+            is_playing: false,
+            is_stalled: false,
+            is_liked: false,
+            is_known: true,
+            repeat: playback.repeat,
+            is_shuffling: playback.shuffling,
+            is_smart: playback.tier_shuffling,
+            is_muted: playback.muted,
+            volume: playback.volume,
+        }
+    }
+
+    fn of(playback: &Playback, now: f64) -> Self {
+        let model = playback.model();
+        let is_on = |object: &Json, key| object.get(key).is_some_and(Json::is_truthy);
+        let mode = model.shuffle_mode();
+        let (volume, is_muted) = model.volume();
+        Self {
+            song: song_of(model.song(), playback.player().position(now)),
+            is_playing: is_on(model.player(), "isCurrentSongPlaying"),
+            is_stalled: is_on(model.player(), "isPlayerStalled"),
+            is_liked: is_on(model.song(), "isAFavorite"),
+            is_known: is_on(model.song(), "isKnownSource"),
+            repeat: model.repeat(),
+            is_shuffling: mode == ShuffleMode::Random,
+            is_smart: mode == ShuffleMode::Smart,
+            is_muted,
+            volume,
+        }
+    }
+
+    /// Whether the bar would be drawn differently from `shown`; the position counts by steps.
+    fn differs(&self, shown: &Self) -> bool {
+        let (Some(song), Some(old)) = (&self.song, &shown.song) else { return self != shown };
+        let position_ms = old.position_ms;
+        (song.position_ms - position_ms).abs() >= POSITION_STEP
+            || Self { song: Some(NowPlaying { position_ms, ..song.clone() }), ..self.clone() } != *shown
+    }
+}
+
+/// The player's song, or `None` before there is one (its data is an empty object then).
+fn song_of(song: &Json, position: f64) -> Option<NowPlaying> {
+    let text = |value: &Json, key: &str| value.get(key).and_then(Json::as_str).map(str::to_owned);
+    let title = text(song, "title").filter(|title| !title.is_empty())?;
+    let artists = song.get("artists").and_then(Json::as_array).unwrap_or_default();
+    let length = song.get("duration").and_then(Json::as_f64).unwrap_or(0.0);
+    Some(NowPlaying {
+        title,
+        artists: artists.iter().filter_map(|artist| text(artist, "name")).collect::<Vec<_>>().join(", "),
+        cover: text(song, "artworkPath").as_deref().and_then(cover_file),
+        position_ms: (position * 1000.0) as i64,
+        duration_ms: (length * 1000.0) as i64,
+    })
+}
+
+/// The cover's file behind the address the view reads it by.
+fn cover_file(address: &str) -> Option<PathBuf> {
+    let address = address.split(['?', '#']).next().unwrap_or(address);
+    local_path_from_asset_url(address).map(PathBuf::from)
+}
+
+/// What a control asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Press {
+    PlayPause,
+    Back,
+    Next,
+    Shuffle,
+    SmartShuffle,
+    Repeat,
+    Mute,
+    Like,
+    /// The slider's place, 0 to 100.
+    Volume(f64),
+    /// The place in the song, in seconds.
+    Seek(f64),
+    /// A song of the list, which becomes the queue.
+    Song {
+        list: Vec<String>,
+        song: String,
+    },
+    /// The whole list from its first song, or mixed.
+    List {
+        list: Vec<String>,
+        is_shuffled: bool,
+    },
+}
+
+/// The player of an open profile. It stops, with everything kept, when this is dropped.
+pub struct Live {
+    music: Music<Native>,
+    bar: Arc<Mutex<Bar>>,
+    changed: Receiver<()>,
+}
+
+impl Live {
+    /// Opens the profile for writing and goes on from where it stopped.
+    pub fn open(profile: &Path, engine: OpenEngine) -> Result<Self, String> {
+        let app = App::open(profile).map_err(|e| format!("open the profile: {e}"))?;
+        // The lists of the window do not follow the library yet, so nobody listens here.
+        let host = Native::new(app, |_, _| {});
+        let bar = Arc::new(Mutex::new(Bar::saved(&Library::empty())));
+        // One wake-up waiting is enough: whoever takes it reads the bar as it is then.
+        let (wake, changed) = async_channel::bounded(1);
+        let watch = watch(Arc::clone(&bar), wake);
+        let music = Music::start(host, Shared::default(), engine, None, Box::new(watch))?;
+        Ok(Self { music, bar, changed })
+    }
+
+    pub fn bar(&self) -> Bar {
+        self.bar.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Wakes after the bar has changed; it ends with the player.
+    pub fn changed(&self) -> Receiver<()> {
+        self.changed.clone()
+    }
+
+    pub fn press(&self, press: Press) {
+        self.music.act(move |playback, desk| do_press(playback, press, desk));
+    }
+}
+
+fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>) -> impl FnMut(&Playback, &[Request], f64) + Send {
+    move |playback, requests, now| {
+        for request in requests {
+            // The notices and dialogs come with their surfaces (docs/gpui/05-ui-port.md, U2).
+            if let Request::Tell(_) | Request::Unplayable(_) = request {
+                log::info!("the player says: {request:?}");
+            }
+        }
+        let is_new = Bar::of(playback, now);
+        let mut shown = bar.lock().unwrap_or_else(PoisonError::into_inner);
+        if is_new.differs(&shown) {
+            *shown = is_new;
+            let _ = wake.try_send(());
+        }
+    }
+}
+
+fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
+    let is_on = |playback: &Playback, mode| playback.model().shuffle_mode() == mode;
+    match press {
+        Press::PlayPause => playback.toggle(None, out),
+        Press::Back => playback.skip_back(out),
+        Press::Next => playback.skip_forward(Skip::User, out),
+        Press::Shuffle if is_on(playback, ShuffleMode::Random) => {
+            playback.update_queue(Update { restore: true, ..Update::default() }, false, out);
+        }
+        Press::Shuffle => {
+            playback.toggle_smart_shuffle(Some(false), out);
+            playback.update_queue(Update { shuffle: true, ..Update::default() }, false, out);
+        }
+        Press::SmartShuffle => playback.toggle_smart_shuffle(None, out),
+        Press::Repeat => playback.toggle_repeat(None, out),
+        Press::Mute => {
+            let is_muted = playback.model().volume().1;
+            playback.mute(Some(!is_muted), out);
+        }
+        Press::Like => {
+            let song = playback.model().song();
+            let is_on = |key| song.get(key).is_some_and(Json::is_truthy);
+            if is_on("isKnownSource") {
+                let is_liked = is_on("isAFavorite");
+                playback.like(Some(!is_liked), false, out);
+            }
+        }
+        Press::Volume(percent) => playback.set_volume(percent, out),
+        Press::Seek(seconds) => playback.seek(seconds, out),
+        Press::Song { list, song } => {
+            // A blocked song is not in the list that plays, and cannot be started from it.
+            if list.contains(&song) {
+                playback.create_queue(list, "songs", None, Some(false), false, out);
+                playback.play_song(&song, false, None, out);
+            }
+        }
+        Press::List { list, is_shuffled } => {
+            playback.create_queue(list, "songs", None, Some(is_shuffled), true, out);
+        }
+    }
+}
+
+/// Whether this folder is the profile of the installed Nemora, which a build under development
+/// must never write to (`nemora_shell::profile`).
+pub fn is_installed_profile(profile: &Path) -> bool {
+    let Some(roaming) = std::env::var_os("APPDATA") else { return false };
+    let installed = nemora_shell::profile::profile_dir(Path::new(&roaming), None, false);
+    match (profile.canonicalize(), installed.canonicalize()) {
+        (Ok(profile), Ok(installed)) => profile.starts_with(installed),
+        _ => profile.starts_with(installed),
+    }
+}

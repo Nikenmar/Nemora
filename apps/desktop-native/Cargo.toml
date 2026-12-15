@@ -22,6 +22,10 @@ path = "src/main.rs"
 name = "r_scenes"
 required-features = ["parity"]
 
+[[test]]
+name = "player_bar"
+required-features = ["parity"]
+
 [features]
 # The parity stand: frames are read back with `Window::render_to_image`, which
 # GPUI compiles only with its test support (docs/gpui/03-parity.md, section 4).
@@ -37,12 +41,20 @@ nemora-app = { path = "../../crates/nemora-app" }
 nemora-i18n = { path = "../../crates/nemora-i18n" }
 # The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
 nemora-core = { path = "../../crates/nemora-core" }
+# The player's thread and the application behind it (L2).
+nemora-shell = { path = "../../crates/nemora-shell" }
+async-channel = "2.5"
+log = "0.4"
 raw-window-handle = "0.6"
 
-# The window's DWM attributes (`reveal.rs`), the monitors (`geometry.rs`) and the local time zone
-# (`today.rs`), at the version GPUI's Windows platform uses.
+# The window's DWM attributes (`reveal.rs`) and the monitors (`geometry.rs`), at the version GPUI's
+# Windows platform uses.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Time", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+
+# The player without a device (`tests/player_bar.rs`).
+[dev-dependencies]
+nemora-audio = { path = "../../crates/nemora-audio" }
 
 # The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui-pre 0.3.16 copied unchanged into
 # third_party/, then changed there; each change is listed in third_party/gpui-pre/NEMORA.md.

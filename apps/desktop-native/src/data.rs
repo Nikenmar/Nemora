@@ -14,6 +14,7 @@ use nemora_app::view_state::{Playback, ViewState};
 use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope};
+use nemora_shell::view::row_view_id;
 
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
@@ -21,6 +22,10 @@ const ROW_THUMB: u32 = 128;
 /// One row of the Songs list, as the web view prints it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SongItem {
+    /// The id the player and its queue know the row by.
+    pub id: String,
+    /// The user asked never to play it: it stays in the list and out of the queue.
+    pub is_blocked: bool,
     pub title: String,
     pub artists: String,
     pub album: String,
@@ -88,6 +93,8 @@ pub fn clock(ms: i64) -> String {
 
 fn item(row: &SongRow, covers: &CoverStore) -> SongItem {
     SongItem {
+        id: row_view_id(row),
+        is_blocked: row.is_blacklisted,
         title: row.title.clone(),
         artists: row.artists.join(", "),
         album: row.album.clone().unwrap_or_default(),
@@ -139,7 +146,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
     let covers = CoverStore::new(profile.join("covers"));
     // `SongsPage.tsx`: `sortingStates.songsPage || 'aToZ'`.
     let songs_sort = view.songs_sort().filter(|order| !order.is_empty()).unwrap_or("aToZ").to_owned();
-    let sort = song_sort(Some(&songs_sort), &month_start(&crate::today::local_day()));
+    let sort = song_sort(Some(&songs_sort), &month_start(&nemora_shell::clock::local_day()));
     let page = library::songs(&db, &SongScope::All, &sort, 0, i64::MAX).map_err(|e| format!("read the songs: {e}"))?;
     let playback = view.playback();
     let now_playing = match playing {
