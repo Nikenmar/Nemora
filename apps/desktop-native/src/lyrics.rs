@@ -10,6 +10,7 @@ use nemora_app::lyrics::{LyricLine, LyricsLineText, SongLyrics};
 
 use crate::deck::Deck;
 use crate::shapes::{Shape, Shapes};
+use crate::timing::Ticker;
 use crate::words::Words;
 
 /// How often the place in the song is looked at. The view looks ten times a second.
@@ -172,7 +173,7 @@ pub struct Lyrics {
     in_full: bool,
     place: Place,
     asking: Option<Task<()>>,
-    ticking: Option<Task<()>>,
+    ticker: Ticker,
 }
 
 impl Lyrics {
@@ -190,7 +191,7 @@ impl Lyrics {
             in_full: true,
             place: (None, None, 0),
             asking: None,
-            ticking: None,
+            ticker: Ticker::default(),
         }
     }
 
@@ -260,8 +261,7 @@ impl Lyrics {
     /// Asks for the lyrics of a new song, and keeps the place in them.
     fn follow(&mut self, cx: &mut Context<Self>) {
         if !self.is_shown(cx) {
-            self.ticking = None;
-            return;
+            return self.ticker = Ticker::default();
         }
         let deck = self.deck.read(cx);
         let file = deck.bar().song.as_ref().and_then(|song| song.path.clone());
@@ -271,18 +271,8 @@ impl Lyrics {
             self.ask(cx);
         }
         self.look(cx);
-        if !is_playing || !matches!(self.found, Found::Synced { .. }) {
-            self.ticking = None;
-        } else if self.ticking.is_none() {
-            self.ticking = Some(cx.spawn(async move |lyrics, cx| {
-                loop {
-                    cx.background_executor().timer(TICK).await;
-                    if lyrics.update(cx, Self::look).is_err() {
-                        return;
-                    }
-                }
-            }));
-        }
+        let is_moving = is_playing && matches!(self.found, Found::Synced { .. });
+        self.ticker.run(is_moving, TICK, Self::look, cx);
     }
 
     fn ask(&mut self, cx: &mut Context<Self>) {
