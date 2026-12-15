@@ -308,6 +308,26 @@ impl Model {
         let _ = self.set_saved(slice, key, value);
     }
 
+    /// Adds a text to a saved list, once: to the slice itself, or to the list under a key of it.
+    pub fn remember(&mut self, slice: &str, key: Option<&str>, entry: &str) {
+        let Ok(saved) = prop(&self.local_storage, slice, "localStorage") else { return };
+        let list = match key {
+            Some(key) => prop(&saved, key, "localStorage").unwrap_or(Json::Undefined),
+            None => saved.clone(),
+        };
+        let mut items = if let Json::Array(items) = list { items } else { Vec::new() };
+        if items.iter().any(|item| item.as_str() == Some(entry)) {
+            return;
+        }
+        items.push(Json::String(entry.to_owned()));
+        let list = Json::Array(items);
+        let saved = match key {
+            Some(key) => with(&saved, key, list),
+            None => list,
+        };
+        self.local_storage = with(&self.local_storage, slice, saved);
+    }
+
     /// The decoder knows the length of a song whose tags did not say it.
     pub fn set_song_duration(&mut self, seconds: f64) {
         self.current_song_data = with(&self.current_song_data, "duration", Json::Number(seconds));

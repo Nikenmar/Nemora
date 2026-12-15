@@ -778,6 +778,15 @@ pub fn sort_album_rows(rows: &mut [AlbumRow], sort: NameSort) {
     sort_named(rows, sort, |r| (&r.title, r.song_count, &r.key));
 }
 
+/// The artists of one name written in different ways (case, accents, spacing), from A to Z. A name of
+/// signs alone has none but itself: they all look the same without the signs.
+pub fn spellings(db: &Db, name: &str) -> Result<Vec<String>> {
+    use crate::search::fold::normalize;
+    let wanted = normalize(name.trim());
+    let is_same = |other: &str| if wanted.is_empty() { other == name } else { normalize(other.trim()) == wanted };
+    Ok(artists(db, NameSort::NameAsc)?.into_iter().map(|row| row.name).filter(|other| is_same(other)).collect())
+}
+
 /// Artists matching only the requested names, batched in SQL without reading the full catalog.
 pub fn artists_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
     named_rows_for_keys(

@@ -63,7 +63,6 @@ pub async fn artist_resolve_duplicates(
         selected_artist_id,
         duplicate_ids,
     )
-    .await
 }
 
 #[tauri::command]
@@ -80,7 +79,6 @@ pub async fn artist_resolve_separate(
         separate_artist_id,
         separate_artist_names,
     )
-    .await
 }
 
 #[tauri::command]

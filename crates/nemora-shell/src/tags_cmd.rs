@@ -332,20 +332,13 @@ fn replace_names(list: &mut Vec<String>, from: &[String], to: &[String]) {
 
 /// Artists whose names differ only in case, accents or spacing.
 pub fn artist_duplicates(app: &App, artist_name: String) -> Res<Vec<Value>> {
-    use nemora_core::search::fold::normalize;
     let db = app.read();
-    let wanted = normalize(artist_name.trim());
-    let names: Vec<String> = library::artists(&db, library::NameSort::NameAsc)
-        .map_err(fail)?
-        .into_iter()
-        .filter(|a| normalize(a.name.trim()) == wanted)
-        .map(|a| a.name)
-        .collect();
+    let names = library::spellings(&db, &artist_name).map_err(fail)?;
     crate::commands::artists_of(&db, &view(app), &names, None, 0).map_err(fail)
 }
 
 /// Merges duplicate artists into the chosen spelling, in the files of their songs.
-pub async fn artist_resolve_duplicates(
+pub fn artist_resolve_duplicates(
     handle: impl crate::Events,
     app: &App,
     selected_artist_id: String,
@@ -361,7 +354,7 @@ pub async fn artist_resolve_duplicates(
 }
 
 /// Splits one artist credit ("A & B") into separate artists, in the files of its songs.
-pub async fn artist_resolve_separate(
+pub fn artist_resolve_separate(
     handle: impl crate::Events,
     app: &App,
     separate_artist_id: String,
