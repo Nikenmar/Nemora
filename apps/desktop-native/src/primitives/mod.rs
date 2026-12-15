@@ -15,6 +15,7 @@ pub mod blocks;
 pub mod button;
 pub mod controls;
 pub mod focus;
+pub mod hero;
 pub mod link;
 pub mod scrollbar;
 pub mod slider;
@@ -24,6 +25,7 @@ pub mod windowed;
 pub use blocks::{EmptyState, Pulse, TitleContainer, skeleton_rows};
 pub use button::{Button, Size, Variant};
 pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
+pub use hero::Hero;
 pub use slider::Slider;
 pub use text_field::TextField;
 

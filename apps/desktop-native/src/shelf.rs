@@ -109,13 +109,15 @@ pub struct Shelf {
     store: Store,
     /// `sortingStates`: a list's order by the view's name of the list, both as 3.0.5 spells them.
     sorts: HashMap<String, String>,
+    /// Rediscover has been made anew since the application started.
+    is_rediscovered: bool,
 }
 
 impl EventEmitter<Changed> for Shelf {}
 
 impl Shelf {
     pub fn new(store: Store, sorts: HashMap<String, String>) -> Self {
-        Self { store, sorts }
+        Self { store, sorts, is_rediscovered: false }
     }
 
     pub fn of_profile(profile: &Path, sorts: HashMap<String, String>) -> Self {
@@ -133,6 +135,11 @@ impl Shelf {
 
     pub(crate) fn set_sort(&mut self, list: &str, order: &str) {
         self.sorts.insert(list.to_owned(), order.to_owned());
+    }
+
+    /// Whether Rediscover is to be made anew: the first time it is opened in a session.
+    pub fn rediscovers(&mut self) -> bool {
+        matches!(self.store, Store::Live(_)) && !std::mem::replace(&mut self.is_rediscovered, true)
     }
 
     /// The core says these kinds of its data have changed.

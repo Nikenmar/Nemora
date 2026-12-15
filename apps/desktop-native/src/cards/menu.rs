@@ -165,9 +165,12 @@ fn head(thing: &Thing, kind: Kind, chosen: Option<usize>, parts: &Parts, window:
 
 /// Puts the songs of these at the end of the queue and says how many.
 pub fn add_to_queue(kind: Kind, ids: Vec<String>, parts: &Parts, cx: &mut App) {
-    things::with_songs(kind, ids, parts, cx, |songs, parts, cx| {
-        let said = cx.global::<Words>().count("notifications.addedToQueue", songs.len());
-        parts.deck.read(cx).press(Press::AddToQueue(songs));
-        parts.tell(Notice::new("newSongsToQueue", said).icon("add"), cx);
-    });
+    things::with_songs(kind, ids, parts, cx, queue);
+}
+
+/// Puts these songs at the end of the queue and says how many.
+pub fn queue(songs: Vec<String>, parts: &Parts, cx: &mut App) {
+    let said = cx.global::<Words>().count("notifications.addedToQueue", songs.len());
+    parts.deck.read(cx).press(Press::AddToQueue(songs));
+    parts.tell(Notice::new("newSongsToQueue", said).icon("add"), cx);
 }

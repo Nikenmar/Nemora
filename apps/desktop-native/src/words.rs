@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use gpui_kit::{Global, SharedString};
 use nemora_core::db::Db;
+use nemora_core::time::local_day;
 use nemora_i18n::bundled::pick_language;
-use nemora_i18n::{Catalog, Options};
+use nemora_i18n::intl::{DateSet, LocalDateTime};
+use nemora_i18n::{Catalog, Options, Value};
 
 /// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
 #[derive(Clone)]
@@ -57,6 +59,36 @@ impl Words {
         self.0.t(key, options).into()
     }
 
+    /// A length in words (`calculateTimeFromSeconds`): "1 hour 8 minutes 51 seconds". Months of thirty
+    /// days and years of twelve such months, as the view counts.
+    pub fn length(&self, ms: i64) -> SharedString {
+        let seconds = ms.max(0) / 1000;
+        let units = [
+            ("year", seconds / (60 * 60 * 24 * 360)),
+            ("month", seconds / (60 * 60 * 24 * 30) % 12),
+            ("day", seconds / (60 * 60 * 24) % 30),
+            ("hour", seconds / (60 * 60) % 24),
+            ("minute", seconds / 60 % 60),
+        ];
+        let mut words: Vec<SharedString> = units
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .map(|(unit, count)| self.count(&format!("time.{unit}WithCount"), count as usize))
+            .collect();
+        words.push(self.count("time.secondWithCount", (seconds % 60) as usize));
+        words.join(" ").into()
+    }
+
+    /// The string `key` with the day of a moment here as its `name`, the month in words.
+    pub fn day(&self, key: &str, name: &str, at_ms: i64) -> SharedString {
+        let day = local_day(at_ms, nemora_shell::clock::utc_offset_min());
+        let mut fields = day.splitn(3, '-').map(|field| field.parse::<i32>().unwrap_or(1));
+        let mut field = || fields.next().unwrap_or(1);
+        let (year, month, day) = (field(), field() as u8, field() as u8);
+        let date = Value::Date(LocalDateTime::new(year, month, day, 0, 0, 0));
+        self.with(key, &Options::new().with(name, date).date_format(name, DateSet::YearMonthDayLong))
+    }
+
     /// What the Songs page's sort dropdown shows for an order (`Dropdown.tsx`): the option's label,
     /// or for an order it does not list the name made readable (`trackNoAscending`, "Track No
     /// Ascending").
@@ -104,6 +136,14 @@ mod tests {
         assert_eq!(words.song_sort("aToZ"), "A to Z");
         assert_eq!(words.song_sort("dateAddedAscending"), "Newest");
         assert_eq!(words.song_sort("trackNoAscending"), "Track No Ascending");
+    }
+
+    #[test]
+    fn a_length_names_every_unit_it_has() {
+        let words = Words::saved(Some("en"));
+        assert_eq!(words.length(0), "0 seconds");
+        assert_eq!(words.length(4_131_900), "1 hour 8 minutes 51 seconds");
+        assert_eq!(words.length(86_400_000), "1 day 0 seconds");
     }
 
     #[test]

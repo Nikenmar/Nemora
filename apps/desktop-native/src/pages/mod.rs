@@ -11,9 +11,11 @@ use crate::primitives::EmptyState;
 use crate::selection::Kind;
 
 mod catalog;
+mod collection;
 mod songs;
 
 use catalog::CatalogPage;
+use collection::CollectionPage;
 use songs::SongsPage;
 
 /// What the window asks of any page.
@@ -40,6 +42,12 @@ impl Opened {
 }
 
 pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
+    match page {
+        Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
+        Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
+        Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),
+        _ => {}
+    }
     let mut catalog = |kind| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
     match page {
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
@@ -50,6 +58,10 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
         page => Opened::new(cx.new(|_| Unported(format!("{page:?}").into()))),
     }
+}
+
+fn collection(kind: Kind, id: &str, parts: &Parts, cx: &mut App) -> Opened {
+    Opened::new(cx.new(|cx| CollectionPage::new(kind, id, parts, cx)))
 }
 
 struct Unported(SharedString);

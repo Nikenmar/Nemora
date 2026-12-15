@@ -90,6 +90,19 @@ pub fn by_ids(reader: &Reader, ids: &[String]) -> Result<Vec<SongItem>, String> 
     Ok(rows.iter().map(|row| SongItem::of(row, reader)).collect())
 }
 
+/// The order a playlist's songs were added in, the view's name of it.
+pub const ADDED_ORDER: &str = "addedOrder";
+
+/// The rows with these ids under a filter and in an order, both by the view's names.
+pub fn arranged(reader: &Reader, ids: &[String], filter: &str, sort: &str) -> Result<Vec<SongItem>, String> {
+    let mut rows = reader.db(|db| nemora_shell::commands::rows_for(db, ids))?;
+    nemora_shell::commands::keep_by_scope(&mut rows, &song_scope(Some(filter), None));
+    if sort != ADDED_ORDER {
+        nemora_shell::commands::sort_rows(&mut rows, &order(sort));
+    }
+    Ok(rows.iter().map(|row| SongItem::of(row, reader)).collect())
+}
+
 /// What plays from a list: the songs that are not blocked.
 pub fn playable(songs: &[SongItem]) -> Vec<String> {
     songs.iter().filter(|song| !song.is_blocked).map(|song| song.id.to_string()).collect()

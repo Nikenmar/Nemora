@@ -118,6 +118,11 @@ impl SongList {
         self
     }
 
+    /// What the queue made from the list is said to be made from.
+    pub fn play_from(&mut self, source: Source) {
+        self.plays = Plays::List(source);
+    }
+
     pub fn songs(&self) -> &Rc<Vec<SongItem>> {
         &self.songs
     }
@@ -208,9 +213,10 @@ impl SongList {
 
     /// What the row is numbered by, if anything.
     fn number(&self, song: &SongItem, at: usize) -> Option<String> {
-        let track = song.track.filter(|_| self.has_tracks);
-        (self.shown.shows_index || track.is_some() && self.shown.shows_track)
-            .then(|| track.unwrap_or(at as i64 + 1).to_string())
+        if self.has_tracks && self.shown.shows_track {
+            return Some(song.track.map_or_else(|| "--".to_owned(), |track| track.to_string()));
+        }
+        self.shown.shows_index.then(|| (at + 1).to_string())
     }
 
     fn rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -484,9 +490,21 @@ pub fn artist(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
+    artist_of(id, name, text(name.clone(), 12.0, 16.0, 400.0, t.ink_dim), parts, window, cx)
+}
+
+/// [`artist`], the name drawn as `words`.
+pub fn artist_of(
+    id: impl Into<ElementId>,
+    name: &SharedString,
+    words: Div,
+    parts: &Parts,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let page = Page::Artist { id: name.to_string() };
     let (open, parts) = ((page.clone(), parts.clone()), parts.clone());
-    let words = cut(text(name.clone(), 12.0, 16.0, 400.0, t.ink_dim));
+    let words = cut(words);
     link(
         id,
         words,

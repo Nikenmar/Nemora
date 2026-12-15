@@ -22,7 +22,7 @@ use crate::theme::Tokens;
 use crate::things::{self, Thing};
 use crate::words::Words;
 
-mod menu;
+pub mod menu;
 
 /// How a page places its cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

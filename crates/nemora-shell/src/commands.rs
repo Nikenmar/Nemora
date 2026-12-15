@@ -289,6 +289,11 @@ fn keep_song_by_scope(row: &SongRow, scope: &SongScope) -> bool {
     }
 }
 
+/// Leaves the rows of a scope: the blacklisted ones, the others, or all.
+pub fn keep_by_scope(rows: &mut Vec<SongRow>, scope: &SongScope) {
+    rows.retain(|row| keep_song_by_scope(row, scope));
+}
+
 /// Chunked early-limit resolution for order-preserving `library_song_info` calls (H1.2).
 /// Returns `(rows, ids_inspected)` so callers/tests can verify work is proportional to the prefix.
 fn resolve_song_info_chunked(
@@ -341,9 +346,7 @@ pub(crate) fn library_song_info_inner(
             let db = app.read();
             rows_for(&db, song_ids).map_err(fail)?
         };
-        if !matches!(scope, SongScope::All) {
-            rows.retain(|r| keep_song_by_scope(r, &scope));
-        }
+        keep_by_scope(&mut rows, &scope);
         if needs_sort {
             sort_rows(&mut rows, &song_sort(sort_type, &month_start(today)));
         }

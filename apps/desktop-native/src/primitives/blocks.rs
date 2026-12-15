@@ -109,7 +109,8 @@ pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
 /// and a ⋯ button on the left, sort and filter on the right.
 #[derive(IntoElement)]
 pub struct TitleContainer {
-    title: SharedString,
+    /// None where the page's own head tells it.
+    title: Option<SharedString>,
     meta: Option<(SharedString, bool)>,
     labelled: Vec<Button>,
     icons: Vec<Button>,
@@ -124,8 +125,12 @@ type OnMore = Box<dyn Fn(&App) -> Menu>;
 
 impl TitleContainer {
     pub fn new(title: impl Into<SharedString>) -> Self {
+        Self { title: Some(title.into()), ..Self::untitled() }
+    }
+
+    pub fn untitled() -> Self {
         Self {
-            title: title.into(),
+            title: None,
             meta: None,
             labelled: Vec::new(),
             icons: Vec::new(),
@@ -190,7 +195,7 @@ impl RenderOnce for TitleContainer {
             .min_w_0()
             .items_start()
             .gap(tw(3.0))
-            .child(tracked(text(self.title, 30.0, 34.0, 600.0, t.ink), -0.01))
+            .children(self.title.map(|title| tracked(text(title, 30.0, 34.0, 600.0, t.ink), -0.01)))
             .when_some(self.meta, |b, (meta, is_chosen)| {
                 let (weight, ink) = if is_chosen { (500.0, t.echo) } else { (400.0, t.ink_dim) };
                 b.child(text(meta, 12.0, 16.0, weight, ink).mt(px(META_DROP)))

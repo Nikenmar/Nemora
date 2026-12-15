@@ -149,3 +149,62 @@ fn playlists_are_made_renamed_written_and_deleted(cx: &mut TestAppContext) {
     assert!(song.exists());
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn the_pages_of_an_album_and_of_playlists_hold_their_songs(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Album { id: "Dawn".into() });
+    stand.wait_for("song-1");
+    assert!(!stand.has("song-2") && !stand.has("songs-filter"));
+    stand.click("songs-sort");
+    stand.click("menu: Z to A");
+    stand.wait_until("the order is turned", |stand| {
+        stand.click("play-all");
+        title(&stand.bar()) == "b"
+    });
+    stand.click("add-to-queue");
+    assert!(stand.notices().iter().any(|said| said.contains('2')), "{:?}", stand.notices());
+
+    // The songs liked are in Favorites, and leave it one by one.
+    stand.open(Page::Songs);
+    stand.wait_for("song-2");
+    stand.click("song-heart-0");
+    stand.click("song-heart-1");
+    stand.open(Page::Playlist { id: "Favorites".into() });
+    stand.wait_for("song-1");
+    stand.right_click("song-1");
+    stand.click("menu: Remove from this playlist");
+    stand.wait_until("one is left", |stand| stand.has("song-0") && !stand.has("song-1"));
+    assert!(stand.notices().iter().any(|said| said.contains("Favorites")), "{:?}", stand.notices());
+
+    // A filter that leaves nothing is not an empty playlist: the filter stays at hand.
+    stand.click("songs-filter");
+    stand.click("menu: Blacklisted songs");
+    stand.wait_until("none is blacklisted", |stand| !stand.has("song-0"));
+    assert!(stand.has("songs-filter"));
+
+    // What was heard is in the history until it is cleared; its songs do not leave one by one.
+    stand.open(Page::Playlist { id: "History".into() });
+    stand.wait_for("song-0");
+    stand.right_click("song-0");
+    assert!(stand.has("menu: Play next") && !stand.has("menu: Remove from this playlist"));
+    stand.cx.simulate_keystrokes("escape");
+    stand.click("clear-history");
+    stand.wait_for("confirm");
+    stand.click("confirm");
+    stand.wait_until("nothing was heard", |stand| !stand.has("song-0"));
+
+    stand.open(Page::Playlist { id: "Rediscover".into() });
+    stand.wait_for("refresh");
+    stand.click("refresh");
+    stand.wait_for("rediscover-refresh");
+    stand.click("rediscover-days");
+    stand.click("menu: 90 days");
+    stand.click("rediscover-refresh");
+    stand.wait_until("it says what it found", |stand| {
+        stand.notices().iter().any(|said| said.to_lowercase().contains("rediscover"))
+    });
+    stand.stop();
+}

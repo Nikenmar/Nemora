@@ -17,6 +17,7 @@ use gpui_kit::{App, AppContext, Canvas, Corners, EntityId, Pixels, RenderImage, 
 use image::{DynamicImage, GenericImageView, ImageReader, Rgba, RgbaImage};
 
 use crate::css::css;
+use crate::filter::{Filter, apply_to_cover};
 use crate::gradient::render_image;
 use crate::online::{Downloads, Online};
 
@@ -64,6 +65,8 @@ enum Source {
     File(PathBuf),
     Stock(Stock),
     Mosaic(Mosaic),
+    /// A picture blurred behind a page's head: from the file or the application's own, by this much.
+    Backdrop(Option<PathBuf>, Stock, u32),
 }
 
 /// Covers laid side by side, turned and cut by their box (`MultipleArtworksCover.tsx`).
@@ -126,7 +129,7 @@ impl Source {
             // By what is in the file: one from the internet has no extension.
             Source::File(path) => ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok(),
             Source::Stock(stock) => image::load_from_memory(stock.bytes()).ok(),
-            Source::Mosaic(_) => None,
+            Source::Mosaic(_) | Source::Backdrop(..) => None,
         }
     }
 }
@@ -351,6 +354,26 @@ impl CoverCache {
         .size_full()
     }
 
+    /// The picture behind the head of a page.
+    pub fn backdrop(self: &Rc<Self>, file: Option<&Path>, or: Stock) -> Canvas<Option<Arc<RenderImage>>> {
+        let (covers, file) = (self.clone(), file.map(Path::to_owned));
+        canvas(
+            move |bounds, window, _| {
+                let source = Source::Backdrop(file, or, device(css(56.0), window));
+                let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
+                covers.ask((source, width, height), or, window)
+            },
+            move |bounds, image, window, _| {
+                if let Some(image) = image
+                    && let Err(error) = window.paint_image(bounds, bounds, Corners::default(), image, 0, false)
+                {
+                    log::warn!("a backdrop: {error}");
+                }
+            },
+        )
+        .size_full()
+    }
+
     fn ask(&self, key: Key, or: Stock, window: &Window) -> Option<Arc<RenderImage>> {
         let (width, height) = (key.1, key.2);
         let stock = || self.get((Source::Stock(or), width, height));
@@ -425,10 +448,31 @@ fn newest(keys: &Mutex<VecDeque<Key>>) -> Option<Key> {
 fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
     let picture = match source {
         Source::Mosaic(mosaic) => laid(mosaic, *width, *height),
+        Source::Backdrop(file, or, blur) => {
+            backdrop(&CoverCache::whole(file.as_deref(), *or)?.into_rgba8(), *width, *height, *blur)
+        }
         _ => scaled(middle(source.open()?), *width, *height),
     };
     Some(render_image(picture))
 }
+
+/// The picture filling a wide box as the head of a page has it behind: blurred, its colours stronger,
+/// and then a quarter larger (`scale-125 blur-[56px] saturate-[1.2]`), so past its faded edges there
+/// is nothing at the corners only. One pixel stands for several of the box's.
+fn backdrop(picture: &RgbaImage, width: u32, height: u32, blur: u32) -> RgbaImage {
+    let filter = Filter { blur: blur as f32, saturate: 1.2, ..Filter::default() };
+    let blurred = apply_to_cover(picture, width, height, filter);
+    let (scale, pad) = (blurred.scale as f32, blurred.pad as f32);
+    let place = |at: u32, side: u32| {
+        let middle = side as f32 / 2.0;
+        (((at as f32 + 0.5) * BACKDROP_STEP as f32 - middle) / 1.25 + middle + pad) / scale - 0.5
+    };
+    RgbaImage::from_fn(width.div_ceil(BACKDROP_STEP), height.div_ceil(BACKDROP_STEP), |x, y| {
+        between(&blurred.image, place(x, width), place(y, height))
+    })
+}
+
+const BACKDROP_STEP: u32 = 4;
 
 /// How much larger than its box a mosaic is (`scale-150`).
 const LARGER: f32 = 1.5;
