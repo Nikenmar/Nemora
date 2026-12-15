@@ -1,0 +1,483 @@
+//! Playing music for a window without a web view: [`Playback`] on a thread of its own, with the
+//! engine, the library and the profile behind it.
+//!
+//! The window sends acts ([`Music::act`]) and is told after every step what the player has come to
+//! ([`Watch`]), with the requests that are the window's to do. The rest is done here. What only
+//! reads the library runs beside the thread and comes back as an act; what writes it goes one after
+//! another, so the last write stays. The view's state is written a moment after its last change and
+//! as the application quits, as the web view writes it (`other/persistShadow.ts`).
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use nemora_app::json::{self, Json};
+use nemora_app::model::{Action, ActionKind, Model};
+use nemora_app::persister::{Outcome, Persister};
+use nemora_app::playback::{Outside, Playback, Purpose, RESUME_KEY, Request, SOUND_KEY};
+use nemora_app::player::{Engine, EngineEvent, ReverbSize};
+use nemora_app::sound::{Correction, FileWrites};
+use nemora_app::store::{self, NATIVE, Stamp};
+use nemora_audio::telemetry::TelemetrySnapshot;
+use nemora_audio::{Event, Player};
+use nemora_core::mega_order::MegaData;
+use nemora_core::shuffle::{self, Explanation};
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::runtime::Handle;
+
+use crate::Host;
+use crate::app::App;
+use crate::commands::{self, Res, fail, rows_for};
+use crate::energy::EnergyJob;
+use crate::tastemap::TasteMapCache;
+use crate::view::{asset_url, local_path_from_asset_url};
+
+mod sounds;
+
+/// The state is written this long after its last change, in milliseconds.
+const WRITE_DELAY: f64 = 1500.0;
+/// How long the quit waits for the songs' files.
+const FILES_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Told after every step: the player as it is now, and what the window has to do.
+pub type Watch = Box<dyn FnMut(&Playback, &[Request]) + Send>;
+/// Starts the audio engine, which reports to the function given.
+pub type OpenEngine = Box<dyn FnMut(Box<dyn Fn(Event) + Send>) -> Result<Player, String> + Send>;
+type Act<H> = Box<dyn FnOnce(&mut Playback, &mut Desk<H>) + Send>;
+type Job<H> = Box<dyn FnOnce(&H, &Handle) + Send>;
+
+enum Message<H: Host> {
+    Act(Act<H>),
+    Engine(EngineEvent),
+    Quit,
+}
+
+/// What the player shares with the rest of the application.
+#[derive(Clone, Default)]
+pub struct Shared {
+    pub taste_map: Arc<TasteMapCache>,
+    pub energy: Arc<EnergyJob>,
+}
+
+/// The default device, opened when something is first asked of the engine.
+pub fn device() -> OpenEngine {
+    Box::new(Player::start)
+}
+
+/// The player's thread. It quits, with everything kept, when this is dropped.
+pub struct Music<H: Host> {
+    inbox: Sender<Message<H>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl<H: Host> Music<H> {
+    /// Goes on from the state in the profile: the last song comes back, paused where it was, or
+    /// `file` plays, which the application was opened with.
+    pub fn start(host: H, shared: Shared, engine: OpenEngine, file: Option<String>, watch: Watch) -> Res<Self> {
+        let (stored, local, user_data, own_sounds) = {
+            let db = host.app().read();
+            let local = store::read_texts(&db).map_err(fail)?.local;
+            let user_data = crate::user_data::get(&db).map_err(fail)?;
+            (store::read(&db).map_err(fail)?, local, user_data, nemora_core::song_sound::all(&db).map_err(fail)?)
+        };
+        for (slice, error) in &stored.unreadable {
+            log::warn!("the saved {slice} could not be read ({error}); it starts from the defaults");
+        }
+        let mut model = Model::from_view_state(&stored.state);
+        if let Err(error) = model.apply(&Action::new(ActionKind::UserDataChange, json_of(&user_data))) {
+            log::warn!("the user's data could not be taken: {error}");
+        }
+        let local = |key: &str| local.get(key).map(String::as_str);
+        let mut playback = Playback::new(model, local(SOUND_KEY));
+        playback
+            .set_switched_sounds(own_sounds.into_iter().map(|(song, own)| (song, sounds::from_core(&own))).collect());
+        let correction = Correction::from_saved(local(sounds::CORRECTION_KEY));
+        let remembered = local(RESUME_KEY).map(str::to_owned);
+
+        let runtime = tokio::runtime::Builder::new_current_thread().build().map_err(fail)?;
+        let (inbox, messages) = channel();
+        let (writes, jobs) = channel::<Job<H>>();
+        let clerk = {
+            let (host, runtime) = (host.clone(), runtime.handle().clone());
+            std::thread::Builder::new()
+                .name("nemora-clerk".into())
+                .spawn(move || jobs.into_iter().for_each(|job| job(&host, &runtime)))
+                .map_err(fail)?
+        };
+        let desk = Desk {
+            host,
+            shared,
+            inbox: inbox.clone(),
+            runtime: runtime.handle().clone(),
+            writes,
+            persister: Arc::default(),
+            files: FileWrites::new(),
+            opens: engine,
+            player: None,
+            since: Instant::now(),
+        };
+        let saved = playback.model().local_storage().clone();
+        let thread = std::thread::Builder::new()
+            .name("nemora-music".into())
+            .spawn(move || {
+                let mut room = Room { playback, desk, watch, saved, write_at: None };
+                room.begin(&correction, file, remembered.as_deref());
+                room.run(&messages);
+                room.quit(&messages);
+                // The clerk ends when it has written everything.
+                drop(room);
+                let _ = clerk.join();
+                runtime.shutdown_background();
+            })
+            .map_err(fail)?;
+        Ok(Self { inbox, thread: Some(thread) })
+    }
+
+    /// Does something to the player, in the order asked.
+    pub fn act(&self, act: impl FnOnce(&mut Playback, &mut Desk<H>) + Send + 'static) {
+        let _ = self.inbox.send(Message::Act(Box::new(act)));
+    }
+}
+
+impl<H: Host> Drop for Music<H> {
+    fn drop(&mut self) {
+        let _ = self.inbox.send(Message::Quit);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The thread's own.
+struct Room<H: Host> {
+    playback: Playback,
+    desk: Desk<H>,
+    watch: Watch,
+    /// The state as it was at its last change.
+    saved: Json,
+    write_at: Option<f64>,
+}
+
+impl<H: Host> Room<H> {
+    fn begin(&mut self, correction: &Correction, file: Option<String>, remembered: Option<&str>) {
+        let Self { playback, desk, .. } = self;
+        playback.start(desk);
+        if correction.heard().is_some()
+            && let Err(error) = desk.correct(correction)
+        {
+            log::warn!("the headphone correction is not applied: {error}");
+        }
+        let opened = file.and_then(|path| {
+            let song = crate::appdata::song_from_path(desk.host.app(), path);
+            song.inspect_err(|error| log::warn!("the file could not be opened: {error}")).ok()
+        });
+        playback.bring_back(opened.as_ref().map(json_of), remembered, desk);
+        self.settle();
+    }
+
+    fn run(&mut self, messages: &Receiver<Message<H>>) {
+        loop {
+            let due = self.playback.wakes_at().into_iter().chain(self.write_at).min_by(f64::total_cmp);
+            let message = match due {
+                Some(at) => messages.recv_timeout(Duration::from_secs_f64((at - self.desk.now()).max(0.0) / 1000.0)),
+                None => messages.recv().map_err(RecvTimeoutError::from),
+            };
+            let Self { playback, desk, .. } = self;
+            match message {
+                Ok(Message::Act(act)) => act(playback, desk),
+                Ok(Message::Engine(event)) => playback.on_engine(event, desk),
+                Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if playback.wakes_at().is_some_and(|at| at <= desk.now()) {
+                playback.wake(desk);
+            }
+            self.settle();
+            let now = self.desk.now();
+            if self.write_at.take_if(|at| *at <= now).is_some() {
+                self.desk.write_state(self.playback.model());
+            }
+        }
+    }
+
+    /// Does what the step asked for and tells the window.
+    fn settle(&mut self) {
+        let mut told = Vec::new();
+        for request in self.playback.take_requests() {
+            if request == Request::SongChanged {
+                self.desk.retry_files(&self.playback);
+            }
+            told.extend(self.desk.serve(request));
+        }
+        let state = self.playback.model().local_storage();
+        if *state != self.saved {
+            self.saved = state.clone();
+            self.write_at = Some(self.desk.now() + WRITE_DELAY);
+        }
+        (self.watch)(&self.playback, &told);
+    }
+
+    fn quit(&mut self, messages: &Receiver<Message<H>>) {
+        self.playback.quit(&mut self.desk);
+        self.settle();
+        self.desk.write_state(self.playback.model());
+        self.desk.retry_files(&self.playback);
+        let until = Instant::now() + FILES_TIMEOUT;
+        while !self.desk.files.is_idle() {
+            match messages.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Message::Act(act)) => act(&mut self.playback, &mut self.desk),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+/// What is outside the player: the engine, the clock, the library.
+pub struct Desk<H: Host> {
+    host: H,
+    shared: Shared,
+    inbox: Sender<Message<H>>,
+    runtime: Handle,
+    writes: Sender<Job<H>>,
+    persister: Arc<Mutex<Persister>>,
+    files: FileWrites,
+    opens: OpenEngine,
+    player: Option<Player>,
+    since: Instant,
+}
+
+impl<H: Host> Desk<H> {
+    fn player(&mut self) -> Result<&Player, String> {
+        if self.player.is_none() {
+            let inbox = self.inbox.clone();
+            let report = move |event| drop(inbox.send(Message::Engine(event_of(event))));
+            self.player = Some((self.opens)(Box::new(report))?);
+        }
+        self.player.as_ref().ok_or_else(|| "no engine".to_owned())
+    }
+
+    /// How the sound has gone out so far; `None` before the engine was needed.
+    pub fn telemetry(&self) -> Option<TelemetrySnapshot> {
+        self.player.as_ref().map(Player::telemetry_snapshot)
+    }
+
+    fn send(&self, act: impl FnOnce(&mut Playback, &mut Self) + Send + 'static) {
+        let _ = self.inbox.send(Message::Act(Box::new(act)));
+    }
+
+    /// Reads something beside the thread; the act it gives is done when it is ready.
+    fn read(&self, read: impl FnOnce(&H, &Handle) -> Act<H> + Send + 'static) {
+        let (host, runtime, inbox) = (self.host.clone(), self.runtime.clone(), self.inbox.clone());
+        self.runtime.spawn_blocking(move || drop(inbox.send(Message::Act(read(&host, &runtime)))));
+    }
+
+    /// Writes something, after everything asked to be written before.
+    fn write(&self, job: impl FnOnce(&H, &Handle) + Send + 'static) {
+        let _ = self.writes.send(Box::new(job));
+    }
+
+    /// Does the request, or hands it back as the window's.
+    fn serve(&mut self, request: Request) -> Option<Request> {
+        match request {
+            Request::FetchSong { token, song_id } => self.read(move |host, _| {
+                let song = commands::library_song_for_playback_inner(host.app(), &song_id);
+                let song = song.map(|song| Some(json_of(&song)));
+                Box::new(move |playback, desk| playback.song_fetched(token, song, desk))
+            }),
+            Request::FetchFile { token, path } => self.read(move |host, _| {
+                let file = crate::appdata::song_from_path(host.app(), path).map(|file| json_of(&file));
+                Box::new(move |playback, desk| playback.file_fetched(token, file, desk))
+            }),
+            // No tags are rewritten to make a file play (`healSongForPlayback` of the web runtime).
+            Request::Repair { token, .. } => {
+                self.send(move |playback, desk| playback.repaired(token, Ok(false), desk));
+            }
+            Request::SmartData { purpose, intensity, options, steering } => {
+                let map = Arc::clone(&self.shared.taste_map);
+                self.read(move |host, runtime| {
+                    let app = host.app();
+                    let read = || -> Res<Option<MegaData>> {
+                        // The mode goes on only when a tierlist feeds it.
+                        if purpose == Purpose::TurnOn && !shuffle::has_influence(&app.read()).map_err(fail)? {
+                            return Ok(None);
+                        }
+                        let (intensity, options) = (Some(intensity), Some(options));
+                        let data = crate::duels::shuffle_data(app, &map, Vec::new(), intensity, options, steering);
+                        serde_json::from_value(runtime.block_on(data)?).map(Some).map_err(fail)
+                    };
+                    match read() {
+                        Ok(data) => Box::new(move |playback, desk| playback.smart_data(purpose, data, desk)),
+                        Err(error) => {
+                            log::error!("Smart Shuffle's weights were not read: {error}");
+                            Box::new(|_, _| ())
+                        }
+                    }
+                });
+            }
+            Request::Explain { question, intensity, options } => self.read(move |host, runtime| {
+                let (songs, intensity, options) = (question.songs.clone(), Some(intensity), Some(options));
+                let answer = runtime.block_on(crate::duels::shuffle_explain(host.app(), songs, intensity, options));
+                let answer = answer.unwrap_or(Value::Null);
+                let explained = question.songs.iter().map(|song| Explanation::deserialize(&answer[song.as_str()]));
+                let explained = explained.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+                Box::new(move |playback, _| playback.explained(question, explained))
+            }),
+            Request::AnalyseEnergy => {
+                let energy = Arc::clone(&self.shared.energy);
+                self.write(move |host, runtime| {
+                    let work = crate::energy::energy_analysis(host.clone(), host.app(), &energy, Some(true));
+                    if let Err(error) = runtime.block_on(work) {
+                        log::warn!("the energy of the songs is not measured: {error}");
+                    }
+                });
+            }
+            Request::RecordSession(session, start) => self.write(move |host, runtime| {
+                let work = commands::record_session(host.clone(), host.app(), session, start);
+                if let Err(error) = runtime.block_on(work) {
+                    log::error!("the listening session was not recorded: {error}");
+                }
+            }),
+            Request::Save { key, text } => self.save(key, text),
+            Request::Like(like) => {
+                let inbox = self.inbox.clone();
+                self.write(move |host, _| {
+                    let songs = vec![like.song.clone()];
+                    let changed = commands::favorites_toggle(host.clone(), host.app(), songs, Some(like.is_liked));
+                    let changed = changed.map(|changed| !(changed.likes.is_empty() && changed.dislikes.is_empty()));
+                    let act: Act<H> = Box::new(move |playback, desk| playback.liked(like, changed, desk));
+                    let _ = inbox.send(Message::Act(act));
+                });
+            }
+            request => return Some(request),
+        }
+        None
+    }
+
+    /// Keeps a text of its own key in the profile.
+    fn save(&self, key: &'static str, text: String) {
+        self.write(move |host, _| {
+            let slices = [(key.to_owned(), text)].into();
+            if let Err(error) = write_quiet(host.app(), |db, stamp| store::write(db, &slices, stamp)) {
+                log::error!("{key} was not saved: {error}");
+            }
+        });
+    }
+
+    /// Writes what has changed of the state since the last write.
+    fn write_state(&self, model: &Model) {
+        let (state, persister) = (model.local_storage().clone(), Arc::clone(&self.persister));
+        self.write(move |host, _| {
+            let mut persister = persister.lock().unwrap_or_else(|e| e.into_inner());
+            match write_quiet(host.app(), |db, stamp| Ok(persister.write_now(db, &state, stamp))) {
+                Ok(Outcome::Failed(error)) | Err(error) => log::error!("the state was not written: {error}"),
+                Ok(_) => {}
+            }
+        });
+    }
+}
+
+/// Writes of the state change nothing that the lists read.
+fn write_quiet<T>(
+    app: &App,
+    write: impl FnOnce(&mut nemora_core::db::Db, Stamp<'_>) -> nemora_core::Result<T>,
+) -> Res<T> {
+    let stamp = Stamp { now: nemora_core::time::now_ms() as f64, lib_rev: app.revision(), by: NATIVE };
+    app.write_quiet(|db| write(db, stamp)).map_err(fail)
+}
+
+fn json_of(value: &Value) -> Json {
+    json::parse(&value.to_string()).unwrap_or(Json::Null)
+}
+
+fn event_of(event: Event) -> EngineEvent {
+    match event {
+        Event::Loaded { token, duration } => EngineEvent::Loaded { token, duration },
+        Event::Playing { token, position } => EngineEvent::Playing { token, position },
+        Event::Paused { token, position } => EngineEvent::Paused { token, position },
+        Event::Position { token, position } => EngineEvent::Position { token, position },
+        Event::Seeked { token, position } => EngineEvent::Seeked { token, position },
+        Event::Ended { token, next } => EngineEvent::Ended { token, next },
+        Event::Error { token, message } => EngineEvent::Error { token, message },
+    }
+}
+
+impl<H: Host> Engine for Desk<H> {
+    fn load(&mut self, token: u64, source: &str, play: bool, at: f64) -> Result<(), String> {
+        let path = source.split(['?', '#']).next().unwrap_or(source);
+        let path = local_path_from_asset_url(path).unwrap_or_else(|| path.to_owned());
+        self.player().map(|player| player.load(token, path.into(), play, at))
+    }
+
+    fn queue_next(&mut self, token: u64, song_id: Option<&str>) -> Result<Option<String>, String> {
+        let path = match song_id {
+            Some(song) => {
+                let rows = rows_for(&self.host.app().read(), &[song.to_owned()]).map_err(fail)?;
+                rows.into_iter().next().and_then(|row| row.path)
+            }
+            None => None,
+        };
+        let source = path.as_deref().map(|path| asset_url(Path::new(path)));
+        self.player()?.queue_next(token, path.map(PathBuf::from));
+        Ok(source)
+    }
+
+    fn play(&mut self) -> Result<(), String> {
+        self.player().map(Player::play)
+    }
+
+    fn pause(&mut self) -> Result<(), String> {
+        self.player().map(Player::pause)
+    }
+
+    fn seek(&mut self, seconds: f64) -> Result<(), String> {
+        self.player().map(|player| player.seek(seconds))
+    }
+
+    fn stop(&mut self) -> Result<(), String> {
+        self.player().map(Player::stop)
+    }
+
+    fn set_speed(&mut self, speed: f64) -> Result<(), String> {
+        self.player().map(|player| player.set_speed(speed))
+    }
+
+    fn set_varispeed(&mut self, factor: f64) -> Result<(), String> {
+        self.player().map(|player| player.set_varispeed(factor))
+    }
+
+    fn set_reverb(&mut self, amount: f64, size: ReverbSize) -> Result<(), String> {
+        let size = nemora_audio::reverb::Size::named(size.name());
+        self.player().map(|player| player.set_reverb(amount, size))
+    }
+
+    fn set_volume(&mut self, percent: f64, muted: bool) -> Result<(), String> {
+        self.player().map(|player| player.set_volume(percent, muted))
+    }
+
+    fn set_equalizer(&mut self, gains: [f64; 10]) -> Result<(), String> {
+        self.player().map(|player| player.set_equalizer(gains))
+    }
+}
+
+impl<H: Host> Outside for Desk<H> {
+    fn now(&self) -> f64 {
+        self.since.elapsed().as_secs_f64() * 1000.0
+    }
+
+    fn wall_clock(&self) -> i64 {
+        nemora_core::time::now_ms()
+    }
+
+    fn utc_offset(&self) -> i64 {
+        crate::clock::utc_offset_min()
+    }
+
+    fn random(&mut self) -> f64 {
+        let bits = getrandom::u64().unwrap_or_else(|_| self.since.elapsed().as_nanos() as u64);
+        (bits >> 11) as f64 / (1u64 << 53) as f64
+    }
+}

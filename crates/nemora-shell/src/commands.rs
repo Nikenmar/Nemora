@@ -1743,7 +1743,7 @@ pub struct SessionInput {
 /// Stores one finished session of one song; the core decides whether it was a play, a skip or a
 /// full listen (listening definitions 2.0).
 pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionInput) -> Res<Value> {
-    use nemora_core::plays::{EndReason, Fact, Session, StartReason, record_with};
+    use nemora_core::plays::{EndReason, Fact, Session, StartReason};
     let start = session.start_reason.as_deref().map_or(StartReason::Unknown, StartReason::parse);
     let facts = session
         .facts
@@ -1757,9 +1757,8 @@ pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionIn
             }
         })
         .collect();
-    let version = crate::view::version_of(&session.song_id);
     let session = Session {
-        song_id: parse_view_id(&session.song_id).0.to_owned(),
+        song_id: session.song_id,
         started_at: session.started_at,
         utc_offset_min: session.utc_offset_min,
         duration_ms: session.duration_ms,
@@ -1767,9 +1766,24 @@ pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionIn
         source_id: session.source_id,
         facts,
     };
+    let e = record_session(handle, app, session, start).await?;
+    Ok(json!({
+        "isPlay": e.is_play, "isFull": e.is_full, "isSkip": e.is_skip, "heardMs": e.heard_ms, "scrobble": e.scrobble,
+    }))
+}
+
+/// Stores a session; its song may be named by a row's id, a version's too.
+pub(crate) async fn record_session(
+    handle: impl crate::Host,
+    app: &App,
+    mut session: nemora_core::plays::Session,
+    start: nemora_core::plays::StartReason,
+) -> Res<nemora_core::plays::Evaluation> {
+    let version = crate::view::version_of(&session.song_id);
+    session.song_id = parse_view_id(&session.song_id).0.to_owned();
     let recorded = app
         .write(|db| {
-            let recorded = record_with(db, &session, start)?;
+            let recorded = nemora_core::plays::record_with(db, &session, start)?;
             // Which version it was (PLAN/18 D6): a fact, never a statistic of its own.
             if let Some(version) = version {
                 nemora_core::versions::mark_play(db, &recorded.event_id, version)?;
@@ -1777,7 +1791,6 @@ pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionIn
             Ok(recorded)
         })
         .map_err(fail)?;
-    let e = &recorded.evaluation;
     notify(&handle, &["songs/listeningData", "playlists/history", "userData/recentlyPlayedSongs"]);
     // The play dropped Smart Shuffle's prepared inputs; read them again now, off the main thread, so
     // turning it on or reordering the queue never waits for them (PLAN/15 performance).
@@ -1785,9 +1798,7 @@ pub async fn play_record(handle: impl crate::Host, app: &App, session: SessionIn
     tokio::task::spawn_blocking(move || {
         let _ = warm.app().derived("shuffle", nemora_core::shuffle::prepare);
     });
-    Ok(json!({
-        "isPlay": e.is_play, "isFull": e.is_full, "isSkip": e.is_skip, "heardMs": e.heard_ms, "scrobble": e.scrobble,
-    }))
+    Ok(recorded.evaluation)
 }
 
 // ----- hearts and blacklist -------------------------------------------------------------------
