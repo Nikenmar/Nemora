@@ -34,7 +34,6 @@ zed-rev = "344bcda06a42124147911e689684d48a8853ef6b"
 [features]
 test-support = [
     "gpui/test-support",
-    "dep:image",
 ]
 
 [lib]
@@ -76,7 +75,6 @@ features = [
     "tiff",
     "webp",
 ]
-optional = true
 default-features = false
 
 [target.'cfg(target_os = "windows")'.dependencies.itertools]

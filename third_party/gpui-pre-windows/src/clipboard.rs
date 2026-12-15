@@ -5,6 +5,7 @@ use gpui_util::collections::FxHashMap;
 use itertools::Itertools;
 use windows::Win32::{
     Foundation::{HANDLE, HGLOBAL},
+    Graphics::Gdi::{BI_BITFIELDS, BITMAPV5HEADER},
     System::{
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
@@ -12,7 +13,7 @@ use windows::Win32::{
             SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
-        Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
+        Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT},
     },
     UI::Shell::{DragQueryFileW, HDROP},
 };
@@ -217,8 +218,52 @@ fn write_image(item: &Image) -> Result<()> {
             set_clipboard_bytes(&png_bytes, *CLIPBOARD_PNG_FORMAT)?;
         }
     }
+    // Windows makes its other bitmap formats of this one, for the applications that do not know
+    // the PNG (NEMORA.md, F15).
+    if let Some(bitmap) = convert_to_dib(item.bytes(), item.format) {
+        set_clipboard_bytes(&bitmap, CF_DIBV5.0 as u32)?;
+    }
     Ok(())
 }
+
+/// The picture as `CF_DIBV5`: a `BITMAPV5HEADER` and rows of BGRA from the bottom up.
+fn convert_to_dib(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(bytes, gpui_to_image_format(format)?)
+        .map_err(|e| log::warn!("Failed to decode image for DIB conversion: {e}"))
+        .ok()?
+        .into_rgba8();
+    let pixels = picture.width() * picture.height() * 4;
+    let header = BITMAPV5HEADER {
+        bV5Size: size_of::<BITMAPV5HEADER>() as u32,
+        bV5Width: picture.width() as i32,
+        bV5Height: picture.height() as i32,
+        bV5Planes: 1,
+        bV5BitCount: 32,
+        bV5Compression: BI_BITFIELDS,
+        bV5SizeImage: pixels,
+        bV5RedMask: 0x00ff_0000,
+        bV5GreenMask: 0x0000_ff00,
+        bV5BlueMask: 0x0000_00ff,
+        bV5AlphaMask: 0xff00_0000,
+        bV5CSType: LCS_SRGB,
+        ..Default::default()
+    };
+    let mut dib = Vec::with_capacity(size_of::<BITMAPV5HEADER>() + pixels as usize);
+    // SAFETY: the header is plain data of four-byte-aligned integers without padding.
+    dib.extend_from_slice(unsafe {
+        std::slice::from_raw_parts((&raw const header).cast::<u8>(), size_of::<BITMAPV5HEADER>())
+    });
+    for row in picture.rows().rev() {
+        for pixel in row {
+            let [r, g, b, a] = pixel.0;
+            dib.extend_from_slice(&[b, g, r, a]);
+        }
+    }
+    Some(dib)
+}
+
+/// `LCS_sRGB` of `wingdi.h`, which the bindings leave out.
+const LCS_SRGB: u32 = 0x7352_4742;
 
 fn convert_to_png(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {
     let img_format = gpui_to_image_format(format)?;
@@ -399,4 +444,23 @@ impl Drop for LockedGlobal {
 pub(crate) fn read_raw_clipboard_text() -> Option<String> {
     let _clip = ClipboardGuard::open()?;
     get_clipboard_string(CF_UNICODETEXT.0 as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ImageFormat, convert_to_dib};
+
+    #[test]
+    fn a_bitmap_goes_from_the_bottom_up() {
+        let mut picture = image::RgbaImage::new(1, 2);
+        picture.put_pixel(0, 0, image::Rgba([1, 2, 3, 255]));
+        picture.put_pixel(0, 1, image::Rgba([4, 5, 6, 128]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("encode the picture");
+        let dib = convert_to_dib(png.get_ref(), ImageFormat::Png).expect("a bitmap");
+        assert_eq!(dib[..4], 124u32.to_le_bytes());
+        assert_eq!(dib[124..], [6, 5, 4, 128, 3, 2, 1, 255]);
+    }
 }
