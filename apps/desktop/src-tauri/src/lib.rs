@@ -36,7 +36,6 @@ mod tags_cmd;
 mod taskbar;
 mod tastemap;
 mod versions;
-use nemora_shell::view;
 mod visuals;
 use nemora_shell::watch;
 mod widget_server;
@@ -44,26 +43,14 @@ mod window_backdrop;
 mod window_reveal;
 mod window_state;
 
+use nemora_shell::startup::CoreInfo;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(specta::Type))]
-struct CoreInfo {
-    core_version: &'static str,
-    identity_algorithm: &'static str,
-    profile_dir: String,
-}
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 fn core_info(app: tauri::State<'_, app::App>) -> CoreInfo {
-    CoreInfo {
-        core_version: nemora_core::VERSION,
-        identity_algorithm: nemora_core::identity::ALGORITHM,
-        profile_dir: app.profile.display().to_string(),
-    }
+    nemora_shell::startup::core_info(app.inner())
 }
 
 /// Info and up: lofty traces every tag block it reads, which buries a scan's log. A benchmark run

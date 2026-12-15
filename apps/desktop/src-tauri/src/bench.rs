@@ -1,6 +1,6 @@
 //! Tauri bindings for bench.
 
-pub use nemora_shell::bench::{dir, in_background, logs, prepare, seed};
+pub use nemora_shell::bench::{dir, in_background, logs, prepare};
 use serde_json::Value;
 use tauri::AppHandle;
 

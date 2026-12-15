@@ -24,7 +24,7 @@ pub fn notify(app: &impl crate::Events, types: &[&str]) {
     let _ = app.emit("nemora://data-updated", types);
 }
 
-pub fn view(app: &App) -> View<'_> {
+pub(crate) fn view(app: &App) -> View<'_> {
     View { covers: &app.covers, defaults: app.defaults() }
 }
 
@@ -220,7 +220,7 @@ pub async fn library_song_keys(
 }
 
 /// Rows for view ids, in the given order; ids whose song has no file present are left out.
-pub fn rows_for(db: &Db, ids: &[String]) -> nemora_core::Result<Vec<SongRow>> {
+pub(crate) fn rows_for(db: &Db, ids: &[String]) -> nemora_core::Result<Vec<SongRow>> {
     let bare: Vec<String> = ids
         .iter()
         .filter(|&id| matches!(parse_view_id(id), (_, None)) && crate::view::version_of(id).is_none())
@@ -530,7 +530,7 @@ fn format_artists(
     artists
 }
 
-pub fn artists_of(
+pub(crate) fn artists_of(
     db: &Db,
     v: &View,
     wanted: &[String],
@@ -691,7 +691,7 @@ fn format_albums(v: &View, idx: &library::AlbumsIndex, raw: RawAlbums) -> Vec<Va
         .collect()
 }
 
-pub fn albums_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+pub(crate) fn albums_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
     albums_of_indexed(db, v, None, wanted, sort)
 }
 
@@ -742,7 +742,7 @@ fn format_genres(v: &View, raw: RawGenres) -> Vec<Value> {
     raw.rows.iter().map(|r| v.genre(r, raw.members.get(&r.name).map_or(&[], Vec::as_slice))).collect()
 }
 
-pub fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+pub(crate) fn genres_of(db: &Db, v: &View, wanted: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
     let raw = read_raw_genres(db, wanted, sort)?;
     Ok(format_genres(v, raw))
 }
@@ -1453,7 +1453,7 @@ pub struct Count {
 }
 
 /// The Rediscover list as last refreshed.
-pub fn stored_rediscover(db: &Db) -> Vec<String> {
+pub(crate) fn stored_rediscover(db: &Db) -> Vec<String> {
     nemora_core::settings::device(db, "rediscover.songs")
         .ok()
         .flatten()

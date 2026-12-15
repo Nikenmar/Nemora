@@ -77,3 +77,19 @@ pub mod correction;
 pub mod versions;
 
 pub mod sounds;
+
+pub mod tags_cmd;
+
+pub mod persist;
+
+pub mod guessr;
+
+pub mod foryou;
+
+pub mod spotify_import;
+
+pub mod color;
+
+pub mod order;
+
+pub mod i18n;

@@ -21,7 +21,6 @@
 //! "not now, ask again" - never a plausible-looking body the demuxer will
 //! choke on.
 
-pub use nemora_shell::view::local_path_from_asset_url;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::time::Duration;

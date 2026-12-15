@@ -3177,14 +3177,10 @@ dependencies = [
 name = "nemora-desktop"
 version = "3.0.6-stable"
 dependencies = [
- "image",
  "log",
- "nemora-app",
  "nemora-core",
- "nemora-i18n",
  "nemora-shell",
  "percent-encoding",
- "regex",
  "serde",
  "serde_json",
  "specta",
@@ -3240,9 +3236,11 @@ dependencies = [
  "nemora-app",
  "nemora-audio",
  "nemora-core",
+ "nemora-i18n",
  "notify",
  "percent-encoding",
  "raw-window-handle",
+ "regex",
  "scrypt",
  "serde",
  "serde_json",

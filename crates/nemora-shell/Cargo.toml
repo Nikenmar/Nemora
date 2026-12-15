@@ -9,6 +9,8 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+nemora-i18n.workspace = true
+regex.workspace = true
 nemora-audio.workspace = true
 tokio = { version = "1.53", features = ["rt"] }
 nemora-app.workspace = true

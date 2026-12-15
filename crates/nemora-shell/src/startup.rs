@@ -56,3 +56,21 @@ pub fn start_library(handle: impl Host) {
 pub fn dark_theme(app: &app::App) -> bool {
     crate::user_data::get(&app.read()).ok().and_then(|data| data["theme"]["isDarkMode"].as_bool()).unwrap_or(true)
 }
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct CoreInfo {
+    core_version: &'static str,
+    identity_algorithm: &'static str,
+    profile_dir: String,
+}
+
+/// Reports the core and identity versions and the selected profile directory.
+pub fn core_info(app: &app::App) -> CoreInfo {
+    CoreInfo {
+        core_version: nemora_core::VERSION,
+        identity_algorithm: nemora_core::identity::ALGORITHM,
+        profile_dir: app.profile.display().to_string(),
+    }
+}

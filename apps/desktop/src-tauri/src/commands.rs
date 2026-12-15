@@ -402,7 +402,7 @@ pub async fn library_listening(handle: AppHandle, song_ids: Vec<String>) -> Res<
     nemora_shell::commands::library_listening(crate::Desktop(handle), song_ids).await
 }
 
-pub use nemora_shell::commands::{albums_of, artists_of, fail, genres_of, rows_for, stored_rediscover, view};
+pub use nemora_shell::commands::fail;
 pub fn notify(handle: &AppHandle, types: &[&str]) {
     nemora_shell::commands::notify(&crate::Desktop(handle.clone()), types);
 }
