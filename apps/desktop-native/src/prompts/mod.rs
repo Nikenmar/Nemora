@@ -6,6 +6,7 @@ pub mod delete_playlists;
 pub mod delete_songs;
 pub mod moment_card;
 pub mod name_playlist;
+pub mod open_link;
 pub mod refresh_rediscover;
 pub mod rename_version;
 pub mod shortcuts;

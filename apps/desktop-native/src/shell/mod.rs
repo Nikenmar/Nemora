@@ -116,6 +116,8 @@ pub enum OpenPrompt {
     Rename,
     /// `why`: why Smart Shuffle plays it (surface `36c-why-this-song`).
     Why,
+    /// `link`: a page is to open in the browser (surface `05-dialog-link`).
+    Link,
 }
 
 impl OpenPrompt {
@@ -128,6 +130,7 @@ impl OpenPrompt {
             "delete" => Some(Self::Delete),
             "rename" => Some(Self::Rename),
             "why" => Some(Self::Why),
+            "link" => Some(Self::Link),
             _ => None,
         }
     }
@@ -145,6 +148,9 @@ impl OpenPrompt {
                 "Delete",
                 |_, _| {},
             ),
+            Self::Link => {
+                prompts::open_link::prompt("https://github.com/Nikenmar/Nemora/issues", "", parts, cx)
+            }
             Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
             Self::Delete => {
                 let file = SongFile { song: id, title, path: path.unwrap_or_default() };

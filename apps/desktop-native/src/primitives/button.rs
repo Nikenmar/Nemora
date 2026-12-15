@@ -91,6 +91,7 @@ pub struct Button {
     disabled: bool,
     pending: bool,
     square: Option<f32>,
+    wide: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
     on_menu: Option<OnMenu>,
@@ -111,6 +112,7 @@ impl Button {
             disabled: false,
             pending: false,
             square: None,
+            wide: None,
             tooltip: None,
             on_click: None,
             on_menu: None,
@@ -171,6 +173,12 @@ impl Button {
     /// The side of an icon button that is not its size's own (`!h-9 !w-9`), in CSS pixels.
     pub fn square(mut self, side: f32) -> Self {
         self.square = Some(side);
+        self
+    }
+
+    /// The width of a labelled button that is not its label's own, in CSS pixels.
+    pub fn wide(mut self, width: f32) -> Self {
+        self.wide = Some(width);
         self
     }
 
@@ -369,7 +377,8 @@ impl RenderOnce for Button {
         button = if icon_only {
             button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
-            button.gap(css(sizing.gap)).px(css(sizing.padding))
+            let button = button.gap(css(sizing.gap)).px(css(sizing.padding));
+            button.when_some(self.wide, |b, width| b.w(css(width)))
         };
         let corner = match look {
             Variant::Remove => Some(8.0),

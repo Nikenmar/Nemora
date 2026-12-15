@@ -44,6 +44,8 @@ pub enum Mosaic {
 pub struct Preferences {
     /// A song goes into the blacklist without a question.
     pub blocks_at_once: bool,
+    /// Links open in the browser without a question.
+    pub opens_links_at_once: bool,
     /// The player counts down to the song's end.
     pub shows_remaining_time: bool,
     /// The artists' pictures stand beside the song that plays.
@@ -88,6 +90,7 @@ impl Preferences {
         let is_on = |key: &str| saved.get(key).is_some_and(Json::is_truthy);
         Self {
             blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
+            opens_links_at_once: is_on("doNotVerifyWhenOpeningLinks"),
             shows_remaining_time: is_on("showSongRemainingTime"),
             shows_faces: is_on("showArtistArtworkNearSongControls"),
             mosaics: is_on("enableArtworkFromSongCovers")
