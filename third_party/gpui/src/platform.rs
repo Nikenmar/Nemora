@@ -3167,6 +3167,9 @@ pub struct PathPromptOptions {
     pub multiple: bool,
     /// The prompt to show to a user when selecting a path
     pub prompt: Option<SharedString>,
+    /// Nemora (F17): the kinds of files offered, each by its name and its pattern (`*.png;*.jpg`),
+    /// the first one chosen; every file when there are none. Windows only.
+    pub filters: Vec<(SharedString, SharedString)>,
 }
 
 /// What kind of prompt styling to show

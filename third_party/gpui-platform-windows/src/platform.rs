@@ -1659,6 +1659,23 @@ fn file_open_dialog(
             folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
         }
 
+        // Nemora (F17). The dialog copies the strings.
+        let filters: Vec<(HSTRING, HSTRING)> = options
+            .filters
+            .iter()
+            .map(|(name, pattern)| (HSTRING::from(&**name), HSTRING::from(&**pattern)))
+            .collect();
+        let filters: Vec<Common::COMDLG_FILTERSPEC> = filters
+            .iter()
+            .map(|(name, pattern)| Common::COMDLG_FILTERSPEC {
+                pszName: PCWSTR(name.as_ptr()),
+                pszSpec: PCWSTR(pattern.as_ptr()),
+            })
+            .collect();
+        if !filters.is_empty() {
+            folder_dialog.SetFileTypes(&filters)?;
+        }
+
         if let Err(error) = folder_dialog.Show(window) {
             if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
                 return Ok(None);
