@@ -239,6 +239,46 @@ fn server_inner(
     })
 }
 
+/// The agents' door of a window without a web view, on a thread of its own. It closes when this is
+/// dropped.
+pub struct Door {
+    close: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Door {
+    /// `view` answers what is asked of the player and the window. `None` without a door
+    /// ([`server`] says when).
+    pub fn open(
+        host: impl crate::Host,
+        view: impl Fn(ViewRequest, oneshot::Sender<Answer>) + Send + Sync + 'static,
+    ) -> Res<Option<Self>> {
+        let Some(server) = server_with(host, view) else { return Ok(None) };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let (close, closed) = oneshot::channel();
+        let serve = move || {
+            runtime.block_on(async {
+                tokio::select! {
+                    () = server => {}
+                    _ = closed => {}
+                }
+            });
+        };
+        let thread =
+            std::thread::Builder::new().name("nemora-agents".into()).spawn(serve).map_err(|e| e.to_string())?;
+        Ok(Some(Self { close: Some(close), thread: Some(thread) }))
+    }
+}
+
+impl Drop for Door {
+    fn drop(&mut self) {
+        drop(self.close.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 #[cfg(windows)]
 async fn serve(handle: impl crate::Host, view: Option<ViewHandler>) -> std::io::Result<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
