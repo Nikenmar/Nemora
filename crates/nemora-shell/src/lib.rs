@@ -17,3 +17,17 @@ pub mod discord;
 pub mod secrets;
 
 pub mod widget_server;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+pub mod shellops;
+
+pub mod bench;
+
+/// Sends a named notification to the view.
+pub trait Events: Clone + Send + Sync + 'static {
+    fn emit<S: serde::Serialize + Clone>(&self, name: &str, payload: S) -> Result<(), String>;
+}
+
+pub mod audio_session;
+
+pub mod system;

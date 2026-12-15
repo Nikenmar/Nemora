@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+tokio = { version = "1.53", features = ["rt"] }
 nemora-app.workspace = true
 nemora-core.workspace = true
 serde.workspace = true
@@ -27,6 +28,25 @@ tiny_http = "0.12"
 # Discord Rich Presence speaks over a named pipe.
 discord-rich-presence = "0.2"
 
+
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Com",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Power",
+  "Win32_Media_Audio",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_WinRT",
+  "Media",
+  "Storage_Streams",
+  "Foundation",
+] }
 
 [features]
 specta = ["dep:specta", "nemora-core/specta"]

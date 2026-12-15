@@ -3246,6 +3246,8 @@ dependencies = [
  "serde_json",
  "specta",
  "tiny_http",
+ "tokio",
+ "windows 0.62.2",
 ]
 
 [[package]]

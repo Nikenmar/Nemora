@@ -7,7 +7,6 @@ mod agent_library;
 mod agent_setup;
 use nemora_shell::app;
 mod appdata;
-mod audio_session;
 mod bench;
 mod color;
 mod commands;
@@ -29,7 +28,6 @@ mod persist;
 mod protocol;
 mod secrets;
 // Win32 code carried over from 1.1.9 (edition 2021), where an unsafe fn body was one unsafe block.
-#[allow(unsafe_op_in_unsafe_fn)]
 mod shellops;
 mod smtc;
 mod sounds;
@@ -100,7 +98,11 @@ pub fn run() {
             .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                 // A second launch ("Open with Nemora") forwards its argv to the running instance. It is
                 // queued as well as emitted: on a cold start the webview may not be listening yet.
-                system::queue_second_instance_args(app, argv);
+                nemora_shell::system::queue_second_instance_args(
+                    &Desktop(app.clone()),
+                    app.state::<nemora_shell::system::PendingSecondInstanceArgs>().inner(),
+                    argv,
+                );
             }))
             .plugin(tauri_plugin_http::init());
     }
@@ -290,8 +292,8 @@ pub fn run() {
             // Off the main thread: a cold 50 MB read must never block the UI.
             std::thread::spawn(move || responder.respond(protocol::serve(&request)));
         })
-        .manage(system::PendingSecondInstanceArgs::default())
-        .manage(shellops::ScreenSleepState::default())
+        .manage(nemora_shell::system::PendingSecondInstanceArgs::default())
+        .manage(nemora_shell::shellops::ScreenSleepState::default())
         .manage(watch::FolderWatch::default())
         .manage(engine::Engine::default())
         .manage(agent::Agents::default())
@@ -346,7 +348,10 @@ pub fn run() {
                 }
             });
 
-            system::spawn_system_watcher(tauri_app.handle().clone());
+            let monitors = tauri_app.handle().clone();
+            nemora_shell::system::spawn_system_watcher(Desktop(tauri_app.handle().clone()), move || {
+                system::monitor_fingerprint(&monitors)
+            });
             // The door for AI agents (PLAN/22): nemora-mcp talks to the running app through it.
             agent::start(tauri_app.handle());
             // Paint both layers before the first frame, from native code: the renderer's own call
@@ -371,4 +376,13 @@ pub fn run() {
         })
         .run(bench::context(tauri::generate_context!()))
         .expect("error while running Nemora");
+}
+
+#[derive(Clone)]
+struct Desktop(tauri::AppHandle);
+
+impl nemora_shell::Events for Desktop {
+    fn emit<S: Serialize + Clone>(&self, name: &str, payload: S) -> Result<(), String> {
+        self.0.emit(name, payload).map_err(|error| error.to_string())
+    }
 }
