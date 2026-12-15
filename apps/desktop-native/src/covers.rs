@@ -11,9 +11,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui_kit::{App, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas};
+use gpui_kit::{App, AppContext, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas};
 use image::{DynamicImage, GenericImageView, ImageReader, Rgba, RgbaImage};
 
 use crate::css::css;
@@ -216,10 +216,10 @@ impl Kept {
 }
 
 /// The questions to the workers, the newest first.
-#[derive(Default)]
 struct Waiting {
-    keys: Mutex<(VecDeque<Key>, bool)>,
-    came: Condvar,
+    keys: Arc<Mutex<VecDeque<Key>>>,
+    /// A word for every question; the workers stop when it is dropped.
+    came: async_channel::Sender<()>,
 }
 
 /// Shrunk pictures by their source and size in device pixels.
@@ -227,47 +227,30 @@ struct Waiting {
 pub struct CoverCache {
     kept: Rc<RefCell<Kept>>,
     /// None where a picture is waited for: on the stand, and where there are no lists to scroll.
-    waiting: Option<Arc<Waiting>>,
+    waiting: Option<Waiting>,
     /// None where nothing is downloaded: what has been before is shown.
     downloads: Option<Downloads>,
-}
-
-impl Drop for CoverCache {
-    fn drop(&mut self) {
-        if let Some(waiting) = &self.waiting {
-            waiting.keys.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
-            waiting.came.notify_all();
-        }
-    }
 }
 
 impl CoverCache {
     /// Pictures of the lists come from other threads, those of the internet from there when they are
     /// not on the disk yet; whoever asked is drawn again with them.
     pub fn working(cx: &mut App) -> Self {
-        let waiting = Arc::new(Waiting::default());
+        let keys = Arc::new(Mutex::new(VecDeque::new()));
+        let (came, asked) = async_channel::unbounded();
         let (hand, ready) = async_channel::unbounded();
         for _ in 0..WORKERS {
-            let (waiting, hand) = (waiting.clone(), hand.clone());
-            std::thread::spawn(move || {
-                loop {
-                    let mut keys = waiting.keys.lock().unwrap_or_else(PoisonError::into_inner);
-                    let key = loop {
-                        if keys.1 {
-                            return;
-                        }
-                        if let Some(key) = keys.0.pop_back() {
-                            break key;
-                        }
-                        keys = waiting.came.wait(keys).unwrap_or_else(PoisonError::into_inner);
-                    };
-                    drop(keys);
+            let (keys, asked, hand) = (keys.clone(), asked.clone(), hand.clone());
+            cx.background_spawn(async move {
+                while asked.recv().await.is_ok() {
+                    let Some(key) = newest(&keys) else { continue };
                     let image = shrunk(&key);
                     if hand.try_send((key, image)).is_err() {
                         return;
                     }
                 }
-            });
+            })
+            .detach();
         }
         let kept = Rc::new(RefCell::new(Kept::default()));
         let into = Rc::downgrade(&kept);
@@ -291,7 +274,8 @@ impl CoverCache {
             }
         })
         .detach();
-        Self { kept, waiting: Some(waiting), downloads: Some(Downloads::new(cx)) }
+        let waiting = Some(Waiting { keys, came });
+        Self { kept, waiting, downloads: Some(Downloads::new(cx)) }
     }
 
     /// The cover in `file`, or the application's picture in its place, shrunk to the whole device
@@ -392,13 +376,14 @@ impl CoverCache {
         kept.images.insert(key.clone(), Entry { state: State::Coming(views), bytes: 0, used });
         let near = kept.near(&key);
         let mut keys = waiting.keys.lock().unwrap_or_else(PoisonError::into_inner);
-        keys.0.push_back(key.clone());
-        if keys.0.len() > WAITING
-            && let Some(left) = keys.0.pop_front()
+        keys.push_back(key.clone());
+        if keys.len() > WAITING
+            && let Some(left) = keys.pop_front()
         {
             kept.images.remove(&left);
         }
-        waiting.came.notify_one();
+        drop(keys);
+        let _ = waiting.came.try_send(());
         near
     }
 
@@ -431,6 +416,10 @@ impl CoverCache {
 /// A side in whole device pixels of the window.
 fn device(side: Pixels, window: &Window) -> u32 {
     (f32::from(side) * window.scale_factor()).round() as u32
+}
+
+fn newest(keys: &Mutex<VecDeque<Key>>) -> Option<Key> {
+    keys.lock().unwrap_or_else(PoisonError::into_inner).pop_back()
 }
 
 fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
