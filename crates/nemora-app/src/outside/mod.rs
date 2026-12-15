@@ -1,4 +1,5 @@
 //! Decisions the desktop owner carries out for other applications.
+pub mod agents;
 pub mod discord;
 pub mod media_controls;
 pub mod taskbar;
