@@ -1,4 +1,4 @@
-# gpui-pre 0.3.16, the native window's GPUI (docs/gpui), needs a newer compiler than 1.96.
+# gpui 0.3.0, the native window's GPUI (docs/gpui), needs a newer compiler than 1.96.
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]

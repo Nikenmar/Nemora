@@ -898,7 +898,7 @@ impl PrimitiveBatch {
 }
 
 /// What is drawn under the bounds, blurred and saturated: CSS `backdrop-filter: blur()
-/// saturate()`, cut to the element's rounded border box (third_party/gpui-pre/NEMORA.md, F8).
+/// saturate()`, cut to the element's rounded border box (third_party/gpui/NEMORA.md, F8).
 #[derive(Default, Debug, Copy, Clone)]
 #[repr(C)]
 pub struct BackdropBlur {
@@ -928,7 +928,7 @@ impl From<BackdropBlur> for Primitive {
 
 /// A clip with rounded corners, in device pixels: CSS `overflow: hidden` with `border-radius`.
 /// Every primitive carries one; zero radii mean there is none, and the rectangular content mask
-/// alone clips (third_party/gpui-pre/NEMORA.md, F7).
+/// alone clips (third_party/gpui/NEMORA.md, F7).
 #[derive(Default, Debug, Copy, Clone, PartialEq)]
 #[repr(C)]
 pub struct RoundedMask {

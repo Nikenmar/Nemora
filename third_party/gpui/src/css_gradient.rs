@@ -1,6 +1,6 @@
 //! CSS gradients: `linear-gradient()`, `radial-gradient()` and `conic-gradient()` with any number
 //! of colour stops, interpolated in premultiplied sRGB as Chromium does for legacy colours
-//! (third_party/gpui-pre/NEMORA.md, F9).
+//! (third_party/gpui/NEMORA.md, F9).
 //!
 //! A gradient of two stops or fewer keeps them in its [`Background`]. Longer ones are stored once
 //! in a process-wide table that the renderer uploads when it grows; the `Background` keeps where

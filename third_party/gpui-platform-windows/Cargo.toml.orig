@@ -1,48 +1,44 @@
 [package]
-name = "gpui-pre-windows"
-version = "0.3.16"
-edition = { workspace = true }
+name = "gpui_platform_windows"
+version = "0.3.0"
+edition.workspace = true
 publish = true
 license = "Apache-2.0"
-description = "Zed's `gpui_windows` crate (gpui-pre snapshot of zed@344bcda)"
-repository = "https://github.com/zed-industries/zed"
+description = "The Windows platform backend for GPUI"
+repository.workspace = true
 
-[package.metadata.cargo-shear]
-ignored = ["scap"]
-
-[package.metadata.gpui-pre]
-zed-crate = "gpui_windows"
-zed-version = "0.1.0"
-zed-rev = "344bcda06a42124147911e689684d48a8853ef6b"
+[lints]
+workspace = true
 
 [lib]
-path = "src/gpui_windows.rs"
+path = "src/gpui_platform_windows.rs"
 doctest = false
-name = "gpui_windows"
 
 [features]
 default = ["gpui/default", "d3d11"]
-d3d11 = ["dep:gpui_d3d11"]
-test-support = ["gpui/test-support", "gpui_d3d11?/test-support"]
+# Without a renderer, the Windows platform can run headless but cannot open windows.
+d3d11 = ["dep:gpui_renderer_d3d11"]
+test-support = ["gpui/test-support", "gpui_renderer_d3d11?/test-support"]
 screen-capture = ["gpui/screen-capture", "scap"]
 
+
 [target.'cfg(target_os = "windows")'.dependencies]
-accesskit = { workspace = true }
-accesskit_windows = { workspace = true }
-anyhow = { workspace = true }
-dunce = { workspace = true }
-futures = { workspace = true }
-gpui = { workspace = true }
-gpui_d3d11 = { workspace = true, optional = true }
-gpui_util = { workspace = true }
-image = { workspace = true }
-itertools = { workspace = true }
-log = { workspace = true }
-parking_lot = { workspace = true }
-rand = { workspace = true }
-raw-window-handle = { workspace = true }
-scheduler = { workspace = true }
-smallvec = { workspace = true }
+accesskit.workspace = true
+accesskit_windows.workspace = true
+anyhow.workspace = true
+dunce.workspace = true
+futures.workspace = true
+gpui.workspace = true
+gpui_renderer_d3d11 = { workspace = true, optional = true }
+gpui_util.workspace = true
+image.workspace = true
+itertools.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+raw-window-handle.workspace = true
+gpui_scheduler.workspace = true
+smallvec.workspace = true
 uuid = { workspace = true, features = ["v5"] }
 windows = { workspace = true, features = [
     "Data_Xml_Dom",
@@ -67,10 +63,13 @@ windows = { workspace = true, features = [
     "Win32_UI_Input_Ime",
     "Win32_UI_Input_Pointer",
 ] }
-windows-core = { workspace = true }
+windows-core.workspace = true
 windows-numerics = "0.3"
-windows-registry = { workspace = true }
-scap = { workspace = true, optional = true }
+windows-registry.workspace = true
 
-[lints]
+[target.'cfg(target_os = "windows")'.dependencies.scap]
 workspace = true
+optional = true
+
+[package.metadata.cargo-shear]
+ignored = ["scap"]

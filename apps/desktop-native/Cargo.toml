@@ -7,7 +7,7 @@ name = "nemora-desktop-native"
 description = "Nemora for Windows drawn with GPUI instead of a WebView (docs/gpui)"
 version = "3.0.5-stable"
 edition = "2024"
-# gpui-pre 0.3.16 uses `str::trim_prefix`; rust-toolchain.toml here pins 1.100.1.
+# gpui 0.3.0 uses `str::trim_prefix`; rust-toolchain.toml here pins 1.100.1.
 rust-version = "1.100"
 license = "MIT"
 authors = ["nikenmar (CMR)"]
@@ -23,7 +23,15 @@ name = "r_scenes"
 required-features = ["parity"]
 
 [[test]]
+name = "catalog"
+required-features = ["parity"]
+
+[[test]]
 name = "player_bar"
+required-features = ["parity"]
+
+[[test]]
+name = "songs"
 required-features = ["parity"]
 
 [features]
@@ -32,8 +40,9 @@ parity = ["gpui-kit/test-support"]
 
 [dependencies]
 anyhow = "1"
-# GPUI Kit 0.13.0 sits on gpui-pre 0.3.16 (docs/gpui/README.md, decisions).
-gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+# GPUI Kit 1.0.0 sits on gpui 0.3.0, Zed's own release of it (docs/gpui/README.md, decisions); its
+# feature for that is still called gpui-pre.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
 # The application model: the view's saved state, read as the web view reads it (L1).
 nemora-app = { path = "../../crates/nemora-app" }
@@ -61,9 +70,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 [dev-dependencies]
 nemora-audio = { path = "../../crates/nemora-audio" }
 
-# The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui-pre 0.3.16 copied unchanged into
-# third_party/, then changed there; each change is listed in third_party/gpui-pre/NEMORA.md.
+# The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui 0.3.0 in third_party/ with our
+# changes; each of them is listed in third_party/gpui/NEMORA.md.
 [patch.crates-io]
-gpui-pre = { path = "../../third_party/gpui-pre" }
-gpui-pre-d3d11 = { path = "../../third_party/gpui-pre-d3d11" }
-gpui-pre-windows = { path = "../../third_party/gpui-pre-windows" }
+gpui = { path = "../../third_party/gpui" }
+gpui_platform_windows = { path = "../../third_party/gpui-platform-windows" }
+gpui_renderer_d3d11 = { path = "../../third_party/gpui-renderer-d3d11" }

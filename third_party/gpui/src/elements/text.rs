@@ -1561,7 +1561,7 @@ mod tests {
     }
 }
 
-/// Nemora fork (third_party/gpui-pre/NEMORA.md, F3): the distance from a line box's top to its
+/// Nemora fork (third_party/gpui/NEMORA.md, F3): the distance from a line box's top to its
 /// baseline as Chromium (Blink) computes it, fitted to the reference layout dumps: the font size
 /// floored to 1/64 px, ascent and descent at that size rounded to whole device pixels, half of
 /// the remaining leading floored to a whole pixel, ascent added. The glyph rasterizer then

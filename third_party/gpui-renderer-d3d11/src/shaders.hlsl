@@ -6,7 +6,7 @@ cbuffer GlobalParams: register(b0) {
     uint is_bgr;
     float depth_scale;
     // Set while a frame has backdrop blurs: opaque rectangles are then drawn in order by the quad
-    // pass, not ahead of everything (third_party/gpui-pre/NEMORA.md, F8).
+    // pass, not ahead of everything (third_party/gpui/NEMORA.md, F8).
     uint opaque_pass_off;
     uint global_pad;
 };
@@ -37,7 +37,7 @@ struct Corners {
 };
 
 // A clip with rounded corners: CSS `overflow: hidden` with `border-radius`. Zero radii mean
-// none (third_party/gpui-pre/NEMORA.md, F7).
+// none (third_party/gpui/NEMORA.md, F7).
 struct RoundedMask {
     Bounds bounds;
     Corners corner_radii;
@@ -1650,7 +1650,7 @@ float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input) {
 
 /*
 **
-**              Backdrop blurs (third_party/gpui-pre/NEMORA.md, F8)
+**              Backdrop blurs (third_party/gpui/NEMORA.md, F8)
 **
 */
 

@@ -63,7 +63,7 @@ pub fn label(content: impl Into<SharedString>, size: f32, line: f32, weight: f32
 }
 
 /// CSS `letter-spacing` in em (the `page` and `hero` scales use -0.01em), through the fork's
-/// letter spacing (third_party/gpui-pre/NEMORA.md, F6).
+/// letter spacing (third_party/gpui/NEMORA.md, F6).
 pub fn tracked(text: Div, em: f32) -> Div {
     text.font_features(FontFeatures(Arc::new(vec![letter_spacing_feature(em)])))
 }

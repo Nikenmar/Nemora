@@ -1,4 +1,4 @@
-//! CSS `backdrop-filter: blur() saturate()` (third_party/gpui-pre/NEMORA.md, F8).
+//! CSS `backdrop-filter: blur() saturate()` (third_party/gpui/NEMORA.md, F8).
 //!
 //! For each blur, in drawing order: the frame under the element's border box is copied to a
 //! texture, blurred horizontally into a scratch texture, and blurred vertically back into the

@@ -302,7 +302,7 @@ pub struct Style {
     pub opacity: Option<f32>,
 
     /// CSS `backdrop-filter: blur()`: the standard deviation of the Gaussian that blurs what is
-    /// drawn under the element (third_party/gpui-pre/NEMORA.md, F8).
+    /// drawn under the element (third_party/gpui/NEMORA.md, F8).
     pub backdrop_blur: Option<Pixels>,
 
     /// CSS `backdrop-filter: saturate()` after the blur; 1 leaves the colours as they are.
@@ -693,7 +693,7 @@ impl Style {
 
     /// The rounded clip CSS gives this element's children: `overflow` hidden on both axes with
     /// `border-radius` clips them to the padding box, its radii reduced by the border widths. None
-    /// without radii (third_party/gpui-pre/NEMORA.md, F7).
+    /// without radii (third_party/gpui/NEMORA.md, F7).
     pub fn overflow_rounded_mask(
         &self,
         bounds: Bounds<Pixels>,

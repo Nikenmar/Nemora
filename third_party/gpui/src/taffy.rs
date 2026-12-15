@@ -775,7 +775,7 @@ impl From<LayoutId> for NodeId {
     }
 }
 
-/// Nemora fork (third_party/gpui-pre/NEMORA.md, F1): when set, authored lengths and measured
+/// Nemora fork (third_party/gpui/NEMORA.md, F1): when set, authored lengths and measured
 /// leaf sizes enter layout unrounded, as Chromium lays out in fractions of a pixel; only the
 /// post-layout edge snapping puts boxes on the device-pixel grid. Off by default.
 static FRACTIONAL_LAYOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
