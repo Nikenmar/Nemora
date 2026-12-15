@@ -1,8 +1,6 @@
 //! `SongsControlsContainer/`: the song on the left, the controls over the seek bar in the middle,
 //! the window's modes, the sound and the volume on the right.
 
-use std::rc::Rc;
-
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::smart_shuffle::{Mode, Steer};
@@ -11,17 +9,17 @@ use nemora_app::view_state::Repeat;
 
 use super::Size;
 use super::light::bar_light;
-use super::sound_panel::SoundPanel;
-use crate::covers::{CoverCache, Stock};
+use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::data::clock;
-use crate::deck::Deck;
-use crate::layers::{Menu, MenuItem, Menus, NoticeBoard, Prompts, Tip};
-use crate::navigation::{Navigation, Page};
+use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
+use crate::navigation::Page;
+use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::{Button, Size as ButtonSize, Slider, Variant, icon, tabular, text};
 use crate::prompts;
+use crate::song_menu;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -31,49 +29,39 @@ const WHEEL_SECONDS: f64 = 5.0;
 const WHEEL_VOLUME: f64 = 5.0;
 
 pub struct PlayerBar {
-    deck: Entity<Deck>,
-    navigation: Entity<Navigation>,
-    covers: Rc<CoverCache>,
-    /// The place in the song under the pressed mouse, 0 to 1: the song jumps when it is let go.
+    parts: Parts,
+    /// Where the seek slider is while the mouse holds it.
     seeking: Option<f32>,
-    sound_panel: Entity<SoundPanel>,
 }
 
 impl PlayerBar {
-    pub fn new(
-        deck: Entity<Deck>,
-        navigation: Entity<Navigation>,
-        notices: Entity<NoticeBoard>,
-        covers: Rc<CoverCache>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        cx.observe(&deck, |_, _, cx| cx.notify()).detach();
-        cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        let sound_panel = cx.new(|cx| SoundPanel::new(deck.clone(), notices, cx));
-        cx.observe(&sound_panel, |_, _, cx| cx.notify()).detach();
-        Self { deck, navigation, covers, seeking: None, sound_panel }
+    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+        cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
+        Self { parts, seeking: None }
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let deck = self.deck.clone();
+        let deck = self.parts.deck.clone();
         move |_, _, cx| deck.read(cx).press(press.clone())
     }
 
     fn toggle_page(&self, page: Page) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let navigation = self.navigation.clone();
+        let navigation = self.parts.navigation.clone();
         move |_, _, cx| navigation.update(cx, |navigation, cx| navigation.toggle(page.clone(), cx))
     }
 
     fn open_page(&self, page: Page) -> impl Fn(&mut Window, &mut App) + 'static {
-        let navigation = self.navigation.clone();
+        let navigation = self.parts.navigation.clone();
         move |_, cx| navigation.update(cx, |navigation, cx| navigation.open(page.clone(), cx))
     }
 
     /// What this session leans Smart Shuffle to, and the tierlist it looks through.
     fn modes(&self, cx: &App) -> Menu {
-        let (words, deck) = (cx.global::<Words>(), self.deck.read(cx));
+        let (words, deck) = (cx.global::<Words>(), self.parts.deck.read(cx));
         let steer = |label: SharedString, is_taken: bool, act: Steer| {
-            let deck = self.deck.clone();
+            let deck = self.parts.deck.clone();
             MenuItem::new(label, move |_, cx| deck.read(cx).press(Press::Steer(act.clone()))).checked(is_taken)
         };
         let bar = deck.bar();
@@ -102,7 +90,7 @@ impl PlayerBar {
     /// What the bar has no button for.
     fn more(&self, cx: &App) -> Menu {
         let words = cx.global::<Words>();
-        let panel = self.sound_panel.clone();
+        let panel = self.parts.sound_panel.clone();
         let sound = MenuItem::new(words.t("sound.title"), move |_, cx| {
             panel.update(cx, |panel, cx| panel.set_open(true, cx));
         });
@@ -120,12 +108,24 @@ impl PlayerBar {
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
-    fn song(&self, t: &Tokens, words: &Words, bar: &Bar, size: Size, window: &Window) -> Div {
+    fn song(&self, t: &Tokens, bar: &Bar, size: Size, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let words = cx.global::<Words>().clone();
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
         let Some(song) = &bar.song else { return side };
-        let artists = song.artists.join(", ");
-        let cover = self.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
+        let cover = self.parts.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
+        let show_menu = {
+            let parts = self.parts.clone();
+            move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                // Or else the title takes the focus the menu has just been given.
+                cx.stop_propagation();
+                if let Some(menu) = song_menu::of_playing(&parts, window, cx) {
+                    Menus::show(menu, event.position, window, cx);
+                }
+            }
+        };
         let cover = div()
+            .debug_selector(|| "playing-cover".into())
+            .on_mouse_down(MouseButton::Right, show_menu.clone())
             .flex_none()
             .size(tw(12.0))
             .rounded(css(6.0))
@@ -142,6 +142,12 @@ impl PlayerBar {
         let cut = |id: &'static str, line: Div, words: &str| {
             line.overflow_hidden().text_ellipsis().child(Tip::of_cut_text(id, words.to_owned()))
         };
+        let title = cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title);
+        let title = if bar.is_known {
+            link("playing-title", title, self.open_page(Page::Song { id: song.id.clone() }), window, cx)
+        } else {
+            div().id("playing-title").min_w_0().child(title)
+        };
         let lines = div()
             .min_w_0()
             .flex()
@@ -151,15 +157,23 @@ impl PlayerBar {
                 div()
                     .flex()
                     .items_center()
-                    .child(
-                        cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title).min_w_0(),
-                    )
+                    .child(title.on_mouse_down(MouseButton::Right, show_menu))
                     // How it sounds now, beside the title and not a part of it.
-                    .children(bar.sound.tag.as_ref().map(|tag| {
+                    .children(bar.sound.tag().map(|tag| {
                         text(format!("- {tag}"), 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
-                    })),
+                    }))
+                    // A file opened from outside the library.
+                    .when(!bar.is_known, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .ml(tw(1.5))
+                                .child(icon("error", 16.0, false, t.warning))
+                                .child(Tip::new("playing-unknown", words.t("player.likeDislikeDisabled"))),
+                        )
+                    }),
             )
-            .child(cut("playing-artists", text(artists.clone(), 12.0, 16.0, 400.0, t.ink_dim), &artists));
+            .child(self.artists(&song.artists, bar.is_known, t, window, cx));
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
             Button::new("like")
                 .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
@@ -168,6 +182,44 @@ impl PlayerBar {
                 .disabled(!bar.is_known)
                 .on_click(self.press(Press::Like)),
         )
+    }
+
+    /// Every artist is a link of its own (`SongArtist.tsx`). In a narrow bar the last ones are cut
+    /// first, as the end of one line of text would be.
+    fn artists(
+        &self,
+        names: &[String],
+        are_links: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let line = |words: SharedString, at: usize| {
+            let mut line = text(words, 12.0, 16.0, 400.0, t.ink_dim).min_w_0().overflow_hidden().text_ellipsis();
+            line.style().flex_shrink = Some(shrink(at));
+            line
+        };
+        let row = div().relative().flex().min_w_0();
+        if names.is_empty() {
+            return row.child(line(cx.global::<Words>().t("common.unknownArtist"), 0));
+        }
+        let whole = names.join(", ");
+        let links = names.iter().enumerate().flat_map(|(at, name)| {
+            let comma = (at > 0).then(|| line(", ".into(), at).into_any_element());
+            let comma = comma.into_iter();
+            if !are_links {
+                return comma.chain([line(name.into(), at).into_any_element()]).collect::<Vec<_>>();
+            }
+            let words = line(name.into(), 0);
+            let id = ElementId::NamedInteger("playing-artist".into(), at as u64);
+            let mut artist = link(id, words, self.open_page(Page::Artist { id: name.clone() }), window, cx);
+            artist.style().flex_shrink = Some(shrink(at));
+            comma.chain([artist.into_any_element()]).collect()
+        });
+        row.children(links)
+            // The tooltip measures the whole line in this font.
+            .text_size(css(12.0))
+            .child(Tip::of_cut_text("playing-artists", whole))
     }
 
     /// `SongControlsAndSeekbarContainer`.
@@ -186,7 +238,7 @@ impl PlayerBar {
                 .square(36.0)
         };
         let half = || div().flex_none().flex().items_center().gap(tw(1.5));
-        let is_lyrics = *self.navigation.read(cx).page() == Page::Lyrics;
+        let is_lyrics = *self.parts.navigation.read(cx).page() == Page::Lyrics;
         let repeat_icon = if bar.repeat == Repeat::One { "repeat_one" } else { "repeat" };
 
         let before = half()
@@ -252,7 +304,7 @@ impl PlayerBar {
             .child(Tip::new("play-pause", cx.global::<Words>().t("player.playPause")).focused(focus.visible))
             .on_click(cx.listener(|this, _, window, cx| {
                 window.blur(cx);
-                let deck = this.deck.read(cx);
+                let deck = this.parts.deck.read(cx);
                 if !deck.bar().is_stalled {
                     deck.press(Press::PlayPause);
                 }
@@ -278,7 +330,7 @@ impl PlayerBar {
                 this.seek_to(place, cx);
             }))
             .on_wheel(listen(cx, |this, turn, cx| {
-                this.deck.update(cx, |deck, cx| deck.seek_by(f64::from(turn) * WHEEL_SECONDS, cx));
+                this.parts.deck.update(cx, |deck, cx| deck.seek_by(f64::from(turn) * WHEEL_SECONDS, cx));
             }));
         div()
             .w_full()
@@ -291,7 +343,7 @@ impl PlayerBar {
     }
 
     fn seek_to(&mut self, place: f32, cx: &mut Context<Self>) {
-        self.deck.update(cx, |deck, cx| {
+        self.parts.deck.update(cx, |deck, cx| {
             let Some(song) = &deck.bar().song else { return };
             // The view's range input moves by whole seconds.
             let length = song.duration_ms as f64 / 1000.0;
@@ -302,8 +354,8 @@ impl PlayerBar {
 
     /// Slowed & reverb: lit, with the speed beside it, while an effect is on.
     fn sound(&self, bar: &Bar, cx: &App) -> Div {
-        let heard = bar.sound.heard;
-        let (is_on, panel) = (!heard.is_original(), self.sound_panel.clone());
+        let heard = *bar.sound.heard();
+        let (is_on, panel) = (!heard.is_original(), self.parts.sound_panel.clone());
         let t = cx.global::<Tokens>();
         let place = panel.read(cx).button();
         let speed = speed_label(heard.semitones, Unit::Semitones);
@@ -335,7 +387,7 @@ impl PlayerBar {
 
     /// `OtherSongControlsContainer`.
     fn other(&self, bar: &Bar, size: Size, cx: &mut Context<Self>) -> Div {
-        let is_queue = *self.navigation.read(cx).page() == Page::Queue;
+        let is_queue = *self.parts.navigation.read(cx).page() == Page::Queue;
         let volume_icon = if bar.is_muted {
             "volume_off"
         } else if bar.volume > 50.0 {
@@ -346,14 +398,14 @@ impl PlayerBar {
         let volume = if bar.volume.is_finite() { (bar.volume / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
         // The volume is heard while the slider is dragged.
         let set_volume = |this: &mut Self, place: f32, cx: &mut Context<Self>| {
-            this.deck.read(cx).press(Press::Volume(f64::from(place * 100.0).round()));
+            this.parts.deck.read(cx).press(Press::Volume(f64::from(place * 100.0).round()));
         };
         let slider = Slider::new("volume-bar", volume)
             .coverage(&[0.918, 1.0, 1.0, 1.0, 0.104])
             .on_input(listen(cx, set_volume))
             .on_commit(listen(cx, set_volume))
             .on_wheel(listen(cx, |this, turn, cx| {
-                this.deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx));
+                this.parts.deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx));
             }));
         let words = cx.global::<Words>();
         let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));
@@ -404,6 +456,36 @@ fn open_menu(
     }
 }
 
+/// How much a piece of a line gives way: each one is gone before the piece on its left is cut.
+fn shrink(at: usize) -> f32 {
+    1000_f32.powi(at.min(8) as i32)
+}
+
+/// Words that open a page: underlined under the mouse, and in the way of Tab.
+fn link(
+    id: impl Into<ElementId>,
+    words: Div,
+    open: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let id = id.into();
+    let focus = focus(&id, window, cx);
+    let ring = focus.visible.then(|| outline(1.0, Some(4.0), 0.0, window, cx));
+    let name = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(|| name)
+        .relative()
+        .min_w_0()
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .track_focus(&focus.handle)
+        .on_click(move |_, window, cx| open(window, cx))
+        .child(words)
+        .children(ring)
+}
+
 /// A slider's callback on the bar.
 fn listen(
     cx: &Context<PlayerBar>,
@@ -425,7 +507,7 @@ impl Render for PlayerBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let size = Size::of(window);
-        let bar = self.deck.read(cx).bar().clone();
+        let bar = self.parts.deck.read(cx).bar().clone();
         div()
             .flex_none()
             .relative()
@@ -439,7 +521,7 @@ impl Render for PlayerBar {
                     .size_full()
                     .flex()
                     .gap(if size.is_small() { tw(2.0) } else { tw(4.0) })
-                    .child(self.song(&t, cx.global::<Words>(), &bar, size, window))
+                    .child(self.song(&t, &bar, size, window, cx))
                     .child(self.controls(&t, &bar, window, cx))
                     .child(self.other(&bar, size, cx)),
             )

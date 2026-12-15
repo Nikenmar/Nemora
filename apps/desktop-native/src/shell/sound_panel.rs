@@ -112,9 +112,14 @@ impl SoundPanel {
 
     fn save_file(&self, format: FileFormat, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.deck.read(cx).bar();
-        let (Some(song), Some(name)) = (&bar.song, bar.sound.file_name()) else { return };
-        let file =
-            SoundFile { song: song.id.clone(), title: song.title.clone(), name, sound: Some(bar.sound.heard), format };
+        let (Some(song), Some(name)) = (&bar.song, bar.sound_name()) else { return };
+        let file = SoundFile {
+            song: song.id.clone(),
+            title: song.title.clone(),
+            name,
+            sound: Some(*bar.sound.heard()),
+            format,
+        };
         sound_file::save(file, &self.deck, &self.notices, window, cx);
     }
 
@@ -122,10 +127,10 @@ impl SoundPanel {
     fn header(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let sound = &self.deck.read(cx).bar().sound;
-        let is_changed = !sound.heard.is_original() || sound.heard.keep_pitch;
+        let is_changed = !sound.heard().is_original() || sound.heard().keep_pitch;
         let is_lit = self.lit_until.is_some();
-        let name = match &sound.tag {
-            Some(tag) => text(tag.clone(), 12.0, 16.0, 500.0, t.echo),
+        let name = match sound.tag() {
+            Some(tag) => text(tag, 12.0, 16.0, 500.0, t.echo),
             None => text(words.t("sound.originalSound"), 12.0, 16.0, 400.0, t.ink_dim),
         };
         let reset = Change { semitones: Some(0.0), reverb: Some(0.0), keep_pitch: Some(false), size: None };
@@ -176,7 +181,7 @@ impl SoundPanel {
 
     /// A version that plays is heard with its own sound, which the panel changes and keeps.
     fn editing(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let playing = self.deck.read(cx).bar().sound.playing.clone()?;
+        let playing = self.deck.read(cx).bar().sound.playing().cloned()?;
         let words = cx.global::<Words>().clone();
         let key = if playing.owner == Owner::Song { "versions.editingSwitched" } else { "versions.editing" };
         let deck = self.deck.clone();
@@ -216,7 +221,7 @@ impl SoundPanel {
         let words = cx.global::<Words>().clone();
         let (heard, unit) = {
             let sound = &self.deck.read(cx).bar().sound;
-            (sound.heard, sound.unit)
+            (*sound.heard(), sound.unit)
         };
         let units = [
             ("sound-unit-st", Unit::Semitones, words.t("sound.unitSt")),
@@ -289,7 +294,7 @@ impl SoundPanel {
 
     fn reverb(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
-        let heard = self.deck.read(cx).bar().sound.heard;
+        let heard = *self.deck.read(cx).bar().sound.heard();
         let has_chip = (heard.reverb - REVERB_CHIP).abs() < 1e-6 && heard.size == ReverbSize::Hall;
         let toggled = if has_chip {
             Change { reverb: Some(0.0), ..Change::default() }
@@ -346,7 +351,7 @@ impl SoundPanel {
         let words = cx.global::<Words>().clone();
         let (heard, length) = {
             let bar = self.deck.read(cx).bar();
-            (bar.sound.heard, bar.song.as_ref().map_or(0.0, |song| song.duration_ms as f64 / 1000.0))
+            (*bar.sound.heard(), bar.song.as_ref().map_or(0.0, |song| song.duration_ms as f64 / 1000.0))
         };
         let is_on = heard.keep_pitch;
         let switch = self.set(Change { keep_pitch: Some(!is_on), ..Change::default() });
@@ -406,7 +411,7 @@ impl SoundPanel {
     fn file(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let bar = self.deck.read(cx).bar();
-        let is_off = bar.song.is_none() || bar.sound.file_name().is_none();
+        let is_off = bar.song.is_none() || bar.sound_name().is_none();
         let buttons = FileFormat::ALL.map(|format| {
             let id = if format == FileFormat::Float { "sound-save-float" } else { "sound-save-wav24" };
             let fill = Hsla::from(t.line).opacity(0.5);

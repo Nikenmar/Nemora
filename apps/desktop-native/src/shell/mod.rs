@@ -23,7 +23,8 @@ use crate::look::Look;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
-use crate::player::{Live, Press};
+use crate::parts::Parts;
+use crate::player::{Live, Press, SongFile};
 use crate::primitives::EmptyState;
 use crate::prompts;
 use crate::theme::{Appearance, Tokens};
@@ -41,6 +42,7 @@ use keys::Shortcut;
 use player_bar::PlayerBar;
 use search::SearchField;
 use sidebar::Sidebar;
+pub use sound_panel::SoundPanel;
 use title_bar::TitleBar;
 
 /// The window's width, for the view's breakpoints (`tailwind.config.js`, `screens`). A media query
@@ -71,6 +73,12 @@ pub enum OpenPrompt {
     Showcase,
     /// `shortcuts`: the keys of the window (surface `05-dialog-shortcuts`).
     Shortcuts,
+    /// `confirm`: something is to be removed for good (surface `05-dialog-confirm`).
+    Confirm,
+    /// `block`, `delete` and `rename`: the dialogs of the song in the player.
+    Block,
+    Delete,
+    Rename,
 }
 
 impl OpenPrompt {
@@ -78,14 +86,33 @@ impl OpenPrompt {
         match name {
             "showcase" => Some(Self::Showcase),
             "shortcuts" => Some(Self::Shortcuts),
+            "confirm" => Some(Self::Confirm),
+            "block" => Some(Self::Block),
+            "delete" => Some(Self::Delete),
+            "rename" => Some(Self::Rename),
             _ => None,
         }
     }
 
-    fn prompt(self) -> Prompt {
+    fn prompt(self, parts: &Parts, window: &mut Window, cx: &mut App) -> Prompt {
+        let song = parts.deck.read(cx).bar().song.clone();
+        let (id, title, path) = song.map(|song| (song.id, song.title, song.path)).unwrap_or_default();
         match self {
             Self::Showcase => Prompt::new(|_, _| Showcase::new()),
             Self::Shortcuts => prompts::shortcuts::prompt(),
+            // The words of the reference (`other/shots.tsx`).
+            Self::Confirm => prompts::confirm::prompt(
+                "Delete tierlist",
+                "Summer 2026 and its 42 placements will be removed. Songs stay in the library.",
+                "Delete",
+                |_, _| {},
+            ),
+            Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
+            Self::Delete => {
+                let file = SongFile { song: id, title, path: path.unwrap_or_default() };
+                prompts::delete_songs::prompt(vec![file], parts, cx)
+            }
+            Self::Rename => prompts::rename_version::prompt(0, &format!("{title} - Slowed"), parts, window, cx),
         }
     }
 }
@@ -93,6 +120,7 @@ impl OpenPrompt {
 pub struct Shell {
     deck: Entity<Deck>,
     navigation: Entity<Navigation>,
+    parts: Parts,
     look: Entity<Look>,
     title_bar: Entity<TitleBar>,
     search: Entity<SearchField>,
@@ -142,7 +170,8 @@ impl Shell {
                     false => window.focus_next(cx),
                 };
             }
-            let is_typing = shell.search.read(cx).is_focused(window, cx);
+            // The context of the kit's text inputs.
+            let is_typing = event.context_stack.iter().any(|context| context.contains("Input"));
             let focus = keys::Focus {
                 is_typing,
                 is_modal: shell.prompts.read(cx).is_open(),
@@ -157,15 +186,22 @@ impl Shell {
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
         let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));
+        let parts = Parts {
+            deck: deck.clone(),
+            navigation: navigation.clone(),
+            notices: notices.clone(),
+            sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
+            covers: covers.clone(),
+        };
         Self {
             title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), search.clone(), cx)),
             search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
-            player_bar: cx
-                .new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), notices.clone(), covers.clone(), cx)),
+            player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,
+            parts,
             look,
             prompts: Prompts::of_app(cx),
             notices,
@@ -177,7 +213,8 @@ impl Shell {
 
     pub fn with_prompt(self, prompt: Option<OpenPrompt>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         if let Some(prompt) = prompt {
-            Prompts::show(prompt.prompt(), window, cx);
+            let prompt = prompt.prompt(&self.parts, window, cx);
+            Prompts::show(prompt, window, cx);
         }
         self
     }

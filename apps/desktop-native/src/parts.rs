@@ -1,0 +1,50 @@
+//! What a control anywhere in the window acts on: the player, the pages, the notices and the sound
+//! panel. The shell makes them; whoever opens a menu or a dialog hands them on.
+
+use std::rc::Rc;
+
+use async_channel::Receiver;
+use gpui_kit::{App, Entity};
+use nemora_app::notices::Notice;
+
+use crate::covers::CoverCache;
+use crate::deck::Deck;
+use crate::layers::NoticeBoard;
+use crate::navigation::{Navigation, Page};
+use crate::player::Live;
+use crate::shell::SoundPanel;
+
+#[derive(Clone)]
+pub struct Parts {
+    pub deck: Entity<Deck>,
+    pub navigation: Entity<Navigation>,
+    pub notices: Entity<NoticeBoard>,
+    pub sound_panel: Entity<SoundPanel>,
+    pub covers: Rc<CoverCache>,
+}
+
+impl Parts {
+    pub fn open(&self, page: Page, cx: &mut App) {
+        self.navigation.update(cx, |navigation, cx| navigation.open(page, cx));
+    }
+
+    pub fn tell(&self, notice: Notice, cx: &mut App) {
+        self.notices.update(cx, |board, cx| board.show(notice, cx));
+    }
+
+    /// The player; none in a window that only shows a profile.
+    pub fn live<'a>(&self, cx: &'a App) -> Option<&'a Live> {
+        self.deck.read(cx).live()
+    }
+
+    /// Does `then` with the answer of work on another thread, back on the window's.
+    pub fn after<T: 'static>(&self, answer: Receiver<T>, cx: &App, then: impl FnOnce(T, &Self, &mut App) + 'static) {
+        let parts = self.clone();
+        cx.spawn(async move |cx| {
+            if let Ok(answer) = answer.recv().await {
+                cx.update(|cx| then(answer, &parts, cx));
+            }
+        })
+        .detach();
+    }
+}

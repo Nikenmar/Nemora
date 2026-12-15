@@ -139,8 +139,8 @@ impl Stand<'_> {
         let file = SoundFile {
             song: song.id.clone(),
             title: song.title.clone(),
-            name: bar.sound.file_name().unwrap(),
-            sound: Some(bar.sound.heard),
+            name: bar.sound_name().unwrap(),
+            sound: Some(*bar.sound.heard()),
             format: FileFormat::Float,
         };
         let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
@@ -180,6 +180,24 @@ impl Stand<'_> {
     fn click(&mut self, id: &'static str) {
         let at = self.place(id, 0.5);
         self.cx.simulate_click(at, Modifiers::default());
+    }
+
+    #[track_caller]
+    fn right_click(&mut self, id: &'static str) {
+        let (position, button, modifiers) = (self.place(id, 0.5), MouseButton::Right, Modifiers::default());
+        self.cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count: 1, first_mouse: false });
+        self.cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count: 1 });
+    }
+
+    /// Deletes the files of these songs for good. Not through the dialog, as `save_sound`.
+    #[track_caller]
+    fn delete(&mut self, songs: &[String]) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let deleted = deck.read_with(self.cx, |deck, _| {
+            let live = deck.live().unwrap();
+            live.delete(live.files(songs), true)
+        });
+        deleted.recv_blocking().unwrap().unwrap();
     }
 
     #[track_caller]
@@ -284,24 +302,57 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     // The sound panel: its own changes are heard and shown, a press outside closes it.
     stand.click("sound");
     stand.click("sound.preset.slowed");
-    let bar = stand.wait("slowed", |bar| bar.sound.tag.as_deref() == Some("Slowed"));
-    assert_eq!(bar.sound.heard.semitones, -2.0);
+    let bar = stand.wait("slowed", |bar| bar.sound.tag().as_deref() == Some("Slowed"));
+    assert_eq!(bar.sound.heard().semitones, -2.0);
     stand.click("sound-plus-reverb");
-    stand.wait("with reverb", |bar| bar.sound.tag.as_deref() == Some("Slowed + Reverb"));
+    stand.wait("with reverb", |bar| bar.sound.tag().as_deref() == Some("Slowed + Reverb"));
     stand.double_click("sound-speed");
-    stand.wait("the speed as it was", |bar| bar.sound.heard.semitones == 0.0 && bar.sound.heard.reverb > 0.0);
+    stand.wait("the speed as it was", |bar| bar.sound.heard().semitones == 0.0 && bar.sound.heard().reverb > 0.0);
     let file = place.0.join("saved.wav");
     stand.save_sound(&file);
     assert!(file.is_file());
     stand.click("sound-keep-pitch");
-    stand.wait("the pitch kept", |bar| bar.sound.heard.keep_pitch);
+    stand.wait("the pitch kept", |bar| bar.sound.heard().keep_pitch);
     stand.click("sound-reset");
-    stand.wait("the original", |bar| bar.sound.heard.is_original() && !bar.sound.heard.keep_pitch);
+    stand.wait("the original", |bar| bar.sound.heard().is_original() && !bar.sound.heard().keep_pitch);
     stand.click("sound");
     assert!(!stand.has("sound-panel"));
     stand.click("sound");
     stand.cx.simulate_click(point(px(700.0), px(300.0)), Modifiers::none());
     assert!(!stand.has("sound-panel"));
+
+    // The song in the player: its title leads to its page, its menu switches its sound.
+    stand.click("playing-title");
+    let song = stand.bar().song.unwrap().id;
+    assert_eq!(stand.page(), Page::Song { id: song.clone() });
+    stand.click("title-back");
+    stand.right_click("playing-cover");
+    stand.cx.simulate_keystrokes("home down right enter");
+    let bar = stand.wait("the song with a sound of its own", |bar| bar.sound.own_of(&song).is_some());
+    assert!(bar.sound.tag().is_some() && bar.sound.panel().is_original());
+    stand.right_click("playing-title");
+    stand.cx.simulate_keystrokes("home down right end enter");
+    stand.wait("the song as it was", |bar| bar.sound.own_of(&song).is_none() && bar.sound.heard().is_original());
+
+    // Into the blacklist through the dialog, which is not to ask again, and out of it.
+    stand.right_click("playing-cover");
+    stand.cx.simulate_keystrokes("end up enter");
+    stand.click("block-last");
+    stand.click("block-songs");
+    assert!(!stand.has("prompt-menu"));
+    assert_eq!(stand.notices()[0], "1 song blacklisted and removed from the library");
+    stand.wait("in the blacklist", |bar| {
+        bar.preferences.blocks_at_once && bar.song.as_ref().is_some_and(|song| song.is_blocked)
+    });
+    stand.right_click("playing-cover");
+    stand.cx.simulate_keystrokes("end up enter");
+    stand.wait("out of it", |bar| bar.song.as_ref().is_some_and(|song| !song.is_blocked));
+    // The question about the file is there to be refused.
+    stand.right_click("playing-cover");
+    stand.cx.simulate_keystrokes("end enter");
+    assert!(stand.has("delete-songs"));
+    stand.cx.simulate_keystrokes("escape");
+    assert!(!stand.has("prompt-menu"));
 
     // The dialog: the keyboard stays in it, and a click beside it or Escape closes it.
     stand.click("player-more");
@@ -358,6 +409,11 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     assert!(!bar.is_playing && bar.is_muted && bar.is_liked);
     assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 27.0));
     assert!(!data::is_dark(&place.profile()).unwrap());
+    // The song that plays is gone with its file.
+    assert!(place.0.join("music/b.wav").is_file());
+    stand.delete(&[bar.song.unwrap().id]);
+    stand.wait("no song", |bar| bar.song.is_none());
+    assert!(!place.0.join("music/b.wav").exists());
     stand.stop();
     over.store(true, Ordering::Relaxed);
 }

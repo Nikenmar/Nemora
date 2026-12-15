@@ -1,4 +1,8 @@
 //! What the application's dialog shows ([`Prompt`](crate::layers::Prompt)), one module for each.
 
+pub mod block_songs;
+pub mod confirm;
+pub mod delete_songs;
+pub mod rename_version;
 pub mod shortcuts;
 pub mod unplayable;

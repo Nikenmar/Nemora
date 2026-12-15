@@ -93,7 +93,7 @@ impl Deck {
 
     /// Changes the sound heard now; the panel shows it at once.
     pub fn set_sound(&mut self, change: Change, cx: &mut Context<Self>) {
-        self.bar.sound.change(change);
+        self.bar.sound.set(change);
         cx.notify();
         self.press(Press::Sound(change));
     }

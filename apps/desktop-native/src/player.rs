@@ -15,7 +15,8 @@ use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{ShuffleMode, Update};
 use nemora_app::smart_shuffle::{Mode, Steer};
-use nemora_app::sound::{Change, Playing, Sound, SoundBoard, Unit};
+use nemora_app::sound::{Change, SoundBoard, Unit};
+use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
@@ -24,44 +25,12 @@ use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
 
-use crate::data::{Library, NowPlaying};
+use crate::data::{Library, NowPlaying, Preferences};
 use crate::sound_file::SoundFile;
 
 /// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
 /// position (`SeekBarSlider.tsx`), in milliseconds.
 const POSITION_STEP: i64 = 500;
-
-/// How what plays sounds now.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct BarSound {
-    pub heard: Sound,
-    /// How the panel writes the speed.
-    pub unit: Unit,
-    /// The name of the sound beside the title; none for the original.
-    pub tag: Option<String>,
-    /// The version that plays, whose sound is heard instead of the panel's own.
-    pub playing: Option<Playing>,
-}
-
-impl BarSound {
-    fn of(board: &SoundBoard) -> Self {
-        Self { heard: *board.heard(), unit: board.unit, tag: board.tag(), playing: board.playing().cloned() }
-    }
-
-    /// As the player will answer a change of the panel.
-    pub fn change(&mut self, change: Change) {
-        self.heard = change.over(self.heard);
-        self.tag = self.heard.tag();
-        if let Some(playing) = &mut self.playing {
-            (playing.sound, playing.is_changed) = (self.heard, true);
-        }
-    }
-
-    /// What a file with this sound is named after; none for the original.
-    pub fn file_name(&self) -> Option<String> {
-        self.tag.clone().or_else(|| self.playing.as_ref().map(|playing| playing.name.clone()))
-    }
-}
 
 /// What the player bar shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +53,9 @@ pub struct Bar {
     pub volume: f64,
     /// The speed of everything that plays, 1 as it is.
     pub rate: f64,
-    pub sound: BarSound,
+    /// Every sound there is: what is heard now, and the songs' own.
+    pub sound: SoundBoard,
+    pub preferences: Preferences,
 }
 
 impl Bar {
@@ -105,7 +76,8 @@ impl Bar {
             is_muted: playback.muted,
             volume: playback.volume,
             rate: playback.rate,
-            sound: BarSound::default(),
+            sound: SoundBoard::default(),
+            preferences: library.preferences,
         }
     }
 
@@ -128,8 +100,14 @@ impl Bar {
             is_muted,
             volume,
             rate: model.playback_rate(),
-            sound: BarSound::of(playback.sound()),
+            sound: playback.sound().clone(),
+            preferences: model.local_storage().get("preferences").map(Preferences::of).unwrap_or_default(),
         }
+    }
+
+    /// What a file with the sound heard now is named after; none for the original.
+    pub fn sound_name(&self) -> Option<String> {
+        self.sound.tag().or_else(|| self.sound.playing().map(|playing| playing.name.clone()))
     }
 
     /// Whether the bar would be drawn differently from `shown`; the position counts by steps.
@@ -152,14 +130,16 @@ fn song_of(song: &Json, position: f64) -> Option<NowPlaying> {
         title,
         artists: artists.iter().filter_map(|artist| text(artist, "name")).collect(),
         album: song.get("album").and_then(|album| text(album, "albumId")),
-        cover: text(song, "artworkPath").as_deref().and_then(cover_file),
+        path: text(song, "path").as_deref().and_then(local_file),
+        is_blocked: song.get("isBlacklisted").is_some_and(Json::is_truthy),
+        cover: text(song, "artworkPath").as_deref().and_then(local_file),
         position_ms: (position * 1000.0) as i64,
         duration_ms: (length * 1000.0) as i64,
     })
 }
 
-/// The cover's file behind the address the view reads it by.
-fn cover_file(address: &str) -> Option<PathBuf> {
+/// The file behind the address the view reads it by.
+fn local_file(address: &str) -> Option<PathBuf> {
     let address = address.split(['?', '#']).next().unwrap_or(address);
     local_path_from_asset_url(address).map(PathBuf::from)
 }
@@ -207,6 +187,15 @@ pub enum News {
     Told(Told),
     /// A song cannot be played, and why.
     Unplayable(Option<String>),
+}
+
+/// A song's file, for the question whether to delete it.
+#[derive(Debug, Clone)]
+pub struct SongFile {
+    /// The row's id.
+    pub song: String,
+    pub title: String,
+    pub path: PathBuf,
 }
 
 /// The player of an open profile. It stops, with everything kept, when this is dropped.
@@ -320,6 +309,109 @@ impl Live {
         self.music.act(|playback, desk| desk.keep_sound(playback));
     }
 
+    /// Does what an item of the versions' menu does to the row `song`.
+    pub fn version(&self, song: String, act: Act) {
+        self.music.act(move |playback, desk| {
+            if let Some(act) = desk.do_version(playback, &song, act) {
+                log::warn!("the window was to do this: {act:?}");
+            }
+        });
+    }
+
+    pub fn rename_version(&self, id: i64, name: String) {
+        let _ = self.ask("nemora-version", move |host| async move {
+            let renamed = nemora_shell::versions::version_rename(host.clone(), host.app(), id, name).await;
+            if let Err(error) = renamed {
+                log::warn!("rename a version: {error}");
+            }
+        });
+    }
+
+    /// Puts songs in the blacklist or takes them out of it.
+    pub fn block(&self, songs: Vec<String>, is_blocked: bool) {
+        let app = self.host.app();
+        let blocked = nemora_shell::commands::blacklist_songs(self.host.clone(), app, songs.clone(), is_blocked);
+        if let Err(error) = blocked {
+            return log::warn!("the blacklist: {error}");
+        }
+        // 3.0.5 leaves the song in the player as it was read, so its menu offered the same again.
+        self.music.act(move |playback, desk| {
+            let playing = nemora_app::sound::song_of(playback.model().song_id());
+            let is_playing =
+                !playing.is_empty() && songs.iter().any(|song| nemora_app::sound::song_of(song) == playing);
+            if let (true, Json::Object(song)) = (is_playing, playback.model().song()) {
+                let mut song = song.clone();
+                song.insert("isBlacklisted", Json::Bool(is_blocked));
+                playback.update_song(Json::Object(song), desk);
+            }
+        });
+    }
+
+    /// Keeps a setting of `localStorage.preferences`.
+    pub fn prefer(&self, key: &'static str, is_on: bool) {
+        self.music.act(move |playback, desk| {
+            playback.with_model(|model| model.save("preferences", key, Json::Bool(is_on)), desk);
+        });
+    }
+
+    /// The files of these rows; a song without one on this device is left out.
+    pub fn files(&self, songs: &[String]) -> Vec<SongFile> {
+        let rows = nemora_shell::commands::song_rows(self.host.app(), songs).unwrap_or_else(|error| {
+            log::warn!("the songs' files: {error}");
+            Vec::new()
+        });
+        rows.into_iter()
+            .filter_map(|row| {
+                let song = nemora_shell::view::row_view_id(&row);
+                Some(SongFile { song, title: row.title, path: row.path?.into() })
+            })
+            .collect()
+    }
+
+    /// Deletes files, for good or into the recycle bin. The song that plays stops when its file is
+    /// among them.
+    pub fn delete(&self, files: Vec<SongFile>, is_for_good: bool) -> Receiver<Result<(), String>> {
+        let keys = self.music.keys();
+        self.ask("nemora-delete", move |host| async move {
+            let paths = files.iter().map(|file| file.path.to_string_lossy().into_owned()).collect();
+            let deleted =
+                nemora_shell::commands::songs_delete_files(host.clone(), host.app(), paths, is_for_good).await;
+            match deleted {
+                Ok(outcome) if outcome.success => {
+                    keys.act(move |playback, desk| {
+                        if files.iter().any(|file| file.song == playback.model().song_id()) {
+                            playback.song_deleted(desk);
+                        }
+                    });
+                    Ok(())
+                }
+                Ok(outcome) => Err(outcome.message.unwrap_or_else(|| "Some songs could not be deleted.".to_owned())),
+                Err(error) => Err(error.to_string()),
+            }
+        })
+    }
+
+    /// Saves a song's picture as its file holds it.
+    pub fn save_cover(&self, cover: &Path, to: &Path) -> Receiver<Result<(), String>> {
+        let [cover, to] = [cover, to].map(|path| path.to_string_lossy().into_owned());
+        self.ask("nemora-cover", move |host| async move {
+            nemora_shell::tags_cmd::artwork_save(host.app(), cover, to).map_err(|error| error.to_string())
+        })
+    }
+
+    /// Runs work of the core on a thread of its own and answers what came of it.
+    fn ask<T: Send + 'static, F: Future<Output = T>>(
+        &self,
+        name: &str,
+        work: impl FnOnce(Native) -> F + Send + 'static,
+    ) -> Receiver<T> {
+        let (answer, asked) = async_channel::bounded(1);
+        self.host.run(name, move |host| async move {
+            let _ = answer.try_send(work(host).await);
+        });
+        asked
+    }
+
     /// Answers whether the sound went past full scale since the last ask.
     pub fn clipped(&self) -> Receiver<bool> {
         let (answer, asked) = async_channel::bounded(1);
@@ -331,16 +423,14 @@ impl Live {
 
     /// Writes a song with a sound into a file; answers how many samples went past full scale.
     pub fn write_sound_file(&self, file: SoundFile, path: PathBuf) -> Receiver<Result<u64, String>> {
-        let (answer, written) = async_channel::bounded(1);
-        self.host.run("nemora-sound-file", move |host| async move {
+        self.ask("nemora-sound-file", move |host| async move {
             let SoundFile { song, name, sound, format, .. } = file;
             let sound = sound.map(|sound| nemora_shell::music::version(name, &sound));
             let path = path.to_string_lossy().into_owned();
             let saved =
                 nemora_shell::versions::version_render(host.app(), song, sound, format.name().to_owned(), path).await;
-            let _ = answer.try_send(saved.map(|saved| saved.overs).map_err(|error| error.to_string()));
-        });
-        written
+            saved.map(|saved| saved.overs).map_err(|error| error.to_string())
+        })
     }
 
     pub fn press(&self, press: Press) {

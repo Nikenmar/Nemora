@@ -38,6 +38,20 @@ pub struct SongItem {
     pub cover: Option<PathBuf>,
 }
 
+/// What the window asks of the saved settings (`localStorage.preferences`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Preferences {
+    /// A song goes into the blacklist without a question.
+    pub blocks_at_once: bool,
+}
+
+impl Preferences {
+    pub fn of(saved: &Json) -> Self {
+        let is_on = |key: &str| saved.get(key).is_some_and(Json::is_truthy);
+        Self { blocks_at_once: is_on("doNotShowBlacklistSongConfirm") }
+    }
+}
+
 /// The song in the player bar and how far into it the player is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NowPlaying {
@@ -46,8 +60,12 @@ pub struct NowPlaying {
     pub title: String,
     /// Who plays it; a name is the artist's id too.
     pub artists: Vec<String>,
-    /// Its album's id.
+    /// Its album: the name is the album's id too.
     pub album: Option<String>,
+    /// The file it plays from.
+    pub path: Option<PathBuf>,
+    /// The user asked never to play it.
+    pub is_blocked: bool,
     pub cover: Option<PathBuf>,
     pub position_ms: i64,
     pub duration_ms: i64,
@@ -59,6 +77,7 @@ pub struct Library {
     pub now_playing: Option<NowPlaying>,
     /// The player bar's controls: shuffles, repeat, mute and volume.
     pub playback: Playback,
+    pub preferences: Preferences,
     /// The Songs page's order, by the view's name (`sortingStates.songsPage`, A to Z if none).
     pub songs_sort: String,
     /// The page the window opens on (Settings, Default page).
@@ -73,6 +92,7 @@ impl Library {
             songs: Vec::new(),
             now_playing: None,
             playback: ViewState::default().playback(),
+            preferences: Preferences::default(),
             songs_sort: "aToZ".to_owned(),
             start_page: Page::Home,
             look: Choice::default(),
@@ -136,6 +156,8 @@ fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlayi
         title: row.title.clone(),
         artists: row.artists.clone(),
         album: row.album.clone(),
+        path: row.path.as_ref().map(PathBuf::from),
+        is_blocked: row.is_blacklisted,
         cover: cover(row, covers, LARGE_THUMB),
         position_ms,
         duration_ms: row.duration_ms,
@@ -186,6 +208,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         songs: page.rows.iter().map(|row| item(row, &covers)).collect(),
         now_playing,
         playback,
+        preferences: preferences.map(Preferences::of).unwrap_or_default(),
         songs_sort,
         start_page,
         look: preferences.map(Choice::of).unwrap_or_default(),
