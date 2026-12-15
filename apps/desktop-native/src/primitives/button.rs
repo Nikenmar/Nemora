@@ -1,5 +1,8 @@
 //! `Button.tsx`: a pill with an icon, a label or both, in seven looks and three sizes.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -61,6 +64,8 @@ impl Size {
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// Given where the menu is to open.
 type OnMenu = Box<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
+/// Given where the button is.
+type OnOpen = Box<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>;
 
 /// A button. Without a variant it is `Secondary` with a label and `Ghost` without one, as in the view.
 #[derive(IntoElement)]
@@ -78,6 +83,7 @@ pub struct Button {
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
     on_menu: Option<OnMenu>,
+    on_open: Option<OnOpen>,
 }
 
 impl Button {
@@ -96,6 +102,7 @@ impl Button {
             tooltip: None,
             on_click: None,
             on_menu: None,
+            on_open: None,
         }
     }
 
@@ -163,6 +170,13 @@ impl Button {
     /// The right mouse button: a menu opens at the mouse.
     pub fn on_menu(mut self, handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static) -> Self {
         self.on_menu = Some(Box::new(handler));
+        self
+    }
+
+    /// A click that opens something at the button itself, as a menu does. The button keeps the
+    /// keyboard's focus for when that closes.
+    pub fn on_open(mut self, handler: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open = Some(Box::new(handler));
         self
     }
 
@@ -321,6 +335,18 @@ impl RenderOnce for Button {
                     window.blur(cx);
                     handler(event, window, cx);
                 });
+            }
+            if let Some(handler) = self.on_open {
+                let place = Rc::new(Cell::new(Bounds::default()));
+                let kept = place.clone();
+                button = button
+                    .child(canvas(move |bounds, _, _| kept.set(bounds), |_, _, _, _| ()).absolute().size_full())
+                    .on_click(move |event, window, cx| {
+                        if !event.is_keyboard() {
+                            window.blur(cx);
+                        }
+                        handler(place.get(), window, cx);
+                    });
             }
         }
         if let Some(handler) = self.on_menu {

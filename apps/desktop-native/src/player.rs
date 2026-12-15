@@ -14,6 +14,7 @@ use nemora_app::model::{Action, ActionKind};
 use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{ShuffleMode, Update};
+use nemora_app::smart_shuffle::{Mode, Steer};
 use nemora_app::view_state::Repeat;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
@@ -41,6 +42,9 @@ pub struct Bar {
     pub repeat: Repeat,
     pub is_shuffling: bool,
     pub is_smart: bool,
+    /// What this session leans Smart Shuffle to, and the tierlist it looks through (its id).
+    pub mode: Option<Mode>,
+    pub lens: Option<String>,
     pub is_muted: bool,
     /// 0 to 100.
     pub volume: f64,
@@ -61,6 +65,8 @@ impl Bar {
             repeat: playback.repeat,
             is_shuffling: playback.shuffling,
             is_smart: playback.tier_shuffling,
+            mode: None,
+            lens: None,
             is_muted: playback.muted,
             volume: playback.volume,
             rate: playback.rate,
@@ -81,6 +87,8 @@ impl Bar {
             repeat: model.repeat(),
             is_shuffling: mode == ShuffleMode::Random,
             is_smart: mode == ShuffleMode::Smart,
+            mode: playback.steering().mode,
+            lens: playback.steering().lens.clone(),
             is_muted,
             volume,
             rate: model.playback_rate(),
@@ -125,6 +133,8 @@ pub enum Press {
     Next,
     Shuffle,
     SmartShuffle,
+    /// Steers Smart Shuffle, which goes on when it is off.
+    Steer(Steer),
     Repeat,
     Mute,
     Like,
@@ -245,6 +255,15 @@ impl Live {
         });
     }
 
+    /// The ids and names of the tierlists, the oldest first.
+    pub fn tierlists(&self) -> Vec<(String, String)> {
+        let lists = nemora_core::playlists::tierlists(&self.host.app().read()).unwrap_or_else(|error| {
+            log::warn!("the tierlists: {error}");
+            Vec::new()
+        });
+        lists.into_iter().map(|(id, doc)| (id, doc["name"].as_str().unwrap_or_default().to_owned())).collect()
+    }
+
     /// Looks through the music folders again; what comes of it is told by messages.
     pub fn rescan(&self) {
         self.host.run("nemora-rescan", |host| async move {
@@ -295,6 +314,12 @@ fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
             playback.update_queue(Update { shuffle: true, ..Update::default() }, false, out);
         }
         Press::SmartShuffle => playback.toggle_smart_shuffle(None, out),
+        Press::Steer(act) => {
+            playback.steer(act, out);
+            if !is_on(playback, ShuffleMode::Smart) {
+                playback.toggle_smart_shuffle(Some(true), out);
+            }
+        }
         Press::Repeat => playback.toggle_repeat(None, out),
         Press::Mute => {
             let is_muted = playback.model().volume().1;

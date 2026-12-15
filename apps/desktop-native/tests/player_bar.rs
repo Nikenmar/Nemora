@@ -247,6 +247,12 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("title-forward");
     assert_eq!(stand.page(), Page::Settings { section: None });
 
+    // The bar's menus: the right button on Smart Shuffle steers it, and turns it on.
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("end enter");
+    assert_eq!(stand.page(), Page::Queue);
+    stand.click("title-back");
+
     // The keys: Space is the player's while no control has the focus.
     stand.cx.simulate_keystrokes("space");
     stand.wait("Space plays", |bar| bar.is_playing);

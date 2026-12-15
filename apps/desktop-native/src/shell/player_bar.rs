@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use nemora_app::smart_shuffle::{Mode, Steer};
 use nemora_app::view_state::Repeat;
 
 use super::Size;
@@ -13,7 +14,7 @@ use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::clock;
 use crate::deck::Deck;
-use crate::layers::Tip;
+use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::navigation::{Navigation, Page};
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
@@ -54,6 +55,51 @@ impl PlayerBar {
     fn toggle_page(&self, page: Page) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let navigation = self.navigation.clone();
         move |_, _, cx| navigation.update(cx, |navigation, cx| navigation.toggle(page.clone(), cx))
+    }
+
+    fn open_page(&self, page: Page) -> impl Fn(&mut Window, &mut App) + 'static {
+        let navigation = self.navigation.clone();
+        move |_, cx| navigation.update(cx, |navigation, cx| navigation.open(page.clone(), cx))
+    }
+
+    /// What this session leans Smart Shuffle to, and the tierlist it looks through.
+    fn modes(&self, cx: &App) -> Menu {
+        let (words, deck) = (cx.global::<Words>(), self.deck.read(cx));
+        let steer = |label: SharedString, is_taken: bool, act: Steer| {
+            let deck = self.deck.clone();
+            MenuItem::new(label, move |_, cx| deck.read(cx).press(Press::Steer(act.clone()))).checked(is_taken)
+        };
+        let bar = deck.bar();
+        let modes = [
+            (None, "modeClassic"),
+            (Some(Mode::Comfort), "modeComfort"),
+            (Some(Mode::Discovery), "modeDiscovery"),
+            (Some(Mode::Rediscover), "modeRediscover"),
+            (Some(Mode::Flow), "modeFlow"),
+        ]
+        .map(|(mode, key)| steer(words.t(&format!("smartShuffle.{key}")), bar.mode == mode, Steer::Mode(mode)));
+        let menu = Menu::new().items(modes);
+        let tierlists = deck.live().map(|live| live.tierlists()).unwrap_or_default();
+        if tierlists.is_empty() {
+            return menu;
+        }
+        let lens = |tierlist: Option<String>, name: Option<String>| Steer::Lens { tierlist, songs: Vec::new(), name };
+        let lenses = tierlists
+            .into_iter()
+            .map(|(id, name)| steer(name.clone().into(), bar.lens.as_ref() == Some(&id), lens(Some(id), Some(name))));
+        let none = steer(words.t("smartShuffle.lensNone"), bar.lens.is_none(), lens(None, None));
+        let lenses = MenuItem::submenu(words.t("smartShuffle.lens"), Menu::new().item(none).items(lenses));
+        menu.line().item(lenses.icon("filter_center_focus"))
+    }
+
+    /// What the bar has no button for.
+    fn more(&self, cx: &App) -> Menu {
+        let words = cx.global::<Words>();
+        let equalizer = Page::Settings { section: Some("equalizer".to_owned()) };
+        Menu::new()
+            .item(MenuItem::new(words.t("settingsPage.equalizer"), self.open_page(equalizer)).icon("graphic_eq"))
+            .line()
+            .item(MenuItem::new(words.t("player.showCurrentQueue"), self.open_page(Page::Queue)).icon("table_rows"))
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
@@ -117,7 +163,8 @@ impl PlayerBar {
         let before = half()
             .child(
                 toggle("smart-shuffle", "auto_fix", bar.is_smart, "player.tierShuffle")
-                    .on_click(self.press(Press::SmartShuffle)),
+                    .on_click(self.press(Press::SmartShuffle))
+                    .on_menu(open_menu(cx, Self::modes)),
             )
             .child(
                 toggle("shuffle", "shuffle", bar.is_shuffling, "player.shuffle").on_click(self.press(Press::Shuffle)),
@@ -272,7 +319,26 @@ impl PlayerBar {
                 button("mute", volume_icon, "player.muteUnmute").active(bar.is_muted).on_click(self.press(Press::Mute)),
             )
             .child(div().w(css(120.0)).min_w(css(80.0)).child(slider))
-            .child(button("player-more", "more_horiz", "player.otherSettings"))
+            .child(
+                button("player-more", "more_horiz", "player.otherSettings")
+                    .on_open({
+                        let open = open_menu(cx, Self::more);
+                        move |button, window, cx| open(button.origin, window, cx)
+                    })
+                    .on_menu(open_menu(cx, Self::more)),
+            )
+    }
+}
+
+/// Opens one of the bar's menus where it is told to.
+fn open_menu(
+    cx: &Context<PlayerBar>,
+    menu: impl Fn(&PlayerBar, &App) -> Menu + 'static,
+) -> impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static {
+    let bar = cx.entity();
+    move |at, window, cx| {
+        let menu = menu(bar.read(cx), cx);
+        Menus::show(menu, at, window, cx);
     }
 }
 
