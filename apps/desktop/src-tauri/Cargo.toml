@@ -45,8 +45,6 @@ tauri-plugin-http = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 percent-encoding = "2"
-# Native drag-out of a song file (dragout.rs): an OLE drag carrying CF_HDROP.
-drag = "2.1.1"
 notify = "8.2.0"
 # The agents' door (agent.rs, PLAN/22): a named pipe on the runtime Tauri already runs.
 tokio = { version = "1.53", features = ["net", "io-util", "sync", "time", "macros"] }

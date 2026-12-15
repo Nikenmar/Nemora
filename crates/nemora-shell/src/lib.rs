@@ -31,3 +31,18 @@ pub trait Events: Clone + Send + Sync + 'static {
 pub mod audio_session;
 
 pub mod system;
+
+pub mod window_reveal;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+pub mod window_state;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+pub mod window_backdrop;
+
+pub mod dragout;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+pub mod taskbar;
+
+pub mod smtc;

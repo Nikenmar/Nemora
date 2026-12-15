@@ -34,7 +34,6 @@ mod sounds;
 mod spotify_import;
 mod system;
 mod tags_cmd;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod taskbar;
 mod tastemap;
 use nemora_shell::trace;
@@ -44,10 +43,8 @@ use nemora_shell::view;
 mod visuals;
 mod watch;
 mod widget_server;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod window_backdrop;
 mod window_reveal;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod window_state;
 
 use nemora_shell::profile::{PROFILE_DIR_ENV, legacy_profile, profile_dir};

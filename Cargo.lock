@@ -3177,7 +3177,6 @@ dependencies = [
 name = "nemora-desktop"
 version = "3.0.6-stable"
 dependencies = [
- "drag",
  "image",
  "log",
  "nemora-app",
@@ -3237,10 +3236,13 @@ name = "nemora-shell"
 version = "3.0.6-stable"
 dependencies = [
  "discord-rich-presence",
+ "drag",
+ "image",
  "log",
  "nemora-app",
  "nemora-core",
  "percent-encoding",
+ "raw-window-handle",
  "scrypt",
  "serde",
  "serde_json",
