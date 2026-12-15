@@ -5,8 +5,9 @@ pub mod artist_info;
 pub mod similar_tracks;
 
 pub use album_info::{
-    LastFmAlbumError, LastFmAlbumInfo, ParsedAlbumTrack, build_request as build_album_info_request,
-    get_album_info_from_last_fm, parse_response as parse_album_info_response,
+    LastFmAlbumError, LastFmAlbumInfo, ParsedAlbumTrack, RemoteAlbum, RemoteTrack,
+    build_request as build_album_info_request, get_album_info_from_last_fm,
+    parse_response as parse_album_info_response, read_response as read_album_info_response,
 };
 pub use artist_info::{
     LastFmArtistBio, LastFmArtistInfoApi, LastFmArtistInfoData, LastFmArtistInfoError, LastFmArtistSimilar,

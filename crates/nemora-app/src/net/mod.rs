@@ -37,9 +37,10 @@ pub use is_online::{FixedOnlineCheck, OnlineCheck, OnlineWatch, SystemOnlineChec
 pub use last_fm::{
     LastFmAlbumError, LastFmAlbumInfo, LastFmArtistBio, LastFmArtistInfoApi, LastFmArtistInfoData,
     LastFmArtistInfoError, LastFmArtistSimilar, LastFmArtistStats, LastFmArtistTags, LastFmSimilarArtistElement,
-    LastFmSimilarError, ParsedAlbumTrack, ParsedSimilarTrack, SimilarTracksOutput, build_album_info_request,
-    build_artist_info_request, build_similar_tracks_request, get_album_info_from_last_fm, get_artist_info_from_last_fm,
-    get_similar_tracks, parse_album_info_response, parse_artist_info_response, parse_similar_tracks_response,
+    LastFmSimilarError, ParsedAlbumTrack, ParsedSimilarTrack, RemoteAlbum, RemoteTrack, SimilarTracksOutput,
+    build_album_info_request, build_artist_info_request, build_similar_tracks_request, get_album_info_from_last_fm,
+    get_artist_info_from_last_fm, get_similar_tracks, parse_album_info_response, parse_artist_info_response,
+    parse_similar_tracks_response, read_album_info_response,
 };
 pub use repository::{
     Artist, ArtworkPaths, AudioInfo, Blacklist, NamedAlbumRef, NamedArtistRef, NamedGenreRef, NetworkRepository,

@@ -121,12 +121,39 @@ pub fn build_request(api_key: &str, album: &SavableAlbum) -> Result<HttpRequest,
     Ok(HttpRequest::get(url, PrivacyEntry::Pages))
 }
 
-/// Parses a Last.fm `album.getInfo` HTTP response against `album` and `repository` (pure).
-pub fn parse_response<R: NetworkRepository + ?Sized>(
-    response: &HttpResponse,
-    album: &SavableAlbum,
-    repository: &R,
-) -> Result<Option<LastFmAlbumInfo>, LastFmAlbumError> {
+/// What Last.fm tells of an album, before anything is looked for in the library.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteAlbum {
+    /// `None` when the answer has no list of them.
+    pub tracks: Option<Vec<RemoteTrack>>,
+    pub tags: Vec<Option<LastFmTag>>,
+    pub wiki: Option<String>,
+}
+
+/// A track of a [`RemoteAlbum`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteTrack {
+    pub title: String,
+    pub artist: Option<String>,
+    pub url: String,
+    pub rank: f64,
+}
+
+fn read_track(track: &Value) -> Result<RemoteTrack, LastFmAlbumError> {
+    let missing = |what: &str| LastFmAlbumError::InvalidPayload(format!("track missing {what}"));
+    let title = track.get("name").and_then(Value::as_str).ok_or_else(|| missing("name"))?.to_owned();
+    let url = track.get("url").and_then(Value::as_str).ok_or_else(|| missing("url"))?.to_owned();
+    let rank = match track.get("@attr").and_then(|a| a.get("rank")).ok_or_else(|| missing("@attr.rank"))? {
+        Value::Number(n) => n.as_f64().unwrap_or(0.0),
+        Value::String(s) => s.parse::<f64>().unwrap_or(0.0),
+        _ => return Err(LastFmAlbumError::InvalidPayload("invalid track rank".to_owned())),
+    };
+    let artist = track.get("artist").and_then(|a| a.get("name")).and_then(Value::as_str).map(str::to_owned);
+    Ok(RemoteTrack { title, artist, url, rank })
+}
+
+/// Reads a Last.fm `album.getInfo` HTTP response (pure); `None` when it is not a success.
+pub fn read_response(response: &HttpResponse) -> Result<Option<RemoteAlbum>, LastFmAlbumError> {
     if !response.is_ok() {
         return Ok(None);
     }
@@ -148,11 +175,27 @@ pub fn parse_response<R: NetworkRepository + ?Sized>(
     };
 
     let tags = parse_album_tags(album_obj.get("tags"))?;
-    let tracks_arr = album_obj.get("tracks").and_then(|t| t.get("track")).and_then(Value::as_array);
+    let tracks = album_obj
+        .get("tracks")
+        .and_then(|t| t.get("track"))
+        .and_then(Value::as_array)
+        .map(|tracks| tracks.iter().map(read_track).collect::<Result<Vec<_>, _>>())
+        .transpose()?;
+    let wiki = album_obj.get("wiki").and_then(|w| w.get("summary")).and_then(Value::as_str).map(str::to_owned);
+    Ok(Some(RemoteAlbum { tracks, tags, wiki }))
+}
+
+/// Parses a Last.fm `album.getInfo` HTTP response against `album` and `repository` (pure).
+pub fn parse_response<R: NetworkRepository + ?Sized>(
+    response: &HttpResponse,
+    album: &SavableAlbum,
+    repository: &R,
+) -> Result<Option<LastFmAlbumInfo>, LastFmAlbumError> {
+    let Some(RemoteAlbum { tracks, tags, wiki }) = read_response(response)? else { return Ok(None) };
 
     // JS quirk: when `tracks?.track` is missing or a single object instead of an array, TS returns
     // all five track lists empty and omits `wiki` even if `wiki.summary` was present.
-    let Some(tracks_data) = tracks_arr else {
+    let Some(tracks) = tracks else {
         return Ok(Some(LastFmAlbumInfo {
             sorted_all_tracks: Vec::new(),
             sorted_all_album_tracks: Vec::new(),
@@ -171,27 +214,8 @@ pub fn parse_response<R: NetworkRepository + ?Sized>(
     let mut available_unlinked = Vec::new();
     let mut unavailable = Vec::new();
 
-    for track in tracks_data {
-        let name = track
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| LastFmAlbumError::InvalidPayload("track missing name".to_owned()))?;
-        let url = track
-            .get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| LastFmAlbumError::InvalidPayload("track missing url".to_owned()))?
-            .to_owned();
-        let rank_val = track
-            .get("@attr")
-            .and_then(|a| a.get("rank"))
-            .ok_or_else(|| LastFmAlbumError::InvalidPayload("track missing @attr.rank".to_owned()))?;
-        let rank = match rank_val {
-            Value::Number(n) => n.as_f64().unwrap_or(0.0),
-            Value::String(s) => s.parse::<f64>().unwrap_or(0.0),
-            _ => return Err(LastFmAlbumError::InvalidPayload("invalid track rank".to_owned())),
-        };
-
-        if let Some(song) = songs.iter().find(|s| s.title == name) {
+    for RemoteTrack { title, artist, url, rank } in tracks {
+        if let Some(song) = songs.iter().find(|s| s.title == title) {
             let entry = ParsedAlbumTrack {
                 title: song.title.clone(),
                 artists: song.artists.as_ref().map(|list| list.iter().map(|a| a.name.clone()).collect()),
@@ -205,19 +229,9 @@ pub fn parse_response<R: NetworkRepository + ?Sized>(
                 available_unlinked.push(entry);
             }
         } else {
-            let artist_name = track
-                .get("artist")
-                .and_then(|a| a.get("name"))
-                .and_then(Value::as_str)
-                .ok_or_else(|| LastFmAlbumError::InvalidPayload("track missing artist.name".to_owned()))?
-                .to_owned();
-            unavailable.push(ParsedAlbumTrack {
-                title: name.to_owned(),
-                artists: Some(vec![artist_name]),
-                song_data: None,
-                url,
-                rank,
-            });
+            let artist_name =
+                artist.ok_or_else(|| LastFmAlbumError::InvalidPayload("track missing artist.name".to_owned()))?;
+            unavailable.push(ParsedAlbumTrack { title, artists: Some(vec![artist_name]), song_data: None, url, rank });
         }
     }
 
@@ -236,8 +250,6 @@ pub fn parse_response<R: NetworkRepository + ?Sized>(
     sorted_all_tracks.extend(available_unlinked.iter().cloned());
     sorted_all_tracks.extend(unavailable.iter().cloned());
     sort_tracks(&mut sorted_all_tracks);
-
-    let wiki = album_obj.get("wiki").and_then(|w| w.get("summary")).and_then(Value::as_str).map(str::to_owned);
 
     Ok(Some(LastFmAlbumInfo {
         sorted_all_tracks,
