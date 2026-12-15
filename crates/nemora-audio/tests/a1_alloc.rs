@@ -9,9 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use nemora_audio::dsp::Chain;
+use nemora_audio::excerpt::{Command, Voice};
 use nemora_audio::output::{Control, Output};
 use nemora_audio::parametric::{Filter, Kind, Profile};
 use nemora_audio::reverb::Size;
+
+mod common;
 
 struct CountingAlloc;
 
@@ -79,6 +82,23 @@ fn pct(sorted: &[u64], p: f64) -> u64 {
 
 #[test]
 fn a1_dsp_chain_and_callback_allocations_and_timing() {
+    // Measure the excerpt callback separately from decoding. Include the attack, tail and EOF.
+    let wav = common::Wav::new("alloc", 48000, 1, &vec![0.5; 48000]);
+    let (mut voice, mut renderer) = Voice::detached(48000, 2, |_| {});
+    voice.command(Command::Start { token: 1, path: wav.0.clone(), start: 0.1, length: Some(0.1) });
+    voice.pump();
+    let mut block = [0.0; 960];
+    let mut heard = false;
+    let excerpt = measure_allocs(|| {
+        for _ in 0..20 {
+            renderer.fill(black_box(&mut block));
+            heard |= block[0] != 0.0;
+        }
+    });
+    assert!(heard);
+    assert!(block.iter().all(|s| *s == 0.0));
+    assert_eq!((excerpt.allocs, excerpt.deallocs), (0, 0));
+
     // 1. Steady-state Chain::process with volume 0.8 (1000 blocks of 480 stereo frames = 960 samples).
     let mut chain = Chain::new(48_000, 2);
     chain.set_volume(0.8);

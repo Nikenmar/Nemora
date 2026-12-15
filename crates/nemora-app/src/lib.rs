@@ -4,6 +4,8 @@
 
 pub mod equalizer;
 pub mod events;
+pub mod excerpt;
+pub mod guessr;
 pub mod json;
 pub mod model;
 pub mod notices;

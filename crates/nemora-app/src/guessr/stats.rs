@@ -1,0 +1,208 @@
+use serde::{Deserialize, Serialize};
+
+use super::{MAX_ATTEMPTS, RECENT_ROUNDS_CAP, Song};
+use crate::json::{Json, Object};
+
+/// A finished round. The view supplies a zero-based attempt and milliseconds since the epoch.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundResult {
+    pub won: bool,
+    pub attempt_index: f64,
+    pub at: f64,
+    pub skips: Option<f64>,
+    pub answer: Option<Song>,
+}
+
+impl RoundResult {
+    pub(super) fn winning_index(&self) -> Option<usize> {
+        let i = self.attempt_index;
+        (self.won && i.fract() == 0.0 && (0.0..MAX_ATTEMPTS as f64).contains(&i)).then_some(i as usize)
+    }
+
+    fn record(&self, song: &Song) -> Json {
+        let attempts = if self.attempt_index.fract() == 0.0 {
+            (self.attempt_index + 1.0).clamp(1.0, MAX_ATTEMPTS as f64)
+        } else {
+            1.0
+        };
+        let mut round = Object::new();
+        round.insert("at", Json::Number(self.at));
+        round.insert("won", Json::Bool(self.won));
+        round.insert("attempts", Json::Number(attempts));
+        round.insert("songId", Json::String(song.song_id.clone()));
+        round.insert("title", Json::String(song.title.clone()));
+        round.insert("artists", Json::Array(song.artists.iter().cloned().map(Json::String).collect()));
+        Json::Object(round)
+    }
+}
+
+/// A frequently missed answer, with the most recent spelling of its name.
+#[derive(Debug, Serialize)]
+pub struct Missed {
+    #[serde(flatten)]
+    pub song: Song,
+    pub misses: usize,
+}
+
+/// A validated stats object. Older saves keep extra keys and their original order until a round is applied.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stats(Json);
+
+const COUNTERS: [&str; 5] = ["gamesPlayed", "wins", "losses", "currentStreak", "maxStreak"];
+
+fn time(n: &Json) -> bool {
+    n.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+}
+
+fn counter(n: &Json) -> bool {
+    n.as_f64().is_some_and(|n| n.fract() == 0.0 && n >= 0.0)
+}
+
+fn valid_round(r: &Json) -> bool {
+    r.get("at").is_some_and(time)
+        && r.get("won").and_then(Json::as_bool).is_some()
+        && r.get("attempts").is_some_and(counter)
+        && ["songId", "title"].iter().all(|k| r.get(k).and_then(Json::as_str).is_some())
+        && r.get("artists").and_then(Json::as_array).is_some_and(|a| a.iter().all(|v| v.as_str().is_some()))
+}
+
+impl Default for Stats {
+    fn default() -> Self {
+        let mut out = Object::new();
+        for key in COUNTERS {
+            out.insert(key, Json::Number(0.0));
+        }
+        out.insert("distribution", Json::Array(vec![Json::Number(0.0); MAX_ATTEMPTS]));
+        for key in ["lastPlayedAt", "skips", "firstPlayedAt"] {
+            out.insert(key, Json::Number(0.0));
+        }
+        out.insert("recentRounds", Json::Array(Vec::new()));
+        Self(Json::Object(out))
+    }
+}
+
+impl Stats {
+    pub(super) fn load(value: &Json) -> Option<Self> {
+        let mut out = value.as_object()?.clone();
+        let distribution = out.get("distribution")?.as_array()?;
+        if distribution.len() != MAX_ATTEMPTS
+            || !distribution.iter().all(counter)
+            || !COUNTERS.iter().all(|key| out.get(key).is_some_and(counter))
+            || !time(out.get("lastPlayedAt")?)
+        {
+            return None;
+        }
+        if !out.get("skips").is_some_and(counter) {
+            out.insert("skips", Json::Number(0.0));
+        }
+        if !out.get("firstPlayedAt").is_some_and(time) {
+            out.insert("firstPlayedAt", Json::Number(0.0));
+        }
+        let rounds = out
+            .get("recentRounds")
+            .and_then(Json::as_array)
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| valid_round(r))
+            .take(RECENT_ROUNDS_CAP)
+            .cloned()
+            .collect();
+        out.insert("recentRounds", Json::Array(rounds));
+        Some(Self(Json::Object(out)))
+    }
+
+    /// Validated counters and history in web key order.
+    pub fn json(&self) -> &Json {
+        &self.0
+    }
+
+    fn number(&self, key: &str) -> f64 {
+        self.0.get(key).unwrap().as_f64().unwrap()
+    }
+    fn array(&self, key: &str) -> &[Json] {
+        self.0.get(key).unwrap().as_array().unwrap()
+    }
+
+    /// Counts a completed round and keeps its answer, when known, at the front of the history.
+    pub fn apply(&mut self, result: &RoundResult) {
+        let streak = if result.won { self.number("currentStreak") + 1.0 } else { 0.0 };
+        let mut distribution = self.array("distribution").to_vec();
+        if let Some(index) = result.winning_index() {
+            distribution[index] = Json::Number(distribution[index].as_f64().unwrap() + 1.0);
+        }
+        let skips = result.skips.filter(|s| s.fract() == 0.0 && *s >= 0.0).unwrap_or(0.0).min(MAX_ATTEMPTS as f64);
+        let first = self.number("firstPlayedAt");
+        let rounds = result
+            .answer
+            .as_ref()
+            .map(|a| result.record(a))
+            .into_iter()
+            .chain(self.array("recentRounds").iter().cloned())
+            .take(RECENT_ROUNDS_CAP)
+            .collect();
+        let mut out = Object::new();
+        out.insert("gamesPlayed", Json::Number(self.number("gamesPlayed") + 1.0));
+        out.insert("wins", Json::Number(self.number("wins") + f64::from(result.won)));
+        out.insert("losses", Json::Number(self.number("losses") + f64::from(!result.won)));
+        out.insert("currentStreak", Json::Number(streak));
+        out.insert("maxStreak", Json::Number(self.number("maxStreak").max(streak)));
+        out.insert("distribution", Json::Array(distribution));
+        out.insert("lastPlayedAt", Json::Number(result.at));
+        out.insert("skips", Json::Number(self.number("skips") + skips));
+        out.insert("firstPlayedAt", Json::Number(if first > 0.0 { first } else { result.at }));
+        out.insert("recentRounds", Json::Array(rounds));
+        self.0 = Json::Object(out);
+    }
+
+    /// Percentage rounded to the nearest integer as in the stats panel.
+    pub fn win_percentage(&self) -> f64 {
+        let games = self.number("gamesPlayed");
+        if games <= 0.0 {
+            return 0.0;
+        }
+        (self.number("wins") / games * 100.0).round().clamp(0.0, 100.0)
+    }
+
+    /// Mean attempts per win, to one decimal.
+    pub fn average_win_attempts(&self) -> f64 {
+        let wins = self.number("wins");
+        if wins <= 0.0 {
+            return 0.0;
+        }
+        let total: f64 =
+            self.array("distribution").iter().enumerate().map(|(i, v)| v.as_f64().unwrap() * (i + 1) as f64).sum();
+        (total / wins * 10.0).round() / 10.0
+    }
+
+    /// Most misses first, breaking ties by recency. Negative limits count from the end like JS slice.
+    pub fn most_missed(&self, limit: isize) -> Vec<Missed> {
+        let mut misses: Vec<Missed> = Vec::new();
+        for round in self.array("recentRounds") {
+            if round.get("won") == Some(&Json::Bool(true)) {
+                continue;
+            }
+            let id = round.get("songId").unwrap().as_str().unwrap();
+            if let Some(found) = misses.iter_mut().find(|m| m.song.song_id == id) {
+                found.misses += 1;
+            } else {
+                let song = Song {
+                    song_id: id.to_owned(),
+                    title: round.get("title").unwrap().as_str().unwrap().to_owned(),
+                    artists: round
+                        .get("artists")
+                        .unwrap()
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap().to_owned())
+                        .collect(),
+                };
+                misses.push(Missed { song, misses: 1 });
+            }
+        }
+        misses.sort_by_key(|m| std::cmp::Reverse(m.misses));
+        misses.truncate(if limit < 0 { misses.len().saturating_add_signed(limit) } else { limit as usize });
+        misses
+    }
+}
