@@ -35,6 +35,14 @@ impl Online {
         self.file.is_file().then_some(&*self.file)
     }
 
+    /// Its file, downloaded first if it has not been before.
+    pub fn fetched(&self) -> Result<PathBuf, String> {
+        if self.file().is_none() {
+            self.download(&NetClient::new())?;
+        }
+        Ok(self.file.clone())
+    }
+
     /// Downloads it. The file appears whole or not at all, and only with a picture in it.
     fn download(&self, net: &NetClient) -> Result<(), String> {
         let bytes = net.picture(&self.url, PrivacyEntry::Pages).map_err(|error| error.to_string())?;

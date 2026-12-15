@@ -10,6 +10,8 @@ use crate::css::{css, css_line, tw};
 use crate::shell::Size;
 use crate::theme::Tokens;
 
+type OnMenu = Box<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct Hero {
     cover: AnyElement,
@@ -20,6 +22,7 @@ pub struct Hero {
     facts: Vec<SharedString>,
     is_round: bool,
     actions: Vec<AnyElement>,
+    on_menu: Option<OnMenu>,
 }
 
 impl Hero {
@@ -39,6 +42,7 @@ impl Hero {
             facts: Vec::new(),
             is_round: false,
             actions: Vec::new(),
+            on_menu: None,
         }
     }
 
@@ -55,6 +59,12 @@ impl Hero {
     /// Artists are round.
     pub fn round(mut self) -> Self {
         self.is_round = true;
+        self
+    }
+
+    /// Called with the place of a right click on the cover.
+    pub fn on_menu(mut self, handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_menu = Some(Box::new(handler));
         self
     }
 
@@ -113,6 +123,13 @@ impl RenderOnce for Hero {
                             .rounded(corner)
                             .bg(t.surface_2)
                             .shadow(vec![shadow])
+                            .debug_selector(|| "hero-cover".to_owned())
+                            .when_some(self.on_menu, |cover, handler| {
+                                cover.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                                    cx.stop_propagation();
+                                    handler(event.position, window, cx);
+                                })
+                            })
                             .child(div().size_full().rounded(corner).overflow_hidden().child(self.cover)),
                     )
                     .child(words),

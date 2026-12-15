@@ -15,6 +15,7 @@ mod artist;
 mod catalog;
 mod collection;
 mod songs;
+mod suggestions;
 
 use artist::ArtistPage;
 use catalog::CatalogPage;

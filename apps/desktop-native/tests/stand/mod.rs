@@ -117,6 +117,15 @@ impl Place {
         Self(dir)
     }
 
+    /// One more song in the library, on the album Dusk.
+    pub fn add(&self, name: &str, half_period: u32, artist: &str) {
+        let music = self.0.join("music");
+        let tags: [(&[u8; 4], &str); 3] = [(b"INAM", name), (b"IART", artist), (b"IPRD", "Dusk")];
+        write_wav(&music.join(format!("{name}.wav")), 20, half_period, &tags);
+        std::fs::write(music.join(format!("{name}.lrc")), format!("[00:00.00]first of {name}")).unwrap();
+        App::open(&self.profile()).unwrap().scan().unwrap();
+    }
+
     pub fn profile(&self) -> PathBuf {
         self.0.join("profile")
     }

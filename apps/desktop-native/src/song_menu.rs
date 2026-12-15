@@ -9,6 +9,8 @@ use nemora_app::notices::{Message, Notice};
 use nemora_app::sound::{Owner, Sound};
 use nemora_app::version_menu::{self, Act, Item};
 use nemora_i18n::Options;
+use nemora_shell::native::Native;
+use nemora_shell::{Host, tags_cmd};
 
 use crate::covers::Stock;
 use crate::css::css;
@@ -144,21 +146,30 @@ fn reveal(path: &Path) {
 /// The song's picture as its file holds it, where the user says.
 fn save_cover(song: &NowPlaying, parts: &Parts, cx: &mut App) {
     let Some(cover) = song.cover.clone() else { return };
-    let proposed = nemora_app::sound::without_refused(&format!("{} song artwork", song.title)).replace(' ', "_");
+    save_picture(&song.title, parts, cx, move |host, to| {
+        let [cover, to] = [&cover, to].map(|path| path.to_string_lossy().into_owned());
+        tags_cmd::artwork_save(host.app(), cover, to).map_err(|error| error.to_string())
+    });
+}
+
+/// Asks where to save the picture of `title`, does it with `save` and says what came of it.
+pub fn save_picture(
+    title: &str,
+    parts: &Parts,
+    cx: &mut App,
+    save: impl FnOnce(&Native, &Path) -> Result<(), String> + Send + 'static,
+) {
+    let proposed = nemora_app::sound::without_refused(&format!("{title} song artwork")).replace(' ', "_");
     let asked = cx.prompt_for_new_path(Path::new(""), Some(&(proposed + ".jpg")));
     let parts = parts.clone();
     cx.spawn(async move |cx| {
         let code = match asked.await {
             Ok(Ok(Some(to))) => {
-                let saved = cx.update(|cx| parts.live(cx).map(|live| live.save_cover(&cover, &to)));
+                let saved = cx.update(|cx| {
+                    parts.live(cx).map(|live| live.work("save a picture", cx, move |host| save(host, &to)))
+                });
                 let Some(saved) = saved else { return };
-                match saved.recv().await {
-                    Ok(Ok(())) => "ARTWORK_SAVED",
-                    failed => {
-                        log::warn!("save the song's picture: {failed:?}");
-                        "ARTWORK_SAVE_FAILED"
-                    }
-                }
+                if saved.await.is_ok() { "ARTWORK_SAVED" } else { "ARTWORK_SAVE_FAILED" }
             }
             _ => "DESTINATION_NOT_SELECTED",
         };

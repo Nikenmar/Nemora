@@ -6,11 +6,14 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::events::Batch;
 use nemora_core::search::fold;
+use nemora_shell::{Host, commands, tags_cmd};
 
+use super::suggestions::Suggestions;
 use super::{PageView, about};
 use crate::cards::Cards;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus};
+use crate::online::Online;
 use crate::online_info::{self, ArtistInfo};
 use crate::parts::Parts;
 use crate::primitives::scrollbar::{ROOM, Scroller};
@@ -19,6 +22,7 @@ use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::shell::Size;
 use crate::song_list::{Plays, SongList};
+use crate::song_menu;
 use crate::songs::{self, SongItem};
 use crate::things::{self, Thing};
 use crate::words::{SONG_SORT_OPTIONS, Words};
@@ -34,6 +38,7 @@ pub struct ArtistPage {
     thing: Option<Thing>,
     albums: Entity<Cards>,
     songs: Entity<SongList>,
+    suggestions: Entity<Suggestions>,
     /// What the internet tells, once it has.
     info: ArtistInfo,
     /// Those of the similar ones the library has.
@@ -85,6 +90,7 @@ impl ArtistPage {
             thing: None,
             albums: cx.new(|cx| Cards::new(parts, Kind::Albums, cx)),
             songs: cx.new(|cx| SongList::new(parts, Plays::List(Kind::Artists.source(id)), cx)),
+            suggestions: cx.new(|cx| Suggestions::new(id, parts, cx)),
             info: ArtistInfo::default(),
             similar: cx.new(|cx| Cards::new(parts, Kind::Artists, cx)),
             shows_all_albums: false,
@@ -147,8 +153,18 @@ impl ArtistPage {
         let like = if thing.is_liked { "dislikeArtist" } else { "likeArtist" };
         let like = words.with(&format!("artistInfoPage.{like}"), &nemora_i18n::Options::new().text("name", &*name));
         let length: i64 = self.songs.read(cx).songs().iter().map(|song| song.duration_ms).sum();
+        let menu = online.map(|_| {
+            let (parts, artist) = (self.parts.clone(), thing.id.to_string());
+            let label = words.t("common.saveArtwork");
+            move |at: Point<Pixels>, window: &mut Window, cx: &mut App| {
+                let (parts, artist) = (parts.clone(), artist.clone());
+                let save = MenuItem::new(label.clone(), move |_, cx| save_picture(&artist, &parts, cx)).icon("image");
+                Menus::show(Menu::new().item(save), at, window, cx);
+            }
+        });
         let hero = Hero::new(words.t("common.artist_one"), name, cover, backdrop)
             .round()
+            .when_some(menu, Hero::on_menu)
             .fact(words.count("common.albumWithCount", self.albums.read(cx).things().len()))
             .fact(words.count("common.songWithCount", thing.song_count))
             .when(length > 0, |hero| hero.fact(words.length(length)));
@@ -260,6 +276,19 @@ fn similar(page: &ArtistPage, cx: &App) -> Vec<Div> {
     known.into_iter().chain(others).collect()
 }
 
+/// The largest picture of the artist there is, where the user says.
+fn save_picture(artist: &str, parts: &Parts, cx: &mut App) {
+    let name = artist.to_owned();
+    song_menu::save_picture(artist, parts, cx, move |host, to| {
+        let known = commands::online_artists(&host.app().read()).map_err(|error| error.to_string())?;
+        let pictures = known.get(&name).ok_or("the artist has no picture")?;
+        let url = pictures.picture_xl.as_ref().unwrap_or(&pictures.picture_medium);
+        let from = Online::new(&host.app().profile, url).fetched()?;
+        let [from, to] = [&from, to].map(|path| path.to_string_lossy().into_owned());
+        tags_cmd::artwork_save(host.app(), from, to).map_err(|error| error.to_string())
+    });
+}
+
 /// How many there are, and how many of them are shown when that is not all.
 fn count_of(words: &Words, key: &str, count: usize, most: usize) -> SharedString {
     let all = words.count(key, count);
@@ -313,6 +342,7 @@ impl Render for ArtistPage {
             .pt(tw(4.0))
             .pb(tw(8.0))
             .child(div().flex().flex_none().child(self.hero(&thing, cx)))
+            .child(self.suggestions.clone())
             .children(self.albums(window, cx))
             .children(self.songs(cx))
             .children(similar(self, cx))

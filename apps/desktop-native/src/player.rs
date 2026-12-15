@@ -605,6 +605,14 @@ impl Live {
         });
     }
 
+    /// Adds a text to a list of the saved state: to the slice, or under a key of it.
+    pub fn remember(&self, slice: &'static str, key: Option<&'static str>, entry: &str) {
+        let entry = entry.to_owned();
+        self.music.act(move |playback, desk| {
+            playback.with_model(|model| model.remember(slice, key, &entry), desk);
+        });
+    }
+
     /// The application behind the player, for reading its library.
     pub fn host(&self) -> &Native {
         &self.host
@@ -671,14 +679,6 @@ impl Live {
                 Ok(outcome) => Err(outcome.message.unwrap_or_else(|| "Some songs could not be deleted.".to_owned())),
                 Err(error) => Err(error.to_string()),
             }
-        })
-    }
-
-    /// Saves a song's picture as its file holds it.
-    pub fn save_cover(&self, cover: &Path, to: &Path) -> Receiver<Result<(), String>> {
-        let [cover, to] = [cover, to].map(|path| path.to_string_lossy().into_owned());
-        self.ask("nemora-cover", move |host| async move {
-            nemora_shell::tags_cmd::artwork_save(host.app(), cover, to).map_err(|error| error.to_string())
         })
     }
 

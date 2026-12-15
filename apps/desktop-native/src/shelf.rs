@@ -109,6 +109,9 @@ pub struct Shelf {
     store: Store,
     /// `sortingStates`: a list's order by the view's name of the list, both as 3.0.5 spells them.
     sorts: HashMap<String, String>,
+    /// The suggestions ignored since the application started, by the slice they are saved in: the
+    /// profile gets them later.
+    ignored: Vec<(&'static str, String)>,
     /// Rediscover has been made anew since the application started.
     is_rediscovered: bool,
 }
@@ -117,7 +120,7 @@ impl EventEmitter<Changed> for Shelf {}
 
 impl Shelf {
     pub fn new(store: Store, sorts: HashMap<String, String>) -> Self {
-        Self { store, sorts, is_rediscovered: false }
+        Self { store, sorts, ignored: Vec::new(), is_rediscovered: false }
     }
 
     pub fn of_profile(profile: &Path, sorts: HashMap<String, String>) -> Self {
@@ -135,6 +138,15 @@ impl Shelf {
 
     pub(crate) fn set_sort(&mut self, list: &str, order: &str) {
         self.sorts.insert(list.to_owned(), order.to_owned());
+    }
+
+    /// The names ignored in this slice since the application started.
+    pub fn ignored(&self, slice: &str) -> Vec<String> {
+        self.ignored.iter().filter(|(kept, _)| *kept == slice).map(|(_, name)| name.clone()).collect()
+    }
+
+    pub(crate) fn ignore(&mut self, slice: &'static str, name: &str) {
+        self.ignored.push((slice, name.to_owned()));
     }
 
     /// Whether Rediscover is to be made anew: the first time it is opened in a session.

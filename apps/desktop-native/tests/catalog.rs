@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{Modifiers, TestAppContext};
 use nemora_desktop_native::navigation::Page;
+use nemora_shell::app::App;
 use stand::*;
 
 #[gpui_kit::test]
@@ -239,4 +240,49 @@ fn the_page_of_an_artist_plays_and_likes_them(cx: &mut TestAppContext) {
     stand.open(Page::Artists);
     stand.wait_for("artist-liked-0");
     stand.stop();
+}
+
+#[gpui_kit::test]
+fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
+    let place = Place::new();
+    place.add("d", 230, "Ash & Birch");
+    place.add("e", 270, "Cedar & Fir");
+    place.add("f", 310, "ASH");
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+
+    // One name is of two artists, and that is how the user wants it.
+    stand.open(Page::Artist { id: "Ash & Birch".into() });
+    stand.wait_for("suggestion-ignore-0");
+    stand.click("suggestion-fold-0");
+    assert!(!stand.has("suggestion-ignore-0"));
+    stand.click("suggestion-fold-0");
+    stand.click("suggestion-ignore-0");
+    assert_eq!(stand.notices(), ["Suggestion ignored."]);
+    stand.open(Page::Artist { id: "Cedar & Fir".into() });
+    stand.wait_for("suggestion-separate-0");
+    stand.wait_until("the suggestion stays ignored", |stand| {
+        stand.open(Page::Artist { id: "Ash & Birch".into() });
+        stand.wait_for("song-0");
+        !stand.has("suggestion-ignore-0")
+    });
+
+    stand.open(Page::Artist { id: "Cedar & Fir".into() });
+    stand.wait_for("suggestion-separate-0");
+    stand.click("suggestion-separate-0");
+    stand.wait_until("the artists are separated", |stand| stand.page() == Page::Home);
+    stand.open(Page::Artist { id: "Fir".into() });
+    stand.wait_for("song-0");
+
+    // Two names of one artist.
+    stand.open(Page::Artist { id: "Ash".into() });
+    stand.wait_for("suggestion-link-1");
+    stand.click("suggestion-link-1");
+    stand.wait_until("the songs are under one name", |stand| stand.has("song-2"));
+    assert_eq!(stand.page(), Page::Artist { id: "Ash".into() });
+    assert!(!stand.has("suggestion-link-1"));
+    stand.stop();
+    let app = App::open(&place.profile()).unwrap();
+    let state = nemora_app::store::read(&app.read()).unwrap().state;
+    assert_eq!(state.slice("ignoredSeparateArtists").unwrap().stringify(), r#"["Ash & Birch"]"#);
 }
