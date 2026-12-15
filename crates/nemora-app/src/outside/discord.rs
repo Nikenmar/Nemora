@@ -107,16 +107,20 @@ fn to_millis(value: f64) -> Option<i64> {
     Some(rounded as i64)
 }
 
+/// The player state read for a single Discord presence update.
+#[derive(Debug, Clone, Copy)]
+pub struct Snapshot<'a> {
+    pub song: &'a Json,
+    pub duration: Option<f64>,
+    pub position: f64,
+    pub paused: bool,
+    pub wall_clock_ms: i64,
+}
+
 /// Formats one Discord activity from the current song and player state (`App.tsx:880-923` +
 /// `platform/api/player-controls.ts:34-50`). Returns `None` only when `song` is null or undefined.
-pub fn build_activity(
-    song: &Json,
-    duration: Option<f64>,
-    position: f64,
-    paused: bool,
-    wall_clock_ms: i64,
-    labels: &Labels,
-) -> Option<Activity> {
+pub fn build_activity(snapshot: Snapshot<'_>, labels: &Labels) -> Option<Activity> {
+    let Snapshot { song, duration, position, paused, wall_clock_ms } = snapshot;
     if song.is_nullish() {
         return None;
     }
@@ -204,35 +208,24 @@ impl Presence {
         let player = playback.player();
         for request in requests {
             if is_trigger(request) {
-                self.report(
-                    model.song(),
-                    player.duration(),
-                    player.position(now),
-                    player.paused(),
-                    now,
+                let snapshot = Snapshot {
+                    song: model.song(),
+                    duration: player.duration(),
+                    position: player.position(now),
+                    paused: player.paused(),
                     wall_clock_ms,
-                    labels,
-                );
+                };
+                self.report(snapshot, now, labels);
             }
         }
     }
 
     /// Enqueues or immediately sends an activity for a single triggering event.
-    #[allow(clippy::too_many_arguments)]
-    pub fn report(
-        &mut self,
-        song: &Json,
-        duration: Option<f64>,
-        position: f64,
-        paused: bool,
-        now: f64,
-        wall_clock_ms: i64,
-        labels: &Labels,
-    ) {
+    pub fn report(&mut self, snapshot: Snapshot<'_>, now: f64, labels: &Labels) {
         if !self.enabled {
             return;
         }
-        let Some(activity) = build_activity(song, duration, position, paused, wall_clock_ms, labels) else {
+        let Some(activity) = build_activity(snapshot, labels) else {
             return;
         };
         if self.window_ends.is_none() {

@@ -1,6 +1,6 @@
 use nemora_app::{
     json::{self, Json},
-    outside::discord::{Activity, Labels, Presence, Request, is_trigger},
+    outside::discord::{Activity, Labels, Presence, Request, Snapshot, is_trigger},
     playback::Request as PlaybackRequest,
 };
 use serde_json::Value;
@@ -68,7 +68,8 @@ fn discord_presence_matches_oracle() {
                     other => panic!("unknown event {other}"),
                 };
                 if req.as_ref().is_some_and(is_trigger) {
-                    presence.report(&song, duration, position, paused, now, wall_clock, &labels);
+                    let snapshot = Snapshot { song: &song, duration, position, paused, wall_clock_ms: wall_clock };
+                    presence.report(snapshot, now, &labels);
                 }
             }
             "advance" => {
