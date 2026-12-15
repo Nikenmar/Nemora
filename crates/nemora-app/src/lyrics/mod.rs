@@ -10,6 +10,7 @@ pub mod lrc;
 pub mod lrclib;
 pub mod path_utils;
 pub mod repository;
+pub mod romaja;
 pub mod types;
 
 pub use lrc::{
