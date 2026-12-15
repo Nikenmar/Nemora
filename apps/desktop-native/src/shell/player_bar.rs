@@ -163,8 +163,8 @@ impl PlayerBar {
     fn song(&self, t: &Tokens, bar: &Bar, size: Size, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
-        let Some(song) = &bar.song else { return side };
-        let cover = self.parts.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
+        let file = bar.song.as_ref().and_then(|song| song.cover.as_deref());
+        let cover = self.parts.covers.cover(file, Stock::Song, css(48.0), window);
         let show_menu = {
             let parts = self.parts.clone();
             move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -190,6 +190,8 @@ impl PlayerBar {
                 inset: false,
             }])
             .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
+        let side = side.when(!size.is_narrow(), |d| d.child(cover));
+        let Some(song) = &bar.song else { return side };
         // As wide as its text, so the heart sits right after the title.
         let title = cut(text(song.title.clone(), 14.0, 20.0, 600.0, t.ink))
             .child(Tip::of_cut_text("playing-title", song.title.clone()));
@@ -230,7 +232,7 @@ impl PlayerBar {
                     None => names,
                 }
             }));
-        side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
+        side.child(lines).child(
             Button::new("like")
                 .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
                 .icon("favorite")
