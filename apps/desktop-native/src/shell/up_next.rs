@@ -14,6 +14,7 @@ use crate::parts::Parts;
 use crate::player::NextSong;
 use crate::primitives::link::{cut, link, piece};
 use crate::primitives::{Button, text};
+use crate::shapes::Shape;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -108,14 +109,17 @@ impl UpNext {
     }
 }
 
-/// The line about the next song, while there is one to show.
-pub fn line(parts: &Parts, window: &mut Window, cx: &mut App) -> Option<Div> {
+/// The line about the next song, while there is one to show; `ink` is the artists' colour.
+pub fn line(parts: &Parts, ink: Rgba, window: &mut Window, cx: &mut App) -> Option<Div> {
     let song = parts.up_next.read(cx).shown()?.clone();
     let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
     let say = |words: SharedString, weight: f32, ink: Rgba| cut(text(words, 11.5, 14.0, weight, ink));
     let open = |page: Page| {
         let parts = parts.clone();
-        move |_: &mut Window, cx: &mut App| parts.open(page.clone(), cx)
+        move |window: &mut Window, cx: &mut App| {
+            parts.shapes.update(cx, |shapes, cx| shapes.change(Shape::Normal, window, cx));
+            parts.open(page.clone(), cx);
+        }
     };
     // A space at the end of a box is kept by GPUI only as one that does not break.
     let space = |words: SharedString| SharedString::from(format!("{}\u{a0}", words.trim_end()));
@@ -130,18 +134,13 @@ pub fn line(parts: &Parts, window: &mut Window, cx: &mut App) -> Option<Div> {
         .child(piece(title, 1));
     if let Some((first, others)) = song.artists.split_first() {
         let by = format!("\u{a0}{}\u{a0}", words.t("player.by"));
-        let artist = link(
-            "next-artist",
-            say(first.into(), 400.0, t.ink_dim),
-            open(Page::Artist { id: first.clone() }),
-            window,
-            cx,
-        );
+        let artist =
+            link("next-artist", say(first.into(), 400.0, ink), open(Page::Artist { id: first.clone() }), window, cx);
         line = line
             .child(piece(say(by.into(), 500.0, t.cover_echo), 2))
             .child(piece(artist, 3))
             .when(!others.is_empty(), |line| {
-                line.child(piece(say(format!("\u{a0}+{}", others.len()).into(), 400.0, t.ink_dim).opacity(0.8), 4))
+                line.child(piece(say(format!("\u{a0}+{}", others.len()).into(), 400.0, ink).opacity(0.8), 4))
             });
     }
     let close = Button::new("next-close").icon("close").square(20.0).tooltip(words.t("player.closeUpNext")).on_click({

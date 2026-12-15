@@ -33,6 +33,7 @@ use nemora_desktop_native::geometry;
 use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Live, is_installed_profile};
 use nemora_desktop_native::reveal;
+use nemora_desktop_native::shapes::Shape;
 use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 use nemora_desktop_native::words::Words;
@@ -53,6 +54,8 @@ struct Args {
     input: Vec<capture::Input>,
     view: ViewSource,
     size: Option<(f32, f32)>,
+    /// `--shape mini|full`, as the stand asks for it (`player mini`).
+    shape: Option<Shape>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -75,6 +78,13 @@ impl Args {
                     let size = raw.next().ok_or("--size takes <W>x<H>")?;
                     let sides = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                     args.size = Some(sides.ok_or(format!("--size takes <W>x<H>, got {size}"))?);
+                }
+                "--shape" => {
+                    args.shape = Some(match raw.next().as_deref() {
+                        Some("mini") => Shape::Mini,
+                        Some("full") => Shape::Full,
+                        other => return Err(format!("--shape takes mini or full, got {other:?}")),
+                    });
                 }
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
@@ -154,11 +164,7 @@ fn main() {
     }
 
     let snapped_layout = args.snapped_layout;
-    let saved_geometry = match (&capture, &args.profile) {
-        (None, Some(profile)) => geometry::saved(profile),
-        _ => None,
-    };
-    let (open, prompt) = (args.open, args.prompt);
+    let (open, prompt, shape) = (args.open, args.prompt, args.shape);
     let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
         Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
@@ -198,7 +204,7 @@ fn main() {
         let (display_id, bounds) = if capture.is_some() {
             (None, Bounds::centered(None, size(px(capture_size.0), px(capture_size.1)), cx))
         } else {
-            geometry::initial(saved_geometry, cx)
+            geometry::initial(library.places.main, cx)
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -208,7 +214,6 @@ fn main() {
                 appears_transparent: true,
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(geometry::MIN_SIZE.0 as f32), px(geometry::MIN_SIZE.1 as f32))),
             // Shown by `reveal::hold` once there is a frame to show; a window the stand photographs
             // is shown at once but never activated, and `reveal::conceal` keeps it off the screen.
             show: capture.is_some(),
@@ -226,6 +231,10 @@ fn main() {
             let library = library.clone();
             cx.new(|cx| {
                 let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx).serving(window, cx);
+                let shell = match shape {
+                    Some(shape) => shell.with_shape(shape, cx),
+                    None => shell,
+                };
                 if let Some(page) = open {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }
@@ -251,6 +260,8 @@ mod tests {
         assert!(parse("--prompt nope").is_err());
         assert_eq!(parse("--open Songs").unwrap().open, Some(Page::Songs));
         assert!(parse("--open Nowhere").is_err());
+        assert_eq!(parse("--shape mini").unwrap().shape, Some(Shape::Mini));
+        assert!(parse("--shape round").is_err());
         assert_eq!(parse("--size 900x600").unwrap().size, Some((900.0, 600.0)));
         assert!(parse("--size 900").is_err());
         assert_eq!(args.profile, Some(PathBuf::from("E:/p")));

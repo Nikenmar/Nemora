@@ -8,7 +8,9 @@ use nemora_app::sound::{Unit, speed_label};
 use nemora_app::view_state::Repeat;
 
 use super::Size;
+use super::controls::{PlayButton, volume_icon, volume_slider};
 use super::light::bar_light;
+use super::seek_bar::SeekBar;
 use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
@@ -17,23 +19,17 @@ use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
-use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link, piece};
-use crate::primitives::{Button, Size as ButtonSize, Slider, Variant, icon, tabular, text};
+use crate::primitives::{Button, Size as ButtonSize, Variant, icon, tabular, text};
 use crate::prompts;
+use crate::shapes::Shape;
 use crate::song_menu;
 use crate::theme::Tokens;
 use crate::words::Words;
 
-/// What a turn of the wheel moves the song by (`seekbarScrollInterval`), in seconds.
-const WHEEL_SECONDS: f64 = 5.0;
-/// What a turn of the wheel moves the volume by, of 100.
-const WHEEL_VOLUME: f64 = 5.0;
-
 pub struct PlayerBar {
     parts: Parts,
-    /// Where the seek slider is while the mouse holds it.
-    seeking: Option<f32>,
+    seek_bar: Entity<SeekBar>,
 }
 
 impl PlayerBar {
@@ -42,7 +38,9 @@ impl PlayerBar {
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
-        Self { parts, seeking: None }
+        let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
+        cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
+        Self { parts, seek_bar }
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -58,6 +56,12 @@ impl PlayerBar {
     fn open_page(&self, page: Page) -> impl Fn(&mut Window, &mut App) + 'static {
         let navigation = self.parts.navigation.clone();
         move |_, cx| navigation.update(cx, |navigation, cx| navigation.open(page.clone(), cx))
+    }
+
+    /// Opens another shape of the window.
+    fn change_shape(&self, shape: Shape) -> impl Fn(&mut Window, &mut App) + 'static {
+        let shapes = self.parts.shapes.clone();
+        move |window, cx| shapes.update(cx, |shapes, cx| shapes.change(shape, window, cx))
     }
 
     /// What this session leans Smart Shuffle to, and the tierlist it looks through.
@@ -108,6 +112,8 @@ impl PlayerBar {
             .item(sound.icon("speed"))
             .line()
             .item(MenuItem::new(words.t("player.showCurrentQueue"), self.open_page(Page::Queue)).icon("table_rows"))
+            .line()
+            .item(MenuItem::new(words.t("player.showMiniPlayer"), self.change_shape(Shape::Mini)).icon("pip"))
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
@@ -175,7 +181,7 @@ impl PlayerBar {
                     }),
             )
             .child(
-                up_next::line(&self.parts, window, cx)
+                up_next::line(&self.parts, t.ink_dim, window, cx)
                     .unwrap_or_else(|| self.artists(&song.artists, bar.is_known, t, window, cx)),
             );
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
@@ -258,6 +264,7 @@ impl PlayerBar {
             )
             .child(toggle("lyrics", "lyrics", is_lyrics, "player.lyrics").on_click(self.toggle_page(Page::Lyrics)));
 
+        let play = PlayButton { side: 36.0, icon: 24.0, fill: t.ink, ink: t.canvas };
         // Three equal gaps in the 76 px bar: 12 above play, 12 between play and the seek track, 12
         // below it. The seek row is 24 px with its 4 px track in the middle, so it sits 2 px under
         // play.
@@ -276,61 +283,17 @@ impl PlayerBar {
                     .items_center()
                     .gap(tw(3.0))
                     .child(before)
-                    .child(self.play_button(t, bar, window, cx))
+                    .child(play.draw(&self.parts.deck, window, cx))
                     .child(after),
             )
-            .child(self.seek_row(t, bar, cx))
-    }
-
-    fn play_button(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let focus = focus(&"play-pause".into(), window, cx);
-        let ring = focus.visible.then(|| outline(2.0, None, 0.0, window, cx));
-        div()
-            .id("play-pause")
-            .debug_selector(|| "play-pause".into())
-            .relative()
-            .flex_none()
-            .size(tw(9.0))
-            .rounded_full()
-            .bg(t.ink)
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .track_focus(&focus.handle)
-            .child(icon(if bar.is_playing { "pause" } else { "play_arrow" }, 24.0, true, t.canvas))
-            .children(ring)
-            .child(Tip::new("play-pause", cx.global::<Words>().t("player.playPause")).focused(focus.visible))
-            .on_click(cx.listener(|this, _, window, cx| {
-                window.blur(cx);
-                let deck = this.parts.deck.read(cx);
-                if !deck.bar().is_stalled {
-                    deck.press(Press::PlayPause);
-                }
-            }))
+            .child(self.seek_row(t, cx))
     }
 
     /// `SeekBarContainer`: the time, the bar and the length.
-    fn seek_row(&self, t: &Tokens, bar: &Bar, cx: &mut Context<Self>) -> Div {
-        let (position, duration) = bar.song.as_ref().map_or((0, 0), |song| (song.position_ms, song.duration_ms));
-        let position = self.seeking.map_or(position, |place| (f64::from(place) * duration as f64) as i64);
-        let progress = if duration > 0 { position as f32 / duration as f32 } else { 0.0 };
+    fn seek_row(&self, t: &Tokens, cx: &App) -> Div {
+        let (position, duration) = self.seek_bar.read(cx).place(cx);
         let time = |ms: i64| tabular(text(clock(ms), 11.5, 14.0, 400.0, t.ink_dim)).flex_none().w(tw(10.0)).flex();
-        let slider = Slider::new("seek-bar", progress)
-            .step(if duration > 0 { 1000.0 / duration as f32 } else { 0.0 })
-            .coverage(&[0.91, 1.0, 1.0, 0.236])
-            .echo_on_hover()
-            .on_input(listen(cx, |this, place, cx| {
-                this.seeking = Some(place);
-                cx.notify();
-            }))
-            .on_commit(listen(cx, |this, place, cx| {
-                this.seeking = None;
-                this.seek_to(place, cx);
-            }))
-            .on_wheel(listen(cx, |this, turn, cx| {
-                this.parts.deck.update(cx, |deck, cx| deck.seek_by(f64::from(turn) * WHEEL_SECONDS, cx));
-            }));
+        let slider = SeekBar::slider(&self.seek_bar, "seek-bar", cx).coverage(&[0.91, 1.0, 1.0, 0.236]).echo_on_hover();
         div()
             .w_full()
             .flex()
@@ -339,16 +302,6 @@ impl PlayerBar {
             .child(time(position).justify_end())
             .child(div().flex_1().min_w_0().child(slider))
             .child(time(duration))
-    }
-
-    fn seek_to(&mut self, place: f32, cx: &mut Context<Self>) {
-        self.parts.deck.update(cx, |deck, cx| {
-            let Some(song) = &deck.bar().song else { return };
-            // The view's range input moves by whole seconds.
-            let length = song.duration_ms as f64 / 1000.0;
-            deck.seek((f64::from(place) * length).round().min(length), cx);
-        });
-        cx.notify();
     }
 
     /// Slowed & reverb: lit, with the speed beside it, while an effect is on.
@@ -387,25 +340,7 @@ impl PlayerBar {
     /// `OtherSongControlsContainer`.
     fn other(&self, bar: &Bar, size: Size, cx: &mut Context<Self>) -> Div {
         let is_queue = *self.parts.navigation.read(cx).page() == Page::Queue;
-        let volume_icon = if bar.is_muted {
-            "volume_off"
-        } else if bar.volume > 50.0 {
-            "volume_up"
-        } else {
-            "volume_down"
-        };
-        let volume = if bar.volume.is_finite() { (bar.volume / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        // The volume is heard while the slider is dragged.
-        let set_volume = |this: &mut Self, place: f32, cx: &mut Context<Self>| {
-            this.parts.deck.read(cx).press(Press::Volume(f64::from(place * 100.0).round()));
-        };
-        let slider = Slider::new("volume-bar", volume)
-            .coverage(&[0.918, 1.0, 1.0, 1.0, 0.104])
-            .on_input(listen(cx, set_volume))
-            .on_commit(listen(cx, set_volume))
-            .on_wheel(listen(cx, |this, turn, cx| {
-                this.parts.deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx));
-            }));
+        let slider = volume_slider(&self.parts.deck, cx).coverage(&[0.918, 1.0, 1.0, 1.0, 0.104]);
         let words = cx.global::<Words>();
         let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));
         let queue = button("queue", "queue_music", "player.currentQueue")
@@ -421,15 +356,19 @@ impl PlayerBar {
             .gap(tw(1.0))
             .pr(tw(4.0))
             .when(!size.is_narrow(), |d| {
-                d.child(queue).child(button("mini-player", "pip", "player.openInMiniPlayer")).child(button(
-                    "full-screen",
-                    "open_in_full",
-                    "player.openInFullScreen",
-                ))
+                let shape = |button: Button, shape: Shape| {
+                    let change = self.change_shape(shape);
+                    button.on_click(move |_, window, cx| change(window, cx))
+                };
+                let mini = button("mini-player", "pip", "player.openInMiniPlayer");
+                let full = button("full-screen", "open_in_full", "player.openInFullScreen");
+                d.child(queue).child(shape(mini, Shape::Mini)).child(full)
             })
             .child(self.sound(bar, cx))
             .child(
-                button("mute", volume_icon, "player.muteUnmute").active(bar.is_muted).on_click(self.press(Press::Mute)),
+                button("mute", volume_icon(bar), "player.muteUnmute")
+                    .active(bar.is_muted)
+                    .on_click(self.press(Press::Mute)),
             )
             .child(div().w(css(120.0)).min_w(css(80.0)).child(slider))
             .child(
@@ -452,17 +391,6 @@ fn open_menu(
     move |at, window, cx| {
         let menu = menu(bar.read(cx), cx);
         Menus::show(menu, at, window, cx);
-    }
-}
-
-/// A slider's callback on the bar.
-fn listen(
-    cx: &Context<PlayerBar>,
-    act: impl Fn(&mut PlayerBar, f32, &mut Context<PlayerBar>) + 'static,
-) -> impl Fn(f32, &mut Window, &mut App) + 'static {
-    let bar = cx.weak_entity();
-    move |place, _, cx| {
-        let _ = bar.update(cx, |bar, cx| act(bar, place, cx));
     }
 }
 

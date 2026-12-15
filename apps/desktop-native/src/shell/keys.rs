@@ -27,6 +27,9 @@ pub enum Shortcut {
     Home,
     PageBack,
     PageForward,
+    MiniPlayer,
+    /// The mini player over the other windows, or no longer.
+    OnTop,
 }
 
 /// Where the keys go before the window hears them.
@@ -71,6 +74,8 @@ pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
             "y" => Shortcut::Theme,
             "l" => Shortcut::Lyrics,
             "q" => Shortcut::Queue,
+            "n" => Shortcut::MiniPlayer,
+            "o" => Shortcut::OnTop,
             "k" | "f" => Shortcut::Search,
             "]" => Shortcut::Speed(0.05),
             "[" => Shortcut::Speed(-0.05),
@@ -151,6 +156,7 @@ mod tests {
         assert_eq!(press("shift-left", free), Some(Shortcut::Seek(-10.0)));
         assert_eq!(press("alt-left", free), Some(Shortcut::PageBack));
         assert_eq!(press("space", free), Some(Shortcut::PlayPause));
+        assert_eq!(press("ctrl-n", free), Some(Shortcut::MiniPlayer));
         assert_eq!(press("l", free), None);
         assert_eq!(press("ctrl-alt-q", free), None);
         assert_eq!(press("ctrl-shift-s", free), None);

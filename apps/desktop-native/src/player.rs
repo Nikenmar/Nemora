@@ -19,6 +19,7 @@ use nemora_app::sound::{Change, SoundBoard, Unit};
 use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
 use nemora_core::library::SongRow;
+use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
@@ -297,6 +298,30 @@ impl Live {
                 log::warn!("the player's theme: {error}");
             }
         });
+    }
+
+    /// Keeps the place of a window, for the next time it opens.
+    pub fn keep_place(&self, window: &str, rect: Rect) {
+        self.keep_in("windowPositions", window, serde_json::json!({ "x": rect.x, "y": rect.y }));
+        self.keep_in("windowDiamensions", window, serde_json::json!({ "x": rect.width, "y": rect.height }));
+    }
+
+    /// Keeps whether the mini player stays over the other windows.
+    pub fn keep_on_top(&self, is_on_top: bool) {
+        self.keep_in("preferences", "isMiniPlayerAlwaysOnTop", is_on_top.into());
+    }
+
+    /// Keeps one value in an object of the user data.
+    fn keep_in(&self, object: &str, key: &str, value: serde_json::Value) {
+        let app = self.host.app();
+        let kept = nemora_shell::commands::user_data_get(app).and_then(|mut data| {
+            let mut object_data = data[object].take();
+            object_data[key] = value;
+            nemora_shell::commands::user_data_set(app, object.to_owned(), object_data)
+        });
+        if let Err(error) = kept {
+            log::warn!("keep {object}.{key}: {error}");
+        }
     }
 
     /// The ids and names of the tierlists, the oldest first.

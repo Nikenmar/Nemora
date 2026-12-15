@@ -94,6 +94,9 @@ pub struct Look {
     appearance: Appearance,
     cover: Option<PathBuf>,
     tone: Option<CoverTone>,
+    /// The mini player and the full screen are dark in any theme (`MiniPlayer.tsx`,
+    /// `FullScreenPlayer.tsx`).
+    is_over_cover: bool,
     /// Reads the latest cover; a newer one takes its place and drops it.
     reading: Option<Task<()>>,
 }
@@ -108,6 +111,7 @@ impl Look {
             appearance: cx.global::<Tokens>().appearance,
             tone: cover.as_deref().and_then(read_tone),
             cover,
+            is_over_cover: false,
             reading: None,
         };
         look.show(cx);
@@ -132,8 +136,17 @@ impl Look {
         self.show(cx);
     }
 
+    /// Whether what is drawn lies over the cover, not on the theme's own ground.
+    pub fn set_over_cover(&mut self, is_over_cover: bool, cx: &mut Context<Self>) {
+        if self.is_over_cover != is_over_cover {
+            self.is_over_cover = is_over_cover;
+            self.show(cx);
+        }
+    }
+
     fn show(&self, cx: &mut Context<Self>) {
-        let tokens = self.choice.tokens(self.appearance, self.tone.as_ref());
+        let appearance = if self.is_over_cover { Appearance::Dark } else { self.appearance };
+        let tokens = self.choice.tokens(appearance, self.tone.as_ref());
         cx.update_global(|shown: &mut Tokens, _| *shown = tokens);
         cx.refresh_windows();
     }

@@ -1,0 +1,270 @@
+//! `MiniPlayer/MiniPlayer.tsx`: the cover as the whole window, and over it, while the mouse is there
+//! or the song is paused, the controls.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::backdrop::Backdrop;
+use super::controls::{PlayButton, volume_slider};
+use super::seek_bar::SeekBar;
+use super::up_next;
+use crate::css::{css, tw};
+use crate::filter::Filter;
+use crate::layers::Tip;
+use crate::parts::Parts;
+use crate::player::{Bar, Press};
+use crate::primitives::link::cut;
+use crate::primitives::{Button, Size, Variant, glyph, text};
+use crate::shapes::Shape;
+use crate::theme::Tokens;
+use crate::words::Words;
+
+pub struct MiniPlayer {
+    parts: Parts,
+    seek_bar: Entity<SeekBar>,
+    backdrop: Backdrop,
+    /// The mouse is over the window, title bar included.
+    is_hovered: bool,
+    /// What Windows said of the mouse at the last frame: it leaves without a move of its own.
+    was_in_window: bool,
+    /// Around the volume, which the keyboard shows too.
+    volume_focus: FocusHandle,
+}
+
+impl MiniPlayer {
+    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+        let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
+        cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.shapes, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
+        Self {
+            parts,
+            seek_bar,
+            backdrop: Backdrop::default(),
+            is_hovered: false,
+            was_in_window: false,
+            volume_focus: cx.focus_handle(),
+        }
+    }
+
+    fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let deck = self.parts.deck.clone();
+        move |_, _, cx| deck.read(cx).press(press.clone())
+    }
+
+    /// Follows the mouse over the window. Its own hitbox would lose it to the window's buttons.
+    fn follow_mouse(&self, cx: &Context<Self>) -> Canvas<()> {
+        let mini = cx.weak_entity();
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let is_over =
+                        Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&event.position);
+                    let _ = mini.update(cx, |mini, cx| {
+                        if mini.is_hovered != is_over {
+                            mini.is_hovered = is_over;
+                            cx.notify();
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+    }
+
+    /// `TitleBarContainer`: the window is dragged by it.
+    fn title_bar(&self, t: &Tokens, is_shown: bool, window: &Window, cx: &App) -> Div {
+        let words = cx.global::<Words>();
+        let shapes = &self.parts.shapes;
+        let is_on_top = shapes.read(cx).is_on_top();
+        let control = |id: &'static str, icon: &'static str, tip: &str| {
+            Button::new(id).icon(icon).variant(Variant::OnMediaSquare).tooltip(words.t(tip))
+        };
+        let leave = control("go-to-main-player", "pip_exit", "player.goToMainPlayer").size(Size::Large).square(32.0);
+        let leave = leave.on_click({
+            let shapes = shapes.clone();
+            move |_, window, cx| shapes.update(cx, |shapes, cx| shapes.change(Shape::Normal, window, cx))
+        });
+        let (icon, tip) = match is_on_top {
+            true => ("move_down", "miniPlayer.alwaysOnTopEnabled"),
+            false => ("move_up", "miniPlayer.alwaysOnTopDisabled"),
+        };
+        let on_top = control("always-on-top", icon, tip).lit(is_on_top).on_click({
+            let shapes = shapes.clone();
+            move |_, window, cx| shapes.update(cx, |shapes, cx| shapes.toggle_on_top(window, cx))
+        });
+        let window_button = |name: &'static str, area: WindowControlArea, fill: Rgba, ink: Rgba| {
+            div()
+                .id(name)
+                .flex_none()
+                .w(css(32.0))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(t.ink_dim)
+                .window_control_area(area)
+                // Takes the mouse from the drag area around it.
+                .occlude()
+                .hover(move |s| s.bg(fill).text_color(ink))
+                .child(glyph(name, 18.0, false))
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h((window.viewport_size().height * 0.15).min(css(36.0)))
+            .flex()
+            .justify_end()
+            .window_control_area(WindowControlArea::Drag)
+            .when(!is_shown, |d| d.opacity(0.0))
+            // Chromium rounds the first icon down the window, so its 4 px are a hair more here.
+            .child(div().flex_none().mt(css(4.02)).occlude().flex().child(leave).child(on_top))
+            .child(window_button("minimize", WindowControlArea::Min, Rgba { a: 0.6, ..t.line }, t.ink))
+            .child(window_button("close", WindowControlArea::Close, t.danger, t.on_media))
+    }
+
+    fn controls(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let words = cx.global::<Words>().clone();
+        let button = |id: &'static str, icon: &'static str, tip: &str| {
+            Button::new(id).icon(icon).variant(Variant::OnMedia).tooltip(words.t(tip))
+        };
+        let skip = |id: &'static str, icon: &'static str, tip: &str| {
+            button(id, icon, tip).filled().size(Size::Large).square(36.0)
+        };
+        let like =
+            button("like", "favorite", if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" })
+                .active(bar.is_liked)
+                .disabled(!bar.is_known)
+                .on_click(self.press(Press::Like));
+        let play = PlayButton { side: 44.0, icon: 20.0, fill: t.on_media, ink: t.shade };
+        let height = window.viewport_size().height;
+        div()
+            .absolute()
+            .left_0()
+            .w_full()
+            .top(height * 0.45 - css(44.0) / 2.0)
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(tw(2.0))
+            .child(like)
+            .child(skip("previous", "skip_previous", "player.prevSong").on_click(self.press(Press::Back)))
+            .child(play.draw(&self.parts.deck, window, cx))
+            .child(skip("next", "skip_next", "player.nextSong").on_click(self.press(Press::Next)))
+            .child(button("lyrics", "lyrics", "player.lyrics"))
+    }
+
+    /// The song's name and, under the mouse, the volume in its place.
+    fn info(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        const GROUP: &str = "mini-info";
+        let is_volume = self.volume_focus.contains_focused(window, cx);
+        let soft = Rgba { a: 0.8, ..t.on_media };
+        let words = cx.global::<Words>().clone();
+        let names = bar.song.as_ref().map(|song| {
+            let artists = match song.artists.is_empty() {
+                true => words.t("common.unknownArtist"),
+                false => song.artists.join(", ").into(),
+            };
+            let title = cut(text(song.title.clone(), 15.0, 20.0, 600.0, t.on_media))
+                .max_w_full()
+                .child(Tip::of_cut_text("mini-title", song.title.clone()));
+            let below = up_next::line(&self.parts, soft, window, cx).unwrap_or_else(|| {
+                cut(text(artists.clone(), 12.0, 16.0, 400.0, soft)).child(Tip::of_cut_text("mini-artists", artists))
+            });
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .when(is_volume, |d| d.opacity(0.5))
+                .group_hover(GROUP, |s| s.opacity(0.5))
+                .child(title)
+                .child(below.max_w_full())
+        });
+        let mute = Button::new("mute")
+            .icon(if bar.is_muted { "volume_off" } else { "volume_up" })
+            .active(bar.is_muted)
+            .tooltip(words.t("player.muteUnmute"))
+            .on_click(self.press(Press::Mute));
+        let slider = volume_slider(&self.parts.deck, cx).ink(Rgba { a: 0.5, ..t.ink }).echo_on_hover();
+        let volume = div()
+            .track_focus(&self.volume_focus)
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(tw(2.0))
+            .when(!is_volume, |d| d.opacity(0.0))
+            .group_hover(GROUP, |s| s.opacity(1.0))
+            .child(mute)
+            .child(div().w(css(129.0)).child(slider));
+        div()
+            .group(GROUP)
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .w_full()
+            .h(relative(0.5))
+            .px(tw(4.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(names)
+            .child(volume)
+    }
+
+    /// The seek bar along the window's bottom; it comes up and grows while the controls show.
+    fn seek(&self, t: &Tokens, is_active: bool, window: &Window, cx: &App) -> Div {
+        let slider = SeekBar::slider(&self.seek_bar, "seek-bar", cx).ink(t.accent).rest(Rgba { a: 0.25, ..t.accent });
+        let (slider, lift, inset) = match is_active {
+            true => (slider.thick(12.0), css(12.0), window.viewport_size().width * 0.025),
+            false => (slider.coverage(&[0.92, 1.0, 1.0, 1.0]), px(0.0), px(0.0)),
+        };
+        // The mouse finds it by 24 px, the track's 4 in their middle.
+        div().absolute().left(inset).right(inset).bottom(lift - css(10.0)).child(slider)
+    }
+}
+
+impl Render for MiniPlayer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let bar = self.parts.deck.read(cx).bar().clone();
+        let is_in_window = window.is_window_hovered();
+        if self.was_in_window && !is_in_window {
+            self.is_hovered = false;
+        }
+        self.was_in_window = is_in_window;
+        let is_active = self.is_hovered || window.focused(cx).is_some();
+        let is_shown = is_active || !bar.is_playing;
+
+        let filter = match (bar.is_playing, is_active) {
+            (false, _) => Filter { blur: 16.0, brightness: 0.75, ..Filter::default() },
+            (true, true) => Filter { blur: 2.0, brightness: 0.75, ..Filter::default() },
+            (true, false) => Filter::default(),
+        };
+        let cover = bar.song.as_ref().and_then(|song| song.cover.clone());
+        let cover = self.backdrop.draw(cover.as_deref(), filter, 1.0, window, cx);
+        let shade = |a: f32| Rgba { a, ..t.shade };
+        let dusk = css_linear_gradient(180.0, &css_color_stops(&[0.0, 0.3, 0.85].map(|a| (shade(a).into(), None))));
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .bg(t.canvas)
+            .child(self.follow_mouse(cx))
+            .children(cover)
+            .child(div().absolute().size_full().bg(dusk))
+            .child(self.info(&t, &bar, window, cx))
+            .when(is_shown, |d| d.child(self.controls(&t, &bar, window, cx)))
+            .child(self.seek(&t, is_active, window, cx))
+            .child(self.title_bar(&t, is_shown, window, cx))
+    }
+}

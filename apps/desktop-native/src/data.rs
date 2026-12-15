@@ -16,6 +16,7 @@ use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope};
 use nemora_shell::view::row_view_id;
 
+use crate::geometry::{self, Saved};
 use crate::look::Choice;
 use crate::navigation::Page;
 
@@ -83,6 +84,9 @@ pub struct Library {
     /// The page the window opens on (Settings, Default page).
     pub start_page: Page,
     pub look: Choice,
+    /// Where its windows were left, and whether the mini player stays over the others.
+    pub places: Saved,
+    pub is_mini_on_top: bool,
 }
 
 impl Library {
@@ -96,6 +100,8 @@ impl Library {
             songs_sort: "aToZ".to_owned(),
             start_page: Page::Home,
             look: Choice::default(),
+            places: Saved::default(),
+            is_mini_on_top: false,
         }
     }
 }
@@ -197,6 +203,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
             .and_then(|id| page.rows.iter().find(|row| row.song_id == id))
             .map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64)),
     };
+    let user_data = nemora_app::user_data::get(&db).map_err(|e| format!("read the settings: {e}"))?;
     // `appReducer.tsx`: `preferences.defaultPageOnStartUp || 'Home'`.
     let preferences = view.slice("preferences").ok();
     let start_page = preferences
@@ -212,6 +219,8 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         songs_sort,
         start_page,
         look: preferences.map(Choice::of).unwrap_or_default(),
+        places: geometry::saved(profile),
+        is_mini_on_top: user_data["preferences"]["isMiniPlayerAlwaysOnTop"].as_bool().unwrap_or(false),
     })
 }
 

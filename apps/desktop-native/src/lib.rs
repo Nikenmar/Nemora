@@ -10,10 +10,13 @@ pub mod data;
 pub mod deck;
 pub mod filter;
 pub mod fonts;
+#[cfg(windows)]
+pub mod frame;
 pub mod geometry;
 pub mod gradient;
 pub mod layers;
 pub mod look;
+
 pub mod navigation;
 pub mod outside;
 pub mod pages;
@@ -22,6 +25,7 @@ pub mod player;
 pub mod primitives;
 pub mod prompts;
 pub mod reveal;
+pub mod shapes;
 pub mod shell;
 pub mod song_menu;
 pub mod sound_file;

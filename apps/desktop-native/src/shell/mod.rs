@@ -27,19 +27,25 @@ use crate::parts::Parts;
 use crate::player::{Live, Press, SongFile};
 use crate::primitives::EmptyState;
 use crate::prompts;
+use crate::shapes::{Shape, Shapes};
 use crate::theme::{Appearance, Tokens};
 use crate::words::Words;
 
+mod backdrop;
+mod controls;
 mod keys;
 mod light;
+mod mini_player;
 mod player_bar;
 mod search;
+mod seek_bar;
 mod sidebar;
 mod sound_panel;
 mod title_bar;
 mod up_next;
 
 use keys::Shortcut;
+use mini_player::MiniPlayer;
 use player_bar::PlayerBar;
 use search::SearchField;
 use sidebar::Sidebar;
@@ -128,6 +134,7 @@ pub struct Shell {
     search: Entity<SearchField>,
     sidebar: Entity<Sidebar>,
     player_bar: Entity<PlayerBar>,
+    mini_player: Entity<MiniPlayer>,
     songs: Entity<SongsPage>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
@@ -177,7 +184,7 @@ impl Shell {
             let is_typing = event.context_stack.iter().any(|context| context.contains("Input"));
             let focus = keys::Focus {
                 is_typing,
-                is_modal: shell.prompts.read(cx).is_open(),
+                is_modal: shell.prompts.read(cx).is_open() && shell.shape(cx) == Shape::Normal,
                 is_on_control: window.focused(cx).is_some(),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
@@ -189,9 +196,17 @@ impl Shell {
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
         let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));
+        let shapes = cx.new(|_| Shapes::new(deck.clone(), library.places, library.is_mini_on_top));
+        cx.observe(&shapes, |shell, shapes, cx| {
+            let is_over_cover = shapes.read(cx).shape() != Shape::Normal;
+            shell.look.update(cx, |look, cx| look.set_over_cover(is_over_cover, cx));
+            cx.notify();
+        })
+        .detach();
         let parts = Parts {
             deck: deck.clone(),
             navigation: navigation.clone(),
+            shapes,
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
             up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
@@ -202,6 +217,7 @@ impl Shell {
             search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
+            mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,
@@ -223,9 +239,16 @@ impl Shell {
         self
     }
 
+    /// Draws another shape of the window in it as it is, for the stand.
+    pub fn with_shape(self, shape: Shape, cx: &mut Context<Self>) -> Self {
+        self.parts.shapes.update(cx, |shapes, cx| shapes.show(shape, cx));
+        self
+    }
+
     /// Follows the player and does what other programs need of the window.
     pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.deck.update(cx, |deck, cx| deck.keep_up(cx));
+        self.parts.shapes.update(cx, |shapes, cx| shapes.serve(window, cx));
         outside::serve(&self.deck, &self.notices, window, cx);
         cx.observe_window_activation(window, |shell, window, cx| {
             if !window.is_window_active() {
@@ -239,6 +262,19 @@ impl Shell {
 
     /// Does what a key asks for.
     fn act(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
+        let is_of_pages = matches!(
+            shortcut,
+            Shortcut::Lyrics
+                | Shortcut::Queue
+                | Shortcut::Shortcuts
+                | Shortcut::Home
+                | Shortcut::PageBack
+                | Shortcut::PageForward
+                | Shortcut::Search
+        );
+        if is_of_pages && self.shape(cx) != Shape::Normal {
+            return;
+        }
         let press = match shortcut {
             Shortcut::PlayPause => Press::PlayPause,
             Shortcut::Next => Press::Next,
@@ -258,6 +294,13 @@ impl Shell {
             Shortcut::Home => return self.navigation.update(cx, Navigation::home),
             Shortcut::PageBack => return self.navigation.update(cx, Navigation::back),
             Shortcut::PageForward => return self.navigation.update(cx, Navigation::forward),
+            Shortcut::MiniPlayer => {
+                return self.parts.shapes.update(cx, |shapes, cx| shapes.toggle(Shape::Mini, window, cx));
+            }
+            Shortcut::OnTop if self.shape(cx) == Shape::Mini => {
+                return self.parts.shapes.update(cx, |shapes, cx| shapes.toggle_on_top(window, cx));
+            }
+            Shortcut::OnTop => return,
             Shortcut::Search => return self.search.update(cx, |search, cx| search.focus(window, cx)),
         };
         self.deck.read(cx).press(press);
@@ -285,6 +328,14 @@ impl Shell {
         if let Some(live) = self.deck.read(cx).live() {
             live.choose_theme(appearance == Appearance::Dark);
         }
+    }
+
+    fn shape(&self, cx: &App) -> Shape {
+        self.parts.shapes.read(cx).shape()
+    }
+
+    pub fn shapes(&self) -> &Entity<Shapes> {
+        &self.parts.shapes
     }
 
     pub fn deck(&self) -> &Entity<Deck> {
@@ -337,14 +388,15 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        div()
-            .relative()
-            .size_full()
+        let window = div().relative().size_full().font_family(SANS).text_color(t.ink);
+        if self.shape(cx) == Shape::Mini {
+            // No room for the dialogs and the notices: those wait for the window.
+            return window.child(self.mini_player.clone()).child(self.menus.clone()).child(self.tips.clone());
+        }
+        window
             .flex()
             .flex_col()
             .bg(t.chrome)
-            .font_family(SANS)
-            .text_color(t.ink)
             .child(self.title_bar.clone())
             .child(
                 div()

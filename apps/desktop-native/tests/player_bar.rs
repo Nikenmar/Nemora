@@ -305,9 +305,24 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
 
     // The bar's menus: the right button on Smart Shuffle steers it, and turns it on.
     stand.click("player-more");
-    stand.cx.simulate_keystrokes("end enter");
+    stand.cx.simulate_keystrokes("end up enter");
     assert_eq!(stand.page(), Page::Queue);
     stand.click("title-back");
+
+    // The mini player: the same song in the same window, with no pages and no player bar.
+    stand.click("mini-player");
+    assert!(stand.has("go-to-main-player") && !stand.has("player-more") && !stand.has("sidebar-album"));
+    stand.click("like");
+    stand.wait("no favourite", |bar| !bar.is_liked);
+    stand.cx.simulate_keystrokes("ctrl-q");
+    assert_eq!(stand.page(), Page::Settings { section: None });
+    stand.click("go-to-main-player");
+    assert!(stand.has("player-more"));
+    stand.cx.simulate_keystrokes("ctrl-n");
+    stand.click("like");
+    stand.wait("a favourite again", |bar| bar.is_liked);
+    stand.cx.simulate_keystrokes("ctrl-n");
+    assert!(stand.has("player-more"));
 
     // The sound panel: its own changes are heard and shown, a press outside closes it.
     stand.click("sound");

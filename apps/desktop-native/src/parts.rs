@@ -1,5 +1,5 @@
-//! What a control anywhere in the window acts on: the player, the pages, the notices and the sound
-//! panel. The shell makes them; whoever opens a menu or a dialog hands them on.
+//! What a control anywhere in the window acts on: the player, the pages, the window's shape, the
+//! notices and the sound panel. The shell makes them; whoever opens a menu or a dialog hands them on.
 
 use std::rc::Rc;
 
@@ -12,12 +12,14 @@ use crate::deck::Deck;
 use crate::layers::NoticeBoard;
 use crate::navigation::{Navigation, Page};
 use crate::player::Live;
+use crate::shapes::Shapes;
 use crate::shell::{SoundPanel, UpNext};
 
 #[derive(Clone)]
 pub struct Parts {
     pub deck: Entity<Deck>,
     pub navigation: Entity<Navigation>,
+    pub shapes: Entity<Shapes>,
     pub notices: Entity<NoticeBoard>,
     pub sound_panel: Entity<SoundPanel>,
     pub up_next: Entity<UpNext>,

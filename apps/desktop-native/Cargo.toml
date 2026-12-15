@@ -50,10 +50,10 @@ raw-window-handle = "0.6"
 serde = "1"
 serde_json = "1"
 
-# The window's DWM attributes (`reveal.rs`) and the monitors (`geometry.rs`), at the version GPUI's
+# The window's DWM attributes (`reveal.rs`), its place (`frame.rs`) and the monitors (`geometry.rs`), at the version GPUI's
 # Windows platform uses.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The player without a device (`tests/player_bar.rs`).
 [dev-dependencies]

@@ -1,14 +1,11 @@
-//! Where the window opens: where the web build left it (`geometry.ts`, `restore`).
+//! Where the window opens and what sizes it may have: as the web build left it (`geometry.ts`).
 //!
-//! The web build saves the main window's rectangle in physical pixels
-//! (`window_geometry::saved_rect`). Its window has no OS frame, so that rectangle is the client
-//! area, and GPUI's `window_bounds` is the client area too, in logical pixels of one display. A
-//! saved rectangle smaller than the minimum is grown, then clamped into one monitor's work area
-//! (`clamp_rect`), and the window opens on that monitor at that monitor's scale, so the physical
-//! rectangle comes back exactly. With nothing saved, the window is 1280×720 physical pixels,
-//! centred in the primary monitor's work area.
-//!
-//! Only the restore so far: the native build does not save the rectangle back.
+//! A saved rectangle is the window with its resize border, in physical pixels. The border is left,
+//! right and under the client area, and 3.0.5 has one pixel more of it above. GPUI's
+//! `window_bounds` is the client area, in logical pixels of one display. A saved rectangle smaller
+//! than the minimum is grown, then clamped into one monitor's work area (`clamp_rect`), and the
+//! window opens on that monitor at that monitor's scale. With nothing saved, the window is 1280×720
+//! physical pixels, centred in the primary monitor's work area.
 
 use std::path::Path;
 
@@ -16,8 +13,31 @@ use gpui_kit::{App, Bounds, DisplayId, Pixels, point, px, size};
 use nemora_core::db::Db;
 use nemora_core::window_geometry::{MonitorRect, Rect, clamp_rect, grown_to, saved_rect};
 
-/// `WINDOW_LIMITS.normal` minimum in `geometry.ts`, which a saved rectangle is grown to.
-pub const MIN_SIZE: (u32, u32) = (700, 500);
+/// The sizes the client area may have, in logical pixels (`WINDOW_LIMITS` in `geometry.ts`, which
+/// counts them in physical ones, so there the mini player shrinks with the monitor's scale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub min: (u32, u32),
+    pub max: Option<(u32, u32)>,
+}
+
+impl Limits {
+    pub const NORMAL: Self = Self { min: (700, 500), max: None };
+    pub const MINI: Self = Self { min: (270, 200), max: Some((510, 300)) };
+
+    /// The least size of the whole window, in physical pixels.
+    pub fn min_outer(self, dpi: u32, border: u32) -> (u32, u32) {
+        outer_size(self.min, dpi, border)
+    }
+
+    pub fn max_outer(self, dpi: u32, border: u32) -> Option<(u32, u32)> {
+        self.max.map(|max| outer_size(max, dpi, border))
+    }
+}
+
+fn outer_size((width, height): (u32, u32), dpi: u32, border: u32) -> (u32, u32) {
+    (width * dpi / 96 + 2 * border, height * dpi / 96 + border)
+}
 
 /// `DEFAULT_WINDOW_RECTS.normal` in `geometry.ts`, in physical pixels.
 const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -32,41 +52,79 @@ pub struct Monitor {
     pub primary: bool,
 }
 
-/// The main window's saved rectangle in the profile, or `None` when there is none or the profile
-/// cannot be read (said on stderr; the window then opens at the default).
-pub fn saved(profile: &Path) -> Option<Rect> {
-    let read = || -> Result<Option<Rect>, String> {
+/// The places a profile keeps for its windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub main: Option<Rect>,
+    pub mini: Option<Rect>,
+}
+
+/// The names of the two in `windowPositions` and `windowDiamensions`.
+pub const MAIN: &str = "mainWindow";
+pub const MINI: &str = "miniPlayer";
+
+/// What the profile keeps; nothing when it cannot be read (said on stderr; the window then opens at
+/// the default).
+pub fn saved(profile: &Path) -> Saved {
+    let read = || -> Result<Saved, String> {
         let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
-        saved_rect(&db, "mainWindow").map_err(|e| format!("read the window geometry: {e}"))
+        let rect = |key| saved_rect(&db, key).map_err(|e| format!("read the window geometry: {e}"));
+        Ok(Saved { main: rect(MAIN)?, mini: rect(MINI)? })
     };
     read().unwrap_or_else(|message| {
         eprintln!("{message}");
-        None
+        Saved::default()
     })
 }
 
-/// The monitor to open on (an index into `monitors`) and the physical client rectangle there.
-/// `None` without monitors.
+/// The monitor to open on (an index into `monitors`) and the window's physical rectangle there, the
+/// border included. `None` without monitors.
 pub fn place(saved: Option<Rect>, monitors: &[Monitor]) -> Option<(usize, Rect)> {
     if let Some(saved) = saved {
-        let areas: Vec<MonitorRect> = monitors
-            .iter()
-            .map(|monitor| MonitorRect { work_area: monitor.work_area, scale_factor: f64::from(monitor.scale) })
-            .collect();
-        let rect = clamp_rect(grown_to(saved, MIN_SIZE.0, MIN_SIZE.1), &areas)?;
+        let rect = within(grown_to(saved, Limits::NORMAL.min.0, Limits::NORMAL.min.1), monitors)?;
         let index = monitors.iter().position(|monitor| contains(monitor.work_area, rect))?;
         return Some((index, rect));
     }
     let index = monitors.iter().position(|monitor| monitor.primary).or((!monitors.is_empty()).then_some(0))?;
-    let work = monitors[index].work_area;
-    let (width, height) = (DEFAULT_SIZE.0.min(work.width), DEFAULT_SIZE.1.min(work.height));
-    let rect = Rect {
-        x: work.x + i32::try_from((work.width - width) / 2).ok()?,
-        y: work.y + i32::try_from((work.height - height) / 2).ok()?,
-        width,
-        height,
-    };
-    Some((index, rect))
+    Some((index, centred(DEFAULT_SIZE, monitors[index].work_area)))
+}
+
+/// `rect` moved, and shrunk if it must be, to lie wholly on one monitor.
+pub fn within(rect: Rect, monitors: &[Monitor]) -> Option<Rect> {
+    let areas: Vec<MonitorRect> = monitors
+        .iter()
+        .map(|monitor| MonitorRect { work_area: monitor.work_area, scale_factor: f64::from(monitor.scale) })
+        .collect();
+    clamp_rect(rect, &areas)
+}
+
+/// A window of this size in the middle of a monitor's work area.
+pub fn centred(size: (u32, u32), work: Rect) -> Rect {
+    let (width, height) = (size.0.min(work.width), size.1.min(work.height));
+    let middle = |start: i32, room: u32, side: u32| start + ((room - side) / 2) as i32;
+    Rect { x: middle(work.x, work.width, width), y: middle(work.y, work.height, height), width, height }
+}
+
+/// Where the mini player goes: its `saved` place or, the first time, the middle of the monitor that
+/// `window` is on.
+pub fn mini(saved: Option<Rect>, window: Rect, monitors: &[Monitor], dpi: u32, border: u32) -> Option<Rect> {
+    let least = Limits::MINI.min_outer(dpi, border);
+    if let Some(saved) = saved {
+        return within(grown_to(saved, least.0, least.1), monitors);
+    }
+    let on = within(window, monitors)?;
+    let monitor = monitors.iter().find(|monitor| contains(monitor.work_area, on))?;
+    Some(centred(least, monitor.work_area))
+}
+
+/// The client area of a window at `outer` with a resize border of this width.
+fn client(outer: Rect, border: u32) -> Rect {
+    Rect {
+        x: outer.x + border as i32,
+        y: outer.y,
+        width: outer.width.saturating_sub(2 * border),
+        height: outer.height.saturating_sub(border),
+    }
 }
 
 /// `rect` in logical pixels of a monitor at `scale`, as GPUI's `window_bounds` takes it: GPUI
@@ -86,6 +144,8 @@ pub fn initial(saved: Option<Rect>, cx: &App) -> (Option<DisplayId>, Bounds<Pixe
         let monitor = monitors[index];
         let id = DisplayId::new(monitor.raw_id);
         if cx.find_display(id).is_some() {
+            #[cfg(windows)]
+            let rect = client(rect, crate::frame::border((monitor.scale * 96.0).round() as u32));
             return (Some(id), logical(rect, monitor.scale));
         }
     }
@@ -172,6 +232,29 @@ mod tests {
         let small = [monitor(1, 0, 0, 1024, 600, 1.0, true)];
         assert_eq!(place(None, &small), Some((0, Rect { x: 0, y: 0, width: 1024, height: 600 })));
         assert_eq!(place(None, &[]), None);
+    }
+
+    #[test]
+    fn the_client_area_is_inside_the_border() {
+        let outer = Rect { x: 605, y: 74, width: 1923, height: 1124 };
+        assert_eq!(client(outer, 8), Rect { x: 613, y: 74, width: 1907, height: 1116 });
+        assert_eq!(Limits::MINI.min_outer(96, 8), (286, 208));
+        assert_eq!(Limits::MINI.max_outer(144, 11), Some((787, 461)));
+        assert_eq!(Limits::NORMAL.max_outer(96, 8), None);
+    }
+
+    #[test]
+    fn the_mini_player_comes_back_or_opens_in_the_middle() {
+        let monitors = [monitor(1, 0, 0, 2560, 1400, 1.0, true), monitor(2, 2560, 0, 1920, 1040, 1.0, false)];
+        let window = Rect { x: 2700, y: 40, width: 1000, height: 700 };
+        let saved = Rect { x: 1577, y: 591, width: 286, height: 209 };
+        assert_eq!(mini(Some(saved), window, &monitors, 96, 8), Some(saved));
+        let iconic = Rect { x: 2500, y: 1390, width: 160, height: 31 };
+        assert_eq!(
+            mini(Some(iconic), window, &monitors, 96, 8),
+            Some(Rect { x: 2274, y: 1192, width: 286, height: 208 })
+        );
+        assert_eq!(mini(None, window, &monitors, 96, 8), Some(Rect { x: 3377, y: 416, width: 286, height: 208 }));
     }
 
     #[test]
