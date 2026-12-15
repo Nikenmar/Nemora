@@ -83,6 +83,28 @@ pub struct DiscordActivity {
     pub buttons: Option<Vec<DiscordButton>>,
 }
 
+impl From<nemora_app::outside::discord::Button> for DiscordButton {
+    fn from(value: nemora_app::outside::discord::Button) -> Self {
+        Self { label: value.label, url: value.url }
+    }
+}
+
+impl From<nemora_app::outside::discord::Activity> for DiscordActivity {
+    fn from(value: nemora_app::outside::discord::Activity) -> Self {
+        Self {
+            details: value.details,
+            state: value.state,
+            large_image: value.large_image,
+            large_text: value.large_text,
+            small_image: value.small_image,
+            small_text: value.small_text,
+            start_timestamp: value.start_timestamp,
+            end_timestamp: value.end_timestamp,
+            buttons: value.buttons.map(|list| list.into_iter().map(Into::into).collect()),
+        }
+    }
+}
+
 impl DiscordActivity {
     fn default_placeholder() -> Self {
         let start_timestamp = SystemTime::now()
@@ -347,7 +369,8 @@ fn controller() -> Result<&'static DiscordController, String> {
     CONTROLLER.get_or_init(DiscordController::start).as_ref().map_err(Clone::clone)
 }
 
-pub async fn discord_connect(client_id: String) -> Result<(), String> {
+/// Synchronous entry point for native windows: connects to Discord's local IPC pipe.
+pub fn connect(client_id: &str) -> Result<(), String> {
     let client_id = client_id.trim();
     if client_id.is_empty() {
         return Err("Discord Client ID not found".to_owned());
@@ -355,14 +378,40 @@ pub async fn discord_connect(client_id: String) -> Result<(), String> {
     controller()?.send(WorkerRequest::Connect(client_id.to_owned()))
 }
 
-pub async fn discord_set_activity(activity: DiscordActivity) -> Result<(), String> {
+/// Synchronous entry point for native windows: updates the active Discord Rich Presence payload.
+pub fn set_activity(activity: DiscordActivity) -> Result<(), String> {
     controller()?.send(WorkerRequest::SetActivity(activity))
 }
 
-pub async fn discord_disconnect() -> Result<(), String> {
+/// Synchronous entry point for native windows: closes the Discord IPC connection.
+pub fn disconnect() -> Result<(), String> {
     let (reply, response) = mpsc::channel();
     controller()?.send(WorkerRequest::Disconnect(reply))?;
     response.recv_timeout(Duration::from_secs(2)).map_err(|_| "timed out while closing Discord IPC".to_owned())?
+}
+
+/// Applies one request emitted by [`nemora_app::outside::discord::Presence`].
+pub fn apply(client_id: Option<&str>, request: nemora_app::outside::discord::Request) -> Result<(), String> {
+    match request {
+        nemora_app::outside::discord::Request::SetActivity(activity) => {
+            let client_id = client_id.filter(|id| !id.trim().is_empty()).ok_or("Discord Client ID not found.")?;
+            connect(client_id)?;
+            set_activity(activity.into())
+        }
+        nemora_app::outside::discord::Request::Disconnect => disconnect(),
+    }
+}
+
+pub async fn discord_connect(client_id: String) -> Result<(), String> {
+    connect(&client_id)
+}
+
+pub async fn discord_set_activity(activity: DiscordActivity) -> Result<(), String> {
+    set_activity(activity)
+}
+
+pub async fn discord_disconnect() -> Result<(), String> {
+    disconnect()
 }
 
 #[cfg(test)]

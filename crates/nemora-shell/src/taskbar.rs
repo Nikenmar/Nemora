@@ -35,6 +35,18 @@ pub struct TaskbarButtonState {
     pub is_dark_mode: bool,
 }
 
+impl From<nemora_app::outside::taskbar::ButtonState> for TaskbarButtonState {
+    fn from(value: nemora_app::outside::taskbar::ButtonState) -> Self {
+        Self {
+            is_playing: value.is_playing,
+            has_previous: value.has_previous,
+            has_next: value.has_next,
+            is_playback_supported: value.is_playback_supported,
+            is_dark_mode: value.is_dark_mode,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IconKind {
     Previous,
