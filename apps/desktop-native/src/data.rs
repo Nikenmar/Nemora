@@ -20,7 +20,7 @@ use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope, SongSort};
 use nemora_core::shuffle::{self, Explanation};
-use nemora_core::smartlists::Mix;
+use nemora_core::smartlists::{Mix, SmartList};
 use nemora_shell::view::row_view_id;
 
 use crate::geometry::{self, Saved};
@@ -78,6 +78,8 @@ pub struct Preferences {
     /// The rows of the songs are numbered: by their place, and by their track on an album.
     pub numbers_songs: bool,
     pub numbers_by_track: bool,
+    /// The playing cover's light lies over the pages.
+    pub has_cover_light: bool,
     /// Nothing moves that can stand still: always, or while the battery is the only power.
     pub reduces_motion: bool,
     pub reduces_motion_on_battery: bool,
@@ -112,6 +114,7 @@ impl Preferences {
             filters_session: is_on("isSessionFiltersEnabled"),
             numbers_songs: is_on("isSongIndexingEnabled"),
             numbers_by_track: is_on("showTrackNumberAsSongIndex"),
+            has_cover_light: !is_on("isCoverLightDisabled"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
         }
@@ -332,6 +335,12 @@ pub fn explain(profile: &Path, songs: &[String]) -> Result<Vec<Explanation>, Str
 pub fn kept_mix(profile: &Path) -> Option<Mix> {
     let db = Db::open_read_only(&profile.join("nemora.db")).ok()?;
     nemora_shell::foryou::kept_mix(&db)
+}
+
+/// The smart lists of a profile that is only read.
+pub fn smart_lists(profile: &Path) -> Option<Vec<SmartList>> {
+    let db = Db::open_read_only(&profile.join("nemora.db")).ok()?;
+    nemora_shell::foryou::lists_of(&db).inspect_err(|error| log::warn!("the smart lists: {error}")).ok()
 }
 
 /// The lyrics of the song at `path` that need no network, without keeping them.

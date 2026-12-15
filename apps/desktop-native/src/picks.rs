@@ -26,8 +26,9 @@ pub fn name_of(list: List) -> &'static str {
 pub struct Picks {
     deck: Entity<Deck>,
     kept: ForYou,
-    /// The mix of a profile that is only read.
+    /// The mix and the lists of a profile that is only read.
     saved: Option<Mix>,
+    saved_lists: Vec<SmartList>,
     is_making: bool,
     /// The mix, and the lists, were read, or could not be.
     is_mix_read: bool,
@@ -46,6 +47,7 @@ impl Picks {
             deck: deck.clone(),
             kept: ForYou::default(),
             saved: None,
+            saved_lists: Vec::new(),
             is_making: false,
             is_mix_read: false,
             are_lists_read: false,
@@ -57,7 +59,12 @@ impl Picks {
     }
 
     pub fn list(&self, name: &str) -> Option<&SmartList> {
-        self.kept.lists()?.iter().find(|list| name_of(list.id) == name)
+        self.lists().find(|(there, _)| *there == name).map(|(_, list)| list)
+    }
+
+    /// The lists there are, with their names.
+    pub fn lists(&self) -> impl Iterator<Item = (&'static str, &SmartList)> {
+        self.kept.lists().unwrap_or(&self.saved_lists).iter().map(|list| (name_of(list.id), list))
     }
 
     /// Whether another mix is being made for the user.
@@ -113,11 +120,15 @@ impl Picks {
         .detach();
     }
 
-    /// The smart lists are to be shown. A profile that is only read has none.
+    /// The smart lists are to be shown.
     pub fn load_lists(&mut self, cx: &mut Context<Self>) {
         let deck = self.deck.read(cx);
         let Some(live) = deck.live() else {
-            self.are_lists_read = true;
+            if !self.are_lists_read {
+                self.saved_lists = data::smart_lists(deck.profile()).unwrap_or_default();
+                self.are_lists_read = true;
+                cx.notify();
+            }
             return;
         };
         let Some(question) = self.kept.load_lists(deck.bar().weighs) else { return };
