@@ -2,6 +2,7 @@
 //! "Модель приложения"). It holds what the web view keeps in its own state today and reads and writes
 //! it in the same format, so a profile moves between the web build and the native one.
 
+pub mod equalizer;
 pub mod events;
 pub mod json;
 pub mod model;
@@ -10,6 +11,7 @@ pub mod persister;
 pub mod player;
 pub mod queue;
 pub mod songs;
+pub mod sound;
 pub mod store;
 pub mod user_data;
 pub mod view_state;
