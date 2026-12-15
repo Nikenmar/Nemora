@@ -1,6 +1,8 @@
 //! `SongsControlsContainer/`: the song on the left, the controls over the seek bar in the middle,
 //! the window's modes, the sound and the volume on the right.
 
+use std::time::Duration;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::smart_shuffle::{Mode, Steer};
@@ -17,7 +19,7 @@ use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
-use crate::player::{Bar, Press};
+use crate::player::{Bar, Live, Press};
 use crate::primitives::link::{cut, link, piece};
 use crate::primitives::{Button, Size as ButtonSize, Variant, icon, tabular, text};
 use crate::prompts;
@@ -26,19 +28,56 @@ use crate::song_menu;
 use crate::theme::Tokens;
 use crate::words::Words;
 
+/// From a song's start to the question what the session teaches: the play before it is recorded by
+/// then.
+const SESSION_AFTER: Duration = Duration::from_millis(1500);
+
 pub struct PlayerBar {
     parts: Parts,
     seek_row: Entity<SeekRow>,
+    /// The song Smart Shuffle has put in the player.
+    smart_song: Option<String>,
+    /// Whether the plays of this session teach Smart Shuffle.
+    is_listening: Option<bool>,
+    asking: Option<Task<()>>,
 }
 
 impl PlayerBar {
     pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
-        cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.deck, |bar, _, cx| bar.follow(cx)).detach();
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
         let seek_row = cx.new(|cx| SeekRow::new(parts.deck.clone(), cx));
-        Self { parts, seek_row }
+        let mut bar = Self { parts, seek_row, smart_song: None, is_listening: None, asking: None };
+        bar.follow(cx);
+        bar
+    }
+
+    /// Asks with every song of Smart Shuffle whether the user is listening or looking for something.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let bar = self.parts.deck.read(cx).bar();
+        let song = bar.song.as_ref().filter(|_| bar.is_smart).map(|song| song.id.clone());
+        if song == self.smart_song {
+            return;
+        }
+        if song.is_none() {
+            self.is_listening = None;
+        }
+        self.asking = song.is_some().then(|| {
+            cx.spawn(async move |bar, cx| {
+                cx.background_executor().timer(SESSION_AFTER).await;
+                let asked = bar.read_with(cx, |bar, cx| bar.parts.live(cx).map(Live::is_listening));
+                let Ok(Some(asked)) = asked else { return };
+                let Ok(is_listening) = asked.recv().await else { return };
+                let _ = bar.update(cx, |bar, cx| {
+                    bar.is_listening = is_listening;
+                    cx.notify();
+                });
+            })
+        });
+        self.smart_song = song;
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -254,9 +293,16 @@ impl PlayerBar {
         let is_lyrics = *self.parts.navigation.read(cx).page() == Page::Lyrics;
         let repeat_icon = if bar.repeat == Repeat::One { "repeat_one" } else { "repeat" };
 
+        let smart = words.t("player.tierShuffle");
+        let smart = match self.is_listening {
+            None => smart,
+            Some(true) => format!("{smart} · {}", words.t("smartShuffle.sessionListening")).into(),
+            Some(false) => format!("{smart} · {}", words.t("smartShuffle.sessionBrowsing")).into(),
+        };
         let before = half()
             .child(
                 toggle("smart-shuffle", "auto_fix", bar.is_smart, "player.tierShuffle")
+                    .tooltip(smart)
                     .on_click(self.press(Press::SmartShuffle))
                     .on_menu(open_menu(cx, Self::modes)),
             )

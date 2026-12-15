@@ -416,6 +416,15 @@ impl Live {
         }
     }
 
+    /// Whether the plays of this session teach Smart Shuffle; none when no session goes on.
+    pub fn is_listening(&self) -> Receiver<Option<bool>> {
+        self.ask("nemora-session", |host| async move {
+            let context = nemora_shell::duels::skip_context(host.app()).await;
+            let context = context.map_err(|error| log::warn!("the session: {error}")).ok()?;
+            context.current.map(|now| !now.browsing && now.listening != 0.0)
+        })
+    }
+
     /// The ids and names of the tierlists, the oldest first.
     pub fn tierlists(&self) -> Vec<(String, String)> {
         let lists = nemora_core::playlists::tierlists(&self.host.app().read()).unwrap_or_else(|error| {
