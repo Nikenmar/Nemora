@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@platform/ipc": ["./ipcStub.ts"],
+      "@tauri-apps/plugin-fs": ["./fsStub.ts"]
+    }
+  }
+}
