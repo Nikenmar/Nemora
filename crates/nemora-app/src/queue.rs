@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use nemora_core::mega_order::{MegaData, mega_order};
 
 use crate::json::{Json, Object};
+use crate::view_state::Repeat;
 
 /// Which shuffle is on. Smart Shuffle and the plain one exclude each other.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -98,6 +99,26 @@ fn mixed_smartly(
     let order = mega_order(songs, data, current.map(|at| at as i64), &draws);
     let positions = order.positions.into_iter().filter_map(|at| usize::try_from(at).ok()).collect();
     (order.shuffled_queue, positions)
+}
+
+/// The song that follows when the current one ends by itself, for the engine to continue with.
+/// `None` at the end of the queue, and where the same song follows itself: it is not loaded again
+/// then. `song_at` is the queue.
+pub fn song_after<'a>(
+    song_at: impl Fn(usize) -> Option<&'a str>,
+    current: Option<usize>,
+    playing: &'a str,
+    repeat: Repeat,
+) -> Option<&'a str> {
+    if repeat == Repeat::One {
+        return Some(playing).filter(|song| !song.is_empty());
+    }
+    let next = match song_at(current? + 1) {
+        Some(next) => next,
+        None if repeat == Repeat::All => song_at(0)?,
+        None => return None,
+    };
+    Some(next).filter(|next| *next != playing)
 }
 
 impl Shuffler<'_> {
@@ -242,21 +263,9 @@ impl PlayQueue {
         }
     }
 
-    /// The song that follows when the current one ends by itself, for the engine to continue with.
-    /// `None` at the end of the queue, and where the same song follows itself: it is not loaded
-    /// again then.
-    pub fn song_after<'a>(&'a self, playing: &'a str, repeat: crate::view_state::Repeat) -> Option<&'a str> {
-        use crate::view_state::Repeat;
-        if repeat == Repeat::One {
-            return Some(playing).filter(|song| !song.is_empty());
-        }
-        let current = self.current?;
-        let next = match self.songs.get(current + 1) {
-            Some(next) => next,
-            None if repeat == Repeat::All => self.songs.first()?,
-            None => return None,
-        };
-        Some(next.as_str()).filter(|next| *next != playing)
+    /// [`song_after`] in this queue.
+    pub fn song_after<'a>(&'a self, playing: &'a str, repeat: Repeat) -> Option<&'a str> {
+        song_after(|at| self.songs.get(at).map(String::as_str), self.current, playing, repeat)
     }
 
     /// The queue as the view saves it (`localStorage.queue`).

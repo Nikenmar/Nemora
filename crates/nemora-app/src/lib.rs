@@ -10,6 +10,7 @@ pub mod json;
 pub mod model;
 pub mod notices;
 pub mod persister;
+pub mod playback;
 pub mod player;
 pub mod queue;
 pub mod songs;

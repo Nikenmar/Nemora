@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "paths": {
+      "react": ["./react.ts"],
+      "react/jsx-runtime": ["./jsx.ts"],
+      "@platform/ipc": ["./ipc.ts"],
+      "@platform/runtime/flush": ["./other/outside.ts"],
+      "@tauri-apps/api/event": ["./tauriEvent.ts"]
+    }
+  }
+}

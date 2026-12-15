@@ -15,7 +15,8 @@
 use thiserror::Error;
 
 use crate::json::{self, Json, Object};
-use crate::view_state::{SLICES, ViewState};
+use crate::queue::{PlayQueue, ShuffleMode, song_after};
+use crate::view_state::{Repeat, SLICES, ViewState};
 
 /// `USER_DATA_TEMPLATE` of 3.0.5, the user data the reducer starts with until the shell's arrive.
 pub const USER_DATA_TEMPLATE_TEXT: &str = r#"{"language":"en","theme":{"isDarkMode":false,"useSystemTheme":true},"musicFolders":[],"preferences":{"autoLaunchApp":false,"isMiniPlayerAlwaysOnTop":false,"hideWindowOnClose":false,"openWindowAsHiddenOnSystemStart":false,"openWindowMaximizedOnStart":false,"saveLyricsInLrcFilesForSupportedSongs":false,"enableDiscordRPC":false,"enableObsWidget":false,"saveVerboseLogs":false},"windowPositions":{},"windowDiamensions":{},"windowState":"normal","recentSearches":[]}"#;
@@ -246,6 +247,70 @@ impl Model {
 
     pub fn is_dark_mode(&self) -> bool {
         self.is_dark_mode.is_truthy()
+    }
+
+    /// The data of the song in the player; an empty object when there is none.
+    pub fn song(&self) -> &Json {
+        &self.current_song_data
+    }
+
+    /// The id of the song in the player, empty when there is none.
+    pub fn song_id(&self) -> &str {
+        self.current_song_data.get("songId").and_then(Json::as_str).unwrap_or("")
+    }
+
+    pub fn repeat(&self) -> Repeat {
+        match self.player.get("isRepeating").and_then(Json::as_str) {
+            Some("repeat") => Repeat::All,
+            Some("repeat-1") => Repeat::One,
+            _ => Repeat::Off,
+        }
+    }
+
+    pub fn shuffle_mode(&self) -> ShuffleMode {
+        let is_on = |key| self.player.get(key).is_some_and(Json::is_truthy);
+        if is_on("isTierShuffling") {
+            ShuffleMode::Smart
+        } else if is_on("isShuffling") {
+            ShuffleMode::Random
+        } else {
+            ShuffleMode::Off
+        }
+    }
+
+    /// The volume slider's place, 0 to 100, and whether the sound is off.
+    pub fn volume(&self) -> (f64, bool) {
+        let volume = self.player.get("volume");
+        let value = volume.and_then(|v| v.get("value")).and_then(Json::as_f64).unwrap_or(0.0);
+        (value, volume.and_then(|v| v.get("isMuted")).is_some_and(Json::is_truthy))
+    }
+
+    /// The speed of playback with the pitch kept; 1 when none is saved.
+    pub fn playback_rate(&self) -> f64 {
+        let saved = self.local_storage.get("playback").and_then(|playback| playback.get("playbackRate"));
+        saved.and_then(Json::as_f64).filter(|rate| *rate != 0.0).unwrap_or(1.0)
+    }
+
+    pub fn queue(&self) -> PlayQueue {
+        PlayQueue::from_json(self.local_storage.get("queue").unwrap_or(&Json::Null))
+    }
+
+    /// The song that follows the one in the player ([`song_after`]); reads the queue where it is.
+    pub fn next_song(&self) -> Option<&str> {
+        let queue = self.local_storage.get("queue")?;
+        let songs = queue.get("queue").and_then(Json::as_array).unwrap_or(&[]);
+        let current = queue.get("currentSongIndex").and_then(Json::as_f64).map(|at| at as usize);
+        song_after(|at| songs.get(at).and_then(Json::as_str), current, self.song_id(), self.repeat())
+    }
+
+    /// `storage.setItem(slice, key, value)` of the view: one field of a saved slice.
+    pub fn save(&mut self, slice: &str, key: &str, value: Json) {
+        let _ = self.set_saved(slice, key, value);
+    }
+
+    /// The decoder knows the length of a song whose tags did not say it.
+    pub fn set_song_duration(&mut self, seconds: f64) {
+        self.current_song_data = with(&self.current_song_data, "duration", Json::Number(seconds));
     }
 
     /// The reducer's step for one action. On an error nothing has changed.

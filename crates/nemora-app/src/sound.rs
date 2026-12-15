@@ -179,7 +179,7 @@ impl Sound {
         saved
     }
 
-    fn from_json(saved: &Json) -> Self {
+    pub(crate) fn from_json(saved: &Json) -> Self {
         let number = |key| saved.get(key).and_then(Json::as_f64);
         Self {
             semitones: number("semitones").unwrap_or(0.0),
