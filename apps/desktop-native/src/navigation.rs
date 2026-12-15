@@ -95,6 +95,7 @@ impl Page {
             "GenreInfo" => Page::Genre { id: text("genreId")? },
             "PlaylistInfo" => Page::Playlist { id: text("playlistId")? },
             "MusicFolderInfo" => Page::Folder { path: text("folderPath")? },
+            "SmartList" => Page::SmartList { id: text("list").unwrap_or_else(|| "mix".to_owned()) },
             _ => return None,
         })
     }

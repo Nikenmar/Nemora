@@ -83,3 +83,35 @@ fn the_queue_is_put_in_order_and_played(cx: &mut TestAppContext) {
     stand.wait("it is cleared", |bar| bar.queue.songs.len() < 2);
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn the_mix_of_the_day_is_played_and_saved(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::SmartList { id: "mix".into() });
+    stand.wait_for("song-0");
+
+    stand.click("play-all");
+    let bar = stand.wait("the mix plays", |bar| bar.is_playing);
+    assert_eq!(bar.queue.kind.as_deref(), Some("songs"));
+    let picked = bar.queue.songs.len();
+
+    stand.click("new-mix");
+    stand.wait_until("another mix is there", |stand| {
+        let parts = stand.shell.read_with(stand.cx, |shell, _| shell.parts().clone());
+        parts.picks.read_with(stand.cx, |picks, _| !picks.is_making() && picks.mix().is_some_and(|mix| mix.round == 1))
+    });
+
+    stand.click("smart-list-save");
+    stand.wait_until("it is saved", |stand| stand.notices().iter().any(|said| said.contains("Mix of the day 20")));
+    stand.open(Page::Playlists);
+    stand.wait_until("the playlist is there", |stand| stand.has("playlist-3"));
+
+    // A list without songs says so, and what is asked of it does nothing.
+    stand.open(Page::SmartList { id: "energetic".into() });
+    assert!(!stand.has("song-0"));
+    stand.click("play-all");
+    assert_eq!(stand.bar().queue.songs.len(), picked);
+    stand.stop();
+}

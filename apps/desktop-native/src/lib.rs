@@ -25,6 +25,7 @@ pub mod online_info;
 pub mod outside;
 pub mod pages;
 pub mod parts;
+pub mod picks;
 pub mod picture;
 pub mod pins;
 pub mod player;

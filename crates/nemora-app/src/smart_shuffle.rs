@@ -12,7 +12,7 @@ use crate::json::Json;
 use crate::model::Model;
 
 /// The intensity when none is saved.
-const INTENSITY: f64 = 0.6;
+pub const INTENSITY: f64 = 0.6;
 /// Comfort leans harder on what the user already loves.
 const COMFORT_INTENSITY: f64 = 0.9;
 /// Reasons asked for within this many milliseconds go in one request.

@@ -31,6 +31,8 @@ use crate::words::Words;
 
 /// `SONG_ROW_HEIGHT`: a row and the 2 px under it.
 pub const ROW: f32 = 52.0;
+/// What a line under a row adds to it.
+const NOTE: f32 = 18.0;
 
 type PlayPlace = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -123,6 +125,8 @@ pub struct SongList {
     has_tracks: bool,
     /// Under each song, why it is here.
     reasons: Option<Rc<Vec<SharedString>>>,
+    /// A line under every row, in their order.
+    notes: Option<Rc<Vec<SharedString>>>,
     /// No more rows than this are drawn; the acts are for all of the songs.
     most: usize,
     shown: Shown,
@@ -151,6 +155,7 @@ impl SongList {
             current: None,
             has_tracks: false,
             reasons: None,
+            notes: None,
             most: usize::MAX,
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
@@ -257,6 +262,12 @@ impl SongList {
         cx.notify();
     }
 
+    /// Writes a line of its own under every row, in their order.
+    pub fn show_notes(&mut self, notes: Vec<SharedString>, cx: &mut Context<Self>) {
+        self.notes = Some(Rc::new(notes));
+        cx.notify();
+    }
+
     /// Draws the first `most` songs only.
     pub fn show_first(&mut self, most: usize, cx: &mut Context<Self>) {
         if self.most != most {
@@ -267,6 +278,11 @@ impl SongList {
 
     pub fn spot(&self) -> Spot {
         self.spot.get()
+    }
+
+    /// The songs that may be played: all but the blocked ones.
+    pub fn playable(&self) -> Vec<String> {
+        playable(&self.songs)
     }
 
     /// Plays the whole list from its first song, or mixed.
@@ -355,7 +371,7 @@ impl SongList {
         // The list may have become shorter since the layout.
         let range = range.filter(|at| *at < self.songs.len());
         let Some((from, to)) = self.landing(window, cx) else {
-            return range.map(|at| self.row(at, &t, window, cx).into_any_element()).collect();
+            return range.map(|at| self.noted(at, &t, window, cx).into_any_element()).collect();
         };
         range
             .map(|place| match standing(place, from, to) {
@@ -364,6 +380,14 @@ impl SongList {
                 at => self.row(at, &t, window, cx).into_any_element(),
             })
             .collect()
+    }
+
+    /// The row with the line under it, if there is one.
+    fn noted(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let row = div().child(self.row(at, t, window, cx));
+        let Some(notes) = &self.notes else { return row };
+        let note = text(notes.get(at).cloned().unwrap_or_default(), 11.5, 14.0, 400.0, t.ink_dim);
+        row.h(css(ROW + NOTE)).child(div().mt(css(-4.0)).pl(css(59.2)).child(cut(note)))
     }
 
     /// `Song.tsx`.
@@ -724,9 +748,9 @@ impl Render for SongList {
         if !cx.has_active_drag() {
             self.carried = None;
         }
-        let list = cx.entity();
+        let (list, row) = (cx.entity(), if self.notes.is_some() { ROW + NOTE } else { ROW });
         let rows: Windowed =
-            windowed::rows("songs", self.songs.len().min(self.most), css(ROW), move |range, window, cx| {
+            windowed::rows("songs", self.songs.len().min(self.most), css(row), move |range, window, cx| {
                 list.update(cx, |list, cx| list.rows(range, window, cx))
             });
         div()

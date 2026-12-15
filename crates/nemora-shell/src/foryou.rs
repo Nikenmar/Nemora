@@ -2,6 +2,7 @@
 //! The mix is kept for its day in `settings_device` (`home.mix`), so it stays the same until
 //! tomorrow or until the user asks for a new one.
 
+use nemora_core::db::Db;
 use nemora_core::shuffle::Options;
 pub use nemora_core::smartlists::SmartList;
 use nemora_core::smartlists::{self, Inputs, List, Mix};
@@ -43,6 +44,12 @@ pub async fn smart_lists(
         .collect())
 }
 
+/// The mix made last, whatever its day.
+pub fn kept_mix(db: &Db) -> Option<Mix> {
+    let kept = nemora_core::settings::device(db, MIX_KEY).ok().flatten()?;
+    serde_json::from_value(kept).ok()
+}
+
 /// The mix of `today` (the view's local day): the one kept for the day, or a new one when there is
 /// none yet or `fresh` (New mix).
 pub async fn mix_of_day(
@@ -53,8 +60,7 @@ pub async fn mix_of_day(
     options: Option<Options>,
     intensity: Option<f64>,
 ) -> Res<Mix> {
-    let kept: Option<Mix> =
-        nemora_core::settings::device(&app.read(), MIX_KEY).ok().flatten().and_then(|v| serde_json::from_value(v).ok());
+    let kept = kept_mix(&app.read());
     let fresh = fresh.unwrap_or(false);
     if let Some(mix) = &kept
         && mix.day == today

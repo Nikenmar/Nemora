@@ -26,6 +26,7 @@ use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::{self, Opened};
 use crate::parts::Parts;
+use crate::picks::Picks;
 use crate::pins::Pins;
 use crate::player::{Live, Press, SongFile};
 use crate::prompts;
@@ -202,6 +203,7 @@ impl Shell {
             None => Shelf::of_profile(&library.profile, library.sorts.clone()),
         });
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
+        let picks = cx.new(|cx| Picks::new(&deck, &shelf, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
         let notices = cx.new(NoticeBoard::new);
@@ -271,6 +273,7 @@ impl Shell {
             pins: cx.new(|cx| Pins::new(deck.clone(), &shelf, cx)),
             shelf,
             selection: cx.new(|_| Selection::default()),
+            picks,
             covers,
         };
         let mut is_still = deck.read(cx).is_still();

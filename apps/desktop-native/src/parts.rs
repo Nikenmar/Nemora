@@ -13,6 +13,7 @@ use crate::deck::Deck;
 use crate::layers::NoticeBoard;
 use crate::lyrics::Lyrics;
 use crate::navigation::{Navigation, Page};
+use crate::picks::Picks;
 use crate::pins::Pins;
 use crate::player::Live;
 use crate::selection::Selection;
@@ -35,6 +36,7 @@ pub struct Parts {
     pub pins: Entity<Pins>,
     pub shelf: Entity<Shelf>,
     pub selection: Entity<Selection>,
+    pub picks: Entity<Picks>,
     pub covers: Rc<CoverCache>,
 }
 

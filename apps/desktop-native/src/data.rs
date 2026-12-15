@@ -12,7 +12,7 @@ use std::sync::Arc;
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{LyricsSession, LyricsType, SongLyrics, StoredLyrics};
 use nemora_app::queue::PlayQueue;
-use nemora_app::smart_shuffle::Steering;
+use nemora_app::smart_shuffle::{INTENSITY, Steering};
 use nemora_app::sound::song_of;
 use nemora_app::store;
 use nemora_app::view_state::{Playback, ViewState};
@@ -20,6 +20,7 @@ use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope, SongSort};
 use nemora_core::shuffle::{self, Explanation};
+use nemora_core::smartlists::Mix;
 use nemora_shell::view::row_view_id;
 
 use crate::geometry::{self, Saved};
@@ -30,8 +31,6 @@ use crate::songs::ROW_THUMB;
 
 /// The thumbnail the player bar uses (`covers.rs`, `THUMB_SIZES`).
 const LARGE_THUMB: u32 = 512;
-/// How hard Smart Shuffle leans to what the user loves, unless its settings say otherwise.
-const INTENSITY: f64 = 0.6;
 
 /// Which songs' covers stand for a playlist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,6 +326,12 @@ pub fn explain(profile: &Path, songs: &[String]) -> Result<Vec<Explanation>, Str
         shuffle::explain(&db, &songs, INTENSITY, &shuffle::Options::default())
     };
     explained().map_err(|e| format!("explain the shuffle: {e}"))
+}
+
+/// The mix kept in a profile that is only read.
+pub fn kept_mix(profile: &Path) -> Option<Mix> {
+    let db = Db::open_read_only(&profile.join("nemora.db")).ok()?;
+    nemora_shell::foryou::kept_mix(&db)
 }
 
 /// The lyrics of the song at `path` that need no network, without keeping them.

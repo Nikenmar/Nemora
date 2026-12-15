@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{AppContext, Task};
+use nemora_app::for_you::Question;
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{
     LyricsMessage, LyricsRepository, LyricsRequestType, LyricsSession, LyricsType, SongLyrics, StoredLyrics,
@@ -22,19 +23,22 @@ use nemora_app::net::{NetClient, OnlineCheck, SystemOnlineCheck, translate_text}
 use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{Place as QueuePlace, PlayQueue, ShuffleMode, Update};
-use nemora_app::smart_shuffle::{Steer, Steering};
+use nemora_app::smart_shuffle::{INTENSITY, Steer, Steering};
 use nemora_app::sound::{Change, SoundBoard, Unit};
 use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
 use nemora_core::library::SongRow;
-use nemora_core::shuffle::Explanation;
+use nemora_core::shuffle::{Explanation, Options};
+use nemora_core::smartlists::{Mix, SmartList};
 use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
+use nemora_shell::foryou;
 use nemora_shell::lyrics_library::{LyricsIndex, refresh_index};
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
+use nemora_shell::tastemap::TasteMapCache;
 use nemora_shell::view::local_path_from_asset_url;
 use serde::Deserialize;
 
@@ -63,6 +67,8 @@ pub struct Bar {
     pub is_smart: bool,
     /// What this session steers Smart Shuffle by.
     pub steering: Steering,
+    /// How strongly Smart Shuffle leans to the user's taste, and by what.
+    pub weighs: (f64, Options),
     pub queue: Arc<PlayQueue>,
     pub is_muted: bool,
     /// 0 to 100.
@@ -89,6 +95,7 @@ impl Bar {
             is_shuffling: playback.shuffling,
             is_smart: playback.tier_shuffling,
             steering: library.steering.clone(),
+            weighs: (INTENSITY, Options::default()),
             queue: library.queue.clone(),
             is_muted: playback.muted,
             volume: playback.volume,
@@ -115,6 +122,7 @@ impl Bar {
             is_shuffling: mode == ShuffleMode::Random,
             is_smart: mode == ShuffleMode::Smart,
             steering: playback.steering().clone(),
+            weighs: (playback.steering().intensity(model), playback.steering().options(model)),
             queue,
             is_muted,
             volume,
@@ -281,6 +289,7 @@ pub struct Live {
     /// Where the news comes from.
     hand: Sender<News>,
     lyrics_index: Arc<LyricsIndex>,
+    taste_map: Arc<TasteMapCache>,
     is_offline: bool,
 }
 
@@ -319,7 +328,9 @@ impl Live {
         let (wake, changed) = async_channel::bounded(1);
         let place = Arc::new(Mutex::new(Place { at: Instant::now(), position: 0.0, pace: 0.0 }));
         let watch = watch(Arc::clone(&bar), Arc::clone(&place), wake, hand.clone());
-        let music = Music::start(host.clone(), Shared::default(), engine, None, Box::new(watch))?;
+        let shared = Shared::default();
+        let taste_map = Arc::clone(&shared.taste_map);
+        let music = Music::start(host.clone(), shared, engine, None, Box::new(watch))?;
         // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
         // a copy of the profile. So this build answers them only under a name given to it.
         let door = match std::env::var_os(agent::PIPE_ENV) {
@@ -327,7 +338,20 @@ impl Live {
             None => None,
         };
         let lyrics_index = Arc::default();
-        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand, lyrics_index, is_offline: false })
+        Ok(Self {
+            _door: door,
+            music,
+            host,
+            profile,
+            bar,
+            place,
+            changed,
+            news,
+            hand,
+            lyrics_index,
+            taste_map,
+            is_offline: false,
+        })
     }
 
     /// The same, and nothing is asked of the internet.
@@ -710,6 +734,23 @@ impl Live {
     ) -> Task<Result<T, String>> {
         let host = self.host.clone();
         cx.background_spawn(async move { work(&host).inspect_err(|error| log::warn!("{what}: {error}")) })
+    }
+
+    /// The mix of the day: the one kept for it, or a new one.
+    pub fn mix_of_day(&self, question: &Question, cx: &gpui_kit::App) -> Task<Result<Mix, String>> {
+        let (host, map) = (self.host.clone(), self.taste_map.clone());
+        let (today, options) = (question.today().to_owned(), Some(question.options()));
+        let (is_fresh, intensity) = (Some(question.fresh()), Some(question.intensity()));
+        cx.background_spawn(
+            async move { foryou::mix_of_day(host.app(), &map, today, is_fresh, options, intensity).await },
+        )
+    }
+
+    /// The smart lists that have songs.
+    pub fn smart_lists(&self, question: &Question, cx: &gpui_kit::App) -> Task<Result<Vec<SmartList>, String>> {
+        let (host, map) = (self.host.clone(), self.taste_map.clone());
+        let (options, intensity) = (Some(question.options()), Some(question.intensity()));
+        cx.background_spawn(async move { foryou::smart_lists(host.app(), &map, options, intensity).await })
     }
 
     /// Brings what the search reads of the lyrics up to them, in steps on another thread.
