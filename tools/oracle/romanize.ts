@@ -1275,8 +1275,6 @@ async function main() {
     });
   }
 
-  // End-to-end romanizeLyrics workflow on full SongLyrics objects (matching
-  // apps/desktop/src/platform/core/lyrics/romanizeLyrics.ts line-for-line).
   const convertJaLine = async (str: string) => {
     const kana = await kuroshiro.convert(str, { to: 'katakana', mode: 'spaced' });
     const convertedText =
@@ -1284,6 +1282,47 @@ async function main() {
     return cleanSpacing(convertedText);
   };
 
+  // Lines nobody would write, for what nobody thought of: pieces put together at random, always the
+  // same (mulberry32). Only the final texts, the cases above tell the steps apart.
+  const PIECES = [
+    ...'あいうえおかがきくけこさしすせそただちっつてとなにぬねのはばぱひふへほまみむめもゃやゅゆょよらりるれろわをんゔぁぃぅぇぉ',
+    ...'アイウエオカガキクケコサシスセソタチッツテトナニヌネノハヒフヘホマミムメモャヤュユョヨラリルレロワヲンヴァィゥェォーヶヵ・',
+    ...'日本語人生夜空星光花火海風雨雪月愛心夢声歌時間今明昨行来見言思知会一二三十百千万了不々〆長重行楽好生上下大小中国学校東京',
+    ...'这个说们爱你没还让给过着地得的發聽見樂',
+    ...'가각안녕하세요사랑해값닭않ㅋㅏᄀ',
+    ...'abcXYZ019 -\'".,!?;:()[]{}、。「」『』（）！？～〜…―♪★☆♡①ⅣαβЖя%&/ｱｲｶﾞＡｂ１　\t',
+    '🌸', '🎵', '𠮷', '𩸽', '❤️', '👩‍🚀', '\u0301', '\u3099', '  ', ' ', '\u200b', '\u00a0',
+    'です', 'ます', 'った', 'しよう', '行こう', 'ている', 'きゃ', 'ッチ', 'んあ', 'ティー', 'ヴァ', 'という'
+  ];
+  let seed = 20261215;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const randomLines = [];
+  for (let i = 0; i < 3000; i += 1) {
+    const length = 1 + Math.floor(random() * 14);
+    // Half of the lines stay within a stretch of neighbouring pieces, so that words appear.
+    const from = Math.floor(random() * PIECES.length);
+    const near = random() < 0.5;
+    let line = '';
+    for (let j = 0; j < length; j += 1) {
+      const at = near ? (from + Math.floor(random() * 40)) % PIECES.length : Math.floor(random() * PIECES.length);
+      line += PIECES[at];
+    }
+    randomLines.push({
+      input: line,
+      japanese: await convertJaLine(line),
+      chinese: convertPinyinText(line),
+      chineseConvertible: hasPinyinConvertible(line),
+      korean: convertRomajaText(line)
+    });
+  }
+
+  // End-to-end romanizeLyrics workflow on full SongLyrics objects (matching
+  // apps/desktop/src/platform/core/lyrics/romanizeLyrics.ts line-for-line).
   const runRomanizeWorkflowCase = async (
     name: string,
     stored: { text: string; source: string; synced: boolean } | null
@@ -1389,6 +1428,7 @@ async function main() {
       hangulSyllables: 11172,
       hangulTransitionPairs: hangulTransitionPairs.length,
       mixed: mixed.length,
+      random: randomLines.length,
       romanizeWorkflow: romanizeWorkflow.length
     },
     japanese,
@@ -1397,6 +1437,7 @@ async function main() {
     hangulSyllableChunks,
     hangulTransitionPairs,
     mixed,
+    random: randomLines,
     romanizeWorkflow
   };
 

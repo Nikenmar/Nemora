@@ -12,6 +12,7 @@ pub mod path_utils;
 pub mod pinyin;
 pub mod repository;
 pub mod romaja;
+pub mod romanize;
 pub mod types;
 
 pub use lrc::{
