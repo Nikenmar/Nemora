@@ -13,32 +13,91 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{Pixels, RenderImage, Window};
+use image::DynamicImage;
 use image::imageops::FilterType;
 
 use crate::gradient::render_image;
 
-/// A cover file and the side, in device pixels, it is shrunk to.
-type CoverKey = (PathBuf, u32);
+/// The application's own pictures (`assets/images/webp/` of the view).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stock {
+    Logo,
+    /// A song without a cover.
+    Song,
+}
 
-/// Shrunk covers by file and size in device pixels. A cover that fails to decode is kept as
-/// `None` and drawn as the placeholder, as the web view does with a broken image.
+impl Stock {
+    fn bytes(self) -> &'static [u8] {
+        macro_rules! stock {
+            ($name:literal) => {
+                include_bytes!(concat!("../../desktop/src/renderer/src/assets/images/webp/", $name))
+            };
+        }
+        match self {
+            Stock::Logo => stock!("logo_light_mode.webp"),
+            Stock::Song => stock!("song_cover_default.webp"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Source {
+    File(PathBuf),
+    Stock(Stock),
+}
+
+impl Source {
+    fn open(&self) -> Option<DynamicImage> {
+        match self {
+            Source::File(path) => image::open(path).ok(),
+            Source::Stock(stock) => image::load_from_memory(stock.bytes()).ok(),
+        }
+    }
+}
+
+/// A picture and the side, in device pixels, it is shrunk to.
+type Key = (Source, u32);
+
+/// Shrunk pictures by their source and size in device pixels. One that fails to decode is kept as
+/// `None`.
 #[derive(Default)]
 pub struct CoverCache {
-    images: RefCell<HashMap<CoverKey, Option<Arc<RenderImage>>>>,
+    images: RefCell<HashMap<Key, Option<Arc<RenderImage>>>>,
 }
 
 impl CoverCache {
-    /// The cover at `path`, shrunk to the whole device pixels its `side` takes in this window.
-    pub fn get(&self, path: &Path, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
+    /// The cover in `file`, or the application's picture in its place, shrunk to the whole device
+    /// pixels its `side` takes in this window.
+    pub fn cover(&self, file: Option<&Path>, or: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
+        file.and_then(|file| self.get(Source::File(file.to_owned()), side, window))
+            .or_else(|| self.stock(or, side, window))
+    }
+
+    pub fn stock(&self, stock: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
+        self.get(Source::Stock(stock), side, window)
+    }
+
+    fn get(&self, source: Source, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
         let size = (f32::from(side) * window.scale_factor()).round() as u32;
-        let key = (path.to_path_buf(), size);
+        let key: Key = (source, size);
         if let Some(image) = self.images.borrow().get(&key) {
             return image.clone();
         }
-        let image = image::open(path)
-            .ok()
-            .map(|picture| render_image(picture.resize_exact(size, size, FilterType::Triangle).to_rgba8()));
+        let shrink = |picture: DynamicImage| picture.resize_exact(size, size, FilterType::Triangle).to_rgba8();
+        let image = key.0.open().map(shrink).map(render_image);
         self.images.borrow_mut().insert(key, image.clone());
         image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_applications_pictures_decode() {
+        for stock in [Stock::Logo, Stock::Song] {
+            assert!(Source::Stock(stock).open().is_some(), "{stock:?}");
+        }
     }
 }

@@ -9,7 +9,7 @@ use nemora_app::view_state::Repeat;
 
 use super::Size;
 use super::light::bar_light;
-use crate::covers::CoverCache;
+use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::{NowPlaying, clock};
 use crate::deck::Deck;
@@ -58,7 +58,7 @@ impl PlayerBar {
     fn song(&self, t: &Tokens, bar: &Bar, size: Size, window: &Window) -> Div {
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
         let Some(song) = &bar.song else { return side };
-        let cover = song.cover.as_deref().and_then(|path| self.covers.get(path, css(48.0), window));
+        let cover = self.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
         let cover = div()
             .flex_none()
             .size(tw(12.0))
@@ -280,7 +280,7 @@ impl Render for PlayerBar {
             .h(css(76.0))
             .w_full()
             .bg(t.chrome)
-            .child(div().absolute().size_full().bg(bar_light(&t)))
+            .children(bar_light(&t).map(|light| div().absolute().size_full().bg(light)))
             .child(
                 div()
                     .relative()

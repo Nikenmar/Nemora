@@ -17,6 +17,7 @@ use crate::deck::Deck;
 use crate::fonts::SANS;
 use crate::layers::Prompt;
 use crate::layers::showcase::Showcase;
+use crate::look::Look;
 use crate::navigation::{Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
@@ -73,12 +74,13 @@ impl OpenPrompt {
 pub struct Shell {
     deck: Entity<Deck>,
     navigation: Entity<Navigation>,
+    look: Entity<Look>,
     title_bar: Entity<TitleBar>,
     sidebar: Entity<Sidebar>,
     player_bar: Entity<PlayerBar>,
     songs: Entity<SongsPage>,
     prompt: Option<OpenPrompt>,
-    page_light: Arc<RenderImage>,
+    page_light: Option<Arc<RenderImage>>,
 }
 
 impl Shell {
@@ -89,14 +91,17 @@ impl Shell {
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
+        let look = cx.new(|cx| Look::new(library.look, &deck, cx));
         let page_light = light::page_light(cx.global::<Tokens>());
+        cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
         Self {
-            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), cx)),
+            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), cx)),
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), covers.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,
+            look,
             prompt: None,
             page_light,
         }
@@ -122,17 +127,23 @@ impl Shell {
         &self.navigation
     }
 
+    pub fn look(&self) -> &Entity<Look> {
+        &self.look
+    }
+
     /// `Body.tsx`: a panel set into the frame. Only its corner under the title bar is rounded; the
     /// others meet the window's edge or the player.
     fn page(&self, t: &Tokens, cx: &App) -> Div {
-        let light = img(self.page_light.clone())
-            .absolute()
-            .top_0()
-            .left_0()
-            .w_full()
-            .h(css(384.0))
-            .object_fit(ObjectFit::Fill)
-            .rounded_tl(css(16.0));
+        let light = self.page_light.clone().map(|light| {
+            img(light)
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(css(384.0))
+                .object_fit(ObjectFit::Fill)
+                .rounded_tl(css(16.0))
+        });
         let page = match self.navigation.read(cx).page() {
             Page::Songs => self.songs.clone().into_any_element(),
             // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
@@ -146,7 +157,7 @@ impl Shell {
             .bg(t.canvas)
             .rounded_tl(css(16.0))
             .overflow_hidden()
-            .child(light)
+            .children(light)
             .child(page)
     }
 }

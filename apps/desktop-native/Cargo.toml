@@ -47,6 +47,7 @@ async-channel = "2.5"
 log = "0.4"
 raw-window-handle = "0.6"
 # What an agent says of a page (`nemora_app::outside::agents::Page`).
+serde = "1"
 serde_json = "1"
 
 # The window's DWM attributes (`reveal.rs`) and the monitors (`geometry.rs`), at the version GPUI's

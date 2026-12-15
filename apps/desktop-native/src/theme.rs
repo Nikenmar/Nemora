@@ -42,6 +42,10 @@ pub struct Tokens {
     pub glass_hover: Rgba,
     pub glass_border: Rgba,
     pub scrim: Rgba,
+    /// `--cover-echo`: the playing cover's echo, whatever the accent; the accent's while nothing plays.
+    pub cover_echo: Rgba,
+    /// `--cover-glow` and `--cover-glow-2`: the playing cover's light (`look.rs`).
+    pub cover_glow: Option<[Rgba; 2]>,
 }
 
 impl Global for Tokens {}
@@ -92,6 +96,8 @@ impl Tokens {
             glass_hover: rgba(0, 0, 0, 0.06),
             glass_border: rgba(0, 0, 0, 0.08),
             scrim: rgba(0, 0, 0, 0.35),
+            cover_echo: rgb(29, 64, 148),
+            cover_glow: None,
         }
     }
 
@@ -123,6 +129,8 @@ impl Tokens {
             glass_hover: rgba(255, 255, 255, 0.08),
             glass_border: rgba(255, 255, 255, 0.09),
             scrim: rgba(0, 0, 0, 0.6),
+            cover_echo: rgb(99, 151, 241),
+            cover_glow: None,
         }
     }
 }

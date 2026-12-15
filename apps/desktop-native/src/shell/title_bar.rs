@@ -1,11 +1,12 @@
 //! `TitleBar/TitleBar.tsx`: the mark and the version over the sidebar, back, forward and the search
 //! in the middle, the window's buttons on the right. The window is dragged by it.
 
-use std::path::Path;
+use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::navigation::Navigation;
 use crate::primitives::{Button, Size, glyph, icon, text};
@@ -20,12 +21,13 @@ fn version() -> String {
 
 pub struct TitleBar {
     navigation: Entity<Navigation>,
+    covers: Rc<CoverCache>,
 }
 
 impl TitleBar {
-    pub fn new(navigation: Entity<Navigation>, cx: &mut Context<Self>) -> Self {
+    pub fn new(navigation: Entity<Navigation>, covers: Rc<CoverCache>, cx: &mut Context<Self>) -> Self {
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        Self { navigation }
+        Self { navigation, covers }
     }
 
     /// `NavigationControlsContainer`: each button shows only while it leads somewhere, and keeps its
@@ -115,10 +117,9 @@ fn window_button(t: &Tokens, name: &'static str, size: f32, area: WindowControlA
 }
 
 impl Render for TitleBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let mark = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../desktop/src/renderer/src/assets/images/webp/logo_light_mode.webp");
+        let mark = self.covers.stock(Stock::Logo, css(22.0), window);
         let left = div()
             .flex_none()
             .w(css(216.0))
@@ -127,7 +128,7 @@ impl Render for TitleBar {
             .items_center()
             .pl(tw(4.0))
             .gap(tw(2.5))
-            .child(img(mark).flex_none().size(css(22.0)))
+            .children(mark.map(|mark| img(mark).flex_none().size(css(22.0))))
             .child(
                 div().flex().items_start().gap(tw(1.0)).child(text("Nemora", 15.0, 20.0, 600.0, t.ink)).child(text(
                     version(),

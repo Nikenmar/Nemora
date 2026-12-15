@@ -16,10 +16,12 @@ use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope};
 use nemora_shell::view::row_view_id;
 
+use crate::look::Choice;
 use crate::navigation::Page;
 
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
+const LARGE_THUMB: u32 = 512;
 
 /// One row of the Songs list, as the web view prints it.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +58,7 @@ pub struct Library {
     pub songs_sort: String,
     /// The page the window opens on (Settings, Default page).
     pub start_page: Page,
+    pub look: Choice,
 }
 
 impl Library {
@@ -67,6 +70,7 @@ impl Library {
             playback: ViewState::default().playback(),
             songs_sort: "aToZ".to_owned(),
             start_page: Page::Home,
+            look: Choice::default(),
         }
     }
 }
@@ -105,13 +109,13 @@ fn item(row: &SongRow, covers: &CoverStore) -> SongItem {
         album: row.album.clone().unwrap_or_default(),
         year: row.year.map(|year| year.to_string()).unwrap_or_default(),
         duration: clock(row.duration_ms),
-        cover: cover(row, covers),
+        cover: cover(row, covers, ROW_THUMB),
     }
 }
 
-fn cover(row: &SongRow, covers: &CoverStore) -> Option<PathBuf> {
+fn cover(row: &SongRow, covers: &CoverStore, size: u32) -> Option<PathBuf> {
     let hash = row.cover_hash.as_deref()?;
-    let path = covers.thumbnail_path(hash, ROW_THUMB);
+    let path = covers.thumbnail_path(hash, size);
     path.is_file().then_some(path)
 }
 
@@ -125,7 +129,7 @@ fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlayi
     NowPlaying {
         title: row.title.clone(),
         artists: row.artists.join(", "),
-        cover: cover(row, covers),
+        cover: cover(row, covers, LARGE_THUMB),
         position_ms,
         duration_ms: row.duration_ms,
     }
@@ -165,9 +169,8 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
             .map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64)),
     };
     // `appReducer.tsx`: `preferences.defaultPageOnStartUp || 'Home'`.
-    let start_page = view
-        .slice("preferences")
-        .ok()
+    let preferences = view.slice("preferences").ok();
+    let start_page = preferences
         .and_then(|preferences| preferences.get("defaultPageOnStartUp"))
         .and_then(Json::as_str)
         .and_then(|title| Page::from_view(title, None))
@@ -178,6 +181,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         playback,
         songs_sort,
         start_page,
+        look: preferences.map(Choice::of).unwrap_or_default(),
     })
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::covers::CoverCache;
+use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::{Library, SongItem};
 use crate::deck::Deck;
@@ -76,7 +76,7 @@ impl SongsPage {
             range
                 .map(|i| {
                     let song = &songs[i];
-                    let cover = song.cover.as_deref().and_then(|path| covers.get(path, css(38.0), window));
+                    let cover = covers.cover(song.cover.as_deref(), Stock::Song, css(38.0), window);
                     let (page, id) = (page.clone(), song.id.clone());
                     song_row(&t, song, cover)
                         .id(SharedString::from(song.id.clone()))
