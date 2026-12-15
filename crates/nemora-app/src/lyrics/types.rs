@@ -1,17 +1,14 @@
 //! Lyrics domain types matching `apps/desktop/src/types/app.d.ts` and
 //! `apps/desktop/src/common/parseLyrics.ts`.
 
-use std::sync::LazyLock;
-
 use nemora_core::lyrics::{self as core_lyrics, Text as CoreText};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::{pinyin, romaja, romanize};
+
 /// Instrumental placeholder line (`♪`).
 pub const INSTRUMENTAL_LYRIC_IDENTIFIER: &str = core_lyrics::INSTRUMENTAL;
-
-static LANG_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[lang:(?<lang>.+)\]$").expect("valid regex"));
 
 /// Requested or detected lyrics format (`LyricsTypes` in 3.0.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,19 +28,6 @@ pub enum LyricsRequestType {
     OnlineOnly,
     OfflineOnly,
     Any,
-}
-
-/// Track metadata passed to [`super::service::get_song_lyrics`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LyricsRequestTrackInfo {
-    pub song_title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub song_artists: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub album: Option<String>,
-    pub song_path: String,
-    pub duration: f64,
 }
 
 /// Stored lyrics text returned by the core library (`StoredLyrics`).
@@ -186,20 +170,10 @@ fn convert_core_text(text: CoreText) -> LyricsLineText {
     }
 }
 
-fn explicit_lang_tag(lrc_string: &str) -> Option<String> {
-    lrc_string
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .find_map(|line| LANG_TAG.captures(line).and_then(|caps| caps.name("lang").map(|m| m.as_str().to_lowercase())))
-}
-
-/// Parses an LRC or plain-text lyrics string using `nemora_core::lyrics::parse`,
-/// resolving `original_language` via `detect_cjk_language` when no `[lang:...]` header is present.
-pub fn parse_lyrics_with_language_detector<F>(lrc_string: &str, detect_cjk_language: F) -> LyricsData
-where
-    F: FnOnce(&str) -> Option<String>,
-{
-    let core = core_lyrics::parse(lrc_string);
+/// Parses lyrics as `parseLyrics.ts` does: the core's parser, with the language told by the same
+/// tests of characters the romanizations use (the core's own are near equivalents).
+pub fn parse_lyrics(text: &str) -> LyricsData {
+    let core = core_lyrics::parse(text);
     let parsed_lyrics: Vec<LyricLine> = core
         .lines
         .into_iter()
@@ -217,15 +191,18 @@ where
         })
         .collect();
 
-    let original_language = explicit_lang_tag(lrc_string).or_else(|| {
-        let plain: String = parsed_lyrics
-            .iter()
-            .map(|line| match &line.original_text {
+    let original_language = super::lrc::get_language_from_lyrics_string(text).or_else(|| {
+        let plain: String = if core.synced {
+            let text_of = |line: &LyricLine| match &line.original_text {
                 LyricsLineText::Plain(s) => s.clone(),
-                LyricsLineText::Words(ws) => ws.iter().map(|w| w.text.as_str()).collect(),
-            })
-            .collect();
-        detect_cjk_language(&plain)
+                LyricsLineText::Words(words) => words.iter().map(|w| w.text.as_str()).collect(),
+            };
+            parsed_lyrics.iter().map(text_of).collect()
+        } else {
+            // With their spaces and tags, which count in the shares.
+            core_lyrics::original_lines(text).concat()
+        };
+        language_of(&plain).map(str::to_owned)
     });
 
     LyricsData {
@@ -234,10 +211,25 @@ where
         is_translated: core.translated,
         is_reset: false,
         parsed_lyrics,
-        unparsed_lyrics: lrc_string.to_owned(),
+        unparsed_lyrics: text.to_owned(),
         offset: Some(core.offset),
         original_language,
         translated_languages: Some(core.translated_languages),
         copyright: core.copyright,
+    }
+}
+
+/// Korean, Chinese or Japanese, when its characters make up more than half of the text.
+fn language_of(text: &str) -> Option<&'static str> {
+    let japanese = romanize::japanese_percentage(text);
+    let chinese = pinyin::chinese_percentage(text);
+    if romaja::korean_percentage(text) > 0.5 {
+        Some("ko")
+    } else if japanese <= 0.0 || chinese <= 0.0 {
+        None
+    } else if chinese >= japanese {
+        (chinese > 0.5).then_some("zh")
+    } else {
+        (japanese > 0.5).then_some("ja")
     }
 }

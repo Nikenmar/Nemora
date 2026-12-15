@@ -891,7 +891,18 @@ function runLanguageDetectionCases() {
     '[00:01.00]Hello こんにちは World',
     '[00:01.00]桜 駅 働 畑',
     '[00:01.00]中文和 ひらがな',
-    '[00:01.00]가 나 다 라 a b'
+    '[00:01.00]가 나 다 라 a b',
+    '光の中へ\n風に吹かれて',
+    '光の中   ab\n風  吹かれ  ',
+    '光の中ab\r\n風に',
+    '光の中ab   \n風に',
+    '光の中abcd\r\n風に',
+    '光の中abcd\n風に',
+    '光の中abc\r\n風に',
+    '光の中abc\n風に',
+    '光の中へ\n[en]Into the light\n風に吹かれて',
+    '[en]光の中へ\n[en]Into the light',
+    '오늘 a b c d e\r\n맑고'
   ];
   return inputs.map((input) => {
     const parsed = parseLyrics(input);

@@ -57,6 +57,13 @@ pub fn has_convertible_character(text: &str) -> bool {
     text.chars().any(is_hangul)
 }
 
+/// The share of Hangul in `text`, spaces not counted (`getPrecentageKR` in `common/parseLyrics.ts`).
+pub fn korean_percentage(text: &str) -> f64 {
+    let letters = || text.chars().filter(|&c| c != ' ');
+    let total: usize = letters().map(char::len_utf16).sum();
+    if total == 0 { 0.0 } else { letters().filter(|&c| is_hangul(c)).count() as f64 / total as f64 }
+}
+
 struct DecomposedSyllable {
     l_idx: usize,
     v_idx: usize,
