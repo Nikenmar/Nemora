@@ -16,6 +16,8 @@ use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope};
 use nemora_shell::view::row_view_id;
 
+use crate::navigation::Page;
+
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
 
@@ -52,6 +54,8 @@ pub struct Library {
     pub playback: Playback,
     /// The Songs page's order, by the view's name (`sortingStates.songsPage`, A to Z if none).
     pub songs_sort: String,
+    /// The page the window opens on (Settings, Default page).
+    pub start_page: Page,
 }
 
 impl Library {
@@ -62,6 +66,7 @@ impl Library {
             now_playing: None,
             playback: ViewState::default().playback(),
             songs_sort: "aToZ".to_owned(),
+            start_page: Page::Home,
         }
     }
 }
@@ -159,7 +164,21 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
             .and_then(|id| page.rows.iter().find(|row| row.song_id == id))
             .map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64)),
     };
-    Ok(Library { songs: page.rows.iter().map(|row| item(row, &covers)).collect(), now_playing, playback, songs_sort })
+    // `appReducer.tsx`: `preferences.defaultPageOnStartUp || 'Home'`.
+    let start_page = view
+        .slice("preferences")
+        .ok()
+        .and_then(|preferences| preferences.get("defaultPageOnStartUp"))
+        .and_then(Json::as_str)
+        .and_then(|title| Page::from_view(title, None))
+        .unwrap_or(Page::Home);
+    Ok(Library {
+        songs: page.rows.iter().map(|row| item(row, &covers)).collect(),
+        now_playing,
+        playback,
+        songs_sort,
+        start_page,
+    })
 }
 
 #[cfg(test)]

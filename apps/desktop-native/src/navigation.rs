@@ -1,0 +1,292 @@
+//! The pages and the way through them: what `App.tsx` keeps as `navigationHistory`
+//! (`changeCurrentActivePage`, `updatePageHistoryIndex`, `updateCurrentlyActivePageData`).
+
+use gpui_kit::Context;
+use serde_json::Value;
+
+/// A page with what it shows (`PageTitles` and its `PageData`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Page {
+    Home,
+    Songs,
+    Artists,
+    Albums,
+    Genres,
+    Folders,
+    Playlists,
+    Tierlists,
+    Stats,
+    TasteMap,
+    Search {
+        keyword: String,
+    },
+    AllSearchResults {
+        keyword: String,
+        /// The kind of results the page lists, by the view's name.
+        filter: String,
+    },
+    Lyrics,
+    Queue,
+    Settings {
+        /// The section to scroll to (`scrollToId`), without its `#`.
+        section: Option<String>,
+    },
+    Song {
+        id: String,
+    },
+    Artist {
+        id: String,
+    },
+    Album {
+        id: String,
+    },
+    Genre {
+        id: String,
+    },
+    Playlist {
+        id: String,
+    },
+    Folder {
+        path: String,
+    },
+    SmartList {
+        id: String,
+    },
+    SongTags {
+        id: String,
+    },
+    LyricsEditor {
+        id: String,
+    },
+    Tierlist {
+        id: String,
+    },
+}
+
+impl Page {
+    /// A page by the view's title and data, as settings and agents name it. `None` for a page that
+    /// is not there or lacks what it needs.
+    pub fn from_view(title: &str, data: Option<&Value>) -> Option<Self> {
+        let text = |key: &str| data.and_then(|data| data.get(key)).and_then(Value::as_str).map(str::to_owned);
+        Some(match title {
+            "Home" => Page::Home,
+            "Songs" => Page::Songs,
+            "Artists" => Page::Artists,
+            "Albums" => Page::Albums,
+            "Genres" => Page::Genres,
+            "Folders" => Page::Folders,
+            "Playlists" => Page::Playlists,
+            "Tierlists" => Page::Tierlists,
+            "Stats" => Page::Stats,
+            "TasteMap" => Page::TasteMap,
+            "Search" => Page::Search { keyword: text("keyword").unwrap_or_default() },
+            "AllSearchResults" => Page::AllSearchResults {
+                keyword: text("searchQuery")?,
+                filter: text("searchFilter").unwrap_or_else(|| "All".to_owned()),
+            },
+            "Lyrics" => Page::Lyrics,
+            "CurrentQueue" => Page::Queue,
+            "Settings" => {
+                Page::Settings { section: text("scrollToId").map(|id| id.trim_start_matches('#').to_owned()) }
+            }
+            "SongInfo" => Page::Song { id: text("songId")? },
+            "ArtistInfo" => Page::Artist { id: text("artistId")? },
+            "AlbumInfo" => Page::Album { id: text("albumId")? },
+            "GenreInfo" => Page::Genre { id: text("genreId")? },
+            "PlaylistInfo" => Page::Playlist { id: text("playlistId")? },
+            "MusicFolderInfo" => Page::Folder { path: text("folderPath")? },
+            _ => return None,
+        })
+    }
+}
+
+/// A page passed on the way, with how far it was scrolled, in pixels.
+#[derive(Debug, Clone, PartialEq)]
+struct Stop {
+    page: Page,
+    scroll: f32,
+}
+
+impl Stop {
+    fn new(page: Page) -> Self {
+        Self { page, scroll: 0.0 }
+    }
+}
+
+/// Where the last step led, which the page's transition follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Forward,
+    Back,
+}
+
+/// The pages passed so far and the one that is open. Whoever draws it observes the entity.
+#[derive(Debug, Clone)]
+pub struct Navigation {
+    stops: Vec<Stop>,
+    current: usize,
+    step: Step,
+}
+
+impl Navigation {
+    pub fn new(start: Page) -> Self {
+        Self { stops: vec![Stop::new(start)], current: 0, step: Step::Forward }
+    }
+
+    pub fn page(&self) -> &Page {
+        &self.stops[self.current].page
+    }
+
+    pub fn scroll(&self) -> f32 {
+        self.stops[self.current].scroll
+    }
+
+    /// Keeps how far the open page is scrolled, for coming back to it. Nothing is drawn for it.
+    pub fn keep_scroll(&mut self, scroll: f32) {
+        self.stops[self.current].scroll = scroll;
+    }
+
+    pub fn step(&self) -> Step {
+        self.step
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.current > 0
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        self.current + 1 < self.stops.len()
+    }
+
+    /// Opens a page after the one that is open; the pages ahead are forgotten. `false`: it is the
+    /// open page already.
+    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
+        let is_new = self.go_to(page);
+        if is_new {
+            cx.notify();
+        }
+        is_new
+    }
+
+    /// Changes what the open page shows without a step of its own (the search's words).
+    pub fn replace(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.stops[self.current].page = page;
+        cx.notify();
+    }
+
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if self.can_go_back() {
+            (self.current, self.step) = (self.current - 1, Step::Back);
+            cx.notify();
+        }
+    }
+
+    pub fn forward(&mut self, cx: &mut Context<Self>) {
+        if self.can_go_forward() {
+            (self.current, self.step) = (self.current + 1, Step::Forward);
+            cx.notify();
+        }
+    }
+
+    /// Home, with the way there forgotten.
+    pub fn home(&mut self, cx: &mut Context<Self>) {
+        *self = Self { step: Step::Back, ..Self::new(Page::Home) };
+        cx.notify();
+    }
+
+    /// What the player's Lyrics and queue buttons do: open the page, or leave it for the one it was
+    /// opened from (Home when there is none).
+    pub fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
+        if *self.page() != page {
+            self.open(page, cx);
+        } else if self.can_go_back() {
+            self.back(cx);
+        } else {
+            self.open(Page::Home, cx);
+        }
+    }
+
+    fn go_to(&mut self, page: Page) -> bool {
+        if *self.page() == page {
+            return false;
+        }
+        self.stops.truncate(self.current + 1);
+        self.stops.push(Stop::new(page));
+        self.current += 1;
+        self.step = Step::Forward;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{AppContext, TestAppContext};
+    use serde_json::json;
+
+    use super::*;
+
+    fn album(id: &str) -> Page {
+        Page::Album { id: id.to_owned() }
+    }
+
+    #[gpui_kit::test]
+    fn a_new_page_forgets_the_pages_ahead(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Page::Home));
+        navigation.update(cx, |n, cx| {
+            assert!(!n.can_go_back() && !n.can_go_forward());
+            assert!(n.open(Page::Songs, cx));
+            n.keep_scroll(420.0);
+            assert!(n.open(album("a"), cx));
+            assert_eq!(n.scroll(), 0.0);
+            n.back(cx);
+            assert_eq!((n.page(), n.scroll(), n.step()), (&Page::Songs, 420.0, Step::Back));
+            assert!(n.can_go_forward());
+            assert!(n.open(Page::Artists, cx));
+            assert!(!n.can_go_forward());
+            n.forward(cx);
+            assert_eq!(n.page(), &Page::Artists);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_open_page_is_not_opened_again(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Page::Songs));
+        navigation.update(cx, |n, cx| {
+            assert!(!n.open(Page::Songs, cx));
+            assert!(!n.can_go_back());
+            assert!(n.open(album("a"), cx));
+            assert!(!n.open(album("a"), cx));
+            assert!(n.open(album("b"), cx));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_toggled_page_leads_back_to_where_it_was_opened(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Page::Songs));
+        navigation.update(cx, |n, cx| {
+            n.toggle(Page::Lyrics, cx);
+            assert_eq!(n.page(), &Page::Lyrics);
+            n.toggle(Page::Lyrics, cx);
+            assert_eq!(n.page(), &Page::Songs);
+        });
+        let navigation = cx.new(|_| Navigation::new(Page::Queue));
+        navigation.update(cx, |n, cx| {
+            n.toggle(Page::Queue, cx);
+            assert_eq!(n.page(), &Page::Home);
+            n.home(cx);
+            assert!(!n.can_go_back());
+        });
+    }
+
+    #[test]
+    fn pages_are_found_by_the_views_names() {
+        assert_eq!(Page::from_view("CurrentQueue", None), Some(Page::Queue));
+        assert_eq!(Page::from_view("AlbumInfo", Some(&json!({ "albumId": "x" }))), Some(album("x")));
+        assert_eq!(Page::from_view("AlbumInfo", None), None);
+        assert_eq!(
+            Page::from_view("Settings", Some(&json!({ "scrollToId": "#equalizer" }))),
+            Some(Page::Settings { section: Some("equalizer".to_owned()) })
+        );
+        assert_eq!(Page::from_view("Nowhere", None), None);
+    }
+}

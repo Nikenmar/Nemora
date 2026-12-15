@@ -1,15 +1,73 @@
-//! The view's strings, from its own translation files through `nemora_i18n` (L8).
-//!
-//! The catalogue is English: the window does not follow the profile's language yet, which comes
-//! with the shell (U2), and its other words are still written in place.
+//! The window's words: the view's own translation files through `nemora_i18n` (L8), in the
+//! language the profile asks for.
 
-use std::sync::OnceLock;
+use std::path::Path;
 
+use gpui_kit::{Global, SharedString};
+use nemora_core::db::Db;
+use nemora_i18n::bundled::pick_language;
 use nemora_i18n::{Catalog, Options};
 
-fn catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| Catalog::bundled("en"))
+/// The catalogue the whole window reads (`cx.global::<Words>()`).
+pub struct Words(Catalog);
+
+impl Global for Words {}
+
+impl Words {
+    /// The words of a language by the profile's setting: `system`, nothing or a language the view
+    /// does not ship follow Windows (`other/appLanguage.ts`).
+    pub fn saved(language: Option<&str>) -> Self {
+        Self(Catalog::bundled(pick_language(language, &nemora_shell::system::languages())))
+    }
+
+    /// The words of the profile, opened read-only; those of Windows if it cannot be read.
+    pub fn of_profile(profile: &Path) -> Self {
+        let language = Db::open_read_only(&profile.join("nemora.db"))
+            .and_then(|db| nemora_app::user_data::get(&db))
+            .map(|data| data["language"].as_str().map(str::to_owned));
+        match language {
+            Ok(language) => Self::saved(language.as_deref()),
+            Err(error) => {
+                log::warn!("read the language: {error}");
+                Self::saved(None)
+            }
+        }
+    }
+
+    pub fn language(&self) -> &str {
+        self.0.language()
+    }
+
+    pub fn t(&self, key: &str) -> SharedString {
+        self.with(key, &Options::default())
+    }
+
+    /// The string for a count (`{{count}}` and the plural forms).
+    pub fn count(&self, key: &str, count: usize) -> SharedString {
+        self.with(key, &Options::default().count(count as f64))
+    }
+
+    pub fn with(&self, key: &str, options: &Options) -> SharedString {
+        self.0.t(key, options).into()
+    }
+
+    /// What the Songs page's sort dropdown shows for an order (`Dropdown.tsx`): the option's label,
+    /// or for an order it does not list the name made readable (`trackNoAscending`, "Track No
+    /// Ascending").
+    pub fn song_sort(&self, order: &str) -> SharedString {
+        if SONG_SORT_OPTIONS.contains(&order) {
+            return self.t(&format!("sortTypes.{order}"));
+        }
+        let mut out = String::new();
+        for c in order.chars() {
+            if c.is_ascii_uppercase() {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        let mut chars = out.chars();
+        chars.next().map(|first| first.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default().into()
+    }
 }
 
 /// `songSortOptions` of `SongsPage/SongOptions.tsx`: the orders the Songs page's dropdown lists.
@@ -30,31 +88,22 @@ const SONG_SORT_OPTIONS: [&str; 14] = [
     "albumNameDescending",
 ];
 
-/// What the Songs page's sort dropdown shows for an order (`Dropdown.tsx`): the option's label,
-/// or for an order it does not list the name made readable (`trackNoAscending`, "Track No Ascending").
-pub fn song_sort_label(order: &str) -> String {
-    if SONG_SORT_OPTIONS.contains(&order) {
-        return catalog().t(&format!("sortTypes.{order}"), &Options::default());
-    }
-    let mut out = String::new();
-    for c in order.chars() {
-        if c.is_ascii_uppercase() {
-            out.push(' ');
-        }
-        out.push(c);
-    }
-    let mut chars = out.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_listed_order_shows_its_label_and_another_its_name() {
-        assert_eq!(song_sort_label("aToZ"), "A to Z");
-        assert_eq!(song_sort_label("dateAddedAscending"), "Newest");
-        assert_eq!(song_sort_label("trackNoAscending"), "Track No Ascending");
+        let words = Words::saved(Some("en"));
+        assert_eq!(words.song_sort("aToZ"), "A to Z");
+        assert_eq!(words.song_sort("dateAddedAscending"), "Newest");
+        assert_eq!(words.song_sort("trackNoAscending"), "Track No Ascending");
+    }
+
+    #[test]
+    fn the_saved_language_is_used_and_an_unknown_one_is_not() {
+        assert_eq!(Words::saved(Some("ru")).t("sideBar.home"), "Главная");
+        assert_eq!(Words::saved(Some("ru")).language(), "ru");
+        assert_ne!(Words::saved(Some("tlh")).language(), "tlh");
     }
 }

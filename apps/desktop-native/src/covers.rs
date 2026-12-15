@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::RenderImage;
+use gpui_kit::{Pixels, RenderImage, Window};
 use image::imageops::FilterType;
 
 use crate::gradient::render_image;
@@ -28,8 +28,9 @@ pub struct CoverCache {
 }
 
 impl CoverCache {
-    /// The cover at `path`, shrunk to `size` × `size` device pixels.
-    pub fn get(&self, path: &Path, size: u32) -> Option<Arc<RenderImage>> {
+    /// The cover at `path`, shrunk to the whole device pixels its `side` takes in this window.
+    pub fn get(&self, path: &Path, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
+        let size = (f32::from(side) * window.scale_factor()).round() as u32;
         let key = (path.to_path_buf(), size);
         if let Some(image) = self.images.borrow().get(&key) {
             return image.clone();

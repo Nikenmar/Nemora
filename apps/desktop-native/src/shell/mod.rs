@@ -1,0 +1,172 @@
+//! The window: the title bar, the sidebar, the open page and the player bar (`App.tsx`,
+//! `BodyAndSidebarContainer.tsx`, `Body.tsx`), and the layers over them.
+//!
+//! Every part is an entity of its own and draws itself again when what it observes changes: the
+//! [`Deck`] (the player), the [`Navigation`] (the pages).
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::covers::CoverCache;
+use crate::css::css;
+use crate::data::Library;
+use crate::deck::Deck;
+use crate::fonts::SANS;
+use crate::layers::Prompt;
+use crate::layers::showcase::Showcase;
+use crate::navigation::{Navigation, Page};
+use crate::outside;
+use crate::pages::SongsPage;
+use crate::player::Live;
+use crate::primitives::EmptyState;
+use crate::theme::Tokens;
+
+mod light;
+mod player_bar;
+mod sidebar;
+mod title_bar;
+
+use player_bar::PlayerBar;
+use sidebar::Sidebar;
+use title_bar::TitleBar;
+
+/// The window's width, for the view's breakpoints (`tailwind.config.js`, `screens`). A media query
+/// reads it in the window's own pixels: the page's zoom is not in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size(f32);
+
+impl Size {
+    pub fn of(window: &Window) -> Self {
+        Self(window.viewport_size().width.into())
+    }
+
+    /// `lg`: under 1024 px.
+    pub fn is_narrow(self) -> bool {
+        self.0 < 1024.0
+    }
+
+    /// `sm`: up to 800 px.
+    pub fn is_small(self) -> bool {
+        self.0 <= 800.0
+    }
+}
+
+/// A dialog open over the shell, by its name in the stand's vocabulary (`prompt <name>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenPrompt {
+    /// `showcase`: every primitive (surface `00-primitives`).
+    Showcase,
+}
+
+impl OpenPrompt {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "showcase" => Some(Self::Showcase),
+            _ => None,
+        }
+    }
+}
+
+pub struct Shell {
+    deck: Entity<Deck>,
+    navigation: Entity<Navigation>,
+    title_bar: Entity<TitleBar>,
+    sidebar: Entity<Sidebar>,
+    player_bar: Entity<PlayerBar>,
+    songs: Entity<SongsPage>,
+    prompt: Option<OpenPrompt>,
+    page_light: Arc<RenderImage>,
+}
+
+impl Shell {
+    /// The window over a profile's library, with the player when it plays from it. It opens on the
+    /// profile's start page.
+    pub fn new(library: Library, live: Option<Live>, cx: &mut Context<Self>) -> Self {
+        let covers = Rc::new(CoverCache::default());
+        let deck = cx.new(|cx| Deck::new(&library, live, cx));
+        let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
+        cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
+        let page_light = light::page_light(cx.global::<Tokens>());
+        Self {
+            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
+            player_bar: cx.new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), covers.clone(), cx)),
+            songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
+            deck,
+            navigation,
+            prompt: None,
+            page_light,
+        }
+    }
+
+    pub fn with_prompt(mut self, prompt: Option<OpenPrompt>) -> Self {
+        self.prompt = prompt;
+        self
+    }
+
+    /// Follows the player and does what other programs need of the window.
+    pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        self.deck.update(cx, |deck, cx| deck.keep_up(cx));
+        outside::serve(&self.deck, window, cx);
+        self
+    }
+
+    pub fn deck(&self) -> &Entity<Deck> {
+        &self.deck
+    }
+
+    pub fn navigation(&self) -> &Entity<Navigation> {
+        &self.navigation
+    }
+
+    /// `Body.tsx`: a panel set into the frame. Only its corner under the title bar is rounded; the
+    /// others meet the window's edge or the player.
+    fn page(&self, t: &Tokens, cx: &App) -> Div {
+        let light = img(self.page_light.clone())
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(css(384.0))
+            .object_fit(ObjectFit::Fill)
+            .rounded_tl(css(16.0));
+        let page = match self.navigation.read(cx).page() {
+            Page::Songs => self.songs.clone().into_any_element(),
+            // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
+            page => EmptyState::new("construction", format!("{page:?}")).into_any_element(),
+        };
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(t.canvas)
+            .rounded_tl(css(16.0))
+            .overflow_hidden()
+            .child(light)
+            .child(page)
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(t.chrome)
+            .font_family(SANS)
+            .text_color(t.ink)
+            .child(self.title_bar.clone())
+            .child(div().flex_1().min_h_0().flex().child(self.sidebar.clone()).child(self.page(&t, cx)))
+            .child(self.player_bar.clone())
+            .when_some(self.prompt, |root, prompt| match prompt {
+                OpenPrompt::Showcase => root.child(Prompt::new(Showcase::new())),
+            })
+    }
+}

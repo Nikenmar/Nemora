@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -6,7 +6,8 @@
 //! controls. `--fresh-view` starts from the view's defaults instead, as a stand run's new web
 //! storage does, and `--set` changes one value by its dotted path
 //! (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar, 40% in, as
-//! the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
+//! the stand's web run does. `--open` goes on from the start page to the one the view calls so
+//! (`--open Songs`). `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>` (only `showcase` so far).
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
@@ -15,7 +16,7 @@
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
-//! (docs/gpui/03-parity.md, section 4). `--input hover:X,Y` and `--input tab:N` (repeatable) are
+//! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says otherwise. `--input hover:X,Y` and `--input tab:N` (repeatable) are
 //! sent once the window has settled (three frames), as the stand's web driver sends them over CDP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -27,10 +28,12 @@ use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
 use nemora_desktop_native::geometry;
+use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Live, is_installed_profile};
 use nemora_desktop_native::reveal;
 use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
+use nemora_desktop_native::words::Words;
 
 /// The size the stand photographs at (`--capture`); otherwise the window opens where the web build
 /// left it (`geometry.rs`).
@@ -43,9 +46,11 @@ struct Args {
     profile: Option<PathBuf>,
     playing: Option<String>,
     play: bool,
+    open: Option<Page>,
     prompt: Option<OpenPrompt>,
     input: Vec<capture::Input>,
     view: ViewSource,
+    size: Option<(f32, f32)>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -64,8 +69,17 @@ impl Args {
                 }
                 "--profile" => args.profile = Some(PathBuf::from(raw.next().ok_or("--profile takes a folder")?)),
                 "--play" => args.play = true,
+                "--size" => {
+                    let size = raw.next().ok_or("--size takes <W>x<H>")?;
+                    let sides = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+                    args.size = Some(sides.ok_or(format!("--size takes <W>x<H>, got {size}"))?);
+                }
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
+                "--open" => {
+                    let title = raw.next().ok_or("--open takes a page")?;
+                    args.open = Some(Page::from_view(&title, None).ok_or(format!("no page named {title}"))?);
+                }
                 "--prompt" => {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
                     args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
@@ -131,6 +145,7 @@ fn main() {
     });
     let capture = args.capture;
     let input = args.input;
+    let capture_size = args.size.unwrap_or(CAPTURE_SIZE);
     if capture.is_some() && !capture::AVAILABLE {
         eprintln!("--capture needs a build with the `parity` feature");
         std::process::exit(2);
@@ -141,7 +156,8 @@ fn main() {
         (None, Some(profile)) => geometry::saved(profile),
         _ => None,
     };
-    let prompt = args.prompt;
+    let (open, prompt) = (args.open, args.prompt);
+    let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
         Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
             Ok(library) => library,
@@ -174,11 +190,11 @@ fn main() {
             eprintln!("{message}");
             std::process::exit(1);
         }
-        let tokens = Tokens::for_appearance(appearance);
-        cx.set_global(tokens.clone());
+        cx.set_global(Tokens::for_appearance(appearance));
+        cx.set_global(words);
 
         let (display_id, bounds) = if capture.is_some() {
-            (None, Bounds::centered(None, size(px(CAPTURE_SIZE.0), px(CAPTURE_SIZE.1)), cx))
+            (None, Bounds::centered(None, size(px(capture_size.0), px(capture_size.1)), cx))
         } else {
             geometry::initial(saved_geometry, cx)
         };
@@ -207,11 +223,11 @@ fn main() {
             capture::arm(window, capture.clone(), input.clone());
             let library = library.clone();
             cx.new(|cx| {
-                let shell = Shell::new(library, &tokens).with_prompt(prompt);
-                match live {
-                    Some(live) => shell.with_live(live, cx).following(window, cx),
-                    None => shell,
+                let shell = Shell::new(library, live, cx).with_prompt(prompt).serving(window, cx);
+                if let Some(page) = open {
+                    shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }
+                shell
             })
         })
         .detach_and_log_err(cx);
@@ -231,6 +247,10 @@ mod tests {
         let args = parse("--theme light --capture out.png --profile E:/p --playing Key --prompt showcase").unwrap();
         assert_eq!(args.prompt, Some(OpenPrompt::Showcase));
         assert!(parse("--prompt nope").is_err());
+        assert_eq!(parse("--open Songs").unwrap().open, Some(Page::Songs));
+        assert!(parse("--open Nowhere").is_err());
+        assert_eq!(parse("--size 900x600").unwrap().size, Some((900.0, 600.0)));
+        assert!(parse("--size 900").is_err());
         assert_eq!(args.profile, Some(PathBuf::from("E:/p")));
         assert_eq!(args.playing.as_deref(), Some("Key"));
         assert_eq!(args.appearance, Some(Appearance::Light));

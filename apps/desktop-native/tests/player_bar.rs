@@ -13,9 +13,11 @@ use gpui_kit::{
 use nemora_app::view_state::Repeat;
 use nemora_audio::Player;
 use nemora_desktop_native::data::{self, ViewSource};
+use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Bar, Live};
 use nemora_desktop_native::shell::Shell;
 use nemora_desktop_native::theme::{Appearance, Tokens};
+use nemora_desktop_native::words::Words;
 use nemora_shell::app::App;
 use nemora_shell::music::OpenEngine;
 
@@ -101,12 +103,24 @@ struct Stand<'a> {
 impl Stand<'_> {
     fn bar(&mut self) -> Bar {
         // The scheduler of the tests lets no other thread wake the window, so it asks by itself.
-        let bar = self.shell.update(self.cx, |shell, cx| {
-            shell.follow(cx);
-            shell.bar().clone()
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let bar = deck.update(self.cx, |deck, cx| {
+            deck.follow(cx);
+            deck.bar().clone()
         });
         self.cx.run_until_parked();
         bar
+    }
+
+    fn page(&mut self) -> Page {
+        self.cx.run_until_parked();
+        self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
+    }
+
+    /// The window goes: the player writes everything first.
+    fn stop(&mut self) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        deck.update(self.cx, |deck, _| deck.stop());
     }
 
     /// Waits until the window shows this.
@@ -167,14 +181,15 @@ fn seconds(bar: &Bar) -> f64 {
 }
 
 fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
-    let library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
+    let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
+    library.start_page = Page::Songs;
     let live = Live::open(&place.profile(), engine(over)).unwrap();
-    let tokens = Tokens::for_appearance(Appearance::Dark);
     cx.update(|cx| {
         gpui_kit::init(cx);
-        cx.set_global(tokens.clone());
+        cx.set_global(Tokens::for_appearance(Appearance::Dark));
+        cx.set_global(Words::saved(Some("en")));
     });
-    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(library, &tokens).with_live(live, cx));
+    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(library, Some(live), cx));
     cx.simulate_resize(size(px(1600.0), px(900.0)));
     Stand { shell, cx }
 }
@@ -201,7 +216,8 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("a pause", |bar| !bar.is_playing);
 
     stand.drag("volume-bar", 0.9, 0.25);
-    stand.wait("a quarter of the volume", |bar| (bar.volume - 25.0).abs() <= 1.0);
+    // The thumb's centre runs between its halves: a quarter of 120 px is (30 - 6) / 108.
+    stand.wait("a quarter of the slider", |bar| bar.volume == 22.0);
     stand.click("mute");
     stand.wait("no sound", |bar| bar.is_muted);
     stand.click("repeat");
@@ -213,14 +229,26 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("shuffle");
     stand.wait("in order", |bar| !bar.is_shuffling);
 
-    // The window goes: the player writes everything first.
-    stand.shell.update(stand.cx, |shell, _| shell.stop());
+    // The pages: Lyrics leads back to where it was opened from, and so does Back.
+    stand.click("lyrics");
+    assert_eq!(stand.page(), Page::Lyrics);
+    stand.click("lyrics");
+    assert_eq!(stand.page(), Page::Songs);
+    stand.click("sidebar-album");
+    stand.click("dock-settings");
+    assert_eq!(stand.page(), Page::Settings { section: None });
+    stand.click("title-back");
+    assert_eq!(stand.page(), Page::Albums);
+    stand.click("title-forward");
+    assert_eq!(stand.page(), Page::Settings { section: None });
+
+    stand.stop();
     drop(stand);
 
     let mut stand = open(&place, &over, cx);
     let bar = stand.wait("the same song where it was", |bar| title(bar) == "b" && seconds(bar) >= 10.0);
     assert!(!bar.is_playing && bar.is_muted && bar.is_liked);
-    assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 25.0));
-    stand.shell.update(stand.cx, |shell, _| shell.stop());
+    assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 22.0));
+    stand.stop();
     over.store(true, Ordering::Relaxed);
 }
