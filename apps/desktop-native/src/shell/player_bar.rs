@@ -14,7 +14,6 @@ use super::seek_bar::SeekBar;
 use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
-use crate::data::clock;
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
@@ -291,17 +290,17 @@ impl PlayerBar {
 
     /// `SeekBarContainer`: the time, the bar and the length.
     fn seek_row(&self, t: &Tokens, cx: &App) -> Div {
-        let (position, duration) = self.seek_bar.read(cx).place(cx);
-        let time = |ms: i64| tabular(text(clock(ms), 11.5, 14.0, 400.0, t.ink_dim)).flex_none().w(tw(10.0)).flex();
+        let (now, length) = self.seek_bar.read(cx).times(cx);
+        let time = |time: String| tabular(text(time, 11.5, 14.0, 400.0, t.ink_dim)).flex_none().w(tw(10.0)).flex();
         let slider = SeekBar::slider(&self.seek_bar, "seek-bar", cx).coverage(&[0.91, 1.0, 1.0, 0.236]).echo_on_hover();
         div()
             .w_full()
             .flex()
             .items_center()
             .gap(tw(2.5))
-            .child(time(position).justify_end())
+            .child(time(now).justify_end())
             .child(div().flex_1().min_w_0().child(slider))
-            .child(time(duration))
+            .child(time(length))
     }
 
     /// Slowed & reverb: lit, with the speed beside it, while an effect is on.

@@ -2,6 +2,7 @@
 
 use gpui_kit::{App, Context, Entity, Window};
 
+use crate::data::clock;
 use crate::deck::Deck;
 use crate::primitives::Slider;
 
@@ -24,6 +25,17 @@ impl SeekBar {
         let song = self.deck.read(cx).bar().song.as_ref();
         let (position, duration) = song.map_or((0, 0), |song| (song.position_ms, song.duration_ms));
         (self.held.map_or(position, |place| (f64::from(place) * duration as f64) as i64), duration)
+    }
+
+    /// The time beside the bar, gone or still to go as the user prefers, and the song's length.
+    pub fn times(&self, cx: &App) -> (String, String) {
+        let (position, duration) = self.place(cx);
+        let now = match self.deck.read(cx).bar().preferences.shows_remaining_time {
+            // Both are cut to seconds first, as the view does.
+            true => format!("-{}", clock((duration / 1000 - position / 1000) * 1000)),
+            false => clock(position),
+        };
+        (now, clock(duration))
     }
 
     /// Whoever draws it observes `bar`.

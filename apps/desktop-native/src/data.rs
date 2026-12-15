@@ -44,12 +44,20 @@ pub struct SongItem {
 pub struct Preferences {
     /// A song goes into the blacklist without a question.
     pub blocks_at_once: bool,
+    /// The player counts down to the song's end.
+    pub shows_remaining_time: bool,
+    /// The screen stays on while the full screen is open.
+    pub keeps_screen_on: bool,
 }
 
 impl Preferences {
     pub fn of(saved: &Json) -> Self {
         let is_on = |key: &str| saved.get(key).is_some_and(Json::is_truthy);
-        Self { blocks_at_once: is_on("doNotShowBlacklistSongConfirm") }
+        Self {
+            blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
+            shows_remaining_time: is_on("showSongRemainingTime"),
+            keeps_screen_on: is_on("allowToPreventScreenSleeping"),
+        }
     }
 }
 
