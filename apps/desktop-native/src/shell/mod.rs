@@ -20,6 +20,7 @@ use crate::fonts::SANS;
 use crate::layers::showcase::Showcase;
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips};
 use crate::look::Look;
+use crate::lyrics::Lyrics;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
@@ -36,6 +37,7 @@ mod controls;
 mod full_screen;
 mod keys;
 mod light;
+mod lyrics_view;
 mod mini_player;
 mod player_bar;
 mod search;
@@ -209,6 +211,7 @@ impl Shell {
         let parts = Parts {
             deck: deck.clone(),
             navigation: navigation.clone(),
+            lyrics: cx.new(|cx| Lyrics::new(deck.clone(), shapes.clone(), cx)),
             shapes,
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
@@ -268,8 +271,7 @@ impl Shell {
     fn act(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
         let is_of_pages = matches!(
             shortcut,
-            Shortcut::Lyrics
-                | Shortcut::Queue
+            Shortcut::Queue
                 | Shortcut::Shortcuts
                 | Shortcut::Home
                 | Shortcut::PageBack
@@ -292,6 +294,12 @@ impl Shell {
             Shortcut::Speed(by) => return self.change_speed(Some(by), cx),
             Shortcut::UsualSpeed => return self.change_speed(None, cx),
             Shortcut::Theme => return self.change_theme(cx),
+            Shortcut::Lyrics if self.shape(cx) != Shape::Normal => {
+                return self.parts.lyrics.update(cx, Lyrics::toggle);
+            }
+            Shortcut::LyricsLine { is_next } => {
+                return self.parts.lyrics.update(cx, |lyrics, cx| lyrics.skip(is_next, cx));
+            }
             Shortcut::Lyrics => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Lyrics, cx)),
             Shortcut::Queue => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Queue, cx)),
             Shortcut::Shortcuts => return Prompts::show(prompts::shortcuts::prompt(), window, cx),

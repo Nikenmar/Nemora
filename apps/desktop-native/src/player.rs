@@ -7,10 +7,16 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
 use nemora_app::json::{self, Json};
+use nemora_app::lyrics::{
+    LyricsMessage, LyricsRepository, LyricsRequestType, LyricsSession, LyricsType, SongLyrics, StoredLyrics,
+    asks_network,
+};
 use nemora_app::model::{Action, ActionKind};
+use nemora_app::net::{NetClient, OnlineCheck, SystemOnlineCheck, translate_text};
 use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{ShuffleMode, Update};
@@ -220,8 +226,21 @@ pub struct Live {
     host: Native,
     profile: PathBuf,
     bar: Arc<Mutex<Bar>>,
+    place: Arc<Mutex<Place>>,
     changed: Receiver<()>,
     news: Receiver<News>,
+    /// Where the news comes from.
+    hand: Sender<News>,
+}
+
+/// Where the song was at a moment, and how fast it went on.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    at: Instant,
+    /// In seconds of the song.
+    position: f64,
+    /// Seconds of the song in a second; 0 at rest.
+    pace: f64,
 }
 
 impl Live {
@@ -244,7 +263,8 @@ impl Live {
         let bar = Arc::new(Mutex::new(Bar::saved(&Library::empty())));
         // One wake-up waiting is enough: whoever takes it reads the bar as it is then.
         let (wake, changed) = async_channel::bounded(1);
-        let watch = watch(Arc::clone(&bar), wake, hand);
+        let place = Arc::new(Mutex::new(Place { at: Instant::now(), position: 0.0, pace: 0.0 }));
+        let watch = watch(Arc::clone(&bar), Arc::clone(&place), wake, hand.clone());
         let music = Music::start(host.clone(), Shared::default(), engine, None, Box::new(watch))?;
         // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
         // a copy of the profile. So this build answers them only under a name given to it.
@@ -252,11 +272,61 @@ impl Live {
             Some(_) => Door::open(host.clone(), music.agents())?,
             None => None,
         };
-        Ok(Self { _door: door, music, host, profile, bar, changed, news })
+        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand })
     }
 
     pub fn bar(&self) -> Bar {
         self.bar.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The place in the song at this moment, in seconds.
+    pub fn position(&self) -> f64 {
+        let place = *self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        place.position + place.at.elapsed().as_secs_f64() * place.pace
+    }
+
+    /// The lyrics of a song as soon as they are found, then the same ones translated into `language`
+    /// and in Latin letters, if the user prefers so. What comes of that is told by messages.
+    pub fn lyrics(
+        &self,
+        title: String,
+        path: &Path,
+        preferences: Preferences,
+        language: String,
+    ) -> Receiver<Option<SongLyrics>> {
+        let path = path.to_string_lossy().into_owned();
+        let (answer, asked) = async_channel::unbounded();
+        let mut notices = LyricsNotices(self.hand.clone());
+        self.host.run("nemora-lyrics", move |host| async move {
+            let network = asks_network(LyricsRequestType::Any, SystemOnlineCheck.is_online());
+            let stored = nemora_shell::commands::lyrics_get(host.app(), path, network).await;
+            let stored = stored.unwrap_or_else(|error| {
+                log::warn!("the lyrics: {error}");
+                None
+            });
+            let stored =
+                stored.map(|found| StoredLyrics { text: found.text, source: found.source, synced: found.synced });
+            let mut session = LyricsSession::default();
+            let found = session.found(&title, LyricsType::Any, stored).cloned();
+            let _ = answer.try_send(found.clone());
+            let Some(lyrics) = found.map(|found| found.lyrics).filter(|lyrics| !lyrics.is_reset) else { return };
+            if preferences.translates_lyrics && !lyrics.is_translated {
+                let client = NetClient::new();
+                let translated =
+                    session.translate(&mut notices, &language, |text, into| translate_text(&client, text, into));
+                let _ = answer.try_send(translated.cloned());
+            }
+            if preferences.romanizes_lyrics && !lyrics.is_romanized {
+                let converted = match lyrics.original_language.as_deref() {
+                    Some("zh") => session.to_pinyin(&mut notices),
+                    Some("ja") => session.romanize(&mut notices),
+                    Some("ko") => session.to_romaja(&mut notices),
+                    _ => return,
+                };
+                let _ = answer.try_send(converted.cloned());
+            }
+        });
+        asked
     }
 
     /// Wakes after the bar has changed; it ends with the player.
@@ -492,12 +562,46 @@ impl Live {
     }
 
     pub fn press(&self, press: Press) {
+        // At once: whoever steps through the lyrics steps from here, before the player has answered.
+        if let Press::Seek(position) = press {
+            let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+            *place = Place { at: Instant::now(), position, ..*place };
+        }
         self.music.act(move |playback, desk| do_press(playback, press, desk));
     }
 }
 
-fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>, hand: Sender<News>) -> impl FnMut(&Step) + Send {
+/// What translating and romanizing lyrics tell the user.
+struct LyricsNotices(Sender<News>);
+
+impl LyricsRepository for LyricsNotices {
+    fn custom_lrc_save_location(&self) -> Option<String> {
+        None
+    }
+
+    fn write_text_file(&mut self, path: &str, _: &str) -> Result<(), String> {
+        Err(format!("the player writes no lyrics files: {path}"))
+    }
+
+    fn send_message(&mut self, message: LyricsMessage) -> Result<(), String> {
+        let data = message.data.as_ref().and_then(|data| data.as_object()).cloned();
+        let _ = self.0.try_send(News::Message(Message { code: message.message_code, data }));
+        Ok(())
+    }
+}
+
+fn watch(
+    bar: Arc<Mutex<Bar>>,
+    place: Arc<Mutex<Place>>,
+    wake: Sender<()>,
+    hand: Sender<News>,
+) -> impl FnMut(&Step) + Send {
     move |step| {
+        let player = step.playback.player();
+        let position = player.position(step.now);
+        // Over a millisecond: the player answers the same while it is at rest or seeks.
+        let pace = (player.position(step.now + 1.0) - position) * 1000.0;
+        *place.lock().unwrap_or_else(PoisonError::into_inner) = Place { at: Instant::now(), position, pace };
         for errand in step.errands {
             let _ = hand.try_send(News::Errand(errand.clone()));
         }

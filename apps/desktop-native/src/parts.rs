@@ -10,6 +10,7 @@ use nemora_app::notices::Notice;
 use crate::covers::CoverCache;
 use crate::deck::Deck;
 use crate::layers::NoticeBoard;
+use crate::lyrics::Lyrics;
 use crate::navigation::{Navigation, Page};
 use crate::player::Live;
 use crate::shapes::Shapes;
@@ -23,6 +24,7 @@ pub struct Parts {
     pub notices: Entity<NoticeBoard>,
     pub sound_panel: Entity<SoundPanel>,
     pub up_next: Entity<UpNext>,
+    pub lyrics: Entity<Lyrics>,
     pub covers: Rc<CoverCache>,
 }
 

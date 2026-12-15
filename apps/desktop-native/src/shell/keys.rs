@@ -21,6 +21,10 @@ pub enum Shortcut {
     UsualSpeed,
     Theme,
     Lyrics,
+    /// To the next line of the lyrics, or to the one before.
+    LyricsLine {
+        is_next: bool,
+    },
     Queue,
     Search,
     Shortcuts,
@@ -89,6 +93,8 @@ pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
             "home" => Some(Shortcut::Home),
             "left" => Some(Shortcut::PageBack),
             "right" => Some(Shortcut::PageForward),
+            "down" => Some(Shortcut::LyricsLine { is_next: true }),
+            "up" => Some(Shortcut::LyricsLine { is_next: false }),
             _ => None,
         };
     }

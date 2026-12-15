@@ -48,7 +48,8 @@ fn write_wav(path: &Path, seconds: u32, half_period: u32) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// A profile in a folder of its own with the songs `a`, `b` and `c`, twenty seconds each.
+/// A profile in a folder of its own with the songs `a`, `b` and `c`, twenty seconds each, and their
+/// lyrics beside them, so none are asked of the network.
 struct Place(PathBuf);
 
 impl Place {
@@ -59,6 +60,8 @@ impl Place {
         std::fs::create_dir_all(&music).unwrap();
         for (name, half_period) in [("a", 70), ("b", 110), ("c", 190)] {
             write_wav(&music.join(format!("{name}.wav")), 20, half_period);
+            let lyrics = format!("[00:00.00]first of {name}\n[00:06.00]second of {name}\n[00:12.00]third of {name}");
+            std::fs::write(music.join(format!("{name}.lrc")), lyrics).unwrap();
         }
         let app = App::open(&dir.join("profile")).unwrap();
         app.write(|db| nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))).unwrap();
@@ -117,6 +120,17 @@ impl Stand<'_> {
     fn notices(&mut self) -> Vec<String> {
         let board = self.shell.read_with(self.cx, |shell, _| shell.notices().clone());
         board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
+    }
+
+    /// Waits for what another thread is asked for to be drawn.
+    #[track_caller]
+    fn wait_for(&mut self, id: &'static str) {
+        self.wait(id, |_| true);
+        let until = Instant::now() + Duration::from_secs(10);
+        while !self.has(id) {
+            assert!(Instant::now() < until, "{id} is not drawn");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Whether the element is drawn.
@@ -316,6 +330,11 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("no favourite", |bar| !bar.is_liked);
     stand.cx.simulate_keystrokes("ctrl-q");
     assert_eq!(stand.page(), Page::Settings { section: None });
+    // Its lyrics, which a key shows and hides too.
+    stand.click("lyrics");
+    stand.wait_for("lyric-0");
+    stand.cx.simulate_keystrokes("ctrl-l");
+    assert!(!stand.has("lyric-0"));
     stand.click("go-to-main-player");
     assert!(stand.has("player-more"));
     stand.cx.simulate_keystrokes("ctrl-n");
@@ -331,6 +350,20 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("not a favourite in the full screen", |bar| !bar.is_liked);
     stand.click("like");
     stand.wait("a favourite in the full screen", |bar| bar.is_liked);
+    // The lyrics beside the cover: a line is a place in the song, and so are the next and the last.
+    stand.wait_for("lyric-0");
+    stand.click("lyric-1");
+    stand.wait("the second line", |bar| (6.0..7.0).contains(&seconds(bar)));
+    stand.cx.simulate_keystrokes("alt-down");
+    stand.wait("the third line", |bar| (12.0..13.0).contains(&seconds(bar)));
+    stand.cx.simulate_keystrokes("alt-up alt-up");
+    stand.wait("the first line", |bar| seconds(bar) < 1.0);
+    stand.click("lyrics");
+    assert!(!stand.has("lyric-0"));
+    stand.click("lyrics");
+    assert!(stand.has("lyric-0"));
+    stand.cx.simulate_keystrokes("alt-down alt-down");
+    stand.wait("the third line again", |bar| (12.0..13.0).contains(&seconds(bar)));
     stand.click("leave-full-screen");
     assert!(stand.has("player-more") && !stand.has("full-cover"));
     stand.click("player-more");

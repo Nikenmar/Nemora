@@ -1,10 +1,13 @@
 //! The player as every part of the window reaches it: what it shows now and what is asked of it.
 
-use gpui_kit::Context;
+use std::path::PathBuf;
 
+use async_channel::Receiver;
+use gpui_kit::Context;
+use nemora_app::lyrics::SongLyrics;
 use nemora_app::sound::{Change, Unit};
 
-use crate::data::Library;
+use crate::data::{self, Library};
 use crate::player::{Bar, Live, Press};
 
 /// Whoever draws the player observes this entity; it changes with the player.
@@ -12,6 +15,7 @@ pub struct Deck {
     /// The player, when the profile was opened to play from; without it nothing answers.
     live: Option<Live>,
     bar: Bar,
+    profile: PathBuf,
 }
 
 impl Deck {
@@ -24,7 +28,7 @@ impl Deck {
             async {}
         })
         .detach();
-        Self { live, bar }
+        Self { live, bar, profile: library.profile.clone() }
     }
 
     /// Follows the player for as long as both are there.
@@ -40,6 +44,29 @@ impl Deck {
 
     pub fn live(&self) -> Option<&Live> {
         self.live.as_ref()
+    }
+
+    /// The place in the song at this moment, in seconds; the bar's goes by steps.
+    pub fn position(&self) -> f64 {
+        let saved = || self.bar.song.as_ref().map_or(0.0, |song| song.position_ms as f64 / 1000.0);
+        self.live.as_ref().map_or_else(saved, Live::position)
+    }
+
+    /// The lyrics of the playing song, and then the same lyrics translated into `language` and in
+    /// Latin letters, if the user prefers so. None for a song without a file.
+    pub fn lyrics(&self, language: String) -> Option<Receiver<Option<SongLyrics>>> {
+        let song = self.bar.song.as_ref()?;
+        let path = song.path.as_deref()?;
+        if let Some(live) = &self.live {
+            return Some(live.lyrics(song.title.clone(), path, self.bar.preferences, language));
+        }
+        let (answer, asked) = async_channel::bounded(1);
+        let found = data::lyrics(&self.profile, &song.title, path).unwrap_or_else(|error| {
+            log::warn!("{error}");
+            None
+        });
+        let _ = answer.try_send(found);
+        Some(asked)
     }
 
     /// Takes the player's state as it is now.
@@ -59,7 +86,7 @@ impl Deck {
     /// Jumps within the song; the bar shows the new place at once, before the player answers.
     pub fn seek(&mut self, seconds: f64, cx: &mut Context<Self>) {
         if let Some(song) = &mut self.bar.song {
-            song.position_ms = (seconds * 1000.0) as i64;
+            song.position_ms = (seconds * 1000.0).round() as i64;
             cx.notify();
         }
         self.press(Press::Seek(seconds));

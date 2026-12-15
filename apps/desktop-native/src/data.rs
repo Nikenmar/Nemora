@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use nemora_app::json::{self, Json};
+use nemora_app::lyrics::{LyricsSession, LyricsType, SongLyrics, StoredLyrics};
 use nemora_app::songs::{month_start, song_sort};
 use nemora_app::store;
 use nemora_app::view_state::{Playback, ViewState};
@@ -48,6 +49,9 @@ pub struct Preferences {
     pub shows_remaining_time: bool,
     /// The screen stays on while the full screen is open.
     pub keeps_screen_on: bool,
+    /// Lyrics are translated into the language of the window, and written in Latin letters.
+    pub translates_lyrics: bool,
+    pub romanizes_lyrics: bool,
 }
 
 impl Preferences {
@@ -57,6 +61,8 @@ impl Preferences {
             blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
             shows_remaining_time: is_on("showSongRemainingTime"),
             keeps_screen_on: is_on("allowToPreventScreenSleeping"),
+            translates_lyrics: is_on("autoTranslateLyrics"),
+            romanizes_lyrics: is_on("autoConvertLyrics"),
         }
     }
 }
@@ -82,6 +88,8 @@ pub struct NowPlaying {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Library {
+    /// The profile it was read from.
+    pub profile: PathBuf,
     pub songs: Vec<SongItem>,
     pub now_playing: Option<NowPlaying>,
     /// The player bar's controls: shuffles, repeat, mute and volume.
@@ -101,6 +109,7 @@ impl Library {
     /// No profile: no songs, and the controls at the view's defaults.
     pub fn empty() -> Self {
         Self {
+            profile: PathBuf::new(),
             songs: Vec::new(),
             now_playing: None,
             playback: ViewState::default().playback(),
@@ -220,6 +229,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         .and_then(|title| Page::from_view(title, None))
         .unwrap_or(Page::Home);
     Ok(Library {
+        profile: profile.to_owned(),
         songs: page.rows.iter().map(|row| item(row, &covers)).collect(),
         now_playing,
         playback,
@@ -230,6 +240,21 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         places: geometry::saved(profile),
         is_mini_on_top: user_data["preferences"]["isMiniPlayerAlwaysOnTop"].as_bool().unwrap_or(false),
     })
+}
+
+/// The lyrics of the song at `path` that need no network, without keeping them.
+pub fn lyrics(profile: &Path, title: &str, path: &Path) -> Result<Option<SongLyrics>, String> {
+    let read = || -> nemora_core::Result<Option<(String, String)>> {
+        let db = Db::open_read_only(&profile.join("nemora.db"))?;
+        match library::song_at(&db, &path.to_string_lossy())? {
+            Some(song) => nemora_core::lyrics::find_offline(&db, &song),
+            None => Ok(None),
+        }
+    };
+    let found = read().map_err(|e| format!("read the lyrics: {e}"))?;
+    let stored =
+        found.map(|(text, source)| StoredLyrics { source, synced: nemora_core::lyrics::is_synced(&text), text });
+    Ok(LyricsSession::default().found(title, LyricsType::Any, stored).cloned())
 }
 
 #[cfg(test)]

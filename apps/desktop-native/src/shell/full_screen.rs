@@ -9,12 +9,14 @@ use nemora_shell::system::read_power_state;
 
 use super::backdrop::Backdrop;
 use super::controls::{PlayButton, volume_icon, volume_slider};
+use super::lyrics_view::LyricsView;
 use super::seek_bar::SeekBar;
 use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::filter::Filter;
 use crate::layers::Tip;
+use crate::lyrics::{Found, Lyrics};
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::link::cut;
@@ -31,6 +33,7 @@ const COLUMN: f32 = 384.0;
 pub struct FullScreen {
     parts: Parts,
     seek_bar: Entity<SeekBar>,
+    lyrics: Entity<LyricsView>,
     backdrop: Backdrop,
     /// The mouse has moved over it lately.
     is_mouse_active: bool,
@@ -46,6 +49,7 @@ impl FullScreen {
         let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
         cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.lyrics, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.deck, |full, _, cx| {
             full.hold_awake(cx);
             cx.notify();
@@ -57,6 +61,7 @@ impl FullScreen {
         })
         .detach();
         Self {
+            lyrics: cx.new(|cx| LyricsView::new(parts.clone(), Shape::Full, cx)),
             parts,
             seek_bar,
             backdrop: Backdrop::default(),
@@ -161,6 +166,20 @@ impl FullScreen {
                 .active(bar.is_liked)
                 .disabled(!bar.is_known)
                 .on_click(self.press(Press::Like));
+        let lyrics = self.parts.lyrics.read(cx);
+        let is_wanted = lyrics.is_wanted_in(Shape::Full);
+        // 3.0.5 says nothing when there are no lines to show.
+        let tip = match lyrics.found() {
+            Found::Nothing if is_wanted => "lyricsPage.noLyrics",
+            Found::Unsynced if is_wanted => "lyricsPage.noSyncedLyrics",
+            _ => "player.lyrics",
+        };
+        let has_lines = lyrics.has_lines();
+        let lyrics = button("lyrics", "lyrics", tip).active(is_wanted && has_lines).on_click({
+            let lyrics = self.parts.lyrics.clone();
+            move |_, _, cx| lyrics.update(cx, Lyrics::toggle)
+        });
+        let lyrics = if is_wanted { lyrics.filled() } else { lyrics };
         let play = PlayButton { side: 56.0, icon: 30.0, fill: t.on_media, ink: t.shade };
         div()
             .w_full()
@@ -172,7 +191,7 @@ impl FullScreen {
             .child(skip("previous", "skip_previous", "player.prevSong").on_click(self.press(Press::Back)))
             .child(play.draw(&self.parts.deck, window, cx))
             .child(skip("next", "skip_next", "player.nextSong").on_click(self.press(Press::Next)))
-            .child(button("lyrics", "lyrics", "player.lyrics"))
+            .child(lyrics)
     }
 
     /// The volume, while the mouse moves or the keyboard is on it.
@@ -217,6 +236,8 @@ impl Render for FullScreen {
                 BoxShadow::new(px(0.0), css(24.0), Rgba { a: 0.55, ..t.shade }.into()).blur_radius(css(60.0) / 2.0),
             ])
             .children(cover.map(|cover| img(cover).size_full().rounded(css(12.0))));
+        let lyrics = self.parts.lyrics.read(cx);
+        let has_lyrics = lyrics.is_wanted_in(Shape::Full) && lyrics.has_lines();
         let column = div()
             .flex_none()
             .w(css(COLUMN))
@@ -263,7 +284,10 @@ impl Render for FullScreen {
                             .items_center()
                             .justify_center()
                             .gap(tw(16.0))
-                            .child(column),
+                            .child(column)
+                            .when(has_lyrics, |d| {
+                                d.child(div().flex_1().min_w_0().h_full().child(self.lyrics.clone()))
+                            }),
                     ),
             )
     }

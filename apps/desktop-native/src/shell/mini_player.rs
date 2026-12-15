@@ -6,11 +6,13 @@ use gpui_kit::*;
 
 use super::backdrop::Backdrop;
 use super::controls::{PlayButton, volume_slider};
+use super::lyrics_view::LyricsView;
 use super::seek_bar::SeekBar;
 use super::up_next;
 use crate::css::{css, tw};
 use crate::filter::Filter;
 use crate::layers::Tip;
+use crate::lyrics::Lyrics;
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::link::cut;
@@ -22,6 +24,7 @@ use crate::words::Words;
 pub struct MiniPlayer {
     parts: Parts,
     seek_bar: Entity<SeekBar>,
+    lyrics: Entity<LyricsView>,
     backdrop: Backdrop,
     /// The mouse is over the window, title bar included.
     is_hovered: bool,
@@ -38,7 +41,9 @@ impl MiniPlayer {
         cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.shapes, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.lyrics, |_, _, cx| cx.notify()).detach();
         Self {
+            lyrics: cx.new(|cx| LyricsView::new(parts.clone(), Shape::Mini, cx)),
             parts,
             seek_bar,
             backdrop: Backdrop::default(),
@@ -145,6 +150,7 @@ impl MiniPlayer {
                 .on_click(self.press(Press::Like));
         let play = PlayButton { side: 44.0, icon: 20.0, fill: t.on_media, ink: t.shade };
         let height = window.viewport_size().height;
+        let is_lyrics = self.parts.lyrics.read(cx).is_wanted_in(Shape::Mini);
         div()
             .absolute()
             .left_0()
@@ -158,7 +164,10 @@ impl MiniPlayer {
             .child(skip("previous", "skip_previous", "player.prevSong").on_click(self.press(Press::Back)))
             .child(play.draw(&self.parts.deck, window, cx))
             .child(skip("next", "skip_next", "player.nextSong").on_click(self.press(Press::Next)))
-            .child(button("lyrics", "lyrics", "player.lyrics"))
+            .child(button("lyrics", "lyrics", "player.lyrics").active(is_lyrics).on_click({
+                let lyrics = self.parts.lyrics.clone();
+                move |_, _, cx| lyrics.update(cx, Lyrics::toggle)
+            }))
     }
 
     /// The song's name and, under the mouse, the volume in its place.
@@ -245,7 +254,9 @@ impl Render for MiniPlayer {
         let is_active = self.is_hovered || window.focused(cx).is_some();
         let is_shown = is_active || !bar.is_playing;
 
+        let is_lyrics = self.parts.lyrics.read(cx).is_wanted_in(Shape::Mini);
         let filter = match (bar.is_playing, is_active) {
+            _ if is_lyrics => Filter { blur: 16.0, brightness: 0.25, ..Filter::default() },
             (false, _) => Filter { blur: 16.0, brightness: 0.75, ..Filter::default() },
             (true, true) => Filter { blur: 2.0, brightness: 0.75, ..Filter::default() },
             (true, false) => Filter::default(),
@@ -261,8 +272,13 @@ impl Render for MiniPlayer {
             .bg(t.canvas)
             .child(self.follow_mouse(cx))
             .children(cover)
-            .child(div().absolute().size_full().bg(dusk))
-            .child(self.info(&t, &bar, window, cx))
+            .when(!is_lyrics, |d| d.child(div().absolute().size_full().bg(dusk)))
+            // Under the controls the lines step back. The view blurs them there (docs/gpui, R7).
+            .when(is_lyrics, |d| {
+                let lines = div().absolute().inset_0().when(is_shown, |d| d.opacity(0.2));
+                d.child(lines.child(self.lyrics.clone()))
+            })
+            .when(!is_lyrics || is_shown, |d| d.child(self.info(&t, &bar, window, cx)))
             .when(is_shown, |d| d.child(self.controls(&t, &bar, window, cx)))
             .child(self.seek(&t, is_active, window, cx))
             .child(self.title_bar(&t, is_shown, window, cx))
