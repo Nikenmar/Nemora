@@ -247,6 +247,28 @@ impl PlayQueue {
         true
     }
 
+    /// The queue with these songs right after the one that plays, and the place of that one then
+    /// (`Song.tsx`, Play next). A song that was elsewhere in the queue is moved; the playing one
+    /// stays where it is.
+    pub fn with_next(&self, songs: &[String], playing: &str) -> (Vec<String>, Option<usize>) {
+        let is_playing = |at: &usize| self.songs.get(*at).is_some_and(|song| song == playing);
+        let current = self.current.filter(is_playing).or_else(|| place_of(&self.songs, playing));
+        let mut seen = HashSet::new();
+        let asked: Vec<&String> = songs.iter().filter(|song| *song != playing && seen.insert(song.as_str())).collect();
+        let (mut queue, mut place) = (Vec::with_capacity(self.songs.len() + asked.len()), None);
+        for (at, song) in self.songs.iter().enumerate() {
+            if Some(at) == current {
+                place = Some(queue.len());
+            } else if seen.contains(song.as_str()) {
+                continue;
+            }
+            queue.push(song.clone());
+        }
+        let after = place.map_or(0, |at| at + 1);
+        queue.splice(after..after, asked.into_iter().cloned());
+        (queue, place)
+    }
+
     /// A song has started: the queue's current place follows it. `target` is the place it was
     /// played from, which tells a song that is there twice apart. With `as_current` the song is
     /// moved to follow the one that played, so the queue goes on from there.
@@ -313,5 +335,33 @@ impl PlayQueue {
             saved.insert("queueBeforeShuffle", Json::Array(places));
         }
         Json::Object(saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queue(songs: &str, current: Option<usize>) -> PlayQueue {
+        PlayQueue { songs: list(songs), current, ..PlayQueue::default() }
+    }
+
+    fn list(songs: &str) -> Vec<String> {
+        songs.chars().map(String::from).collect()
+    }
+
+    #[test]
+    fn songs_to_play_next_follow_the_playing_one() {
+        let next = |songs, current, asked, playing| {
+            let (songs, place) = queue(songs, current).with_next(&list(asked), playing);
+            (songs.concat(), place)
+        };
+        assert_eq!(next("abcd", Some(1), "x", "b"), ("abxcd".to_owned(), Some(1)));
+        // Those of the queue are moved, from before the playing song too.
+        assert_eq!(next("abcd", Some(2), "da", "c"), ("bcda".to_owned(), Some(1)));
+        // A song that is there twice: the one that plays stays.
+        assert_eq!(next("abab", Some(2), "ab", "a"), ("aab".to_owned(), Some(1)));
+        assert_eq!(next("", None, "xx", ""), ("x".to_owned(), None));
+        assert_eq!(next("abc", None, "c", ""), ("cab".to_owned(), None));
     }
 }

@@ -1066,6 +1066,20 @@ impl Playback {
         self.with(out, |stage, player| stage.update_queue(player, update, play));
     }
 
+    /// Puts these songs right after the one that plays.
+    pub fn play_next(&mut self, songs: &[String], out: &mut impl Outside) {
+        let (songs, current) = self.core.model.queue().with_next(songs, self.core.model.song_id());
+        let current = current.map_or(Place::Same, Place::At);
+        self.update_queue(Update { current, songs: Some(songs), ..Update::default() }, false, out);
+    }
+
+    /// Puts these songs at the end of the queue.
+    pub fn add_to_queue(&mut self, added: &[String], out: &mut impl Outside) {
+        let mut songs = self.core.model.queue().songs;
+        songs.extend_from_slice(added);
+        self.update_queue(Update { songs: Some(songs), ..Update::default() }, false, out);
+    }
+
     /// Plays the song at this place of the queue.
     pub fn go_to(&mut self, at: usize, out: &mut impl Outside) {
         self.with(out, |stage, player| stage.go_to(player, at));
