@@ -39,6 +39,7 @@ use crate::words::Words;
 mod ambient;
 mod backdrop;
 mod controls;
+mod faces;
 mod full_screen;
 mod keys;
 mod light;
@@ -55,6 +56,7 @@ mod title_bar;
 mod up_next;
 
 use ambient::Ambient;
+pub use faces::Faces;
 use full_screen::FullScreen;
 use keys::Shortcut;
 use mini_player::MiniPlayer;
@@ -240,6 +242,7 @@ impl Shell {
             notices: notices.clone(),
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
             up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
+            faces: cx.new(|cx| Faces::new(deck.clone(), shelf.clone(), cx)),
             visuals: cx.new(|_| Visuals::new(deck.clone())),
             pins: cx.new(|cx| Pins::new(deck.clone(), &shelf, cx)),
             shelf,

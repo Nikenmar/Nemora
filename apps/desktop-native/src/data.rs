@@ -37,6 +37,8 @@ pub struct Preferences {
     pub blocks_at_once: bool,
     /// The player counts down to the song's end.
     pub shows_remaining_time: bool,
+    /// The artists' pictures stand beside the song that plays.
+    pub shows_faces: bool,
     /// What a turn of the wheel over the seek bar moves the song by, in seconds.
     pub wheel_seconds: f64,
     /// The places of a song the user keeps coming back to are marked on the seek bar.
@@ -76,6 +78,7 @@ impl Preferences {
         Self {
             blocks_at_once: is_on("doNotShowBlacklistSongConfirm"),
             shows_remaining_time: is_on("showSongRemainingTime"),
+            shows_faces: is_on("showArtistArtworkNearSongControls"),
             wheel_seconds: saved.get("seekbarScrollInterval").and_then(Json::as_f64).unwrap_or(5.0),
             marks_moments: is_on("isFavouriteMomentsEnabled"),
             keeps_screen_on: is_on("allowToPreventScreenSleeping"),

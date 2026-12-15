@@ -11,6 +11,7 @@ use nemora_app::view_state::Repeat;
 
 use super::Size;
 use super::controls::{PlayButton, volume_icon, volume_slider};
+use super::faces::faces;
 use super::light::bar_light;
 use super::seek_row::SeekRow;
 use super::up_next;
@@ -48,6 +49,7 @@ impl PlayerBar {
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.sound_panel, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.faces, |_, _, cx| cx.notify()).detach();
         let seek_row = cx.new(|cx| SeekRow::new(parts.deck.clone(), cx));
         let mut bar = Self { parts, seek_row, smart_song: None, is_listening: None, asking: None };
         bar.follow(cx);
@@ -227,10 +229,13 @@ impl PlayerBar {
                         )
                     }),
             )
-            .child(
-                up_next::line(&self.parts, t.ink_dim, t.ink_faint, window, cx)
-                    .unwrap_or_else(|| self.artists(&song.artists, bar.is_known, t, window, cx)),
-            );
+            .child(up_next::line(&self.parts, t.ink_dim, t.ink_faint, window, cx).unwrap_or_else(|| {
+                let names = self.artists(&song.artists, bar.is_known, t, window, cx);
+                match faces(&self.parts, true, window, cx) {
+                    Some(faces) => div().flex().items_center().min_w_0().child(faces).child(names),
+                    None => names,
+                }
+            }));
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
             Button::new("like")
                 .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))

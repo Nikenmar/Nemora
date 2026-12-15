@@ -10,6 +10,7 @@ use nemora_shell::system::read_power_state;
 use super::ambient::Ambient;
 use super::backdrop::Backdrop;
 use super::controls::{PlayButton, volume_icon, volume_slider};
+use super::faces::faces;
 use super::lyrics_view::LyricsView;
 use super::seek_bar::SeekBar;
 use super::spectrum::SpectrumBars;
@@ -55,6 +56,7 @@ impl FullScreen {
         let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
         cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.faces, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.lyrics, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.deck, |full, _, cx| {
             full.hold_awake(cx);
@@ -130,7 +132,12 @@ impl FullScreen {
                 true => cx.global::<Words>().t("common.unknownArtist"),
                 false => song.artists.join(", ").into(),
             };
-            cut(text(artists.clone(), 13.5, 18.0, 400.0, soft)).child(Tip::of_cut_text("full-artists", artists))
+            let names =
+                cut(text(artists.clone(), 13.5, 18.0, 400.0, soft)).child(Tip::of_cut_text("full-artists", artists));
+            match faces(&self.parts, false, window, cx) {
+                Some(faces) => div().flex().items_center().min_w_0().child(faces).child(names),
+                None => names,
+            }
         });
         Some(
             div()

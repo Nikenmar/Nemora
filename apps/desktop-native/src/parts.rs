@@ -17,7 +17,7 @@ use crate::player::Live;
 use crate::selection::Selection;
 use crate::shapes::Shapes;
 use crate::shelf::Shelf;
-use crate::shell::{SoundPanel, UpNext};
+use crate::shell::{Faces, SoundPanel, UpNext};
 use crate::visuals::Visuals;
 
 #[derive(Clone)]
@@ -28,6 +28,7 @@ pub struct Parts {
     pub notices: Entity<NoticeBoard>,
     pub sound_panel: Entity<SoundPanel>,
     pub up_next: Entity<UpNext>,
+    pub faces: Entity<Faces>,
     pub lyrics: Entity<Lyrics>,
     pub visuals: Entity<Visuals>,
     pub pins: Entity<Pins>,
