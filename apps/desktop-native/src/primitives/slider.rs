@@ -43,6 +43,8 @@ pub struct Slider {
     coverage: &'static [f32],
     is_echo_on_hover: bool,
     ink: Option<Rgba>,
+    rest: Option<Rgba>,
+    thickness: Option<f32>,
     is_from_middle: bool,
     is_thumb_shown: bool,
     on_reset: Option<Reset>,
@@ -61,6 +63,8 @@ impl Slider {
             coverage: &[1.0, 1.0, 1.0, 1.0],
             is_echo_on_hover: false,
             ink: None,
+            rest: None,
+            thickness: None,
             is_from_middle: false,
             is_thumb_shown: false,
             on_reset: None,
@@ -94,6 +98,18 @@ impl Slider {
     /// The colour of the played part.
     pub fn ink(mut self, ink: Rgba) -> Self {
         self.ink = Some(ink);
+        self
+    }
+
+    /// The colour of the rest of the track.
+    pub fn rest(mut self, rest: Rgba) -> Self {
+        self.rest = Some(rest);
+        self
+    }
+
+    /// The played part is thicker than the track: its height in CSS pixels.
+    pub fn thick(mut self, thickness: f32) -> Self {
+        self.thickness = Some(thickness);
         self
     }
 
@@ -205,28 +221,22 @@ impl RenderOnce for Slider {
         let middle = self
             .is_from_middle
             .then(|| div().absolute().left(relative(0.5)).top(css(-4.0)).w(css(1.0)).h(css(12.0)).bg(t.ink_dim));
+        let played = div().absolute().left(relative(start)).w(relative(length)).rounded_full();
+        let played = match self.thickness {
+            Some(thickness) => played.top(css((4.0 - thickness) / 2.0)).h(css(thickness)).bg(ink),
+            None => played.top_0().overflow_hidden().flex().flex_col().children(
+                self.coverage
+                    .iter()
+                    .map(|&alpha| div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: ink.a * alpha, ..ink })),
+            ),
+        };
         let track = div()
             .relative()
             .w_full()
             .h(css(4.0))
             .rounded_full()
-            .bg(t.line)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(relative(start))
-                    .w(relative(length))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .children(
-                        self.coverage
-                            .iter()
-                            .map(|&alpha| div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: ink.a * alpha, ..ink })),
-                    ),
-            )
+            .bg(self.rest.unwrap_or(t.line))
+            .child(played)
             .children(middle);
         // The thumb's left edge runs from 0 to the track's width less the thumb.
         let thumb = (is_held || self.is_thumb_shown).then(|| {

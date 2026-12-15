@@ -1,4 +1,4 @@
-//! `Button.tsx`: a pill with an icon, a label or both, in seven looks and three sizes.
+//! `Button.tsx`: a pill with an icon, a label or both, in ten looks and three sizes.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -25,6 +25,10 @@ pub enum Variant {
     Ghost,
     /// The player's skip buttons: the text's own colour, fainter under the mouse, with no fill.
     Plain,
+    /// Over a cover, in any theme: white, echo while its state is on.
+    OnMedia,
+    /// In the title bar over a cover: white in any state, with a fill while its state is on.
+    OnMediaSquare,
     /// Over the page itself, with a shadow of its own.
     Floating,
     /// Destructive actions.
@@ -79,6 +83,7 @@ pub struct Button {
     size: Size,
     active: bool,
     lit: bool,
+    filled: bool,
     disabled: bool,
     pending: bool,
     square: Option<f32>,
@@ -98,6 +103,7 @@ impl Button {
             size: Size::Medium,
             active: false,
             lit: false,
+            filled: false,
             disabled: false,
             pending: false,
             square: None,
@@ -138,6 +144,12 @@ impl Button {
     /// A ghost button in the echo colour without its state being on: what it opens is open.
     pub fn lit(mut self, lit: bool) -> Self {
         self.lit = lit;
+        self
+    }
+
+    /// Its icon is filled whatever its state, as of the skip buttons.
+    pub fn filled(mut self) -> Self {
+        self.filled = true;
         self
     }
 
@@ -241,6 +253,23 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: transparent_black(),
             hover_ink: t.ink.into(),
         },
+        Variant::OnMedia => {
+            let ink = if active { t.echo } else { t.on_media };
+            Colors {
+                fill: None,
+                ink: ink.into(),
+                border: None,
+                hover_fill: Rgba { a: 0.15, ..t.on_media }.into(),
+                hover_ink: ink.into(),
+            }
+        }
+        Variant::OnMediaSquare => Colors {
+            fill: active.then(|| t.surface_2.into()),
+            ink: t.on_media.into(),
+            border: None,
+            hover_fill: t.glass_hover.into(),
+            hover_ink: t.on_media.into(),
+        },
         Variant::Floating => Colors {
             fill: Some(t.surface_3.into()),
             ink: t.ink.into(),
@@ -302,7 +331,7 @@ impl RenderOnce for Button {
         let colors = colors(look, self.active || self.lit, &t);
         let icon_only = self.label.is_none() && !self.icons.is_empty();
         let pending_now = self.pending && self.disabled;
-        let filled = self.active || look == Variant::Primary;
+        let filled = self.active || self.filled || look == Variant::Primary;
 
         let tip = self.tooltip.filter(|words| self.label.as_ref() != Some(words)).map(|words| {
             let tip = Tip::new(self.id.clone(), words).focused(focus.as_ref().is_some_and(|focus| focus.visible));
@@ -329,9 +358,15 @@ impl RenderOnce for Button {
         } else {
             button.gap(css(sizing.gap)).px(css(sizing.padding))
         };
+        let corner = match look {
+            Variant::Remove => Some(8.0),
+            Variant::OnMediaSquare => Some(6.0),
+            _ => None,
+        };
+        button = button.when_some(corner, |b, corner| b.rounded(css(corner)));
         if look == Variant::Remove {
-            // `h-10 w-48 rounded-lg`.
-            button = button.w(css(192.0)).h(css(40.0)).rounded(css(8.0));
+            // `h-10 w-48`.
+            button = button.w(css(192.0)).h(css(40.0));
         }
         if self.disabled {
             button = button.opacity(0.4);
@@ -373,7 +408,7 @@ impl RenderOnce for Button {
             button = button.track_focus(&focus.handle);
             if focus.visible {
                 let border = if colors.border.is_some() { 1.0 } else { 0.0 };
-                button = button.child(outline(2.0, (look == Variant::Remove).then_some(8.0), border, window, cx));
+                button = button.child(outline(2.0, corner, border, window, cx));
             }
         }
         if pending_now {

@@ -183,22 +183,45 @@ pub fn rounded_box(width: u32, height: u32, radius: f32, color: [u8; 4]) -> Rgba
 /// device pixels each): the picture reaches past the box by its padding, and `zoom` scales it
 /// about the box's centre as CSS `scale-*` does after the filter.
 pub fn view(filtered: &Filtered, bounds: Bounds<Pixels>, scale_factor: f32, zoom: f32) -> Div {
-    let unit = filtered.scale as f32 / scale_factor * zoom;
-    let width = filtered.image.width() as f32 * unit;
-    let height = filtered.image.height() as f32 * unit;
-    let pad = filtered.pad as f32 / scale_factor * zoom;
-    let center_x = f32::from(bounds.size.width) / 2.0;
-    let center_y = f32::from(bounds.size.height) / 2.0;
-    let left = center_x - (f32::from(bounds.size.width) / 2.0 * zoom) - pad;
-    let top = center_y - (f32::from(bounds.size.height) / 2.0 * zoom) - pad;
-    let image: Arc<RenderImage> = render_image(filtered.image.clone());
-    div()
-        .absolute()
-        .left(bounds.origin.x)
-        .top(bounds.origin.y)
-        .w(bounds.size.width)
-        .h(bounds.size.height)
-        .child(img(image).absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height)).object_fit(ObjectFit::Fill))
+    Picture::new(filtered.clone()).view(bounds, scale_factor, zoom)
+}
+
+/// A filtered picture that is drawn frame after frame: GPUI keeps one copy of it.
+#[derive(Debug, Clone)]
+pub struct Picture {
+    image: Arc<RenderImage>,
+    /// Its size, padding included, and the padding, in the element's pixels.
+    size: (f32, f32),
+    pad: f32,
+}
+
+impl Picture {
+    pub fn new(filtered: Filtered) -> Self {
+        let side = |pixels: u32| (pixels * filtered.scale) as f32;
+        Self {
+            size: (side(filtered.image.width()), side(filtered.image.height())),
+            pad: filtered.pad as f32,
+            image: render_image(filtered.image),
+        }
+    }
+
+    pub fn image(&self) -> &Arc<RenderImage> {
+        &self.image
+    }
+
+    /// As [`view`].
+    pub fn view(&self, bounds: Bounds<Pixels>, scale_factor: f32, zoom: f32) -> Div {
+        let unit = zoom / scale_factor;
+        let (width, height, pad) = (self.size.0 * unit, self.size.1 * unit, self.pad * unit);
+        let center_x = f32::from(bounds.size.width) / 2.0;
+        let center_y = f32::from(bounds.size.height) / 2.0;
+        let left = center_x - (f32::from(bounds.size.width) / 2.0 * zoom) - pad;
+        let top = center_y - (f32::from(bounds.size.height) / 2.0 * zoom) - pad;
+        let image = self.image.clone();
+        div().absolute().left(bounds.origin.x).top(bounds.origin.y).w(bounds.size.width).h(bounds.size.height).child(
+            img(image).absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height)).object_fit(ObjectFit::Fill),
+        )
+    }
 }
 
 #[cfg(test)]

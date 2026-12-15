@@ -73,6 +73,11 @@ impl CoverCache {
             .or_else(|| self.stock(or, side, window))
     }
 
+    /// The cover in `file` as it is, or the application's picture in its place.
+    pub fn whole(file: Option<&Path>, or: Stock) -> Option<DynamicImage> {
+        file.and_then(|file| Source::File(file.to_owned()).open()).or_else(|| Source::Stock(or).open())
+    }
+
     pub fn stock(&self, stock: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
         self.get(Source::Stock(stock), side, window)
     }
