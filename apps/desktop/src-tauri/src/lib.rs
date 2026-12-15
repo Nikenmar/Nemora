@@ -1,13 +1,9 @@
-//! Nemora 2.0 desktop shell. The data lives in `nemora-core`; this crate hands it to the view in the
-//! shapes the 1.1.9 renderer reads (`commands`, `view`) and owns what a webview cannot reach: the
-//! ranged media protocol, the tray, taskbar buttons, Discord, the OBS widget and window geometry.
+//! Tauri entry point for the desktop player. The shared shell supplies the commands and native
+//! services. This crate connects them to the webview, plugins and ranged media protocol.
 
 mod agent;
-mod agent_library;
 mod agent_setup;
-mod app;
 mod appdata;
-mod audio_session;
 mod bench;
 mod color;
 mod commands;
@@ -17,7 +13,6 @@ mod dragout;
 mod duels;
 mod energy;
 mod engine;
-mod folders;
 mod foryou;
 mod guessr;
 mod i18n;
@@ -28,68 +23,29 @@ mod order;
 mod persist;
 mod protocol;
 mod secrets;
-// Win32 code carried over from 1.1.9 (edition 2021), where an unsafe fn body was one unsafe block.
-#[allow(unsafe_op_in_unsafe_fn)]
 mod shellops;
 mod smtc;
 mod sounds;
 mod spotify_import;
 mod system;
 mod tags_cmd;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod taskbar;
 mod tastemap;
-mod trace;
-mod user_data;
 mod versions;
-mod view;
 mod visuals;
-mod watch;
 mod widget_server;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod window_backdrop;
 mod window_reveal;
-#[allow(unsafe_op_in_unsafe_fn)]
 mod window_state;
 
-use std::path::{Path, PathBuf};
-
+use nemora_shell::{agent_library, app, startup::CoreInfo, watch};
 use serde::Serialize;
 use tauri::{Emitter, Manager};
-
-/// Overrides where the profile lives; used by tests and by anyone running two builds side by side.
-const PROFILE_DIR_ENV: &str = "NEMORA_PROFILE_DIR";
-
-/// The profile folder under the roaming app data directory. A development build must never touch
-/// the profile of an installed Nemora: 2.0 imports 1.x data from `%APPDATA%\Nemora`, and a debug
-/// build writing there would corrupt the very data the release import reads.
-fn profile_dir(roaming: &Path, override_dir: Option<PathBuf>, debug: bool) -> PathBuf {
-    override_dir.unwrap_or_else(|| roaming.join(if debug { "Nemora-dev" } else { "Nemora" }))
-}
-
-/// Where first start reads 1.x stores: the profile itself, which is where 1.x kept them, unless a
-/// development run points elsewhere.
-fn legacy_profile(profile: &Path) -> PathBuf {
-    std::env::var_os(app::LEGACY_PROFILE_ENV).map(PathBuf::from).unwrap_or_else(|| profile.to_owned())
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(specta::Type))]
-struct CoreInfo {
-    core_version: &'static str,
-    identity_algorithm: &'static str,
-    profile_dir: String,
-}
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 fn core_info(app: tauri::State<'_, app::App>) -> CoreInfo {
-    CoreInfo {
-        core_version: nemora_core::VERSION,
-        identity_algorithm: nemora_core::identity::ALGORITHM,
-        profile_dir: app.profile.display().to_string(),
-    }
+    nemora_shell::startup::core_info(app.inner())
 }
 
 /// Info and up: lofty traces every tag block it reads, which buries a scan's log. A benchmark run
@@ -115,7 +71,11 @@ pub fn run() {
             .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                 // A second launch ("Open with Nemora") forwards its argv to the running instance. It is
                 // queued as well as emitted: on a cold start the webview may not be listening yet.
-                system::queue_second_instance_args(app, argv);
+                nemora_shell::system::queue_second_instance_args(
+                    &Desktop(app.clone()),
+                    app.state::<nemora_shell::system::PendingSecondInstanceArgs>().inner(),
+                    argv,
+                );
             }))
             .plugin(tauri_plugin_http::init());
     }
@@ -305,72 +265,33 @@ pub fn run() {
             // Off the main thread: a cold 50 MB read must never block the UI.
             std::thread::spawn(move || responder.respond(protocol::serve(&request)));
         })
-        .manage(system::PendingSecondInstanceArgs::default())
-        .manage(shellops::ScreenSleepState::default())
+        .manage(nemora_shell::system::PendingSecondInstanceArgs::default())
+        .manage(nemora_shell::shellops::ScreenSleepState::default())
         .manage(watch::FolderWatch::default())
         .manage(engine::Engine::default())
-        .manage(agent::Agents::default())
+        .manage(nemora_shell::agent::Agents::default())
         .manage(agent_library::UndoStack::default())
-        .manage(visuals::Visuals::default())
-        .manage(energy::EnergyJob::default())
-        .manage(lyrics_library::LyricsJob::default())
-        .manage(lyrics_library::LyricsIndex::default())
+        .manage(nemora_shell::visuals::Visuals::default())
+        .manage(nemora_shell::energy::EnergyJob::default())
+        .manage(nemora_shell::lyrics_library::LyricsJob::default())
+        .manage(nemora_shell::lyrics_library::LyricsIndex::default())
         .manage(tastemap::TasteMapCache::default())
         .setup(|tauri_app| {
             let roaming = tauri_app.path().data_dir()?;
-            let profile = bench::profile().unwrap_or_else(|| {
-                profile_dir(&roaming, std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from), cfg!(debug_assertions))
+            tauri_app.manage(nemora_shell::startup::open(&roaming)?);
+            nemora_shell::startup::start_library(Desktop(tauri_app.handle().clone()));
+            let monitors = tauri_app.handle().clone();
+            nemora_shell::system::spawn_system_watcher(Desktop(tauri_app.handle().clone()), move || {
+                system::monitor_fingerprint(&monitors)
             });
-            appdata::apply_staged(&profile)?;
-            tauri_app.manage(app::App::open(&profile)?);
-
-            // First start of a profile that 1.x used: scan its folders and import, without holding
-            // up the window. The view asks whether it is running and hears when it is done.
-            // The folders are watched from then on: the first scan is the import's own.
-            // A benchmark run starts from its own empty profile and never imports anything.
-            let legacy = if bench::dir().is_some() { profile.clone() } else { legacy_profile(&profile) };
-            bench::write_env(&profile, &legacy);
-            let needs_import = tauri_app.state::<app::App>().needs_first_start(&legacy);
-            let handle = tauri_app.handle().clone();
-            std::thread::spawn(move || {
-                if needs_import {
-                    let state = handle.state::<app::App>();
-                    match state.first_start(&legacy) {
-                        Ok(report) => {
-                            commands::report_partial_scan(&handle, &state, &report, true);
-                        }
-                        Err(error) => {
-                            eprintln!("[nemora] importing the 1.x profile failed: {error}");
-                        }
-                    }
-                    let _ = handle.emit("nemora://legacy-imported", ());
-                    commands::notify(
-                        &handle,
-                        &["songs", "artists", "albums", "genres", "playlists", "userData", "userData/musicFolder"],
-                    );
-                }
-                // Covers a scan left without a palette: a profile from before palettes, or a scan
-                // that was cut short.
-                match handle.state::<app::App>().fill_palettes() {
-                    Ok(0) => {}
-                    Ok(_) => commands::notify(&handle, &["songs", "genres"]),
-                    Err(error) => eprintln!("[nemora] cover palettes failed: {error}"),
-                }
-                if let Err(error) = watch::start(&handle) {
-                    eprintln!("[nemora] the music folders cannot be watched: {error}");
-                }
-            });
-
-            system::spawn_system_watcher(tauri_app.handle().clone());
             // The door for AI agents (PLAN/22): nemora-mcp talks to the running app through it.
-            agent::start(tauri_app.handle());
+            if let Some(server) = nemora_shell::agent::server(Desktop(tauri_app.handle().clone())) {
+                tauri::async_runtime::spawn(server);
+            }
             // Paint both layers before the first frame, from native code: the renderer's own call
             // arrives after the profile is readable, far too late for an immediate resize.
             if let Some(window) = tauri_app.get_webview_window("main") {
-                let is_dark = user_data::get(&tauri_app.state::<app::App>().read())
-                    .ok()
-                    .and_then(|data| data["theme"]["isDarkMode"].as_bool())
-                    .unwrap_or(true);
+                let is_dark = nemora_shell::startup::dark_theme(tauri_app.state::<app::App>().inner());
                 let _ = window.set_background_color(Some(window_backdrop::colour(is_dark)));
                 bench::keep_in_background(&window);
                 if let Err(error) = window_backdrop::install(&window, is_dark) {
@@ -388,16 +309,26 @@ pub fn run() {
         .expect("error while running Nemora");
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Clone)]
+struct Desktop(tauri::AppHandle);
 
-    #[test]
-    fn debug_builds_never_use_the_installed_profile() {
-        let roaming = Path::new(r"C:\Users\someone\AppData\Roaming");
-        assert_eq!(profile_dir(roaming, None, true), roaming.join("Nemora-dev"));
-        assert_eq!(profile_dir(roaming, None, false), roaming.join("Nemora"));
-        let custom = PathBuf::from(r"D:\nemora-test");
-        assert_eq!(profile_dir(roaming, Some(custom.clone()), false), custom);
+impl nemora_shell::Events for Desktop {
+    fn emit<S: Serialize + Clone>(&self, name: &str, payload: S) -> Result<(), String> {
+        self.0.emit(name, payload).map_err(|error| error.to_string())
+    }
+}
+
+impl nemora_shell::Host for Desktop {
+    fn agents(&self) -> &nemora_shell::agent::Agents {
+        self.0.state::<nemora_shell::agent::Agents>().inner()
+    }
+    fn undo(&self) -> &agent_library::UndoStack {
+        self.0.state::<agent_library::UndoStack>().inner()
+    }
+    fn app(&self) -> &app::App {
+        self.0.state::<app::App>().inner()
+    }
+    fn folders(&self) -> &watch::FolderWatch {
+        self.0.state::<watch::FolderWatch>().inner()
     }
 }

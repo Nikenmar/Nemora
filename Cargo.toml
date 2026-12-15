@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nemora-core", "crates/nemora-audio", "crates/nemora-i18n", "crates/nemora-app", "apps/desktop/src-tauri", "apps/mcp"]
+members = ["crates/nemora-core", "crates/nemora-audio", "crates/nemora-i18n", "crates/nemora-app", "crates/nemora-shell", "apps/desktop/src-tauri", "apps/mcp"]
 # The Android app is a private nested repository. A member that is missing from
 # a public clone breaks every build, so it is never part of this workspace; its
 # crate depends on nemora-core by path instead.
@@ -19,6 +19,7 @@ authors = ["nikenmar (CMR)"]
 repository = "https://github.com/Nikenmar/Nemora"
 
 [workspace.dependencies]
+nemora-shell = { path = "crates/nemora-shell" }
 nemora-core = { path = "crates/nemora-core" }
 nemora-audio = { path = "crates/nemora-audio" }
 nemora-i18n = { path = "crates/nemora-i18n" }

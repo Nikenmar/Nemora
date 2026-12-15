@@ -1,0 +1,57 @@
+[package]
+name = "nemora-shell"
+description = "Desktop services shared by the web and native windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+nemora-app.workspace = true
+nemora-audio.workspace = true
+nemora-core.workspace = true
+nemora-i18n.workspace = true
+image.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4"
+notify = "8.2.0"
+percent-encoding = "2"
+specta = { version = "=2.0.0-rc.27", features = ["derive", "serde_json"], optional = true }
+# The agents' door (agent.rs, PLAN/22): a named pipe on the desktop runtime.
+tokio = { version = "1.53", features = ["net", "io-util", "sync", "time", "macros", "rt"] }
+# scrypt key derivation with the parameters 1.x used for stored credentials (secrets.rs).
+scrypt = { version = "0.11", default-features = false }
+# The OBS now-playing widget on 127.0.0.1 (widget_server.rs).
+tiny_http = "0.12"
+# Native drag-out of a song file (dragout.rs): an OLE drag carrying CF_HDROP.
+drag = "2.1.1"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# Discord Rich Presence speaks over a named pipe.
+discord-rich-presence = "0.2"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Com",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Power",
+  "Win32_Media_Audio",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_WinRT",
+  "Media",
+  "Storage_Streams",
+  "Foundation",
+] }
+
+[features]
+specta = ["dep:specta", "nemora-core/specta", "nemora-audio/specta"]
