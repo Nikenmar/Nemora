@@ -127,6 +127,11 @@ impl Look {
         self.show(cx);
     }
 
+    /// The playing cover's two tones, whatever it may light.
+    pub fn tones(&self) -> Option<[Rgba; 2]> {
+        self.tone.map(|tone| [tone.primary, tone.secondary].map(opaque))
+    }
+
     pub fn appearance(&self) -> Appearance {
         self.appearance
     }

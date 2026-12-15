@@ -7,6 +7,7 @@ use gpui_kit::*;
 use nemora_shell::shellops::{ScreenSleepState, allow_screen_sleeping, stop_screen_sleeping};
 use nemora_shell::system::read_power_state;
 
+use super::ambient::Ambient;
 use super::backdrop::Backdrop;
 use super::controls::{PlayButton, volume_icon, volume_slider};
 use super::lyrics_view::LyricsView;
@@ -37,6 +38,7 @@ pub struct FullScreen {
     seek_bar: Entity<SeekBar>,
     lyrics: Entity<LyricsView>,
     spectrum: Entity<SpectrumBars>,
+    ambient: Entity<Ambient>,
     backdrop: Backdrop,
     /// The mouse has moved over it lately.
     is_mouse_active: bool,
@@ -48,7 +50,8 @@ pub struct FullScreen {
 }
 
 impl FullScreen {
-    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+    pub fn new(parts: Parts, ambient: Entity<Ambient>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&ambient, |_, _, cx| cx.notify()).detach();
         let seek_bar = cx.new(|_| SeekBar::new(parts.deck.clone()));
         cx.observe(&seek_bar, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
@@ -66,6 +69,7 @@ impl FullScreen {
         Self {
             lyrics: cx.new(|cx| LyricsView::new(parts.clone(), Shape::Full, cx)),
             spectrum: cx.new(|cx| SpectrumBars::new(parts.clone(), cx)),
+            ambient,
             parts,
             seek_bar,
             backdrop: Backdrop::default(),
@@ -240,6 +244,7 @@ impl Render for FullScreen {
         let lyrics = self.parts.lyrics.read(cx);
         let has_lyrics = lyrics.is_wanted_in(Shape::Full) && lyrics.has_lines();
         let has_spectrum = self.spectrum.read(cx).are_wanted(cx);
+        let (is_ambient, controls) = (self.ambient.read(cx).is_on(), self.ambient.read(cx).controls(cx));
         let column = div()
             .flex_none()
             .w(css(COLUMN))
@@ -249,9 +254,9 @@ impl Render for FullScreen {
             .child(cover)
             .when(has_spectrum, |d| d.child(div().mt(tw(-1.0)).child(self.spectrum.clone())))
             .children(self.names(&t, &bar, window, cx))
-            .child(self.seek(&t, cx))
-            .child(self.controls(&t, &bar, window, cx))
-            .child(self.volume(&t, &bar, window, cx));
+            .child(self.seek(&t, cx).opacity(controls))
+            .child(self.controls(&t, &bar, window, cx).opacity(controls))
+            .child(div().opacity(controls).child(self.volume(&t, &bar, window, cx)));
         div()
             .id("full-screen")
             .relative()
@@ -260,6 +265,7 @@ impl Render for FullScreen {
             .bg(t.shade)
             .children(backdrop)
             .child(div().absolute().size_full().bg(dusk))
+            .child(self.ambient.clone())
             .child(
                 // Under the title bar, the cover and the lyrics as one block in the middle of the window.
                 div()
@@ -293,5 +299,7 @@ impl Render for FullScreen {
                             }),
                     ),
             )
+            // With the cursor gone nothing is under it.
+            .when(is_ambient, |d| d.child(div().absolute().inset_0().occlude()))
     }
 }

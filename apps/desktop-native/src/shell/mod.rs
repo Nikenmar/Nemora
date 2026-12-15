@@ -34,6 +34,7 @@ use crate::theme::{Appearance, Tokens};
 use crate::visuals::Visuals;
 use crate::words::Words;
 
+mod ambient;
 mod backdrop;
 mod controls;
 mod full_screen;
@@ -50,6 +51,7 @@ mod spectrum;
 mod title_bar;
 mod up_next;
 
+use ambient::Ambient;
 use full_screen::FullScreen;
 use keys::Shortcut;
 use mini_player::MiniPlayer;
@@ -143,6 +145,7 @@ pub struct Shell {
     player_bar: Entity<PlayerBar>,
     mini_player: Entity<MiniPlayer>,
     full_screen: Entity<FullScreen>,
+    ambient: Entity<Ambient>,
     songs: Entity<SongsPage>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
@@ -176,6 +179,7 @@ impl Shell {
         })
         .detach();
         cx.observe_keystrokes(|shell, event, window, cx| {
+            shell.ambient.update(cx, Ambient::wake);
             shell.parts.up_next.update(cx, |next, cx| next.on_key(&event.keystroke, cx));
             if event.keystroke.key == "tab"
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
@@ -230,13 +234,16 @@ impl Shell {
             }
         })
         .detach();
+        let ambient = cx.new(|cx| Ambient::new(parts.clone(), look.clone(), cx));
+        cx.observe(&ambient, |_, _, cx| cx.notify()).detach();
         Self {
             title_bar: cx.new(|cx| TitleBar::new(parts.clone(), search.clone(), cx)),
             search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
             mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
-            full_screen: cx.new(|cx| FullScreen::new(parts.clone(), cx)),
+            full_screen: cx.new(|cx| FullScreen::new(parts.clone(), ambient.clone(), cx)),
+            ambient,
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,
@@ -427,7 +434,9 @@ impl Render for Shell {
         let window = match self.shape(cx) {
             Shape::Full => {
                 let place = div().absolute().inset_0().child(self.full_screen.clone());
-                window.child(place).child(self.title_bar.clone()).child(self.notices.clone())
+                let controls = self.ambient.read(cx).controls(cx);
+                let title_bar = div().flex_none().opacity(controls).child(self.title_bar.clone());
+                window.child(place).child(title_bar).child(self.notices.clone())
             }
             _ => window
                 .bg(t.chrome)

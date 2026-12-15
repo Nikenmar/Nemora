@@ -368,11 +368,30 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     assert!(!stand.has("lyric-0"));
     stand.click("lyrics");
     assert!(stand.has("lyric-0"));
-    // The bars under the cover come when the user prefers them.
+    // The bars under the cover and the light behind it come when the user prefers them, the light
+    // after a minute; the press that finds it there only brings the controls back.
     assert!(!stand.has("spectrum"));
     stand.prefer("isFullScreenSpectrum");
     stand.wait_for("spectrum");
+    stand.cx.executor().advance_clock(Duration::from_secs(61));
+    assert!(!stand.has("ambient"));
+    stand.prefer("isAmbientFullScreen");
+    stand.wait("the light is preferred", |bar| bar.preferences.has_ambient);
+    stand.cx.executor().advance_clock(Duration::from_secs(59));
+    assert!(!stand.has("ambient"));
+    stand.cx.executor().advance_clock(Duration::from_secs(2));
+    assert!(stand.has("ambient"));
+    let is_liked = stand.bar().is_liked;
+    stand.click("like");
+    assert!(!stand.has("ambient"));
+    stand.click("like");
+    stand.wait("only the second press counts", |bar| bar.is_liked != is_liked);
+    stand.click("like");
+    stand.wait("and the third", |bar| bar.is_liked == is_liked);
+    stand.cx.executor().advance_clock(Duration::from_secs(61));
+    assert!(stand.has("ambient"));
     stand.cx.simulate_keystrokes("alt-down alt-down");
+    assert!(!stand.has("ambient"));
     stand.wait("the third line again", |bar| (12.0..13.0).contains(&seconds(bar)));
     stand.click("leave-full-screen");
     assert!(stand.has("player-more") && !stand.has("full-cover"));
