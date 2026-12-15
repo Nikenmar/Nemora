@@ -17,7 +17,16 @@ log = "0.4"
 percent-encoding = "2"
 specta = { version = "=2.0.0-rc.27", features = ["derive", "serde_json"], optional = true }
 
+# scrypt key derivation with the parameters 1.x used for stored credentials (secrets.rs).
+scrypt = { version = "0.11", default-features = false }
+# The OBS now-playing widget on 127.0.0.1 (widget_server.rs).
+tiny_http = "0.12"
+
 [target.'cfg(windows)'.dependencies]
+
+# Discord Rich Presence speaks over a named pipe.
+discord-rich-presence = "0.2"
+
 
 [features]
 specta = ["dep:specta", "nemora-core/specta"]

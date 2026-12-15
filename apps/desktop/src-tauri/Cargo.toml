@@ -45,10 +45,6 @@ tauri-plugin-http = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 percent-encoding = "2"
-# scrypt key derivation with the parameters 1.x used for stored credentials (secrets.rs).
-scrypt = { version = "0.11", default-features = false }
-# The OBS now-playing widget on 127.0.0.1 (widget_server.rs).
-tiny_http = "0.12"
 # Native drag-out of a song file (dragout.rs): an OLE drag carrying CF_HDROP.
 drag = "2.1.1"
 notify = "8.2.0"
@@ -75,9 +71,6 @@ windows = { version = "0.62", features = [
   "Storage_Streams",
   "Foundation",
 ] }
-# Discord Rich Presence speaks over a named pipe.
-discord-rich-presence = "0.2"
-
 [dev-dependencies]
 nemora-shell = { workspace = true, features = ["specta"] }
 # PLAN/21 P21.2: the IPC types are read from the commands in a test (src/ipc_types.rs) and written to
