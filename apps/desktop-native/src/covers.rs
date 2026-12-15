@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-use gpui_kit::{App, EntityId, Pixels, RenderImage, Window};
-use image::DynamicImage;
-use image::imageops::FilterType;
+use gpui_kit::{App, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas};
+use image::{DynamicImage, GenericImageView, Rgba, RgbaImage};
 
 use crate::gradient::render_image;
 
@@ -73,8 +72,8 @@ impl Source {
     }
 }
 
-/// A picture and the side, in device pixels, it is shrunk to.
-type Key = (Source, u32);
+/// A picture and the width and height, in device pixels, it is drawn at.
+type Key = (Source, u32, u32);
 
 /// How many bytes of pictures are kept; past it those not shown for the longest go.
 const BUDGET: usize = 96 << 20;
@@ -106,7 +105,7 @@ struct Kept {
 
 impl Kept {
     fn put(&mut self, key: Key, image: Option<Arc<RenderImage>>) -> HashSet<EntityId> {
-        let bytes = if image.is_some() { (key.1 * key.1 * 4) as usize } else { 0 };
+        let bytes = if image.is_some() { (key.1 * key.2 * 4) as usize } else { 0 };
         let entry = Entry { state: State::Here(image), bytes, used: self.questions };
         self.bytes += bytes;
         match self.images.insert(key, entry) {
@@ -117,6 +116,18 @@ impl Kept {
             }
             None => HashSet::new(),
         }
+    }
+
+    /// The same picture a pixel larger or smaller, for the moment until this one comes: a list that
+    /// scrolls by parts of a pixel needs both by turns.
+    fn near(&self, (source, width, height): &Key) -> Option<Arc<RenderImage>> {
+        let around = |side: u32| [side, side + 1, side.saturating_sub(1)];
+        around(*width).into_iter().flat_map(|width| around(*height).map(|height| (width, height))).find_map(
+            |(width, height)| match &self.images.get(&(source.clone(), width, height))?.state {
+                State::Here(image) => image.clone(),
+                State::Coming(_) => None,
+            },
+        )
     }
 
     /// Takes out the pictures not asked for the longest until a fifth of the budget is free.
@@ -224,15 +235,49 @@ impl CoverCache {
     /// The cover in `file`, or the application's picture in its place, shrunk to the whole device
     /// pixels its `side` takes in this window.
     pub fn cover(&self, file: Option<&Path>, or: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
-        file.and_then(|file| self.get(Source::File(file.to_owned()), side, window))
+        let device = device(side, window);
+        file.and_then(|file| self.get((Source::File(file.to_owned()), device, device)))
             .or_else(|| self.stock(or, side, window))
     }
 
-    /// [`cover`](Self::cover) for the rows of a list: nothing while it is on its way, and then the
-    /// view being drawn is drawn again.
-    pub fn soon(&self, file: Option<&Path>, or: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
-        let (Some(waiting), Some(file)) = (&self.waiting, file) else { return self.cover(file, or, side, window) };
-        let key: Key = (Source::File(file.to_owned()), device(side, window));
+    /// The [`cover`](Self::cover) of a row or a card, with rounded corners, filling its place: nothing
+    /// while it is on its way, and then the view being drawn is drawn again. A box of one size takes
+    /// a pixel more or less depending on where it stands, and the picture is made for exactly those.
+    pub fn picture(
+        self: &Rc<Self>,
+        file: Option<&Path>,
+        or: Stock,
+        corner: Pixels,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        let (covers, file) = (self.clone(), file.map(Path::to_owned));
+        canvas(
+            move |bounds, window, _| {
+                let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
+                covers.ask(file.as_deref(), or, width, height, window)
+            },
+            move |bounds, image, window, _| {
+                if let Some(image) = image
+                    && let Err(error) = window.paint_image(bounds, bounds, Corners::all(corner), image, 0, false)
+                {
+                    log::warn!("a cover: {error}");
+                }
+            },
+        )
+        .size_full()
+    }
+
+    fn ask(
+        &self,
+        file: Option<&Path>,
+        or: Stock,
+        width: u32,
+        height: u32,
+        window: &Window,
+    ) -> Option<Arc<RenderImage>> {
+        let stock = || self.get((Source::Stock(or), width, height));
+        let Some(file) = file else { return stock() };
+        let key: Key = (Source::File(file.to_owned()), width, height);
+        let Some(waiting) = &self.waiting else { return self.get(key).or_else(stock) };
         let mut kept = self.kept.borrow_mut();
         kept.questions += 1;
         let used = kept.questions;
@@ -242,16 +287,17 @@ impl CoverCache {
                 State::Here(Some(image)) => return Some(image.clone()),
                 State::Here(None) => {
                     drop(kept);
-                    return self.stock(or, side, window);
+                    return stock();
                 }
                 State::Coming(views) => {
                     views.insert(window.current_view());
-                    return None;
+                    return kept.near(&key);
                 }
             }
         }
         let views = HashSet::from([window.current_view()]);
         kept.images.insert(key.clone(), Entry { state: State::Coming(views), bytes: 0, used });
+        let near = kept.near(&key);
         let mut keys = waiting.keys.lock().unwrap_or_else(PoisonError::into_inner);
         keys.0.push_back(key);
         if keys.0.len() > WAITING
@@ -260,7 +306,7 @@ impl CoverCache {
             kept.images.remove(&left);
         }
         waiting.came.notify_one();
-        None
+        near
     }
 
     /// The cover in `file` as it is, or the application's picture in its place.
@@ -269,11 +315,11 @@ impl CoverCache {
     }
 
     pub fn stock(&self, stock: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
-        self.get(Source::Stock(stock), side, window)
+        let side = device(side, window);
+        self.get((Source::Stock(stock), side, side))
     }
 
-    fn get(&self, source: Source, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
-        let key: Key = (source, device(side, window));
+    fn get(&self, key: Key) -> Option<Arc<RenderImage>> {
         let mut kept = self.kept.borrow_mut();
         kept.questions += 1;
         let used = kept.questions;
@@ -294,14 +340,108 @@ fn device(side: Pixels, window: &Window) -> u32 {
     (f32::from(side) * window.scale_factor()).round() as u32
 }
 
-fn shrunk((source, size): &Key) -> Option<Arc<RenderImage>> {
-    let picture = source.open()?.resize_exact(*size, *size, FilterType::Triangle).to_rgba8();
-    Some(render_image(picture))
+fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
+    Some(render_image(scaled(middle(source.open()?), *width, *height)))
+}
+
+/// The square in the middle of a picture (`object-cover`).
+fn middle(picture: DynamicImage) -> RgbaImage {
+    let (width, height) = picture.dimensions();
+    let side = width.min(height);
+    if width == height {
+        return picture.into_rgba8();
+    }
+    picture.crop_imm((width - side) / 2, (height - side) / 2, side, side).into_rgba8()
+}
+
+/// How far Skia moves from a halved picture towards the sharper one before it.
+const SHARPER: f32 = 0.5;
+
+/// A square picture at another size, as Chromium draws it (Skia's trilinear sampling): from the two
+/// halved copies of the picture nearest to the size, each read between its pixels, mixed by how near
+/// they are. Measured on covers of 512 px drawn at 84, 129 and 175: no pixel further than 8 from the
+/// reference's, where an even shrinking left up to a fifth of them.
+fn scaled(picture: RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if picture.dimensions() == (width, height) {
+        return picture;
+    }
+    let halvings = ((picture.width() as f32 / width.max(1) as f32).log2() - SHARPER).max(0.0);
+    let (whole, part) = (halvings as u32, halvings.fract());
+    let mut sharp = picture;
+    for _ in 0..whole {
+        sharp = halved(&sharp);
+    }
+    let soft = if part > 0.0 && sharp.width() > 1 { halved(&sharp) } else { sharp.clone() };
+    let (sharp, soft) = (Between::new(&sharp, width, height), Between::new(&soft, width, height));
+    RgbaImage::from_fn(width, height, |x, y| {
+        let (near, far) = (sharp.at(x, y), soft.at(x, y));
+        Rgba(std::array::from_fn(|channel| (near[channel] + (far[channel] - near[channel]) * part).round() as u8))
+    })
+}
+
+/// A picture read at the pixels of another size, between its own (bilinear).
+struct Between<'a> {
+    picture: &'a RgbaImage,
+    columns: Vec<(u32, u32, f32)>,
+    rows: Vec<(u32, u32, f32)>,
+}
+
+impl<'a> Between<'a> {
+    fn new(picture: &'a RgbaImage, width: u32, height: u32) -> Self {
+        // Where each new pixel falls among the old ones, and how far past the first of the two.
+        let places = |old: u32, new: u32| {
+            (0..new)
+                .map(|at| {
+                    let place = (at as f32 + 0.5) * old as f32 / new as f32 - 0.5;
+                    let before = place.floor();
+                    (before.max(0.0) as u32, ((before + 1.0) as u32).min(old - 1), place - before)
+                })
+                .collect()
+        };
+        Self { picture, columns: places(picture.width(), width), rows: places(picture.height(), height) }
+    }
+
+    fn at(&self, x: u32, y: u32) -> [f32; 4] {
+        let ((left, right, over), (top, bottom, down)) = (self.columns[x as usize], self.rows[y as usize]);
+        let corner = |x, y| self.picture.get_pixel(x, y).0.map(f32::from);
+        let (a, b, c, d) = (corner(left, top), corner(right, top), corner(left, bottom), corner(right, bottom));
+        std::array::from_fn(|channel| {
+            let upper = a[channel] + (b[channel] - a[channel]) * over;
+            let lower = c[channel] + (d[channel] - c[channel]) * over;
+            upper + (lower - upper) * down
+        })
+    }
+}
+
+/// Every four pixels as one.
+fn halved(picture: &RgbaImage) -> RgbaImage {
+    RgbaImage::from_fn(picture.width() / 2, picture.height() / 2, |x, y| {
+        let four =
+            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(right, down)| picture.get_pixel(x * 2 + right, y * 2 + down).0);
+        Rgba(std::array::from_fn(|channel| {
+            let sum: u32 = four.iter().map(|pixel| u32::from(pixel[channel])).sum();
+            ((sum + 2) / 4) as u8
+        }))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_keep_their_middle_and_their_look() {
+        let grey = |width, height| RgbaImage::from_pixel(width, height, Rgba([90, 120, 30, 255]));
+        let made = scaled(middle(DynamicImage::ImageRgba8(grey(512, 300))), 175, 174);
+        assert_eq!(made, grey(175, 174));
+        // Larger than it is.
+        assert_eq!(scaled(grey(10, 10), 38, 38), grey(38, 38));
+
+        // Left half black, right half white: the halves stay where they were.
+        let split = RgbaImage::from_fn(128, 128, |x, _| Rgba(if x < 64 { [0, 0, 0, 255] } else { [255; 4] }));
+        let made = scaled(split, 38, 38);
+        assert_eq!((made.get_pixel(17, 5).0[0], made.get_pixel(20, 5).0[0]), (0, 255));
+    }
 
     #[test]
     fn the_applications_pictures_decode() {

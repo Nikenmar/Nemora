@@ -285,24 +285,16 @@ impl SongList {
                 }),
             )
             .children(mark)
-            .child(self.cover(at, song, is_current, t, window, cx))
+            .child(self.cover(at, song, is_current, t, cx))
             .child(self.words(at, song, is_current, size, t, &words, window, cx))
             .children(ring);
         div().h(css(ROW)).child(row)
     }
 
     /// The cover with its play button, there while the mouse is on the row or the song plays.
-    fn cover(
-        &self,
-        at: usize,
-        song: &SongItem,
-        is_current: bool,
-        t: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn cover(&self, at: usize, song: &SongItem, is_current: bool, t: &Tokens, cx: &mut Context<Self>) -> Div {
         let is_playing = is_current && self.shown.is_playing;
-        let cover = self.parts.covers.soon(song.cover.as_deref(), Stock::Song, css(38.0), window);
+        let cover = self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0));
         let play = div()
             .id(("song-play", at))
             .debug_selector(|| format!("song-play-{at}"))
@@ -327,7 +319,7 @@ impl SongList {
             .rounded(css(6.0))
             .bg(t.surface_2)
             .overflow_hidden()
-            .when_some(cover, |d, cover| d.child(img(cover).size_full()))
+            .child(cover)
             .child(play)
     }
 

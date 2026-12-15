@@ -8,7 +8,7 @@ use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem};
 use crate::parts::Parts;
 use crate::player::Source;
-use crate::primitives::scrollbar::scrollbar;
+use crate::primitives::scrollbar::Scroller;
 use crate::primitives::{Button, Dropdown, EmptyState, Pulse, TitleContainer, Variant, skeleton_rows};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
@@ -39,7 +39,7 @@ pub struct SongsPage {
     /// The library has changed since it was read.
     is_stale: bool,
     reading: Task<()>,
-    scroll: ScrollHandle,
+    scroll: Scroller,
 }
 
 impl SongsPage {
@@ -59,7 +59,7 @@ impl SongsPage {
             state: State::Reading,
             is_stale: true,
             reading: Task::ready(()),
-            scroll: ScrollHandle::new(),
+            scroll: Scroller::default(),
             parts: parts.clone(),
         }
     }
@@ -92,7 +92,7 @@ impl SongsPage {
 
     /// Reads another list in place of this one, from its top.
     fn turn(&mut self, cx: &mut Context<Self>) {
-        self.scroll.set_offset(Point::default());
+        self.scroll.to_top();
         self.is_stale = true;
         cx.notify();
     }
@@ -187,21 +187,7 @@ impl SongsPage {
             State::Shown if self.list.read(cx).songs().is_empty() => {
                 EmptyState::new("filter_list", words.t("searchPage.noResults")).into_any_element()
             }
-            State::Shown => div()
-                .relative()
-                .size_full()
-                .child(
-                    div()
-                        .id("songs-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.scroll)
-                        // The scrollbar's room.
-                        .pr(px(9.0))
-                        .child(self.list.clone()),
-                )
-                .child(scrollbar("songs-scrollbar", &self.scroll, cx))
-                .into_any_element(),
+            State::Shown => self.scroll.show("songs-scroll", self.list.clone(), cx).into_any_element(),
         }
     }
 }

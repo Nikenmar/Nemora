@@ -1,7 +1,11 @@
 //! The view's scrollbar (`styles.css`, `::-webkit-scrollbar`): always there, 10 px wide, with a
 //! thumb in the line colour. The behaviour is the kit's.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::base::{Scrollbar, ScrollbarHandle, ScrollbarMode};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::css::css;
@@ -64,4 +68,59 @@ pub fn scrollbar(id: &'static str, handle: &(impl ScrollbarHandle + Clone), cx: 
         );
     // The kit's own element stands after what it scrolls, which may leave it no room.
     div().absolute().inset_0().child(bar)
+}
+
+/// Content that scrolls in the box it stands in, with the scrollbar beside it while there is more
+/// than the box holds (`overflow-y-auto`: the bar takes its room from the content only then).
+pub struct Scroller {
+    handle: ScrollHandle,
+    /// The content was longer than the box when last drawn.
+    is_long: Rc<Cell<bool>>,
+}
+
+/// The room the scrollbar takes.
+const ROOM: f32 = 9.0;
+
+impl Default for Scroller {
+    fn default() -> Self {
+        Self { handle: ScrollHandle::new(), is_long: Rc::new(Cell::new(true)) }
+    }
+}
+
+impl Scroller {
+    pub fn handle(&self) -> &ScrollHandle {
+        &self.handle
+    }
+
+    pub fn to_top(&self) {
+        self.handle.set_offset(Point::default());
+    }
+
+    pub fn show(&self, id: &'static str, content: impl IntoElement, cx: &App) -> Div {
+        let (handle, is_long) = (self.handle.clone(), self.is_long.clone());
+        // Stands after the content, which has its place by then. Content that is short beside the bar
+        // is short without it too, so this turns once at most.
+        let watch = canvas(
+            move |_, window, _| {
+                let is_longer = handle.max_offset().y >= LEAST;
+                if is_long.replace(is_longer) != is_longer {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| (),
+        );
+        let area = div()
+            .id(id)
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.handle)
+            .when(self.is_long.get(), |d| d.pr(px(ROOM)))
+            .child(content);
+        div()
+            .relative()
+            .size_full()
+            .child(area)
+            .child(scrollbar("scrollbar", &self.handle, cx))
+            .child(watch.absolute().size_0())
+    }
 }
