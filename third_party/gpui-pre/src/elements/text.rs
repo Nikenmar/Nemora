@@ -707,7 +707,7 @@ impl TextMeasure {
             && wrap_width == text_layout.wrap_width
             && truncate_width == text_layout.truncate_width
         {
-            report_first_baseline(&text_layout.lines, line_height, window.scale_factor());
+            report_first_baseline(&text_layout.lines, line_height, &text_style, window);
             return size;
         }
 
@@ -801,7 +801,7 @@ impl TextMeasure {
         } else {
             size.width.ceil()
         };
-        report_first_baseline(&lines, line_height, window.scale_factor());
+        report_first_baseline(&lines, line_height, &text_style, window);
         if final_layout || element_state.0.borrow().is_none() {
             element_state.0.borrow_mut().replace(TextLayoutInner {
                 lines,
@@ -946,14 +946,15 @@ impl TextLayout {
             let paint_origin = if fractional {
                 let layout = &line.unwrapped_layout;
                 let gpui = (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+                let (ascent, descent) = own_metrics(&text_style, layout.font_size, window);
                 crate::point(
                     line_origin.x,
                     line_origin.y
                         + chromium_baseline(
                             line_height,
                             layout.font_size,
-                            layout.ascent,
-                            layout.descent,
+                            ascent,
+                            descent,
                             window.scale_factor(),
                         )
                         - gpui,
@@ -1592,22 +1593,40 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// Nemora fork (NEMORA.md, F3): the ascent and the descent of the element's own font. A line's
+/// layout has the largest of all the fonts in it, but in CSS a fallback font does not move the
+/// baseline of a line with a height of its own.
+fn own_metrics(style: &TextStyle, font_size: Pixels, window: &Window) -> (Pixels, Pixels) {
+    let text_system = window.text_system();
+    let font = text_system.resolve_font(&style.font());
+    (
+        text_system.ascent(font, font_size),
+        text_system.descent(font, font_size).abs(),
+    )
+}
+
 /// Nemora fork (NEMORA.md, F4): records where the first line's baseline sits, so that
 /// `items_baseline()` aligns text the way Chromium does. Only with fractional layout.
-fn report_first_baseline(lines: &[WrappedLine], line_height: Pixels, scale_factor: f32) {
+fn report_first_baseline(
+    lines: &[WrappedLine],
+    line_height: Pixels,
+    style: &TextStyle,
+    window: &Window,
+) {
     if !crate::taffy::fractional_layout() {
         return;
     }
     let Some(line) = lines.first() else {
         return;
     };
-    let layout = &line.unwrapped_layout;
+    let font_size = line.unwrapped_layout.font_size;
+    let (ascent, descent) = own_metrics(style, font_size, window);
     let baseline = chromium_baseline(
         line_height,
-        layout.font_size,
-        layout.ascent,
-        layout.descent,
-        scale_factor,
+        font_size,
+        ascent,
+        descent,
+        window.scale_factor(),
     );
     MEASURED_TEXT_BASELINE.with(|cell| cell.set(Some(baseline)));
 }
