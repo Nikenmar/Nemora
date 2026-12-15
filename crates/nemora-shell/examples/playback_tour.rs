@@ -10,9 +10,9 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use nemora_app::json::Json;
-use nemora_app::playback::{Playback, Request, Skip};
+use nemora_app::playback::{Playback, Skip};
 use nemora_shell::app::App;
-use nemora_shell::music::{Desk, Music, Shared, device};
+use nemora_shell::music::{Desk, Music, Shared, Step, device};
 use nemora_shell::native::Native;
 
 type Act = Box<dyn FnOnce(&mut Playback, &mut Desk<Native>) + Send>;
@@ -28,7 +28,8 @@ fn main() {
 
     let host = Native::new(App::open(&profile).expect("the profile opens"), |_, _| {});
     let mut last = String::new();
-    let watch = Box::new(move |playback: &Playback, requests: &[Request], now: f64| {
+    let watch = Box::new(move |step: &Step| {
+        let Step { playback, requests, now, .. } = *step;
         let model = playback.model();
         let is_playing = model.player().get("isCurrentSongPlaying").is_some_and(Json::is_truthy);
         let state = format!("{} {}", model.song_id(), if is_playing { "plays" } else { "stands" });

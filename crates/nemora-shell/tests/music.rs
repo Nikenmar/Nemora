@@ -3,20 +3,23 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use nemora_app::json::Json;
-use nemora_app::playback::{Playback, Request, Skip, Told};
+use nemora_app::outside::taskbar;
+use nemora_app::playback::{Request, Skip, Told};
 use nemora_app::player::ReverbSize;
 use nemora_app::sound::Sound;
 use nemora_app::store;
 use nemora_audio::Player;
 use nemora_core::library::{self, SongScope, SongSort};
-use nemora_shell::Host;
+use nemora_shell::agent::Door;
 use nemora_shell::app::App;
-use nemora_shell::music::{Music, OpenEngine, Shared};
+use nemora_shell::music::{Errand, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
+use nemora_shell::{Events, Host};
+use serde_json::{Value, json};
 
 const RATE: u32 = 48_000;
 
@@ -47,17 +50,23 @@ fn write_wav(path: &Path, seconds: f64, half_period: usize) {
 /// A profile in a folder of its own with three songs: `a` and `b` of two seconds, `c` of eight.
 struct Place {
     dir: PathBuf,
+    /// One player at a time, as in the application: the widget's server is one for the process, and
+    /// every player tells it at its start whether it is wanted.
+    _alone: MutexGuard<'static, ()>,
 }
+
+static ALONE: Mutex<()> = Mutex::new(());
 
 impl Place {
     fn new(name: &str) -> Self {
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("nemora-music-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("music")).unwrap();
         for (name, seconds, half_period) in [("a", 2.0, 70), ("b", 2.0, 110), ("c", 8.0, 190)] {
             write_wav(&dir.join(format!("music/{name}.wav")), seconds, half_period);
         }
-        Self { dir }
+        Self { dir, _alone: alone }
     }
 
     fn open(&self) -> Native {
@@ -90,6 +99,7 @@ struct Seen {
     position: f64,
     is_liked: bool,
     requests: Vec<Request>,
+    errands: Vec<Errand>,
 }
 
 struct Stand {
@@ -122,7 +132,8 @@ impl Stand {
         });
         let (seen, started) = (Arc::new(Mutex::new(Seen::default())), Instant::now());
         let watched = Arc::clone(&seen);
-        let watch = Box::new(move |playback: &Playback, requests: &[Request], now: f64| {
+        let watch = Box::new(move |step: &Step| {
+            let Step { playback, requests, now, .. } = *step;
             let mut seen = watched.lock().unwrap();
             let model = playback.model();
             seen.song = model.song_id().to_owned();
@@ -130,6 +141,7 @@ impl Stand {
             seen.position = playback.player().position(now);
             seen.is_liked = model.song().get("isAFavorite").is_some_and(Json::is_truthy);
             seen.requests.extend_from_slice(requests);
+            seen.errands.extend_from_slice(step.errands);
         });
         let music = Music::start(host.clone(), Shared::default(), engine, None, watch).unwrap();
         Self { music: Some(music), seen, started, is_over }
@@ -252,4 +264,122 @@ fn what_cannot_be_done_is_told() {
         seen.requests.iter().any(refused)
     });
     stand.quit();
+}
+
+/// One call through the agents' pipe, as `nemora-mcp` makes it.
+fn ask(pipe: &str, method: &str, params: Value) -> Value {
+    use std::io::{BufRead, BufReader, Write};
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut client = loop {
+        match std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\{pipe}")) {
+            Ok(client) => break client,
+            Err(error) => assert!(Instant::now() < until, "the door is shut: {error}"),
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    writeln!(client, "{}", json!({ "id": 7, "method": method, "params": params, "agent": "Tester" })).unwrap();
+    let mut line = String::new();
+    BufReader::new(client).read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(answer["id"], 7, "{answer}");
+    answer
+}
+
+/// What the OBS widget's page reads.
+fn widget_state(port: u16) -> Value {
+    use std::io::{Read, Write};
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(socket, "GET /state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).unwrap();
+    let body = &answer[answer.find('{').unwrap()..=answer.rfind('}').unwrap()];
+    serde_json::from_str(body).unwrap()
+}
+
+#[test]
+fn others_see_the_player_and_reach_it() {
+    let place = Place::new("outlets");
+    let host = place.open();
+    let songs = place.songs(&host);
+    host.app().write(|db| nemora_app::user_data::set_preference(db, "enableObsWidget", json!(true))).unwrap();
+    // A port that is free now, and a pipe of this test alone: never the user's own Nemora.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let pipe = format!("nemora-music-test-{}", std::process::id());
+    // SAFETY: on Windows the environment is guarded by the system.
+    unsafe {
+        std::env::set_var("NEMORA_WIDGET_PORT", port.to_string());
+        std::env::set_var("NEMORA_AGENT_PIPE", &pipe);
+    }
+    let stand = Stand::start(&host);
+    let door = Door::open(host.clone(), stand.music().agents()).unwrap().expect("the door opens");
+
+    // An agent plays the third song and is answered once it plays.
+    let ids = songs.iter().map(|song| song.split(':').next().unwrap()).collect::<Vec<_>>();
+    let answer = ask(&pipe, "view.play", json!({ "songIds": ids, "startIndex": 2 }));
+    let now = &answer["result"];
+    assert_eq!((&now["songId"], &now["playing"]), (&json!(ids[2]), &json!(true)), "{answer}");
+    assert_eq!((&now["queueLength"], &now["queueIndex"]), (&json!(3), &json!(2)), "{answer}");
+    assert_eq!(ask(&pipe, "view.pages", json!({}))["error"], "Nemora knows no method `view.pages`.");
+
+    // The window is given what is its own to do.
+    let seen = stand.wait("the third song", |seen| seen.is_playing && seen.song == songs[2]);
+    let notices = seen.errands.iter().filter_map(|errand| match errand {
+        Errand::Notice(notice) => Some(notice.text.as_str()),
+        _ => None,
+    });
+    assert_eq!(notices.collect::<Vec<_>>(), ["Tester: playing 3 songs"]);
+    let media = seen.errands.iter().rev().find_map(|errand| match errand {
+        Errand::Media(media) => media.clone(),
+        _ => None,
+    });
+    let media = media.expect("Windows is told");
+    assert!(media.playing && media.title == "c" && (media.duration - 8.0).abs() < 0.1, "{media:?}");
+
+    // The widget shows it, in the colours of the accent while the song has no cover.
+    stand.wait("the widget", |_| widget_state(port)["playing"] == true);
+    let state = widget_state(port);
+    assert_eq!((&state["title"], &state["accent"]), (&json!("c"), &json!("99 151 241")), "{state}");
+
+    // An agent waits for the next song while the media keys are pressed.
+    let waiting = {
+        let pipe = pipe.clone();
+        std::thread::spawn(move || ask(&pipe, "view.wait_change", json!({ "timeoutSeconds": 10 })))
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    let keys = stand.music().keys();
+    assert!(keys.emit("nemora://taskbar/stop", ()).is_err());
+    keys.emit("nemora://taskbar/previous", ()).unwrap();
+    stand.wait("the song before", |seen| seen.song == songs[1] && seen.is_playing);
+    let changed = waiting.join().unwrap();
+    assert_eq!((&changed["result"]["changed"], &changed["result"]["songId"]), (&json!(true), &json!(ids[1])));
+    keys.emit("nemora://taskbar/play-pause", ()).unwrap();
+    stand.wait("the pause", |seen| !seen.is_playing);
+    assert_eq!(ask(&pipe, "view.now", json!({}))["result"]["playing"], false);
+    stand.wait("the widget's pause", |_| widget_state(port)["playing"] == false);
+
+    // The taskbar's buttons come with the theme of Windows and follow the player.
+    stand.music().system_dark(true);
+    let seen = stand.wait("the buttons", |seen| {
+        matches!(seen.errands.last(), Some(Errand::Taskbar(taskbar::Request::Buttons(buttons))) if buttons.is_dark_mode)
+    });
+    let titles = seen.errands.iter().filter_map(|errand| match errand {
+        Errand::Taskbar(taskbar::Request::Title(title)) => Some(title.as_str()),
+        _ => None,
+    });
+    assert_eq!(titles.collect::<Vec<_>>().last(), Some(&"Nemora"));
+
+    // The door closes with a question still open.
+    let left = {
+        let pipe = pipe.clone();
+        std::thread::spawn(move || {
+            std::panic::catch_unwind(|| ask(&pipe, "view.wait_change", json!({ "timeoutSeconds": 60 })))
+        })
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    let closing = Instant::now();
+    drop(door);
+    assert!(closing.elapsed() < Duration::from_secs(1));
+    assert!(left.join().unwrap().is_err(), "nobody answers");
+    stand.quit();
+    nemora_shell::widget_server::set_enabled(false).unwrap();
 }

@@ -16,35 +16,53 @@ use std::time::{Duration, Instant};
 use nemora_app::json::{self, Json};
 use nemora_app::model::{Action, ActionKind, Model};
 use nemora_app::persister::{Outcome, Persister};
-use nemora_app::playback::{Outside, Playback, Purpose, RESUME_KEY, Request, SOUND_KEY};
+use nemora_app::playback::{Outside, Playback, Purpose, RESUME_KEY, Request, SOUND_KEY, Skip};
 use nemora_app::player::{Engine, EngineEvent, ReverbSize};
 use nemora_app::sound::{Correction, FileWrites};
 use nemora_app::store::{self, NATIVE, Stamp};
 use nemora_audio::telemetry::TelemetrySnapshot;
 use nemora_audio::{Event, Player};
+use nemora_core::color::CoverAccent;
 use nemora_core::mega_order::MegaData;
 use nemora_core::shuffle::{self, Explanation};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::runtime::Handle;
+use tokio::sync::oneshot;
 
-use crate::Host;
+use crate::agent::{Answer, ViewRequest};
 use crate::app::App;
 use crate::commands::{self, Res, fail, rows_for};
 use crate::energy::EnergyJob;
 use crate::tastemap::TasteMapCache;
 use crate::view::{asset_url, local_path_from_asset_url};
+use crate::{Events, Host};
 
+mod outlets;
 mod sounds;
+
+pub use outlets::Errand;
+use outlets::Outlets;
 
 /// The state is written this long after its last change, in milliseconds.
 const WRITE_DELAY: f64 = 1500.0;
 /// How long the quit waits for the songs' files.
 const FILES_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Told after every step: the player as it is now, what the window has to do, and the moment on the
-/// thread's clock, which the position is asked with ([`nemora_app::player::Player::position`]).
-pub type Watch = Box<dyn FnMut(&Playback, &[Request], f64) + Send>;
+/// What the window is told after every step.
+pub struct Step<'a> {
+    /// The player as it is now.
+    pub playback: &'a Playback,
+    /// What the player asks of the window.
+    pub requests: &'a [Request],
+    /// What other programs need of the window.
+    pub errands: &'a [Errand],
+    /// The moment on the thread's clock, which the position is asked with
+    /// ([`nemora_app::player::Player::position`]).
+    pub now: f64,
+}
+
+pub type Watch = Box<dyn FnMut(&Step) + Send>;
 /// Starts the audio engine, which reports to the function given.
 pub type OpenEngine = Box<dyn FnMut(Box<dyn Fn(Event) + Send>) -> Result<Player, String> + Send>;
 type Act<H> = Box<dyn FnOnce(&mut Playback, &mut Desk<H>) + Send>;
@@ -53,6 +71,11 @@ type Job<H> = Box<dyn FnOnce(&H, &Handle) + Send>;
 enum Message<H: Host> {
     Act(Act<H>),
     Engine(EngineEvent),
+    /// An agent asks; the answer goes out on the channel.
+    Ask(ViewRequest, oneshot::Sender<Answer>),
+    SystemDark(bool),
+    /// The colour of a cover the widget is drawn in.
+    Cover(String, Option<CoverAccent>),
     Quit,
 }
 
@@ -120,11 +143,12 @@ impl<H: Host> Music<H> {
             player: None,
             since: Instant::now(),
         };
+        let outlets = Outlets::new(&playback)?;
         let saved = playback.model().local_storage().clone();
         let thread = std::thread::Builder::new()
             .name("nemora-music".into())
             .spawn(move || {
-                let mut room = Room { playback, desk, watch, saved, write_at: None };
+                let mut room = Room { playback, desk, outlets, watch, saved, write_at: None };
                 room.begin(&correction, file, remembered.as_deref());
                 room.run(&messages);
                 room.quit(&messages);
@@ -141,6 +165,45 @@ impl<H: Host> Music<H> {
     pub fn act(&self, act: impl FnOnce(&mut Playback, &mut Desk<H>) + Send + 'static) {
         let _ = self.inbox.send(Message::Act(Box::new(act)));
     }
+
+    /// The media keys and the taskbar's buttons, which press by their events in the web view.
+    pub fn keys(&self) -> Keys<H> {
+        Keys(self.inbox.clone())
+    }
+
+    /// Answers what AI agents ask of the player (`crate::agent::Door`).
+    pub fn agents(&self) -> impl Fn(ViewRequest, oneshot::Sender<Answer>) + Send + Sync + 'static {
+        let inbox = self.inbox.clone();
+        // Without the player the sender is dropped, and the agent is told that the window closed.
+        move |request, reply| drop(inbox.send(Message::Ask(request, reply)))
+    }
+
+    /// Whether Windows is dark, which the taskbar's buttons are drawn for. They appear with the
+    /// first call.
+    pub fn system_dark(&self, is_dark: bool) {
+        let _ = self.inbox.send(Message::SystemDark(is_dark));
+    }
+}
+
+/// Takes the events of `crate::smtc` and `crate::taskbar` to the player.
+pub struct Keys<H: Host>(Sender<Message<H>>);
+
+impl<H: Host> Clone for Keys<H> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<H: Host> Events for Keys<H> {
+    fn emit<S: Serialize + Clone>(&self, name: &str, _: S) -> Result<(), String> {
+        let act: Act<H> = match name {
+            "nemora://taskbar/play-pause" => Box::new(|playback, desk| playback.toggle(None, desk)),
+            "nemora://taskbar/previous" => Box::new(|playback, desk| playback.skip_back(desk)),
+            "nemora://taskbar/next" => Box::new(|playback, desk| playback.skip_forward(Skip::Player, desk)),
+            other => return Err(format!("no key is named {other}")),
+        };
+        self.0.send(Message::Act(act)).map_err(|_| "the player has quit".to_owned())
+    }
 }
 
 impl<H: Host> Drop for Music<H> {
@@ -156,6 +219,7 @@ impl<H: Host> Drop for Music<H> {
 struct Room<H: Host> {
     playback: Playback,
     desk: Desk<H>,
+    outlets: Outlets,
     watch: Watch,
     /// The state as it was at its last change.
     saved: Json,
@@ -181,15 +245,19 @@ impl<H: Host> Room<H> {
 
     fn run(&mut self, messages: &Receiver<Message<H>>) {
         loop {
-            let due = self.playback.wakes_at().into_iter().chain(self.write_at).min_by(f64::total_cmp);
+            let due = self.playback.wakes_at().into_iter().chain(self.write_at).chain(self.outlets.wakes_at());
+            let due = due.min_by(f64::total_cmp);
             let message = match due {
                 Some(at) => messages.recv_timeout(Duration::from_secs_f64((at - self.desk.now()).max(0.0) / 1000.0)),
                 None => messages.recv().map_err(RecvTimeoutError::from),
             };
-            let Self { playback, desk, .. } = self;
+            let Self { playback, desk, outlets, .. } = self;
             match message {
                 Ok(Message::Act(act)) => act(playback, desk),
                 Ok(Message::Engine(event)) => playback.on_engine(event, desk),
+                Ok(Message::Ask(request, reply)) => outlets.ask(request, reply, playback, desk),
+                Ok(Message::SystemDark(is_dark)) => outlets.set_system_dark(is_dark),
+                Ok(Message::Cover(cover, accent)) => outlets.cover_read(&cover, accent),
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -204,7 +272,7 @@ impl<H: Host> Room<H> {
         }
     }
 
-    /// Does what the step asked for and tells the window.
+    /// Does what the step asked for and tells the others and the window.
     fn settle(&mut self) {
         let mut told = Vec::new();
         for request in self.playback.take_requests() {
@@ -218,7 +286,17 @@ impl<H: Host> Room<H> {
             self.saved = state.clone();
             self.write_at = Some(self.desk.now() + WRITE_DELAY);
         }
-        (self.watch)(&self.playback, &told, self.desk.now());
+        let Self { playback, desk, outlets, .. } = self;
+        if let Some(cover) = outlets.cover_to_read(playback) {
+            let inbox = desk.inbox.clone();
+            desk.runtime.spawn_blocking(move || {
+                let accent = outlets::accent_of(&cover);
+                let _ = inbox.send(Message::Cover(cover, accent));
+            });
+        }
+        let now = desk.now();
+        let errands = outlets.follow(playback, &told, now, desk.wall_clock());
+        (self.watch)(&Step { playback, requests: &told, errands: &errands, now });
     }
 
     fn quit(&mut self, messages: &Receiver<Message<H>>) {

@@ -91,7 +91,8 @@ fn button_specs(state: TaskbarButtonState) -> [ButtonSpec; BUTTON_COUNT] {
 }
 
 #[cfg(windows)]
-type Click = Box<dyn Fn(&str) -> Result<(), String>>;
+/// Told which button was pressed, by the name of its event.
+pub type Click = Box<dyn Fn(&str) -> Result<(), String>>;
 
 #[cfg(windows)]
 mod platform {
