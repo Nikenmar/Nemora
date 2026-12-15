@@ -8,8 +8,8 @@ use crate::{
 /// Lays out and paints `child` as Chromium rasterizes a composited layer at a fractional offset
 /// (an element under a `translate`, such as a dialog centred with `-50%`): box edges inside snap
 /// to whole device pixels counted from the child's own fractional origin, so the child and every
-/// box in it sit between the window's pixels, their edges antialiased. Text keeps its fractional
-/// positions either way. Needs fractional layout (F1); without it the child is laid out as usual.
+/// box in it sit between the window's pixels, their edges antialiased. Baselines count their pixels
+/// from there too. Needs fractional layout (F1); without it the child is laid out as usual.
 pub fn snapping_layer(child: impl IntoElement) -> SnappingLayer {
     SnappingLayer {
         child: child.into_any_element(),

@@ -5773,11 +5773,14 @@ impl Window {
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
 
+        // F10: inside a snapping layer, a baseline takes a whole pixel of the layer.
+        let layer = self.snapping_layers.last().map_or(0.0, |layer| layer.y);
         let quantized_origin = Point::new(
             round_half_toward_zero(glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32)
                 / SUBPIXEL_VARIANTS_X as f32,
-            round_half_toward_zero(glyph_origin.y.0 * SUBPIXEL_VARIANTS_Y as f32)
-                / SUBPIXEL_VARIANTS_Y as f32,
+            round_half_toward_zero((glyph_origin.y.0 - layer) * SUBPIXEL_VARIANTS_Y as f32)
+                / SUBPIXEL_VARIANTS_Y as f32
+                + round_half_toward_zero(layer),
         );
         let subpixel_variant = Point::new(
             (quantized_origin.x.fract() * SUBPIXEL_VARIANTS_X as f32) as u8,
@@ -6443,7 +6446,7 @@ impl Window {
     /// relative to `origin` instead of the window's, in layout and in painting, as Chromium
     /// rasterizes a composited layer (an element under a transform) at a fractional offset: the
     /// boxes inside land on whole pixels of the layer, and the layer's edges and theirs fall
-    /// between the window's pixels, antialiased. Text keeps its own fractional positions.
+    /// between the window's pixels, antialiased. A baseline takes a whole pixel of the layer.
     pub fn with_snapping_layer<R>(
         &mut self,
         origin: Point<Pixels>,
