@@ -32,6 +32,7 @@ pub mod playlists;
 pub mod primitives;
 pub mod prompts;
 pub mod reveal;
+pub mod search;
 pub mod selection;
 pub mod shapes;
 pub mod shelf;

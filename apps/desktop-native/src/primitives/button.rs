@@ -1,4 +1,4 @@
-//! `Button.tsx`: a pill with an icon, a label or both, in eleven looks and three sizes.
+//! `Button.tsx`: a pill with an icon, a label or both, in thirteen looks and three sizes.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,6 +19,8 @@ pub enum Variant {
     Primary,
     /// The usual button, on surface-2.
     Secondary,
+    /// One of several to choose from: blue while it is the chosen one.
+    Choice,
     /// A quieter labelled action.
     Outline,
     /// Icon buttons and actions that should not draw the eye.
@@ -234,7 +236,14 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: t.accent_hover.into(),
             hover_ink: t.on_accent.into(),
         },
-        Variant::Secondary => Colors {
+        Variant::Choice if active => Colors {
+            fill: Some(t.accent_soft.into()),
+            ink: t.echo.into(),
+            border: None,
+            hover_fill: t.accent_soft.into(),
+            hover_ink: t.echo.into(),
+        },
+        Variant::Secondary | Variant::Choice => Colors {
             fill: Some(t.surface_2.into()),
             ink: t.ink.into(),
             border: None,

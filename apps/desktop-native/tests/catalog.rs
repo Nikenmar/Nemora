@@ -4,8 +4,11 @@ mod stand;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use gpui_kit::{Modifiers, TestAppContext};
+use nemora_app::songs::song_sort;
+use nemora_core::library::{self, SongScope};
 use nemora_desktop_native::navigation::Page;
 use nemora_shell::app::App;
 use stand::*;
@@ -343,5 +346,92 @@ fn folders_are_opened_blocked_and_removed(cx: &mut TestAppContext) {
     stand.click("confirm");
     stand.wait_until("it is out of the library", |stand| !stand.has("folder-2"));
     assert!(more.join("e.wav").exists());
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn a_search_finds_every_kind_and_lines_of_lyrics(cx: &mut TestAppContext) {
+    let place = Place::new();
+    for at in 0..6 {
+        place.add(["dune", "dusty", "duel", "dust", "duke", "duet"][at], 80 + at as u32, "Ash");
+    }
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    // The lyrics beside a file are the library's once they were shown.
+    let deck = stand.shell.read_with(stand.cx, |shell, _| shell.deck().clone());
+    deck.read_with(stand.cx, |deck, _| {
+        let host = deck.live().unwrap().host().clone();
+        nemora_shell::Host::app(&host)
+            .write(|db| {
+                let songs = library::songs(db, &SongScope::All, &song_sort(None, ""), 0, 20)?;
+                let song = songs.rows.into_iter().find(|song| song.title == "b").unwrap().song_id;
+                nemora_core::lyrics::save(db, &song, "[00:02.00]a quiet word\n[00:09.00]over the harbour\n", "user")
+            })
+            .unwrap();
+    });
+
+    // The results are of the words, whichever way they come.
+    stand.open(Page::Search { keyword: "ash".into() });
+    stand.wait_for("relevant-0");
+    let pages = stand.shell.read_with(stand.cx, |shell, _| shell.navigation().clone());
+    let type_in = |stand: &mut Stand, words: &str| {
+        pages.update(stand.cx, |pages, cx| pages.replace(Page::Search { keyword: words.into() }, cx));
+    };
+    type_in(&mut stand, "du");
+    stand.wait_until("more songs than are shown", |stand| {
+        stand.cx.executor().advance_clock(Duration::from_millis(200));
+        stand.has("all-Songs") && stand.has("song-4")
+    });
+    assert!(!stand.has("song-5"));
+    assert!(stand.has("album-0"), "the album Dusk");
+
+    // One of them plays, and all that were found are the queue.
+    stand.double_click("song-0");
+    let playing = stand.wait("a song of the results", |bar| bar.is_playing && title(bar).starts_with("du"));
+    let first = title(&playing);
+    stand.click("all-Songs");
+    assert_eq!(stand.page(), Page::AllSearchResults { keyword: "du".into(), filter: "Songs".into() });
+    stand.wait_for("song-5");
+    stand.click("next");
+    stand.wait("another of them", |bar| title(bar).starts_with("du") && title(bar) != first);
+    stand.cx.simulate_keystrokes("alt-left");
+
+    // A kind alone.
+    stand.wait_for("search-Albums");
+    stand.click("search-Albums");
+    stand.wait_until("no songs among the albums", |stand| !stand.has("song-0") && stand.has("album-0"));
+    stand.click("search-All");
+
+    // A line of the lyrics, from its place.
+    type_in(&mut stand, "harbour");
+    stand.wait_until("the line is found", |stand| {
+        stand.cx.executor().advance_clock(Duration::from_millis(200));
+        if !stand.has("play-line-0") {
+            // The index of the lyrics is made after the first search that finds it old.
+            let shelf = stand.shell.read_with(stand.cx, |shell, _| shell.parts().shelf.clone());
+            shelf.update(stand.cx, |shelf, cx| shelf.changed(vec!["songs".into()], cx));
+        }
+        stand.has("play-line-0")
+    });
+    stand.click("play-line-0");
+    stand.wait("the song from the line", |bar| {
+        title(bar) == "b" && bar.song.as_ref().is_some_and(|song| song.position_ms >= 9_000)
+    });
+
+    // Nothing found, and what was searched for long enough is offered again until it is forgotten.
+    type_in(&mut stand, "xyzzy");
+    stand.wait_until("nothing is found", |stand| {
+        stand.cx.executor().advance_clock(Duration::from_millis(200));
+        !stand.has("play-line-0")
+    });
+    stand.cx.executor().advance_clock(Duration::from_secs(3));
+    stand.wait_until("the search is kept", |stand| {
+        type_in(stand, " ");
+        type_in(stand, "");
+        stand.cx.run_until_parked();
+        stand.has("past-search-0")
+    });
+    stand.click("forget-searches");
+    stand.wait_until("none is left", |stand| !stand.has("past-search-0"));
     stand.stop();
 }

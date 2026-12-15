@@ -74,11 +74,12 @@ impl Cards {
         }
     }
 
+    /// Chooses every card there is to see.
     pub fn select_all(&self, cx: &mut App) {
         let (kind, things) = (self.kind, self.things.clone());
-        self.parts
-            .selection
-            .update(cx, |selection, cx| selection.all(kind, things.iter().map(|thing| thing.id.as_ref()), cx));
+        let most = if let Placing::Lines(most) = self.placing { most } else { usize::MAX };
+        let ids = things.iter().take(most).map(|thing| thing.id.as_ref());
+        self.parts.selection.update(cx, |selection, cx| selection.all(kind, ids, cx));
     }
 
     /// Opens the page of this one, or chooses it while some are being chosen.

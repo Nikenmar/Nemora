@@ -19,6 +19,8 @@ mod collection;
 mod folder;
 mod folders;
 mod order;
+mod results;
+mod search;
 mod songs;
 mod suggestions;
 
@@ -27,6 +29,8 @@ use catalog::CatalogPage;
 use collection::CollectionPage;
 use folder::FolderPage;
 use folders::FoldersPage;
+use results::ResultsPage;
+use search::SearchPage;
 use songs::SongsPage;
 
 /// What the window asks of any page.
@@ -56,6 +60,10 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     match page {
         Page::Artist { id } => return Opened::new(cx.new(|cx| ArtistPage::new(id, parts, cx))),
         Page::Folder { path } => return Opened::new(cx.new(|cx| FolderPage::new(path, parts, cx))),
+        Page::Search { keyword } => return Opened::new(cx.new(|cx| SearchPage::new(keyword, parts, cx))),
+        Page::AllSearchResults { keyword, filter } => {
+            return Opened::new(cx.new(|cx| ResultsPage::new(keyword, filter, parts, cx)));
+        }
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
         Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),
