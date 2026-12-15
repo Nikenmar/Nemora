@@ -19,6 +19,7 @@ pub mod link;
 pub mod scrollbar;
 pub mod slider;
 pub mod text_field;
+pub mod windowed;
 
 pub use blocks::{EmptyState, Pulse, TitleContainer, skeleton_rows};
 pub use button::{Button, Size, Variant};
