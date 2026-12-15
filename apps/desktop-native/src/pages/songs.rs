@@ -187,7 +187,7 @@ impl Render for SongsPage {
         if self.filter == EVERYTHING && is_empty && self.state != State::Failed {
             return match self.state {
                 State::Reading => page.child(self.body(cx)),
-                _ => page.child(crate::welcome::Welcome::new(&self.parts)),
+                _ => div().size_full().child(crate::welcome::Welcome::new(&self.parts)),
             };
         }
         page.child(self.header(cx)).child(

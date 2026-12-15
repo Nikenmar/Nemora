@@ -19,6 +19,7 @@ pub mod hero;
 pub mod link;
 mod rich;
 pub mod scrollbar;
+pub mod sleeve;
 pub mod slider;
 pub mod text_field;
 pub mod windowed;
