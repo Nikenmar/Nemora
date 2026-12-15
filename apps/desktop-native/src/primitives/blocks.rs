@@ -1,9 +1,11 @@
 //! The larger blocks: `ui/EmptyState.tsx`, `ui/Skeleton.tsx` and the page header `TitleContainer.tsx`.
 
+use std::rc::Rc;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Button, Dropdown, icon, text, tracked};
+use super::{Button, Dropdown, icon, label, text, tracked};
 use crate::css::{css, tw};
 use crate::layers::{Menu, Menus};
 use crate::theme::Tokens;
@@ -118,6 +120,49 @@ pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
             )
             .child(skeleton(t, pulse).flex_none().h(css(10.0)).w(tw(10.0)))
     }))
+}
+
+/// The head of a card that is folded and unfolded by any place of it (`label.title-container`): an
+/// icon with words on the left, the arrow on the right.
+pub fn fold_head(
+    id: impl Into<SharedString>,
+    (mark, words): (&'static str, SharedString),
+    weight: (f32, f32, f32),
+    is_open: bool,
+    on_fold: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = cx.global::<Tokens>();
+    let id = id.into();
+    let (arrow, tip) =
+        if is_open { ("arrow_drop_up", "common.hideSuggestion") } else { ("arrow_drop_down", "common.showSuggestion") };
+    let on_fold = Rc::new(on_fold);
+    let by_arrow = on_fold.clone();
+    let name = format!("{id}-head");
+    let (size, line, weight) = weight;
+    div()
+        .id(SharedString::from(name.clone()))
+        .debug_selector(|| name)
+        .flex()
+        .items_center()
+        .justify_between()
+        .cursor_pointer()
+        .text_color(t.echo)
+        .on_click(move |event, window, cx| on_fold(event, window, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(tw(2.0))
+                .child(icon(mark, 24.0, false, t.echo))
+                .child(label(words, size, line, weight)),
+        )
+        .child(Button::new(id).icon(arrow).icon_size(30.0).square(30.0).tooltip(cx.global::<Words>().t(tip)).on_click(
+            move |event, window, cx| {
+                cx.stop_propagation();
+                by_arrow(event, window, cx);
+            },
+        ))
 }
 
 /// The `TitleContainer` of a part of a page: a smaller title with its meta, and what it offers on the

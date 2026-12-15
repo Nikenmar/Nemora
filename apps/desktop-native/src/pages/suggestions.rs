@@ -17,7 +17,7 @@ use crate::css::{css, tw};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::playlists::notice;
-use crate::primitives::{Button, Rich, Variant, icon, label};
+use crate::primitives::{Button, Rich, Variant, fold_head};
 use crate::shelf::{self, Changed, Reader};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -155,69 +155,29 @@ impl Suggestions {
 
     /// The question, a line for each of its paragraphs.
     fn message(&self, suggestion: &Suggestion, cx: &App) -> Vec<Rich> {
-        let (words, count) = (cx.global::<Words>(), suggestion.names.len());
-        let key = match suggestion.kind {
-            Kind::Separate => "separateArtistsSuggestion.message",
-            Kind::Same => "duplicateArtistsSuggestion.message",
+        let (id, key) = match suggestion.kind {
+            Kind::Separate => ("suggestion-separate-line", "separateArtistsSuggestion.message"),
+            Kind::Same => ("suggestion-same-line", "duplicateArtistsSuggestion.message"),
         };
-        let marks = [
-            Component { name: "div", own: Own::Nothing },
-            Component { name: "p", own: Own::Nothing },
-            Component { name: "span", own: Own::Elements },
-        ];
-        let pieces = words.catalog().trans(key, &Options::new().count(count as f64), Some(&marks));
-        let mut lines = Vec::new();
-        paragraphs(&pieces, &mut lines);
-        let and = words.t("common.and");
-        lines
-            .into_iter()
-            .enumerate()
-            .map(|(at, pieces)| {
-                let id = ("suggestion", suggestion.kind as usize * 10 + at);
-                pieces.iter().fold(Rich::new(id, 14.0, 20.0), |line, piece| match piece {
-                    Piece::Text(said) => line.plain(said),
-                    _ => suggestion.names.iter().enumerate().fold(line, |line, (at, name)| {
-                        let line = match at {
-                            0 => line,
-                            _ if at + 1 == count => line.plain(&format!(" {and} ")),
-                            _ => line.plain(", "),
-                        };
-                        if suggestion.kind == Kind::Separate || *name == self.name {
-                            return line.echo(name);
-                        }
-                        let (parts, id) = (self.parts.clone(), name.clone());
-                        line.link(name, move |_, cx| parts.open(Page::Artist { id: id.clone() }, cx))
-                    }),
-                })
-            })
-            .collect()
+        message(id, key, &suggestion.names, cx, |line, name| {
+            if suggestion.kind == Kind::Separate || *name == self.name {
+                return line.echo(name);
+            }
+            let (parts, id) = (self.parts.clone(), name.to_owned());
+            line.link(name, move |_, cx| parts.open(Page::Artist { id: id.clone() }, cx))
+        })
     }
 
     fn card(&self, suggestion: &Suggestion, cx: &mut Context<Self>) -> Div {
-        let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
+        let words = cx.global::<Words>().clone();
         let (kind, is_folded) = (suggestion.kind, suggestion.is_folded);
         let name = |what: &str| SharedString::from(format!("suggestion-{what}-{}", kind as usize));
-        let (arrow, tip) =
-            if is_folded { ("arrow_drop_down", "showSuggestion") } else { ("arrow_drop_up", "hideSuggestion") };
-        let head = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .text_color(t.echo)
-            .child(div().flex().items_center().gap(tw(2.0)).child(icon("help", 24.0, false, t.echo)).child(label(
-                words.t("common.suggestion"),
-                13.5,
-                18.0,
-                500.0,
-            )))
-            .child(Button::new(name("fold")).icon(arrow).tooltip(words.t(&format!("common.{tip}"))).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    for suggestion in &mut this.found {
-                        suggestion.is_folded ^= suggestion.kind == kind;
-                    }
-                    cx.notify();
-                }),
-            ));
+        let fold = cx.listener(move |this, _, _, cx| {
+            for suggestion in &mut this.found {
+                suggestion.is_folded ^= suggestion.kind == kind;
+            }
+            cx.notify();
+        });
         let resolve = |id: SharedString, label: SharedString, to: Option<String>, cx: &mut Context<Self>| {
             Button::new(id)
                 .label(label)
@@ -258,29 +218,20 @@ impl Suggestions {
             "Keep in mind that {warning} artists will update the library as well as metadata in songs linked to these \
              artists."
         );
-        div()
-            .flex_none()
-            .w(relative(0.9))
-            .mx_auto()
-            .mb(tw(6.0))
-            .p(tw(4.0))
-            .rounded(css(12.0))
-            .bg(t.surface_2)
-            .child(head)
-            .when(!is_folded, |card| {
-                let lines = self.message(suggestion, cx).into_iter().map(|line| div().mt(tw(2.0)).child(line));
-                card.children(lines).child(
-                    div()
-                        .mt(tw(3.0))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(tw(3.0))
-                        .children(acts)
-                        .child(ignore)
-                        .child(Button::new(name("info")).icon("info").tooltip(warning)),
-                )
-            })
+        card(name("fold"), is_folded, fold, cx).mb(tw(6.0)).when(!is_folded, |card| {
+            let lines = self.message(suggestion, cx).into_iter().map(|line| div().mt(tw(2.0)).child(line));
+            card.children(lines).child(
+                div()
+                    .mt(tw(3.0))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(tw(3.0))
+                    .children(acts)
+                    .child(ignore)
+                    .child(Button::new(name("info")).icon("info").tooltip(warning)),
+            )
+        })
     }
 }
 
@@ -294,6 +245,60 @@ impl Render for Suggestions {
         self.found = found;
         div().flex().flex_col().children(cards)
     }
+}
+
+/// The card of a suggestion with its head, which `fold` folds it by.
+pub(super) fn card(
+    id: SharedString,
+    is_folded: bool,
+    fold: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let t = cx.global::<Tokens>();
+    let words = cx.global::<Words>().t("common.suggestion");
+    div().flex_none().w(relative(0.9)).mx_auto().p(tw(4.0)).rounded(css(12.0)).bg(t.surface_2).child(fold_head(
+        id,
+        ("help", words),
+        (13.5, 18.0, 500.0),
+        !is_folded,
+        fold,
+        cx,
+    ))
+}
+
+/// A question about these artists, a line for each of its paragraphs; `add` puts a name into a line.
+pub(super) fn message(
+    id: &'static str,
+    key: &str,
+    names: &[String],
+    cx: &App,
+    add: impl Fn(Rich, &str) -> Rich,
+) -> Vec<Rich> {
+    let words = cx.global::<Words>();
+    let marks = [
+        Component { name: "div", own: Own::Nothing },
+        Component { name: "p", own: Own::Nothing },
+        Component { name: "span", own: Own::Elements },
+    ];
+    let pieces = words.catalog().trans(key, &Options::new().count(names.len() as f64), Some(&marks));
+    let mut lines = Vec::new();
+    paragraphs(&pieces, &mut lines);
+    let and = words.t("common.and");
+    let lines = lines.into_iter().enumerate();
+    let line = |(at, pieces): (usize, &[Piece])| {
+        pieces.iter().fold(Rich::new((id, at), 14.0, 20.0), |line, piece| match piece {
+            Piece::Text(said) => line.plain(said),
+            _ => names.iter().enumerate().fold(line, |line, (at, name)| {
+                let line = match at {
+                    0 => line,
+                    _ if at + 1 == names.len() => line.plain(&format!(" {and} ")),
+                    _ => line.plain(", "),
+                };
+                add(line, name)
+            }),
+        })
+    };
+    lines.map(line).collect()
 }
 
 /// The paragraphs of a message, from the innermost boxes they are in.
@@ -312,8 +317,8 @@ fn paragraphs<'a>(pieces: &'a [Piece], into: &mut Vec<&'a [Piece]>) {
 fn find(reader: &Reader, name: &str, recent: [Vec<String>; 2]) -> Result<Vec<(Kind, Vec<String>)>, String> {
     let (state, same) = reader.db(|db| Ok((nemora_app::store::read(db)?.state, library::spellings(db, name)?)))?;
     let [mut separate, mut linked] = recent;
-    separate.extend(ignored(&state, Kind::Separate));
-    linked.extend(ignored(&state, Kind::Same));
+    separate.extend(ignored_in(&state, Kind::Separate.place()));
+    linked.extend(ignored_in(&state, Kind::Same.place()));
     // Ignored under any of its spellings.
     let wanted = fold::normalize(name);
     let found = [
@@ -324,8 +329,8 @@ fn find(reader: &Reader, name: &str, recent: [Vec<String>; 2]) -> Result<Vec<(Ki
     Ok(found.map(|(kind, names, _)| (kind, names)).collect())
 }
 
-fn ignored(state: &ViewState, kind: Kind) -> Vec<String> {
-    let (slice, key) = kind.place();
+/// The entries of a list of ignored things: a slice of the state, and a key of it where it has one.
+pub(super) fn ignored_in(state: &ViewState, (slice, key): (&str, Option<&str>)) -> Vec<String> {
     let Ok(slice) = state.slice(slice) else { return Vec::new() };
     let list = match key {
         Some(key) => slice.as_object().and_then(|object| object.get(key)),
@@ -338,7 +343,7 @@ fn ignored(state: &ViewState, kind: Kind) -> Vec<String> {
 }
 
 /// The artists a name is made of (`splitFeaturingArtists.ts`), each once.
-fn separated(name: &str) -> Vec<String> {
+pub(super) fn separated(name: &str) -> Vec<String> {
     const SIGNS: [&str; 14] =
         [" and ", " Feat. ", " feat. ", " Ft. ", " ft. ", "&", ",", ";", "\u{b7}", " | ", "| ", " / ", "/ ", " \\ "];
     let mut rest = vec![name.to_owned()];

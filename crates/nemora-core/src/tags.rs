@@ -44,7 +44,7 @@ pub struct TrackTags {
 
 /// What a song's page shows beyond the library's row, read from the file when the page opens: none
 /// of it is in the signature, so it never makes a second row.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileDetails {
     /// `PUBLISHER`, `TPUB`; a file with only a label (`LABEL`, `ORGANIZATION`) gives that.
     pub publisher: Option<String>,

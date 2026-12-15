@@ -77,6 +77,8 @@ pub struct Scroller {
     handle: ScrollHandle,
     /// The content was longer than the box when last drawn.
     is_long: Rc<Cell<bool>>,
+    /// The bar has its room also while the content is short (`scrollbar-gutter: stable`).
+    is_steady: bool,
     /// When the content was last moved by [`Self::pull`].
     pulled: Cell<Option<Instant>>,
 }
@@ -98,11 +100,21 @@ pub const ROOM: f32 = 9.0;
 
 impl Default for Scroller {
     fn default() -> Self {
-        Self { handle: ScrollHandle::new(), is_long: Rc::new(Cell::new(true)), pulled: Cell::new(None) }
+        Self {
+            handle: ScrollHandle::new(),
+            is_long: Rc::new(Cell::new(true)),
+            is_steady: false,
+            pulled: Cell::new(None),
+        }
     }
 }
 
 impl Scroller {
+    /// One that leaves the bar its room whatever the content is.
+    pub fn steady() -> Self {
+        Self { is_steady: true, ..Self::default() }
+    }
+
     pub fn handle(&self) -> &ScrollHandle {
         &self.handle
     }
@@ -158,7 +170,7 @@ impl Scroller {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.handle)
-            .when(self.is_long.get(), |d| d.pr(px(ROOM)))
+            .when(self.is_steady || self.is_long.get(), |d| d.pr(px(ROOM)))
             .child(content);
         div()
             .relative()

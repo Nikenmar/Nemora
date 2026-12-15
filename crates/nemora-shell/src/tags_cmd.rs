@@ -371,7 +371,7 @@ pub fn artist_resolve_separate(
 
 /// Adds the artists named in a "feat." credit to a song, optionally taking the credit out of the
 /// title (1.x's pattern).
-pub async fn artist_resolve_featuring(
+pub fn artist_resolve_featuring(
     handle: impl crate::Events,
     app: &App,
     song_id: String,

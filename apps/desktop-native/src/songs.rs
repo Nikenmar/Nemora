@@ -45,6 +45,11 @@ impl SongItem {
         Self::with_cover(row, reader, ROW_THUMB)
     }
 
+    /// The row for its own page.
+    pub fn large(row: &SongRow, reader: &Reader) -> Self {
+        Self::with_cover(row, reader, CARD_THUMB)
+    }
+
     /// The row with its cover as large as this thumbnail of the store.
     fn with_cover(row: &SongRow, reader: &Reader, thumb: u32) -> Self {
         let version = row.version.as_ref().map(|version| {

@@ -11,6 +11,12 @@ use crate::theme::Tokens;
 
 type OnMenu = Box<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
 
+/// Words in the row of facts, or something made of them.
+enum Fact {
+    Words(SharedString),
+    Made(AnyElement),
+}
+
 #[derive(IntoElement)]
 pub struct Hero {
     cover: AnyElement,
@@ -18,7 +24,7 @@ pub struct Hero {
     kind: SharedString,
     title: SharedString,
     subtitle: Option<AnyElement>,
-    facts: Vec<SharedString>,
+    facts: Vec<Fact>,
     is_round: bool,
     actions: Vec<AnyElement>,
     on_menu: Option<OnMenu>,
@@ -51,7 +57,13 @@ impl Hero {
     }
 
     pub fn fact(mut self, fact: impl Into<SharedString>) -> Self {
-        self.facts.push(fact.into());
+        self.facts.push(Fact::Words(fact.into()));
+        self
+    }
+
+    /// A fact that does something; it looks as it is made.
+    pub fn fact_of(mut self, fact: impl IntoElement) -> Self {
+        self.facts.push(Fact::Made(fact.into_any_element()));
         self
     }
 
@@ -85,7 +97,10 @@ impl RenderOnce for Hero {
         let stops = css_color_stops(&[(fade(1.0), None), (fade(0.6), None), (fade(0.0), None)]);
         let shadow = BoxShadow::new(px(0.0), css(18.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(44.0) / 2.0);
         let corner = if self.is_round { side / 2.0 } else { css(RADIUS) };
-        let facts = self.facts.into_iter().map(|fact| text(fact, 12.0, 16.0, 400.0, t.ink_dim));
+        let facts = self.facts.into_iter().map(|fact| match fact {
+            Fact::Words(words) => text(words, 12.0, 16.0, 400.0, t.ink_dim).into_any_element(),
+            Fact::Made(made) => made,
+        });
         let words = div()
             .flex_1()
             .min_w_0()

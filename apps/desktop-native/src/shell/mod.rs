@@ -97,6 +97,11 @@ impl Size {
         px(self.0) - self.sidebar()
     }
 
+    /// `xl`: under 1280 px.
+    pub fn is_medium(self) -> bool {
+        self.0 < 1280.0
+    }
+
     /// `sm`: up to 800 px.
     pub fn is_small(self) -> bool {
         self.0 <= 800.0

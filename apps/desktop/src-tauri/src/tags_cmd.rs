@@ -97,5 +97,4 @@ pub async fn artist_resolve_featuring(
         feat_artist_names,
         remove_feat_info_in_title,
     )
-    .await
 }

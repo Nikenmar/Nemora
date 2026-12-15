@@ -96,6 +96,7 @@ pub struct Button {
     disabled: bool,
     pending: bool,
     square: Option<f32>,
+    icon_size: Option<f32>,
     wide: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
@@ -117,6 +118,7 @@ impl Button {
             disabled: false,
             pending: false,
             square: None,
+            icon_size: None,
             wide: None,
             tooltip: None,
             on_click: None,
@@ -178,6 +180,12 @@ impl Button {
     /// The side of an icon button that is not its size's own (`!h-9 !w-9`), in CSS pixels.
     pub fn square(mut self, side: f32) -> Self {
         self.square = Some(side);
+        self
+    }
+
+    /// The size of its icon where it is not that of the button's size, in CSS pixels.
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.icon_size = Some(size);
         self
     }
 
@@ -467,7 +475,7 @@ impl RenderOnce for Button {
             button = button.child(pending_ring(colors.ink));
         } else {
             for name in &self.icons {
-                button = button.child(glyph(name, sizing.glyph, filled));
+                button = button.child(glyph(name, self.icon_size.unwrap_or(sizing.glyph), filled));
             }
         }
         if let Some(text) = self.label {

@@ -24,6 +24,7 @@ mod queue;
 mod results;
 mod search;
 mod smart_list;
+mod song;
 mod songs;
 mod suggestions;
 
@@ -37,6 +38,7 @@ use queue::QueuePage;
 use results::ResultsPage;
 use search::SearchPage;
 use smart_list::SmartListPage;
+use song::SongPage;
 use songs::SongsPage;
 
 /// What the window asks of any page.
@@ -70,6 +72,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         Page::AllSearchResults { keyword, filter } => {
             return Opened::new(cx.new(|cx| ResultsPage::new(keyword, filter, parts, cx)));
         }
+        Page::Song { id } => return Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
         Page::SmartList { id } => return Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),

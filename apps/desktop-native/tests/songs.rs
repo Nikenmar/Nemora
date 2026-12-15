@@ -158,3 +158,27 @@ fn songs_go_to_playlists_by_the_dialog_and_by_the_mouse(cx: &mut TestAppContext)
     assert!(!stand.has("menu"));
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn the_page_of_a_song_puts_the_artists_of_its_title_right(cx: &mut TestAppContext) {
+    let place = Place::new();
+    place.add("d (feat. Cedar)", 60, "Ash");
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-3");
+    stand.right_click("song-3");
+    stand.click("menu: Info");
+    assert!(matches!(stand.page(), Page::Song { .. }));
+
+    stand.wait_for("feat-add");
+
+    // The name leaves the title and stands among the artists, so there is nothing more to suggest.
+    stand.click("feat-add");
+    stand.wait_for("song-artist-1");
+    assert!(!stand.has("feat-add") && !stand.has("song-detail-0"));
+    stand.click("song-details-head");
+    assert!(stand.has("song-detail-0"));
+    stand.click("song-artist-1");
+    assert_eq!(stand.page(), Page::Artist { id: "Cedar".to_owned() });
+    stand.stop();
+}
