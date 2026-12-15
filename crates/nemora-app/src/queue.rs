@@ -1,0 +1,292 @@
+//! The play queue and what is done to it (`app/useQueueOperations.ts`, `other/updateQueueOnSongPlay.tsx`,
+//! `other/shuffleQueueRandomly.ts` and `reorderRemaining` of `other/smartShuffle.ts`, 3.0.5).
+//!
+//! Every operation works on the queue alone and says what the shuffle mode is after it; saving the
+//! queue, the mode and playing are the caller's.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use nemora_core::mega_order::{MegaData, mega_order};
+
+use crate::json::{Json, Object};
+
+/// Which shuffle is on. Smart Shuffle and the plain one exclude each other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ShuffleMode {
+    #[default]
+    Off,
+    Random,
+    Smart,
+}
+
+/// How a shuffled order is made: plainly, or by Smart Shuffle's weights. `random` gives numbers
+/// in 0..1.
+pub struct Shuffler<'a> {
+    pub mode: ShuffleMode,
+    pub smart: &'a MegaData,
+    pub random: &'a mut dyn FnMut() -> f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayQueue {
+    pub songs: Vec<String>,
+    /// The song playing, by its place.
+    pub current: Option<usize>,
+    /// While shuffled: where each song of the order before went. Empty when there is nothing to
+    /// restore.
+    pub before_shuffle: Vec<usize>,
+    /// What the queue was made from (`songs`, `playlist`, `album`…) and which one.
+    pub kind: Option<String>,
+    pub id: Option<String>,
+}
+
+/// Which place is current after [`PlayQueue::update`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Place {
+    #[default]
+    Same,
+    Nowhere,
+    At(usize),
+}
+
+/// A change of the queue in place.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Update {
+    pub current: Place,
+    /// The new songs; `None` keeps them.
+    pub songs: Option<Vec<String>>,
+    pub shuffle: bool,
+    /// Puts back the order from before the shuffle first.
+    pub restore: bool,
+}
+
+fn place_of(songs: &[String], song: &str) -> Option<usize> {
+    songs.iter().position(|s| s == song)
+}
+
+/// Mixes the songs; the one at `current` comes first. Answers also where each song went.
+fn mixed_randomly(
+    songs: &[String],
+    current: Option<usize>,
+    random: &mut dyn FnMut() -> f64,
+) -> (Vec<String>, Vec<usize>) {
+    let mut mixed = songs.to_vec();
+    let first = current.filter(|at| *at < mixed.len()).map(|at| mixed.remove(at)).filter(|song| !song.is_empty());
+    for i in (1..mixed.len()).rev() {
+        let other = (random() * (i + 1) as f64) as usize;
+        mixed.swap(i, other.min(i));
+    }
+    if let Some(first) = first {
+        mixed.insert(0, first);
+    }
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for (at, song) in mixed.iter().enumerate() {
+        places.entry(song).or_insert(at);
+    }
+    let positions = songs.iter().filter_map(|song| places.get(song.as_str()).copied()).collect();
+    (mixed, positions)
+}
+
+fn mixed_smartly(
+    songs: &[String],
+    current: Option<usize>,
+    data: &MegaData,
+    random: &mut dyn FnMut() -> f64,
+) -> (Vec<String>, Vec<usize>) {
+    let stays = usize::from(current.is_some_and(|at| at < songs.len()));
+    let draws: Vec<f64> = (stays..songs.len()).map(|_| random()).collect();
+    let order = mega_order(songs, data, current.map(|at| at as i64), &draws);
+    let positions = order.positions.into_iter().filter_map(|at| usize::try_from(at).ok()).collect();
+    (order.shuffled_queue, positions)
+}
+
+impl Shuffler<'_> {
+    fn mix(&mut self, songs: &[String], current: Option<usize>) -> (Vec<String>, Vec<usize>) {
+        match self.mode {
+            ShuffleMode::Smart => mixed_smartly(songs, current, self.smart, self.random),
+            _ => mixed_randomly(songs, current, self.random),
+        }
+    }
+
+    /// The mode after a shuffle: Smart Shuffle stays, anything else becomes the plain one.
+    fn mode_after(&self) -> ShuffleMode {
+        if self.mode == ShuffleMode::Smart { ShuffleMode::Smart } else { ShuffleMode::Random }
+    }
+}
+
+impl PlayQueue {
+    /// A queue of these songs, from the first; shuffled when asked. Answers the shuffle mode after.
+    pub fn create(
+        songs: Vec<String>,
+        kind: &str,
+        id: Option<String>,
+        shuffle: bool,
+        shuffler: &mut Shuffler<'_>,
+    ) -> (Self, ShuffleMode) {
+        let mut queue = Self { songs, current: Some(0), before_shuffle: Vec::new(), kind: Some(kind.to_owned()), id };
+        if !shuffle {
+            return (queue, ShuffleMode::Off);
+        }
+        (queue.songs, queue.before_shuffle) = shuffler.mix(&queue.songs, None);
+        (queue, shuffler.mode_after())
+    }
+
+    /// Changes the queue in place. Answers the shuffle mode after: a change that does not shuffle
+    /// turns either one off.
+    pub fn update(&mut self, update: Update, shuffler: &mut Shuffler<'_>) -> ShuffleMode {
+        let was_at = self.current;
+        match update.current {
+            Place::Same => {}
+            Place::Nowhere => self.current = None,
+            Place::At(at) => self.current = Some(at),
+        }
+        if let Some(songs) = update.songs {
+            self.songs = songs;
+        }
+        if update.restore {
+            self.restore(was_at);
+        }
+        if !update.shuffle || self.songs.len() < 2 {
+            return ShuffleMode::Off;
+        }
+        let (mixed, positions) = shuffler.mix(&self.songs, self.current.or(was_at));
+        self.songs = mixed;
+        if !positions.is_empty() {
+            self.before_shuffle = positions;
+        }
+        self.current = Some(0);
+        shuffler.mode_after()
+    }
+
+    /// Puts back the order from before the shuffle, if there is one; the song at `playing` (the
+    /// first when nothing is) stays the current one.
+    fn restore(&mut self, playing: Option<usize>) {
+        if self.before_shuffle.is_empty() {
+            return;
+        }
+        let playing = self.songs.get(playing.unwrap_or(0)).cloned();
+        let positions = std::mem::take(&mut self.before_shuffle);
+        self.songs = positions.iter().filter_map(|at| self.songs.get(*at).cloned()).collect();
+        if let Some(playing) = playing {
+            self.current = place_of(&self.songs, &playing);
+        }
+    }
+
+    /// Smart Shuffle goes off: the order from before it comes back.
+    pub fn smart_shuffle_off(&mut self) {
+        self.restore(self.current);
+    }
+
+    /// Smart Shuffle goes on: the same songs, the current one first, the rest by their weights.
+    pub fn smart_shuffle_on(&mut self, data: &MegaData, random: &mut dyn FnMut() -> f64) {
+        (self.songs, self.before_shuffle) = mixed_smartly(&self.songs, self.current, data, random);
+        self.current = Some(0);
+    }
+
+    /// Orders the part that has not played yet by the weights again; `not_now` goes to its end.
+    /// Turning Smart Shuffle off still restores the first order.
+    pub fn reorder_rest(&mut self, data: &MegaData, not_now: &HashSet<String>, random: &mut dyn FnMut() -> f64) {
+        let from = self.current.map_or(0, |at| at + 1);
+        if from >= self.songs.len() {
+            return;
+        }
+        let (mixed, _) = mixed_smartly(&self.songs[from..], None, data, random);
+        let (last, first): (Vec<String>, Vec<String>) = mixed.into_iter().partition(|song| not_now.contains(song));
+        let ordered: Vec<String> = first.into_iter().chain(last).collect();
+        if !self.before_shuffle.is_empty() {
+            // Where each old place goes; a song that is there twice is matched in order.
+            let mut taken: HashMap<&str, VecDeque<usize>> = HashMap::new();
+            for (at, song) in ordered.iter().enumerate() {
+                taken.entry(song).or_default().push_back(from + at);
+            }
+            let mut moved: Vec<usize> = (0..self.songs.len()).collect();
+            for (at, song) in self.songs.iter().enumerate().skip(from) {
+                moved[at] = taken.get_mut(song.as_str()).and_then(VecDeque::pop_front).unwrap_or(at);
+            }
+            for place in &mut self.before_shuffle {
+                *place = moved.get(*place).copied().unwrap_or(*place);
+            }
+        }
+        self.songs.splice(from.., ordered);
+    }
+
+    /// A song has started: the queue's current place follows it. `target` is the place it was
+    /// played from, which tells a song that is there twice apart. With `as_current` the song is
+    /// moved to follow the one that played, so the queue goes on from there.
+    pub fn song_started(&mut self, song: &str, as_current: bool, target: Option<usize>) {
+        if self.songs.is_empty() {
+            self.songs.push(song.to_owned());
+            return;
+        }
+        let Some(first) = place_of(&self.songs, song) else {
+            self.songs.push(song.to_owned());
+            self.current = Some(self.current.map_or(0, |at| at + 1));
+            return;
+        };
+        let is_at = |at: Option<usize>| at.is_some_and(|at| self.songs.get(at).is_some_and(|s| s == song));
+        if as_current {
+            let Some(current) = self.current else {
+                self.current = Some(first);
+                return;
+            };
+            let next = current + 1;
+            if !is_at(Some(next)) {
+                self.songs.retain(|s| s != song);
+                self.songs.insert(next.min(self.songs.len()), song.to_owned());
+            }
+            self.current = Some(next);
+        } else if is_at(target) {
+            self.current = target;
+        } else if !is_at(self.current) {
+            self.current = Some(first);
+        }
+    }
+
+    /// The song that follows when the current one ends by itself, for the engine to continue with.
+    /// `None` at the end of the queue, and where the same song follows itself: it is not loaded
+    /// again then.
+    pub fn song_after<'a>(&'a self, playing: &'a str, repeat: crate::view_state::Repeat) -> Option<&'a str> {
+        use crate::view_state::Repeat;
+        if repeat == Repeat::One {
+            return Some(playing).filter(|song| !song.is_empty());
+        }
+        let current = self.current?;
+        let next = match self.songs.get(current + 1) {
+            Some(next) => next,
+            None if repeat == Repeat::All => self.songs.first()?,
+            None => return None,
+        };
+        Some(next.as_str()).filter(|next| *next != playing)
+    }
+
+    /// The queue as the view saves it (`localStorage.queue`).
+    pub fn from_json(saved: &Json) -> Self {
+        let text = |key| saved.get(key).and_then(Json::as_str).map(str::to_owned);
+        let index = |value: &Json| value.as_f64().filter(|n| *n >= 0.0).map(|n| n as usize);
+        let list = |key| saved.get(key).and_then(Json::as_array).unwrap_or(&[]);
+        Self {
+            songs: list("queue").iter().filter_map(Json::as_str).map(str::to_owned).collect(),
+            current: saved.get("currentSongIndex").and_then(index),
+            before_shuffle: list("queueBeforeShuffle").iter().filter_map(index).collect(),
+            kind: text("queueType"),
+            id: text("queueId"),
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        let mut saved = Object::new();
+        saved.insert("currentSongIndex", self.current.map_or(Json::Null, |at| Json::Number(at as f64)));
+        saved.insert("queue", Json::Array(self.songs.iter().cloned().map(Json::String).collect()));
+        if let Some(id) = &self.id {
+            saved.insert("queueId", Json::String(id.clone()));
+        }
+        if let Some(kind) = &self.kind {
+            saved.insert("queueType", Json::String(kind.clone()));
+        }
+        if !self.before_shuffle.is_empty() {
+            let places = self.before_shuffle.iter().map(|at| Json::Number(*at as f64)).collect();
+            saved.insert("queueBeforeShuffle", Json::Array(places));
+        }
+        Json::Object(saved)
+    }
+}

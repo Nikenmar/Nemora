@@ -8,6 +8,7 @@ pub mod model;
 pub mod notices;
 pub mod persister;
 pub mod player;
+pub mod queue;
 pub mod songs;
 pub mod store;
 pub mod user_data;
