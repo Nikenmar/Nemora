@@ -52,8 +52,10 @@ impl Value {
             Value::Object => "[object Object]".to_owned(),
         }
     }
+}
 
-    fn from_json(json: &Json) -> Value {
+impl From<&Json> for Value {
+    fn from(json: &Json) -> Self {
         match json {
             Json::Null => Value::Null,
             Json::Bool(b) => Value::Bool(*b),
@@ -65,7 +67,7 @@ impl Value {
                     .map(|item| match item {
                         Json::String(s) => s.clone(),
                         Json::Null => String::new(),
-                        other => Value::from_json(other).make_string(),
+                        other => Value::from(other).make_string(),
                     })
                     .collect(),
             ),
@@ -262,7 +264,7 @@ impl Catalog {
             Some(Found::Other(json)) if json.is_object() || json.is_array() => {
                 return (format!("key '{key} ({})' returned an object instead of string.", self.language), matched);
             }
-            Some(Found::Other(json)) => Value::from_json(json).make_string(),
+            Some(Found::Other(json)) => Value::from(json).make_string(),
             Some(Found::Text(text)) => text.to_owned(),
             None => match options.get("defaultValue") {
                 Some(value) if options.has_default_value() && *value != Value::Null => value.make_string(),
@@ -419,7 +421,7 @@ impl Catalog {
         match serde_json::from_str::<Json>(&options_string) {
             Ok(Json::Object(map)) => {
                 for (name, json) in &map {
-                    cloned.set(name, Value::from_json(json));
+                    cloned.set(name, Value::from(json));
                 }
                 if let Some(Json::String(default)) = map.get("defaultValue")
                     && default.contains("{{")

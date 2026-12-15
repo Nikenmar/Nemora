@@ -5,6 +5,7 @@
 pub mod events;
 pub mod json;
 pub mod model;
+pub mod notices;
 pub mod persister;
 pub mod songs;
 pub mod store;
