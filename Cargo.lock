@@ -3121,7 +3121,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-app"
-version = "3.0.5-stable"
+version = "3.0.6-stable"
 dependencies = [
  "nemora-core",
  "serde",

@@ -4773,7 +4773,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-app"
-version = "3.0.5-stable"
+version = "3.0.6-stable"
 dependencies = [
  "nemora-core",
  "serde",
@@ -4783,7 +4783,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-core"
-version = "3.0.5-stable"
+version = "3.0.6-stable"
 dependencies = [
  "any_ascii",
  "blake3",
@@ -4821,7 +4821,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-i18n"
-version = "3.0.5-stable"
+version = "3.0.6-stable"
 dependencies = [
  "fixed_decimal",
  "icu_locale_core",
