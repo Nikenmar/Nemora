@@ -545,6 +545,15 @@ impl Live {
         });
     }
 
+    /// Makes artists favourites or not; `None` turns each of them over.
+    pub fn like_artists(&self, artists: Vec<String>, is_liked: Option<bool>) {
+        let changed =
+            nemora_shell::commands::artists_toggle_like(self.host.clone(), self.host.app(), artists, is_liked);
+        if let Err(error) = changed {
+            log::warn!("like artists: {error}");
+        }
+    }
+
     /// Makes songs favourites or not; `None` turns each of them over.
     pub fn like(&self, songs: Vec<String>, is_liked: Option<bool>) {
         let liked = nemora_shell::commands::favorites_toggle(self.host.clone(), self.host.app(), songs, is_liked);

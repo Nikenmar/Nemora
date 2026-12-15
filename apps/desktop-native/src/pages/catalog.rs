@@ -1,0 +1,192 @@
+//! The pages of all the artists, albums, genres and playlists (`ArtistPage.tsx`, `AlbumsPage.tsx`,
+//! `GenresPage.tsx`, `PlaylistsPage.tsx`).
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use nemora_app::events::Batch;
+
+use super::PageView;
+use crate::cards::Cards;
+use crate::css::{css, tw};
+use crate::parts::Parts;
+use crate::primitives::scrollbar::Scroller;
+use crate::primitives::{Button, Dropdown, EmptyState, TitleContainer};
+use crate::selection::Kind;
+use crate::shelf::{self, Changed};
+use crate::things;
+use crate::words::Words;
+
+const EVERYTHING: &str = "notSelected";
+const FAVORITES: &str = "favorites";
+const SORTS: [&str; 4] = ["aToZ", "zToA", "noOfSongsDescending", "noOfSongsAscending"];
+const LOVED: [&str; 2] = ["mostLovedDescending", "mostLovedAscending"];
+
+pub struct CatalogPage {
+    parts: Parts,
+    kind: Kind,
+    cards: Entity<Cards>,
+    /// Of the artists.
+    filter: &'static str,
+    /// The order, by the view's name.
+    sort: String,
+    /// The library has changed since it was read.
+    is_stale: bool,
+    is_read: bool,
+    reading: Task<()>,
+    scroll: Scroller,
+}
+
+impl CatalogPage {
+    pub fn new(kind: Kind, parts: &Parts, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(&parts.shelf, move |page, _, Changed(batch), cx| {
+            if is_changed(kind, batch) {
+                page.is_stale = true;
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
+        Self {
+            kind,
+            cards: cx.new(|cx| Cards::new(parts, kind, cx)),
+            filter: EVERYTHING,
+            sort: parts.sort(sort_name(kind), "aToZ", cx),
+            is_stale: true,
+            is_read: false,
+            reading: Task::ready(()),
+            scroll: Scroller::default(),
+            parts: parts.clone(),
+        }
+    }
+
+    /// Reads them again; those on screen stay there until then.
+    fn read(&mut self, cx: &mut Context<Self>) {
+        self.is_stale = false;
+        let (kind, is_liked, sort) = (self.kind, self.filter == FAVORITES, self.sort.clone());
+        let shelf = self.parts.shelf.clone();
+        self.reading = shelf::ask(
+            self,
+            &shelf,
+            cx,
+            move |reader| {
+                let mut things = things::all(reader, kind, &sort)?;
+                things.retain(|thing| !is_liked || thing.is_liked);
+                Ok(things)
+            },
+            |page, things, cx| {
+                match things {
+                    Ok(things) => page.cards.update(cx, |cards, cx| cards.show(things, cx)),
+                    Err(error) => log::warn!("the {}s: {error}", page.kind.noun()),
+                }
+                page.is_read = true;
+                cx.notify();
+            },
+        );
+    }
+
+    /// Reads another list in place of this one, from its top.
+    fn turn(&mut self, cx: &mut Context<Self>) {
+        self.scroll.to_top();
+        self.is_stale = true;
+        cx.notify();
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> TitleContainer {
+        let words = cx.global::<Words>();
+        let (kind, noun) = (self.kind, self.kind.noun());
+        let selection = self.parts.selection.read(cx);
+        let (chosen, is_choosing) = (selection.ids(kind).len(), selection.is_on(kind));
+        let count = self.cards.read(cx).things().len();
+        let page = cx.weak_entity();
+        let header = TitleContainer::new(words.t(&format!("common.{noun}_other")));
+        let header = match chosen {
+            0 => header.meta(words.count(&format!("common.{noun}WithCount"), count)),
+            chosen => header.chosen(words.count("common.selectionWithCount", chosen)),
+        };
+        let select = Button::new("catalog-select")
+            .icon(if is_choosing { "remove_done" } else { "checklist" })
+            .label(words.t(if is_choosing { "common.unselectAll" } else { "common.select" }))
+            .on_click(cx.listener(move |page, _, _, cx| {
+                page.parts.selection.update(cx, |selection, cx| selection.toggle_mode(kind, cx));
+            }));
+        let mut header = header.button(select).dropdowns_after(if kind == Kind::Artists { 2.0 } else { 4.0 });
+        if kind == Kind::Artists {
+            let filters = [EVERYTHING, FAVORITES].map(|id| (words.t(&format!("filterTypes.{id}")), id)).to_vec();
+            let filter = words.t(&format!("filterTypes.{}", self.filter));
+            let page = page.clone();
+            header = header.dropdown(
+                Dropdown::new("catalog-filter", "filter_list", filter).tooltip(words.t("common.filterBy")).choices(
+                    filters,
+                    self.filter,
+                    move |filter, _, cx| {
+                        let _ = page.update(cx, |page, cx| {
+                            page.filter = filter;
+                            page.turn(cx);
+                        });
+                    },
+                ),
+            );
+        }
+        let sorts = SORTS.iter().chain(LOVED.iter().filter(|_| kind == Kind::Artists));
+        let sorts = sorts.map(|id| (words.t(&format!("sortTypes.{id}")), *id)).collect();
+        let sort = words.t(&format!("sortTypes.{}", self.sort));
+        header.dropdown(Dropdown::new("catalog-sort", "swap_vert", sort).tooltip(words.t("common.sortBy")).choices(
+            sorts,
+            &self.sort,
+            move |sort, _, cx| {
+                let _ = page.update(cx, |page, cx| {
+                    page.sort = sort.to_owned();
+                    page.parts.set_sort(sort_name(kind), sort, cx);
+                    page.turn(cx);
+                });
+            },
+        ))
+    }
+}
+
+/// The order's name among `sortingStates`.
+fn sort_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Artists => "artistsPage",
+        Kind::Genres => "genresPage",
+        Kind::Playlists => "playlistsPage",
+        _ => "albumsPage",
+    }
+}
+
+fn is_changed(kind: Kind, batch: &Batch) -> bool {
+    match kind {
+        Kind::Artists => batch.artists,
+        Kind::Genres => batch.genres,
+        Kind::Playlists => batch.refreshes_playlists(),
+        _ => batch.albums,
+    }
+}
+
+impl PageView for CatalogPage {
+    fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.cards.update(cx, |cards, cx| cards.select_all(cx));
+    }
+}
+
+impl Render for CatalogPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.is_stale {
+            self.read(cx);
+        }
+        let is_empty = self.cards.read(cx).things().is_empty();
+        let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0));
+        if is_empty && self.filter == EVERYTHING {
+            let (icon, key) = match self.kind {
+                Kind::Artists => ("group", "artistsPage.empty"),
+                Kind::Genres => ("category", "genresPage.empty"),
+                _ => ("album", "albumsPage.empty"),
+            };
+            let words = cx.global::<Words>().t(key);
+            return page.justify_center().when(self.is_read, |page| page.child(EmptyState::new(icon, words)));
+        }
+        let cards = div().pb(tw(8.0)).child(self.cards.clone());
+        let body = div().flex_1().min_h_0().mt(tw(5.0)).child(self.scroll.show("catalog-scroll", cards, cx));
+        page.child(self.header(cx)).child(body)
+    }
+}

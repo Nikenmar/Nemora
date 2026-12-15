@@ -184,6 +184,7 @@ fn head(song: &SongItem, chosen: Option<usize>, parts: &Parts, window: &Window, 
             subtitle: SharedString::default(),
             second: None,
             picture: parts.covers.stock(Stock::Song, css(36.0), window).map(Into::into),
+            is_round: false,
         };
     }
     MenuHead {
@@ -194,6 +195,7 @@ fn head(song: &SongItem, chosen: Option<usize>, parts: &Parts, window: &Window, 
         },
         second: None,
         picture: parts.covers.cover(song.cover.as_deref(), Stock::Song, css(36.0), window).map(Into::into),
+        is_round: false,
     }
 }
 

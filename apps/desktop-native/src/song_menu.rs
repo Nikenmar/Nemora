@@ -41,6 +41,7 @@ pub fn of_playing(parts: &Parts, window: &Window, cx: &App) -> Option<Menu> {
         },
         second: song.album.clone().map(SharedString::from),
         picture: picture.map(Into::into),
+        is_round: false,
     });
 
     if bar.is_known {

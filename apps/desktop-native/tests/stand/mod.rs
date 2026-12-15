@@ -31,12 +31,20 @@ use nemora_shell::music::OpenEngine;
 
 pub const RATE: u32 = 48_000;
 
-/// A square wave, its pitch set by `half_period`.
-pub fn write_wav(path: &Path, seconds: u32, half_period: u32) {
+/// A square wave, its pitch set by `half_period`, with tags by their RIFF names.
+pub fn write_wav(path: &Path, seconds: u32, half_period: u32, tags: &[(&[u8; 4], &str)]) {
+    let mut info = b"INFO".to_vec();
+    for (name, value) in tags {
+        info.extend_from_slice(*name);
+        info.extend_from_slice(&(value.len() as u32 + 1).to_le_bytes());
+        info.extend_from_slice(value.as_bytes());
+        // The end of the text, and a byte more to keep the next one even.
+        info.resize(info.len() + 1 + (value.len() + 1) % 2, 0);
+    }
     let samples = RATE * seconds;
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    bytes.extend_from_slice(&(44 + info.len() as u32 + samples * 2).to_le_bytes());
     bytes.extend_from_slice(b"WAVEfmt ");
     bytes.extend_from_slice(&16u32.to_le_bytes());
     bytes.extend_from_slice(&1u16.to_le_bytes());
@@ -45,6 +53,9 @@ pub fn write_wav(path: &Path, seconds: u32, half_period: u32) {
     bytes.extend_from_slice(&(RATE * 2).to_le_bytes());
     bytes.extend_from_slice(&2u16.to_le_bytes());
     bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"LIST");
+    bytes.extend_from_slice(&(info.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&info);
     bytes.extend_from_slice(b"data");
     bytes.extend_from_slice(&(samples * 2).to_le_bytes());
     for i in 0..samples {
@@ -55,7 +66,8 @@ pub fn write_wav(path: &Path, seconds: u32, half_period: u32) {
 }
 
 /// A profile in a folder of its own with the songs `a`, `b` and `c`, twenty seconds each, and their
-/// lyrics beside them, so none are asked of the network.
+/// lyrics beside them, so none are asked of the network. Ash sings `a` and `c`, Birch `b`; `a` and `b`
+/// are on the album Dawn, `c` is on Dusk; `c` is Jazz and the others Rock.
 pub struct Place(pub PathBuf);
 
 impl Place {
@@ -66,8 +78,11 @@ impl Place {
         let _ = std::fs::remove_dir_all(&dir);
         let music = dir.join("music");
         std::fs::create_dir_all(&music).unwrap();
-        for (name, half_period) in [("a", 70), ("b", 110), ("c", 190)] {
-            write_wav(&music.join(format!("{name}.wav")), 20, half_period);
+        let songs =
+            [("a", 70, "Ash", "Dawn", "Rock"), ("b", 110, "Birch", "Dawn", "Rock"), ("c", 190, "Ash", "Dusk", "Jazz")];
+        for (name, half_period, artist, album, genre) in songs {
+            let tags: [(&[u8; 4], &str); 4] = [(b"INAM", name), (b"IART", artist), (b"IPRD", album), (b"IGNR", genre)];
+            write_wav(&music.join(format!("{name}.wav")), 20, half_period, &tags);
             let lyrics = format!("[00:00.00]first of {name}\n[00:06.00]second of {name}\n[00:12.00]third of {name}");
             std::fs::write(music.join(format!("{name}.lrc")), lyrics).unwrap();
         }
@@ -195,6 +210,12 @@ impl Stand<'_> {
     pub fn page(&mut self) -> Page {
         self.cx.run_until_parked();
         self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
+    }
+
+    pub fn open(&mut self, page: Page) {
+        let parts = self.shell.read_with(self.cx, |shell, _| shell.parts().clone());
+        self.cx.update(|_, cx| parts.open(page, cx));
+        self.cx.run_until_parked();
     }
 
     /// Writes what plays into a file as it sounds. Not through the panel's button: its answer comes

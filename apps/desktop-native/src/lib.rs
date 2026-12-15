@@ -4,6 +4,7 @@
 //! lives here, so tests and the parity stand reach it the same way.
 
 pub mod capture;
+pub mod cards;
 pub mod covers;
 pub mod css;
 pub mod data;
@@ -36,6 +37,7 @@ pub mod song_menu;
 pub mod songs;
 pub mod sound_file;
 pub mod theme;
+pub mod things;
 pub mod timing;
 pub mod visuals;
 pub mod welcome;

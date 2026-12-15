@@ -12,13 +12,13 @@ use image::imageops::FilterType;
 use image::{DynamicImage, RgbImage};
 use rayon::prelude::*;
 use rusqlite::params;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::covers::{CoverStore, THUMB_SIZES};
 use crate::db::Db;
 use crate::error::Result;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Swatch {
     pub hex: String,
     /// `[hue 0..1, saturation 0..1, lightness 0..1]`, rounded to three places as 1.x stored it.
@@ -26,7 +26,7 @@ pub struct Swatch {
     pub population: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Palette {
     #[serde(skip_serializing_if = "Option::is_none")]

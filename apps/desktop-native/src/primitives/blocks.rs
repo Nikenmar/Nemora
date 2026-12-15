@@ -115,6 +115,8 @@ pub struct TitleContainer {
     icons: Vec<Button>,
     overflow: Option<OnMore>,
     dropdowns: Vec<Dropdown>,
+    /// The steps before each dropdown when they follow the buttons.
+    dropdowns_after: Option<f32>,
 }
 
 /// Gives the ⋯ menu.
@@ -129,6 +131,7 @@ impl TitleContainer {
             icons: Vec::new(),
             overflow: None,
             dropdowns: Vec::new(),
+            dropdowns_after: None,
         }
     }
 
@@ -165,6 +168,13 @@ impl TitleContainer {
         self.dropdowns.push(dropdown);
         self
     }
+
+    /// Places the dropdowns right after the buttons, each this many spacing steps from what is on its
+    /// left, and not on the right of the page.
+    pub fn dropdowns_after(mut self, steps: f32) -> Self {
+        self.dropdowns_after = Some(steps);
+        self
+    }
 }
 
 /// The meta's offset under the title's top: the two share a baseline (`items-baseline`), measured
@@ -196,14 +206,20 @@ impl RenderOnce for TitleContainer {
                 Button::new("title-more").icon("more_horiz").tooltip(cx.global::<Words>().t("common.moreOptions"));
             left = left.child(more.on_open(move |button, window, cx| Menus::show_under(menu(cx), button, window, cx)));
         }
-        div().flex().flex_col().gap(tw(3.0)).text_color(t.ink).child(title_row).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(tw(2.0))
-                .child(left)
-                .child(div().flex().items_center().gap(tw(2.0)).children(self.dropdowns)),
-        )
+        let right = div().flex().items_center().gap(tw(2.0));
+        let (left, right) = match self.dropdowns_after {
+            Some(steps) => {
+                let dropdowns = self.dropdowns.into_iter().map(|dropdown| div().ml(tw(steps - 2.0)).child(dropdown));
+                (left.children(dropdowns), right)
+            }
+            None => (left, right.children(self.dropdowns)),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(tw(3.0))
+            .text_color(t.ink)
+            .child(title_row)
+            .child(div().flex().items_center().justify_between().gap(tw(2.0)).child(left).child(right))
     }
 }

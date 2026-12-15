@@ -1,0 +1,443 @@
+//! Cards of artists, albums, genres and playlists (`Artist.tsx`, `Album.tsx`, `Genre.tsx`,
+//! `Playlist.tsx`): one set of them for every page that shows some, in a grid over the whole page or
+//! in lines of a section.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::css::{css, css_line, tw};
+use crate::layers::{Menus, Tip, shadow_float};
+use crate::parts::Parts;
+use crate::player::{Press, Source};
+use crate::primitives::focus::{focus, outline};
+use crate::primitives::link::{cut, link};
+use crate::primitives::{Checkbox, glyph, label, text, windowed};
+use crate::selection::Kind;
+use crate::song_list::artist;
+use crate::theme::Tokens;
+use crate::things::{self, Thing};
+use crate::words::Words;
+
+mod menu;
+
+/// How a page places its cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    /// All of them, in columns over the page; only those in view are made.
+    Grid,
+    /// The first ones, in lines.
+    Lines(usize),
+}
+
+pub struct Cards {
+    parts: Parts,
+    kind: Kind,
+    things: Rc<Vec<Thing>>,
+    placing: Placing,
+}
+
+/// What is the same for every kind of card, made before its looks.
+struct Blank {
+    at: usize,
+    card: Stateful<Div>,
+    is_chosen: bool,
+    /// While some are being chosen.
+    check: Option<Checkbox>,
+    t: Tokens,
+}
+
+impl Cards {
+    pub fn new(parts: &Parts, kind: Kind, cx: &mut Context<Self>) -> Self {
+        cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
+        Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid }
+    }
+
+    pub fn things(&self) -> &Rc<Vec<Thing>> {
+        &self.things
+    }
+
+    pub fn show(&mut self, things: Vec<Thing>, cx: &mut Context<Self>) {
+        self.things = Rc::new(things);
+        cx.notify();
+    }
+
+    /// Shows no more than `most` of them, in lines.
+    pub fn show_first(&mut self, most: usize, cx: &mut Context<Self>) {
+        let placing = Placing::Lines(most);
+        if self.placing != placing {
+            self.placing = placing;
+            cx.notify();
+        }
+    }
+
+    pub fn select_all(&self, cx: &mut App) {
+        let (kind, things) = (self.kind, self.things.clone());
+        self.parts
+            .selection
+            .update(cx, |selection, cx| selection.all(kind, things.iter().map(|thing| thing.id.as_ref()), cx));
+    }
+
+    /// Opens the page of this one, or chooses it while some are being chosen.
+    fn open(&self, at: usize, modifiers: Modifiers, cx: &mut App) {
+        let (kind, things) = (self.kind, self.things.clone());
+        let Some(thing) = things.get(at) else { return };
+        let is_choosing = self.parts.selection.read(cx).is_on(kind);
+        if !modifiers.shift && !modifiers.control && !is_choosing {
+            return self.parts.open(kind.page(&thing.id), cx);
+        }
+        self.parts.selection.update(cx, |selection, cx| {
+            if modifiers.shift {
+                selection.up_to(kind, things.iter().map(|thing| thing.id.as_ref()), &thing.id, cx);
+            } else {
+                selection.toggle(kind, &thing.id, cx);
+            }
+        });
+    }
+
+    fn show_menu(&mut self, at: usize, place: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(thing) = self.things.get(at) else { return };
+        let menu = menu::of(thing, self.kind, &self.parts, window, cx);
+        Menus::show(menu, place, window, cx);
+    }
+
+    fn cards(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let things = self.things.clone();
+        // Whatever is laid out by itself has its margins only inside a box.
+        let mut boxed = |at| Some(div().flex().child(self.card(at, things.get(at)?, window, cx)).into_any_element());
+        range.filter_map(&mut boxed).collect()
+    }
+
+    fn card(&self, at: usize, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let kind = self.kind;
+        let selection = self.parts.selection.read(cx);
+        let is_chosen = selection.has(kind, &thing.id);
+        let check = selection.is_on(kind).then(|| {
+            let (parts, id) = (self.parts.clone(), thing.id.clone());
+            Checkbox::new((names(kind).check, at), is_chosen).on_change(move |_, _, cx| {
+                cx.stop_propagation();
+                parts.selection.update(cx, |selection, cx| selection.toggle(kind, &id, cx));
+            })
+        });
+        let card = div()
+            .id(ElementId::Name(format!("{}-{}", kind.noun(), thing.id).into()))
+            .debug_selector(|| format!("{}-{at}", kind.noun()))
+            .group(CARD)
+            .flex_none()
+            .cursor_pointer()
+            .on_click(cx.listener(move |cards, event: &ClickEvent, _, cx| cards.open(at, event.modifiers(), cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |cards, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    cards.show_menu(at, event.position, window, cx);
+                }),
+            );
+        let blank = Blank { at, card, is_chosen, check, t: cx.global::<Tokens>().clone() };
+        match kind {
+            Kind::Artists => self.artist(blank, thing, window, cx),
+            Kind::Genres => self.genre(blank, thing, window, cx),
+            _ => self.sleeve(blank, thing, window, cx),
+        }
+    }
+
+    /// The name, which opens the page as the card does.
+    fn title(
+        &self,
+        at: usize,
+        name: SharedString,
+        words: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let cards = cx.weak_entity();
+        let words = cut(words).child(Tip::of_cut_text((names(self.kind).title_tip, at), name));
+        link(
+            (names(self.kind).title, at),
+            words,
+            move |window, cx| {
+                cx.stop_propagation();
+                let modifiers = window.modifiers();
+                let _ = cards.update(cx, |cards, cx| cards.open(at, modifiers, cx));
+            },
+            window,
+            cx,
+        )
+        .max_w_full()
+    }
+
+    /// An album or a playlist: a square cover with its button, the name under it.
+    fn sleeve(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Blank { at, card, is_chosen, check, t } = blank;
+        let side = self.side();
+        let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
+        let corner = match check {
+            Some(check) => div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element(),
+            None => self.play_button(at, &t, window, cx).into_any_element(),
+        };
+        let cover = div()
+            .relative()
+            .size(side)
+            .rounded(css(COVER))
+            .bg(t.surface_2)
+            .children(is_chosen.then(|| outline(2.0, Some(COVER), 0.0, window, cx)))
+            .child(div().relative().size_full().rounded(css(COVER)).overflow_hidden().child(cover).child(corner));
+        let title = text(thing.title.clone(), 13.5, 18.0, 500.0, t.ink);
+        let title = self.title(at, thing.title.clone(), title, window, cx);
+        let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
+        let lines = div().flex().flex_col().gap(tw(0.5)).px(tw(0.5)).child(div().flex().child(title));
+        let lines = if self.kind == Kind::Albums {
+            lines.child(self.artists(at, thing, is_chosen, &t, window, cx)).child(cut(text(
+                count,
+                11.5,
+                14.0,
+                400.0,
+                t.ink_faint,
+            )))
+        } else {
+            lines.child(text(count, 12.0, 16.0, 400.0, t.ink_dim))
+        };
+        card.mb(tw(6.0)).mr(tw(5.0)).w(side).flex().flex_col().gap(tw(2.0)).child(cover).child(lines)
+    }
+
+    /// The artists of an album, each opening its page.
+    fn artists(
+        &self,
+        at: usize,
+        thing: &Thing,
+        is_chosen: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let ink = if is_chosen { t.ink } else { t.ink_dim };
+        let line = div().flex().min_w_0().overflow_hidden().h(css_line(16.0));
+        if thing.artists.is_empty() {
+            return line.child(text(cx.global::<Words>().t("common.unknownArtist"), 12.0, 16.0, 400.0, ink));
+        }
+        let tokens = Tokens { ink_dim: ink, ..t.clone() };
+        let mut pieces = Vec::new();
+        for (number, name) in thing.artists.iter().enumerate() {
+            if number > 0 {
+                pieces.push(text(",\u{a0}", 12.0, 16.0, 400.0, t.ink_dim).flex_none().into_any_element());
+            }
+            let id = ("card-artist", at * 100 + number);
+            pieces.push(artist(id, name, &tokens, &self.parts, window, cx).flex_none().into_any_element());
+        }
+        line.children(pieces)
+    }
+
+    /// Plays the whole of it; there while the mouse or the keyboard is on the card.
+    fn play_button(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id: ElementId = (names(self.kind).play, at).into();
+        let focus = focus(&id, window, cx);
+        let name = id.to_string();
+        let shadow = BoxShadow::new(px(0.0), css(6.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(18.0) / 2.0);
+        div()
+            .id(id)
+            .debug_selector(|| name)
+            .absolute()
+            .bottom(tw(2.0))
+            .right(tw(2.0))
+            .size(tw(10.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(t.accent)
+            .text_color(t.on_accent)
+            .shadow(vec![shadow])
+            .when(!focus.visible, |d| d.opacity(0.0).group_hover(CARD, |s| s.opacity(1.0)))
+            .track_focus(&focus.handle)
+            .on_click(cx.listener(move |cards, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(thing) = cards.things.get(at) {
+                    play(cards.kind, vec![thing.id.to_string()], false, &cards.parts, cx);
+                }
+            }))
+            .child(glyph("play_arrow", 24.0, true))
+            .child(Tip::new((names(self.kind).play_tip, at), cx.global::<Words>().t("common.playAll")))
+    }
+
+    fn artist(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Blank { at, card, is_chosen, check, t } = blank;
+        let side = self.side();
+        let picture = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, side / 2.0);
+        let shadow = BoxShadow::new(px(0.0), css(8.0), Rgba { a: 0.3, ..t.shade }.into()).blur_radius(css(22.0) / 2.0);
+        let heart = thing.is_liked.then(|| {
+            div()
+                .debug_selector(|| format!("artist-liked-{at}"))
+                .absolute()
+                .bottom(tw(1.0))
+                .right(tw(1.0))
+                .size(tw(7.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(t.surface_3)
+                .text_color(t.echo)
+                .shadow(vec![shadow_float(&t)])
+                .child(glyph("favorite", 15.0, true))
+        });
+        let round = div()
+            .relative()
+            .size(side)
+            .rounded_full()
+            .bg(t.surface_2)
+            .shadow(vec![shadow])
+            .child(picture)
+            .children(heart)
+            .children(check.map(|check| div().absolute().bottom(tw(1.0)).left(tw(1.0)).child(check)));
+        let name = match thing.title.as_ref() {
+            "" => cx.global::<Words>().t("common.unknownArtist"),
+            _ => thing.title.clone(),
+        };
+        let title = self.title(at, name.clone(), text(name, 13.5, 18.0, 500.0, t.ink), window, cx);
+        let hover = if is_chosen { t.accent_soft } else { Rgba { a: 0.6 * t.surface_2.a, ..t.surface_2 } };
+        card.mr(tw(2.0))
+            .mb(tw(4.0))
+            .w(css(160.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(tw(2.5))
+            .p(tw(3.0))
+            .rounded(css(PANEL))
+            .when(is_chosen, |d| d.bg(t.accent_soft))
+            .hover(move |s| s.bg(hover))
+            .child(round)
+            .child(div().w_full().flex().justify_center().child(title))
+    }
+
+    fn genre(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Blank { at, card, is_chosen, check, t } = blank;
+        let side = self.side();
+        let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
+        let shadow = BoxShadow::new(px(0.0), css(10.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(24.0) / 2.0);
+        let glow = thing.glow.unwrap_or(t.surface_2);
+        // `color-mix(in srgb, <glow> 55%, black)`.
+        let dark = Rgba { r: glow.r * 0.55, g: glow.g * 0.55, b: glow.b * 0.55, a: 1.0 };
+        let fill = css_linear_gradient(135.0, &css_color_stops(&[(glow.into(), None), (dark.into(), None)]));
+        let title = label(thing.title.clone(), 17.0, 25.5, 600.0).text_color(t.on_media);
+        let title = self.title(at, thing.title.clone(), title, window, cx);
+        let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
+        let picture = div().flex_none().size(side).rounded(css(COVER)).shadow(vec![shadow]).child(cover);
+        let lines = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().flex().child(title))
+            .child(text(count, 12.0, 16.0, 400.0, Rgba { a: 0.7, ..t.on_media }).mt(tw(0.5)))
+            .children(check.map(|check| div().mt(tw(2.0)).flex().child(check)));
+        card.relative()
+            .mb(tw(6.0))
+            .mr(tw(6.0))
+            .w(tw(72.0))
+            .h(tw(32.0))
+            .children(is_chosen.then(|| outline(2.0, Some(PANEL), 0.0, window, cx)))
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .gap(tw(4.0))
+                    .p(tw(4.0))
+                    .rounded(css(PANEL))
+                    .overflow_hidden()
+                    .bg(fill)
+                    .child(picture)
+                    .child(lines),
+            )
+    }
+
+    /// The side of the picture.
+    fn side(&self) -> Pixels {
+        match self.kind {
+            Kind::Artists => css(160.0) - tw(3.0) * 2.0,
+            Kind::Genres => css(88.0),
+            Kind::Playlists => css(152.0),
+            _ => css(184.0),
+        }
+    }
+
+    /// What one card takes of the grid: the least width of a column (`MIN_ITEM_WIDTH`) and its own
+    /// height with the room under it.
+    fn cell(&self) -> Size<Pixels> {
+        let name = css_line(18.0);
+        let under_cover = self.side() + tw(2.0) + name + tw(0.5) + css_line(16.0) + tw(6.0);
+        let (width, height) = match self.kind {
+            Kind::Artists => (175.0, self.side() + tw(3.0) * 2.0 + tw(2.5) + name + tw(4.0)),
+            Kind::Genres => (320.0, tw(32.0) + tw(6.0)),
+            Kind::Playlists => (175.0, under_cover),
+            _ => (220.0, under_cover + tw(0.5) + css_line(14.0)),
+        };
+        size(css(width), height)
+    }
+}
+
+const CARD: &str = "card";
+/// `rounded-cover` and `rounded-panel`.
+const COVER: f32 = 8.0;
+const PANEL: f32 = 12.0;
+
+/// What the parts of a card are called, apart for each kind: a page may show several.
+struct Names {
+    check: &'static str,
+    title: &'static str,
+    title_tip: &'static str,
+    play: &'static str,
+    play_tip: &'static str,
+}
+
+fn names(kind: Kind) -> &'static Names {
+    macro_rules! names {
+        ($noun:literal) => {
+            &Names {
+                check: concat!($noun, "-check"),
+                title: concat!($noun, "-title"),
+                title_tip: concat!($noun, "-title-tip"),
+                play: concat!($noun, "-play"),
+                play_tip: concat!($noun, "-play-tip"),
+            }
+        };
+    }
+    match kind {
+        Kind::Artists => names!("artist"),
+        Kind::Genres => names!("genre"),
+        Kind::Playlists => names!("playlist"),
+        _ => names!("album"),
+    }
+}
+
+/// Plays the songs of these, as the queue of the one or of none when there are several.
+pub fn play(kind: Kind, ids: Vec<String>, is_shuffled: bool, parts: &Parts, cx: &mut App) {
+    let from = match ids.as_slice() {
+        [one] => kind.source(one),
+        _ => Source::SONGS,
+    };
+    things::with_songs(kind, ids, parts, cx, move |list, parts, cx| {
+        parts.deck.read(cx).press(Press::List { list, is_shuffled, from });
+    });
+}
+
+impl Render for Cards {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.placing {
+            Placing::Grid => {
+                let cards = cx.entity();
+                let grid = windowed::grid("cards", self.things.len(), self.cell(), move |range, window, cx| {
+                    cards.update(cx, |cards, cx| cards.cards(range, window, cx))
+                });
+                div().w_full().child(grid)
+            }
+            Placing::Lines(most) => {
+                let count = self.things.len().min(most);
+                div().w_full().flex().flex_wrap().children(self.cards(0..count, window, cx))
+            }
+        }
+    }
+}

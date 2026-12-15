@@ -394,7 +394,7 @@ pub async fn library_song_for_playback(handle: impl crate::Host, song_id: String
 
 // ----- artists, albums, genres ----------------------------------------------------------------
 
-fn name_sort(sort: Option<&str>) -> NameSort {
+pub fn name_sort(sort: Option<&str>) -> NameSort {
     match sort {
         Some("zToA") => NameSort::NameDesc,
         Some("noOfSongsAscending") => NameSort::SongsAsc,
@@ -573,7 +573,7 @@ const LIKED_ARTISTS: &str = "artists.liked";
 /// Artist pictures found online, by artist name: this device's cache, not synced.
 const ONLINE_ARTWORKS: &str = "artists.online";
 
-fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<String>> {
+pub fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<String>> {
     Ok(playlists::shared_setting(db, LIKED_ARTISTS)?
         .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
         .unwrap_or_default()
@@ -641,7 +641,8 @@ struct RawAlbums {
     member_map: HashMap<i64, library::Member>,
 }
 
-fn select_album_indices(idx: &library::AlbumsIndex, wanted: &[String], sort: Option<&str>) -> Vec<usize> {
+/// The places in the index of the albums with these keys or titles, or of all of them in an order.
+pub fn select_album_indices(idx: &library::AlbumsIndex, wanted: &[String], sort: Option<&str>) -> Vec<usize> {
     let sort_order = name_sort(sort);
     if wanted.is_empty() {
         let mut all: Vec<usize> = (0..idx.rows.len()).collect();
@@ -819,15 +820,17 @@ fn present_ids(db: &Db, songs: Vec<String>) -> nemora_core::Result<Vec<String>> 
     Ok(songs.into_iter().filter(|s| primary.contains_key(s)).collect())
 }
 
-struct RawPlaylist {
-    id: String,
-    name: String,
-    songs: Vec<String>,
-    created_at: i64,
-    cover: Option<String>,
+/// A playlist with the view ids of its songs and the hash of its picture.
+pub struct RawPlaylist {
+    pub id: String,
+    pub name: String,
+    pub songs: Vec<String>,
+    pub created_at: i64,
+    pub cover: Option<String>,
 }
 
-fn read_raw_playlists(db: &Db, wanted: &[String], mutable_only: bool) -> nemora_core::Result<Vec<RawPlaylist>> {
+/// The playlists with these ids, or every one, in the order the library keeps them.
+pub fn read_raw_playlists(db: &Db, wanted: &[String], mutable_only: bool) -> nemora_core::Result<Vec<RawPlaylist>> {
     let is_system_id = |id: &str| matches!(id, "Favorites" | "History" | "Rediscover");
     let wanted_set: Option<std::collections::HashSet<&str>> =
         if wanted.is_empty() { None } else { Some(wanted.iter().map(String::as_str).collect()) };
@@ -879,35 +882,31 @@ fn read_raw_playlists(db: &Db, wanted: &[String], mutable_only: bool) -> nemora_
     Ok(out)
 }
 
-fn format_playlists(v: &View, raw: Vec<RawPlaylist>, wanted: &[String], sort: Option<&str>) -> Vec<Value> {
-    let mut out: Vec<(String, i64, Value)> = raw
-        .into_iter()
-        .map(|p| {
-            let count = p.songs.len() as i64;
-            let val = v.playlist(&p.id, &p.name, p.songs, p.created_at, p.cover.as_deref());
-            (p.name, count, val)
-        })
-        .collect();
-    if wanted.is_empty() {
-        use nemora_core::search::fold::normalize;
-        match sort {
-            Some("aToZ") => out.sort_by_cached_key(|(n, _, _)| normalize(n)),
-            Some("zToA") => {
-                out.sort_by_cached_key(|(n, _, _)| normalize(n));
-                out.reverse();
-            }
-            Some("noOfSongsAscending") => out.sort_by_key(|(_, c, _)| *c),
-            Some("noOfSongsDescending") => out.sort_by_key(|(_, c, _)| std::cmp::Reverse(*c)),
-            _ => {}
+/// Orders playlists as a 1.x sort type would; an unknown one leaves them as they are.
+pub fn sort_playlists(playlists: &mut [RawPlaylist], sort: &str) {
+    use nemora_core::search::fold::normalize;
+    match sort {
+        "aToZ" => playlists.sort_by_cached_key(|p| normalize(&p.name)),
+        "zToA" => {
+            playlists.sort_by_cached_key(|p| normalize(&p.name));
+            playlists.reverse();
         }
-        return out.into_iter().map(|(_, _, p)| p).collect();
+        "noOfSongsAscending" => playlists.sort_by_key(|p| p.songs.len()),
+        "noOfSongsDescending" => playlists.sort_by_key(|p| std::cmp::Reverse(p.songs.len())),
+        _ => {}
+    }
+}
+
+fn format_playlists(v: &View, mut raw: Vec<RawPlaylist>, wanted: &[String], sort: Option<&str>) -> Vec<Value> {
+    let format = |p: RawPlaylist| v.playlist(&p.id, &p.name, p.songs, p.created_at, p.cover.as_deref());
+    if wanted.is_empty() {
+        sort_playlists(&mut raw, sort.unwrap_or_default());
+        return raw.into_iter().map(format).collect();
     }
     // Index by playlistId (first match per id) and emit in exact `wanted` order.
-    let mut by_id: HashMap<String, Value> = HashMap::with_capacity(out.len());
-    for (_, _, p) in out {
-        if let Some(id) = p["playlistId"].as_str() {
-            by_id.entry(id.to_owned()).or_insert(p);
-        }
+    let mut by_id: HashMap<String, Value> = HashMap::with_capacity(raw.len());
+    for p in raw {
+        by_id.entry(p.id.clone()).or_insert_with(|| format(p));
     }
     wanted.iter().filter_map(|w| by_id.get(w).cloned()).collect()
 }

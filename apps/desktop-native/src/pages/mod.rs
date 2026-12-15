@@ -8,9 +8,12 @@ use gpui_kit::*;
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::primitives::EmptyState;
+use crate::selection::Kind;
 
+mod catalog;
 mod songs;
 
+use catalog::CatalogPage;
 use songs::SongsPage;
 
 /// What the window asks of any page.
@@ -37,8 +40,13 @@ impl Opened {
 }
 
 pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
+    let mut catalog = |kind| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
     match page {
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
+        Page::Artists => catalog(Kind::Artists),
+        Page::Albums => catalog(Kind::Albums),
+        Page::Genres => catalog(Kind::Genres),
+        Page::Playlists => catalog(Kind::Playlists),
         // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
         page => Opened::new(cx.new(|_| Unported(format!("{page:?}").into()))),
     }

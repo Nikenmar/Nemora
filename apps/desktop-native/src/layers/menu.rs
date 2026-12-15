@@ -93,6 +93,8 @@ pub struct MenuHead {
     pub subtitle: SharedString,
     pub second: Option<SharedString>,
     pub picture: Option<ImageSource>,
+    /// The picture is of an artist.
+    pub is_round: bool,
 }
 
 /// The items of a menu, in order. What cannot be done now is left out rather than shown grey.
@@ -408,11 +410,10 @@ impl Menus {
             .px(tw(2.0))
             .pb(tw(2.0))
             .pt(tw(1.5))
-            .children(
-                head.picture.clone().map(|picture| {
-                    img(picture).flex_none().size(tw(9.0)).rounded(css(6.0)).object_fit(ObjectFit::Cover)
-                }),
-            )
+            .children(head.picture.clone().map(|picture| {
+                let corner = if head.is_round { tw(4.5) } else { css(6.0) };
+                img(picture).flex_none().size(tw(9.0)).rounded(corner).object_fit(ObjectFit::Cover)
+            }))
             .child(
                 div()
                     .min_w_0()
