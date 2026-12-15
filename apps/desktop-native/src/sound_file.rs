@@ -34,7 +34,7 @@ pub fn save(file: SoundFile, deck: &Entity<Deck>, notices: &Entity<NoticeBoard>,
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
-            let path = with_extension(path);
+            let path = with_extension(path, "wav");
             let options = Options::new().text("name", &file.name);
             let id = format!("soundFile-{}", path.display());
             let say = |key: &str, options: &Options, duration: u64, cx: &mut AsyncWindowContext| {
@@ -67,13 +67,14 @@ pub fn save(file: SoundFile, deck: &Entity<Deck>, notices: &Entity<NoticeBoard>,
         .detach();
 }
 
-/// The name as the user wrote it, a WAV whatever else it says: `a.b` is `a.b.wav`.
-fn with_extension(path: PathBuf) -> PathBuf {
-    if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("wav")) {
+/// The name as the user wrote it, of this kind whatever else it says: `a.b` is `a.b.wav`.
+pub fn with_extension(path: PathBuf, kind: &str) -> PathBuf {
+    if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(kind)) {
         return path;
     }
     let mut path = path.into_os_string();
-    path.push(".wav");
+    path.push(".");
+    path.push(kind);
     path.into()
 }
 
@@ -86,7 +87,7 @@ mod tests {
     #[test]
     fn a_file_is_always_a_wav() {
         for (written, saved) in [("a.wav", "a.wav"), ("a.WAV", "a.WAV"), ("a", "a.wav"), ("a v1.5", "a v1.5.wav")] {
-            assert_eq!(with_extension(PathBuf::from(written)), PathBuf::from(saved));
+            assert_eq!(with_extension(PathBuf::from(written), "wav"), PathBuf::from(saved));
         }
     }
 }

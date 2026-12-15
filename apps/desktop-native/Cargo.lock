@@ -5337,6 +5337,7 @@ dependencies = [
 name = "nemora-desktop-native"
 version = "3.0.5-stable"
 dependencies = [
+ "anyhow",
  "async-channel",
  "gpui-kit",
  "icu_segmenter",

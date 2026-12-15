@@ -3,6 +3,7 @@
 pub mod block_songs;
 pub mod confirm;
 pub mod delete_songs;
+pub mod moment_card;
 pub mod rename_version;
 pub mod shortcuts;
 pub mod unplayable;

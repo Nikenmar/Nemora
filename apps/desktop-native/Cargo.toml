@@ -27,14 +27,14 @@ name = "player_bar"
 required-features = ["parity"]
 
 [features]
-# The parity stand: frames are read back with `Window::render_to_image`, which
-# GPUI compiles only with its test support (docs/gpui/03-parity.md, section 4).
-parity = ["gpui-kit/test-support", "image/png"]
+# The parity stand and the tests of the window (docs/gpui/03-parity.md, section 4).
+parity = ["gpui-kit/test-support"]
 
 [dependencies]
+anyhow = "1"
 # GPUI Kit 0.13.0 sits on gpui-pre 0.3.16 (docs/gpui/README.md, decisions).
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
-image = { version = "0.25.10", default-features = false, features = ["webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
 # The application model: the view's saved state, read as the web view reads it (L1).
 nemora-app = { path = "../../crates/nemora-app" }
 # The view's strings from its own translation files (L8).

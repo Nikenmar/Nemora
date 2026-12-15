@@ -68,6 +68,14 @@ impl Tokens {
         }
     }
 
+    /// `--cover-glow-strength`: how much of the cover's tone its light has.
+    pub fn glow_strength(&self) -> f32 {
+        match self.appearance {
+            Appearance::Dark => 0.45,
+            Appearance::Light => 0.16,
+        }
+    }
+
     /// `:root, .light`.
     pub fn light() -> Self {
         Self {

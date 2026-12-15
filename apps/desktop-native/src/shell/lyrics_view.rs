@@ -12,6 +12,7 @@ use crate::lyrics::{Credit, Found, Line, Lyrics, Text, Word, is_sung};
 use crate::parts::Parts;
 use crate::primitives::balanced::{Balanced, balanced, width_of};
 use crate::primitives::text;
+use crate::prompts::moment_card;
 use crate::shapes::Shape;
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -219,6 +220,7 @@ impl LyricsView {
         // A line whose words have times goes by its words.
         let is_whole = matches!(line.text, Text::Plain(_));
         let (deck, start, sung) = (self.parts.deck.clone(), line.start, line.sung.clone());
+        let (shape, parts) = (self.shape, self.parts.clone());
         div()
             .id(("lyric", at))
             .debug_selector(|| format!("lyric-{at}"))
@@ -238,12 +240,24 @@ impl LyricsView {
             .when(is_whole, |d| d.on_click(move |_, _, cx| deck.update(cx, |deck, cx| deck.seek(start, cx))))
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 cx.stop_propagation();
-                let sung = sung.to_string();
+                let (line, text) = (sung.clone(), sung.to_string());
                 let copy = move |_: &mut Window, cx: &mut App| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(sung.clone()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 };
-                let item = MenuItem::new(cx.global::<Words>().t("common.copy"), copy).icon("content_copy");
-                Menus::show(Menu::new().item(item), event.position, window, cx);
+                let words = cx.global::<Words>().clone();
+                let menu = Menu::new().item(MenuItem::new(words.t("common.copy"), copy).icon("content_copy"));
+                // The mini player has no room for a dialog.
+                let menu = match shape {
+                    Shape::Mini => menu,
+                    _ => {
+                        let parts = parts.clone();
+                        let share = move |window: &mut Window, cx: &mut App| {
+                            moment_card::open(line.clone(), Some(start), &parts, window, cx);
+                        };
+                        menu.item(MenuItem::new(words.t("moment.share"), share).icon("ios_share"))
+                    }
+                };
+                Menus::show(menu, event.position, window, cx);
             })
             .children(above)
             .child(self.block("text", &laid.text, &line.text, setting.line, sung_at, t))
