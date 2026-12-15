@@ -113,11 +113,12 @@ pub struct SectionTitle {
     meta: Option<(SharedString, bool)>,
     controls: Vec<AnyElement>,
     is_stacked: bool,
+    weight: f32,
 }
 
 impl SectionTitle {
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), meta: None, controls: Vec::new(), is_stacked: false }
+        Self { title: title.into(), meta: None, controls: Vec::new(), is_stacked: false, weight: 600.0 }
     }
 
     pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
@@ -136,6 +137,12 @@ impl SectionTitle {
         self
     }
 
+    /// A title of what is less than the rest of the page.
+    pub fn light(mut self) -> Self {
+        self.weight = 400.0;
+        self
+    }
+
     /// The controls stand under the title.
     pub fn stacked(mut self) -> Self {
         self.is_stacked = true;
@@ -151,7 +158,7 @@ impl RenderOnce for SectionTitle {
             .min_w_0()
             .items_start()
             .gap(tw(3.0))
-            .child(tracked(text(self.title, 24.0, 32.0, 600.0, t.ink), -0.01))
+            .child(tracked(text(self.title, 24.0, 32.0, self.weight, t.ink), -0.01))
             .when_some(self.meta, |b, (meta, is_chosen)| {
                 let ink = if is_chosen { t.echo } else { Rgba { a: 0.7 * t.ink.a, ..t.ink } };
                 b.child(text(meta, 14.0, 20.0, 400.0, ink).mt(px(SECTION_META_DROP)))

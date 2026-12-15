@@ -10,6 +10,7 @@ use crate::parts::Parts;
 use crate::primitives::EmptyState;
 use crate::selection::Kind;
 
+mod about;
 mod artist;
 mod catalog;
 mod collection;

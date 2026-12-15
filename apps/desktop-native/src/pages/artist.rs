@@ -1,13 +1,17 @@
 //! `ArtistInfoPage.tsx`: an artist, the albums and the songs they are in.
 
+use std::collections::HashSet;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::events::Batch;
+use nemora_core::search::fold;
 
-use super::PageView;
+use super::{PageView, about};
 use crate::cards::Cards;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus};
+use crate::online_info::{self, ArtistInfo};
 use crate::parts::Parts;
 use crate::primitives::scrollbar::{ROOM, Scroller};
 use crate::primitives::{Button, Dropdown, Hero, SectionTitle};
@@ -30,17 +34,39 @@ pub struct ArtistPage {
     thing: Option<Thing>,
     albums: Entity<Cards>,
     songs: Entity<SongList>,
+    /// What the internet tells, once it has.
+    info: ArtistInfo,
+    /// Those of the similar ones the library has.
+    similar: Entity<Cards>,
     shows_all_albums: bool,
     shows_all_songs: bool,
     sort: &'static str,
     /// The library has changed since it was read.
     is_stale: bool,
     reading: Task<()>,
+    _asking: Task<()>,
     scroll: Scroller,
 }
 
-/// The artist, their albums and their songs.
-type Found = (Option<Thing>, Vec<Thing>, Vec<SongItem>);
+/// Asks the internet of the artist.
+fn ask(id: &str, parts: &Parts, cx: &mut Context<ArtistPage>) -> Task<()> {
+    let name = id.to_owned();
+    let asked = parts.live(cx).filter(|_| !name.is_empty()).and_then(|live| {
+        live.ask_internet("what is told of an artist", cx, move |host| online_info::artist(host, &name))
+    });
+    let Some(asked) = asked else { return Task::ready(()) };
+    cx.spawn(async move |page, cx| {
+        let Ok(info) = asked.await else { return };
+        let _ = page.update(cx, |page, cx| {
+            page.info = info;
+            page.is_stale = true;
+            cx.notify();
+        });
+    })
+}
+
+/// The artist, their albums and their songs, and the artists similar to them.
+type Found = (Option<Thing>, Vec<Thing>, Vec<SongItem>, Vec<Thing>);
 
 impl ArtistPage {
     pub fn new(id: &str, parts: &Parts, cx: &mut Context<Self>) -> Self {
@@ -59,11 +85,14 @@ impl ArtistPage {
             thing: None,
             albums: cx.new(|cx| Cards::new(parts, Kind::Albums, cx)),
             songs: cx.new(|cx| SongList::new(parts, Plays::List(Kind::Artists.source(id)), cx)),
+            info: ArtistInfo::default(),
+            similar: cx.new(|cx| Cards::new(parts, Kind::Artists, cx)),
             shows_all_albums: false,
             shows_all_songs: false,
             sort: "aToZ",
             is_stale: true,
             reading: Task::ready(()),
+            _asking: ask(id, parts, cx),
             scroll: Scroller::default(),
         }
     }
@@ -76,6 +105,7 @@ impl ArtistPage {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.is_stale = false;
         let (id, sort) = (self.id.clone(), self.sort);
+        let similar: Vec<String> = self.info.similar.iter().map(|one| one.name.clone()).collect();
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
@@ -86,14 +116,15 @@ impl ArtistPage {
                 let thing = things::by_ids(reader, Kind::Artists, &ids)?.into_iter().next();
                 let songs = things::songs_of(reader, Kind::Artists, &ids)?;
                 let songs = songs::arranged(reader, &songs, "notSelected", sort)?;
-                Ok((thing, things::albums_of(reader, &ids[0])?, songs))
+                Ok((thing, things::albums_of(reader, &ids[0])?, songs, things::artists_of(reader, &similar)?))
             },
             |page, found: Result<Found, String>, cx| {
                 match found {
-                    Ok((thing, albums, songs)) => {
+                    Ok((thing, albums, songs, similar)) => {
                         page.thing = thing;
                         page.albums.update(cx, |cards, cx| cards.show(albums, cx));
                         page.songs.update(cx, |list, cx| list.show(songs, cx));
+                        page.similar.update(cx, |cards, cx| cards.show(similar, cx));
                     }
                     Err(error) => log::warn!("the artist: {error}"),
                 }
@@ -210,6 +241,25 @@ fn section() -> Div {
     div().flex_none().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0))
 }
 
+/// The similar artists the library has, then the pages of the others.
+fn similar(page: &ArtistPage, cx: &App) -> Vec<Div> {
+    let words = cx.global::<Words>();
+    let known = page.similar.read(cx).things();
+    let names: HashSet<String> = known.iter().map(|thing| fold::normalize(&thing.title)).collect();
+    let others = page.info.similar.iter().filter(|one| !names.contains(&fold::normalize(&one.name)));
+    let others: Vec<_> = others.map(|one| (one.name.clone().into(), one.clone())).collect();
+    let part = || div().flex_none().pl(tw(8.0)).mb(tw(6.0));
+    let known = (!known.is_empty()).then(|| {
+        let title = SectionTitle::new(words.t("artistInfoPage.similarArtistsInLibrary"));
+        part().child(title).child(page.similar.clone())
+    });
+    let others = (!others.is_empty()).then(|| {
+        let title = words.t("artistInfoPage.otherSimilarArtists");
+        part().child(about::elsewhere("similar-artist", title, others, &page.parts, cx))
+    });
+    known.into_iter().chain(others).collect()
+}
+
 /// How many there are, and how many of them are shown when that is not all.
 fn count_of(words: &Words, key: &str, count: usize, most: usize) -> SharedString {
     let all = words.count(key, count);
@@ -264,7 +314,9 @@ impl Render for ArtistPage {
             .pb(tw(8.0))
             .child(div().flex().flex_none().child(self.hero(&thing, cx)))
             .children(self.albums(window, cx))
-            .children(self.songs(cx));
+            .children(self.songs(cx))
+            .children(similar(self, cx))
+            .children(self.info.about.as_ref().map(|said| about::about(&thing.title, said, &self.parts, cx)));
         page.child(self.scroll.show("artist-scroll", content, cx))
     }
 }

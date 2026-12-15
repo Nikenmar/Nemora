@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use gpui_kit::Window;
 #[cfg(feature = "parity")]
 use gpui_kit::{
-    App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
-    PlatformInput, Point, point, px,
+    App, Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem,
+    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, point, px,
 };
 
 /// Input the stand sends before the shot, as its web driver does over CDP
@@ -30,6 +30,8 @@ pub enum Input {
     Key(String),
     /// `type:TEXT`: the text is typed into whatever has the focus.
     Type(String),
+    /// `wheel:N`: the page under the middle of the window goes down by N pixels.
+    Wheel(f32),
     /// `wait:MS`: the time a tooltip or a search takes.
     Wait(u64),
 }
@@ -37,7 +39,9 @@ pub enum Input {
 impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
         let bad = || {
-            format!("--input takes hover:X,Y, click:X,Y, menu:X,Y, tab:N, key:NAME, type:TEXT or wait:MS, got {step}")
+            format!(
+                "--input takes hover:X,Y, click:X,Y, menu:X,Y, tab:N, key:NAME, type:TEXT, wheel:N or wait:MS, got {step}"
+            )
         };
         let (name, value) = step.split_once(':').ok_or_else(bad)?;
         let at = || -> Option<(f32, f32)> {
@@ -51,6 +55,7 @@ impl Input {
             "tab" => value.parse().ok().map(Input::Tab),
             "key" => Some(Input::Key(value.to_owned())),
             "type" => Some(Input::Type(value.to_owned())),
+            "wheel" => value.parse().ok().map(Input::Wheel),
             "wait" => value.parse().ok().map(Input::Wait),
             _ => None,
         };
@@ -171,6 +176,13 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
                 let keystroke = Keystroke { key: name, key_char: Some(letter.to_string()), ..Keystroke::default() };
                 window.dispatch_keystroke(keystroke, cx);
             }
+        }
+        Input::Wheel(down) => {
+            let delta = ScrollDelta::Pixels(point(px(0.0), px(-down)));
+            let position = Bounds { origin: Point::default(), size: window.viewport_size() }.center();
+            move_to(position, window, cx);
+            let event = ScrollEvent { position, delta, ..ScrollEvent::default() };
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
         }
         // `send_all` keeps the time itself.
         Input::Wait(_) => {}

@@ -4,16 +4,17 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::events::Batch;
-use nemora_i18n::Options;
+use nemora_i18n::{Options, Value};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
 
-use super::PageView;
+use super::{PageView, about};
 use crate::cards;
 use crate::covers::MosaicSize;
 use crate::css::{css, tw};
 use crate::data::Mosaic;
 use crate::layers::{MenuItem, Prompts};
+use crate::online_info::{self, AlbumInfo, Entry};
 use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::scrollbar::Scroller;
@@ -46,6 +47,10 @@ pub struct CollectionPage {
     is_stale: bool,
     is_read: bool,
     reading: Task<()>,
+    /// What the internet tells of an album, once it has.
+    info: AlbumInfo,
+    /// None until it is asked.
+    asking: Option<Task<()>>,
     scroll: Scroller,
 }
 
@@ -92,6 +97,8 @@ impl CollectionPage {
             is_stale: true,
             is_read: false,
             reading: Task::ready(()),
+            info: AlbumInfo::default(),
+            asking: None,
             scroll: Scroller::default(),
         }
     }
@@ -140,6 +147,9 @@ impl CollectionPage {
     fn show(&mut self, found: Option<(Thing, Vec<SongItem>)>, cx: &mut Context<Self>) {
         let (thing, songs) = found.unzip();
         let source = thing.as_ref().map(|thing| self.kind.source(&thing.id));
+        if let Some(thing) = thing.as_ref().filter(|_| self.kind == Kind::Albums && self.asking.is_none()) {
+            self.asking = Some(self.ask(thing, cx));
+        }
         self.thing = thing;
         self.list.update(cx, |list, cx| {
             if let Some(source) = source {
@@ -147,6 +157,51 @@ impl CollectionPage {
             }
             list.show(songs.unwrap_or_default(), cx);
         });
+    }
+
+    /// Asks the internet of the album.
+    fn ask(&self, album: &Thing, cx: &mut Context<Self>) -> Task<()> {
+        let title = album.title.to_string();
+        let artists: Vec<String> = album.artists.iter().map(ToString::to_string).collect();
+        let asked = self.parts.live(cx).filter(|_| !title.is_empty()).and_then(|live| {
+            live.ask_internet("what is told of an album", cx, move |_| online_info::album(&title, &artists))
+        });
+        let Some(asked) = asked else { return Task::ready(()) };
+        cx.spawn(async move |page, cx| {
+            let Ok(info) = asked.await else { return };
+            let _ = page.update(cx, |page, cx| {
+                page.info = info;
+                cx.notify();
+            });
+        })
+    }
+
+    /// The tracks of the album the library does not have, and what is written of it.
+    fn online(&self, album: &Thing, cx: &App) -> Option<Div> {
+        let words = cx.global::<Words>();
+        let songs = self.list.read(cx).songs();
+        let missing = online_info::missing(&self.info.tracks, songs.iter().map(|song| song.title.as_ref()));
+        // A filter hides songs the library has.
+        let missing = if self.filter == EVERYTHING { missing } else { Vec::new() };
+        let entries: Vec<_> = missing
+            .into_iter()
+            .map(|track| {
+                let by = track.artist.as_ref().map(|name| {
+                    let options = Options::new().with("val", Value::List(vec![name.clone()]));
+                    words.unmarked("songInfoPage.byArtists", &options, &["By", "span"])
+                });
+                let label = format!("{}. {}{}", track.number, track.title, by.unwrap_or_default()).into();
+                (label, Entry { name: track.title.clone(), url: track.url.clone() })
+            })
+            .collect();
+        let has_none = entries.is_empty();
+        let missing = (!has_none).then(|| {
+            let title = words.t("albumInfoPage.unavailableTracks");
+            about::elsewhere("missing-track", title, entries, &self.parts, cx)
+        });
+        let said = self.info.about.as_ref().map(|said| about::about(&album.title, said, &self.parts, cx));
+        (!has_none || said.is_some())
+            .then(|| div().flex_none().mt(tw(6.0)).pb(tw(4.0)).children(missing).children(said))
     }
 
     /// Reads another list in place of this one, from its top.
@@ -369,6 +424,7 @@ impl Render for CollectionPage {
             .when(is_empty, |d| d.h_full())
             .child(div().flex().flex_none().child(hero))
             .child(self.list.clone())
+            .children(self.online(&thing, cx))
             .children(empty.map(|empty| div().flex_1().flex().flex_col().justify_center().child(empty)));
         page.child(div().pr(tw(4.0)).child(self.header(cx)))
             .child(div().flex_1().min_h_0().mt(tw(5.0)).child(self.scroll.show("collection-scroll", content, cx)))

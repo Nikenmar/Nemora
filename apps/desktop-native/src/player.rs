@@ -264,6 +264,7 @@ pub struct Live {
     news: Receiver<News>,
     /// Where the news comes from.
     hand: Sender<News>,
+    is_offline: bool,
 }
 
 /// Where the song was at a moment, and how fast it went on.
@@ -308,7 +309,23 @@ impl Live {
             Some(_) => Door::open(host.clone(), music.agents())?,
             None => None,
         };
-        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand })
+        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand, is_offline: false })
+    }
+
+    /// The same, and nothing is asked of the internet.
+    pub fn offline(mut self) -> Self {
+        self.is_offline = true;
+        self
+    }
+
+    /// [`work`](Self::work) that asks the internet, or nothing where that is not done.
+    pub fn ask_internet<T: Send + 'static>(
+        &self,
+        what: &'static str,
+        cx: &gpui_kit::App,
+        work: impl FnOnce(&Native) -> Result<T, String> + Send + 'static,
+    ) -> Option<Task<Result<T, String>>> {
+        (!self.is_offline).then(|| self.work(what, cx, work))
     }
 
     pub fn bar(&self) -> Bar {
@@ -333,8 +350,9 @@ impl Live {
         let path = path.to_string_lossy().into_owned();
         let (answer, asked) = async_channel::unbounded();
         let mut notices = LyricsNotices(self.hand.clone());
+        let is_offline = self.is_offline;
         self.host.run("nemora-lyrics", move |host| async move {
-            let network = asks_network(LyricsRequestType::Any, SystemOnlineCheck.is_online());
+            let network = !is_offline && asks_network(LyricsRequestType::Any, SystemOnlineCheck.is_online());
             let stored = nemora_shell::commands::lyrics_get(host.app(), path, network).await;
             let stored = stored.unwrap_or_else(|error| {
                 log::warn!("the lyrics: {error}");

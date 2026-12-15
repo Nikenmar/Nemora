@@ -148,9 +148,7 @@ impl OpenPrompt {
                 "Delete",
                 |_, _| {},
             ),
-            Self::Link => {
-                prompts::open_link::prompt("https://github.com/Nikenmar/Nemora/issues", "", parts, cx)
-            }
+            Self::Link => prompts::open_link::prompt("https://github.com/Nikenmar/Nemora/issues", "", parts, cx),
             Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
             Self::Delete => {
                 let file = SongFile { song: id, title, path: path.unwrap_or_default() };

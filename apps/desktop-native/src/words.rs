@@ -9,7 +9,7 @@ use nemora_core::db::Db;
 use nemora_core::time::local_day;
 use nemora_i18n::bundled::pick_language;
 use nemora_i18n::intl::{DateSet, LocalDateTime};
-use nemora_i18n::{Catalog, Options, Value};
+use nemora_i18n::{Catalog, Component, Options, Own, Piece, Value};
 
 /// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
 #[derive(Clone)]
@@ -53,6 +53,23 @@ impl Words {
     /// The string for a count (`{{count}}` and the plural forms).
     pub fn count(&self, key: &str, count: usize) -> SharedString {
         self.with(key, &Options::default().count(count as f64))
+    }
+
+    /// Words whose looks, marked by these tags, are not kept.
+    pub fn unmarked(&self, key: &str, options: &Options, marks: &[&'static str]) -> String {
+        fn text(pieces: &[Piece]) -> String {
+            pieces
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Text(said) => said.clone(),
+                    Piece::Component { children, .. } | Piece::Element { children, .. } => {
+                        text(children.as_deref().unwrap_or_default())
+                    }
+                })
+                .collect()
+        }
+        let marks: Vec<_> = marks.iter().map(|name| Component { name, own: Own::Nothing }).collect();
+        text(&self.catalog().trans(key, options, Some(&marks)))
     }
 
     pub fn with(&self, key: &str, options: &Options) -> SharedString {

@@ -74,6 +74,7 @@ impl RenderOnce for Rich {
                 Look::Echo => HighlightStyle { color: echo, ..Default::default() },
                 Look::Link => HighlightStyle {
                     color: echo,
+                    font_weight: Some(FontWeight::MEDIUM),
                     underline: Some(UnderlineStyle { thickness: px(1.0), color: echo, wavy: false }),
                     ..Default::default()
                 },

@@ -332,7 +332,7 @@ pub fn seconds(bar: &Bar) -> f64 {
 pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
     let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
     library.start_page = Page::Songs;
-    let live = Live::open(&place.profile(), engine(over)).unwrap();
+    let live = Live::open(&place.profile(), engine(over)).unwrap().offline();
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Tokens::for_appearance(Appearance::Dark));

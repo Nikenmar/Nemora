@@ -20,6 +20,7 @@ pub mod look;
 pub mod lyrics;
 pub mod navigation;
 pub mod online;
+pub mod online_info;
 pub mod outside;
 pub mod pages;
 pub mod parts;

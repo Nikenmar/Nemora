@@ -1,14 +1,16 @@
 //! What the library gathers its songs into: artists, albums, genres and playlists, each as a card of
 //! a page shows it, and the songs of any of them.
 
+use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext, Rgba, SharedString};
 use nemora_core::color::cover_glow;
-use nemora_core::library::{self, Group, Member, NamedRow};
+use nemora_core::library::{self, Group, Member, NameSort, NamedRow};
 use nemora_core::palette::{DEFAULT_PALETTE, Palette};
 use nemora_core::playlists;
+use nemora_core::search::fold;
 use nemora_shell::commands::{self, RawPlaylist};
 use nemora_shell::view::view_id;
 
@@ -251,6 +253,17 @@ pub fn albums_of(reader: &Reader, artist: &str) -> Result<Vec<Thing>, String> {
     let albums = index.by_artist.get(artist).into_iter().flatten();
     let ids: Vec<String> = albums.map(|&at| index.rows[at].key.clone()).collect();
     by_ids(reader, Kind::Albums, &ids)
+}
+
+/// Those of these artists the library has, however their names are written there.
+pub fn artists_of(reader: &Reader, names: &[String]) -> Result<Vec<Thing>, String> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = reader.db(|db| library::artists(db, NameSort::NameAsc))?;
+    let known: HashMap<String, String> = rows.into_iter().map(|row| (fold::normalize(&row.name), row.name)).collect();
+    let ids: Vec<String> = names.iter().filter_map(|name| known.get(&fold::normalize(name)).cloned()).collect();
+    if ids.is_empty() { Ok(Vec::new()) } else { by_ids(reader, Kind::Artists, &ids) }
 }
 
 /// The covers of some of these songs, enough for any [mosaic](crate::covers::CoverCache::mosaic).
