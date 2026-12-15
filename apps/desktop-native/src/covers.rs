@@ -14,9 +14,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use gpui_kit::{App, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas};
-use image::{DynamicImage, GenericImageView, Rgba, RgbaImage};
+use image::{DynamicImage, GenericImageView, ImageReader, Rgba, RgbaImage};
 
 use crate::gradient::render_image;
+use crate::online::{Downloads, Online};
 
 /// The application's own pictures (`assets/images/webp/` of the view).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -66,7 +67,8 @@ enum Source {
 impl Source {
     fn open(&self) -> Option<DynamicImage> {
         match self {
-            Source::File(path) => image::open(path).ok(),
+            // By what is in the file: one from the internet has no extension.
+            Source::File(path) => ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok(),
             Source::Stock(stock) => image::load_from_memory(stock.bytes()).ok(),
         }
     }
@@ -169,6 +171,8 @@ pub struct CoverCache {
     kept: Rc<RefCell<Kept>>,
     /// None where a picture is waited for: on the stand, and where there are no lists to scroll.
     waiting: Option<Arc<Waiting>>,
+    /// None where nothing is downloaded: what has been before is shown.
+    downloads: Option<Downloads>,
 }
 
 impl Drop for CoverCache {
@@ -181,7 +185,8 @@ impl Drop for CoverCache {
 }
 
 impl CoverCache {
-    /// Pictures of the lists come from other threads; whoever asked is drawn again with them.
+    /// Pictures of the lists come from other threads, those of the internet from there when they are
+    /// not on the disk yet; whoever asked is drawn again with them.
     pub fn working(cx: &mut App) -> Self {
         let waiting = Arc::new(Waiting::default());
         let (hand, ready) = async_channel::unbounded();
@@ -229,7 +234,7 @@ impl CoverCache {
             }
         })
         .detach();
-        Self { kept, waiting: Some(waiting) }
+        Self { kept, waiting: Some(waiting), downloads: Some(Downloads::new(cx)) }
     }
 
     /// The cover in `file`, or the application's picture in its place, shrunk to the whole device
@@ -249,11 +254,26 @@ impl CoverCache {
         or: Stock,
         corner: Pixels,
     ) -> Canvas<Option<Arc<RenderImage>>> {
-        let (covers, file) = (self.clone(), file.map(Path::to_owned));
+        self.online_picture(None, file, or, corner)
+    }
+
+    /// The [`picture`](Self::picture) from the internet; the cover until it comes, or if it does not.
+    pub fn online_picture(
+        self: &Rc<Self>,
+        online: Option<&Online>,
+        file: Option<&Path>,
+        or: Stock,
+        corner: Pixels,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        let (covers, online, file) = (self.clone(), online.cloned(), file.map(Path::to_owned));
         canvas(
             move |bounds, window, _| {
                 let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
-                covers.ask(file.as_deref(), or, width, height, window)
+                let online = online.as_ref().and_then(|online| match &covers.downloads {
+                    Some(downloads) => downloads.file(online, window.current_view()),
+                    None => online.file(),
+                });
+                covers.ask(online.or(file.as_deref()), or, width, height, window)
             },
             move |bounds, image, window, _| {
                 if let Some(image) = image

@@ -99,11 +99,12 @@ fn head(thing: &Thing, kind: Kind, chosen: Option<usize>, parts: &Parts, window:
         [] => words.t("common.unknownArtist"),
         artists => artists.join(", ").into(),
     };
+    let picture = thing.online.as_ref().and_then(|online| online.file()).or(thing.cover.as_deref());
     MenuHead {
         title: thing.title.clone(),
         subtitle: words.count("common.songWithCount", thing.song_count),
         second: (kind == Kind::Albums).then_some(artists),
-        picture: parts.covers.cover(thing.cover.as_deref(), thing.stock, css(36.0), window).map(Into::into),
+        picture: parts.covers.cover(picture, thing.stock, css(36.0), window).map(Into::into),
         is_round,
     }
 }

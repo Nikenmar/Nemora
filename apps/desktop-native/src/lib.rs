@@ -19,6 +19,7 @@ pub mod layers;
 pub mod look;
 pub mod lyrics;
 pub mod navigation;
+pub mod online;
 pub mod outside;
 pub mod pages;
 pub mod parts;

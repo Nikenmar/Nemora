@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use nemora_app::net::OnlineArtistArtworks;
 use nemora_app::songs::{month_start, song_scope, song_sort};
 use nemora_core::db::Db;
 use nemora_core::library::{self, Group, NameSort, SongRow, SongScope, SongSort};
@@ -579,6 +580,15 @@ pub fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<S
         .unwrap_or_default()
         .into_iter()
         .collect())
+}
+
+/// The pictures of artists found online, by name.
+pub fn online_artists(db: &Db) -> nemora_core::Result<HashMap<String, OnlineArtistArtworks>> {
+    let found = match nemora_core::settings::device(db, ONLINE_ARTWORKS)? {
+        Some(Value::Object(found)) => found,
+        _ => Default::default(),
+    };
+    Ok(found.into_iter().filter_map(|(name, pictures)| Some((name, serde_json::from_value(pictures).ok()?))).collect())
 }
 
 pub fn artists_toggle_like(

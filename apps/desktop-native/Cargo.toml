@@ -43,7 +43,8 @@ anyhow = "1"
 # GPUI Kit 1.0.0 sits on gpui 0.3.0, Zed's own release of it (docs/gpui/README.md, decisions); its
 # feature for that is still called gpui-pre.
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
+# The covers, and the pictures of the internet.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The application model: the view's saved state, read as the web view reads it (L1).
 nemora-app = { path = "../../crates/nemora-app" }
 # The view's strings from its own translation files (L8).

@@ -23,6 +23,9 @@ pub const USER_AGENT: &str = concat!("Nemora ", env!("CARGO_PKG_VERSION"), " (ht
 /// As `nemora-core`'s Spotify import, the longest wait for a page.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The largest picture taken from the network, in bytes.
+const MAX_PICTURE: u64 = 8 << 20;
+
 /// Entries listed under "Sent over the internet" in Settings > About > Privacy
 /// (`apps/desktop/src/renderer/src/components/SettingsPage/PrivacyPrompt.tsx`, `ONLINE`).
 ///
@@ -356,6 +359,18 @@ impl<T: HttpTransport, O: OnlineCheck, E> NetClient<T, O, E> {
     pub fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         self.check_gate(request.privacy)?;
         self.transport.send(request)
+    }
+}
+
+impl<O: OnlineCheck, E> NetClient<UreqTransport, O, E> {
+    /// The bytes of the picture at `url`, as an `<img>` of the view loads it: past the same gate, only
+    /// over https, and no more than [`MAX_PICTURE`] of them.
+    pub fn picture(&self, url: &str, privacy: PrivacyEntry) -> Result<Vec<u8>, TransportError> {
+        self.check_gate(privacy)?;
+        let failed = |error: ureq::Error| TransportError::Http(error.to_string());
+        let request = self.transport.agent.get(url).config().https_only(true).http_status_as_error(true).build();
+        let mut response = request.call().map_err(failed)?;
+        response.body_mut().with_config().limit(MAX_PICTURE).read_to_vec().map_err(failed)
     }
 }
 

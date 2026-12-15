@@ -264,7 +264,8 @@ impl Cards {
     fn artist(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Blank { at, card, is_chosen, check, t } = blank;
         let side = self.side();
-        let picture = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, side / 2.0);
+        let covers = &self.parts.covers;
+        let picture = covers.online_picture(thing.online.as_ref(), thing.cover.as_deref(), thing.stock, side / 2.0);
         let shadow = BoxShadow::new(px(0.0), css(8.0), Rgba { a: 0.3, ..t.shade }.into()).blur_radius(css(22.0) / 2.0);
         let heart = thing.is_liked.then(|| {
             div()

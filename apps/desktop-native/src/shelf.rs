@@ -15,6 +15,8 @@ use nemora_core::search::Corpus;
 use nemora_shell::Host;
 use nemora_shell::native::Native;
 
+use crate::online::Online;
+
 /// Where the library is.
 #[derive(Clone)]
 pub enum Store {
@@ -31,7 +33,7 @@ pub struct Reader<'a> {
 }
 
 enum From<'a> {
-    Profile { db: Box<Db>, covers: CoverStore },
+    Profile { db: Box<Db>, covers: CoverStore, profile: &'a Path },
     Live(&'a nemora_shell::app::App),
 }
 
@@ -43,7 +45,7 @@ impl Store {
             Self::Profile(profile) => {
                 let db =
                     Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
-                From::Profile { db: Box::new(db), covers: CoverStore::new(profile.join("covers")) }
+                From::Profile { db: Box::new(db), covers: CoverStore::new(profile.join("covers")), profile }
             }
             Self::Live(host) => From::Live(host.app()),
         };
@@ -86,6 +88,15 @@ impl Reader<'_> {
             From::Live(app) => &app.covers,
         };
         hash.map(|hash| covers.thumbnail_path(hash, size))
+    }
+
+    /// The picture at this address, kept in the profile once it has been shown.
+    pub fn online(&self, url: &str) -> Online {
+        let profile = match &self.from {
+            From::Profile { profile, .. } => profile,
+            From::Live(app) => &*app.profile,
+        };
+        Online::new(profile, url)
     }
 }
 

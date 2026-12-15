@@ -13,6 +13,7 @@ use nemora_shell::view::view_id;
 
 use crate::covers::Stock;
 use crate::navigation::Page;
+use crate::online::Online;
 use crate::parts::Parts;
 use crate::player::Source;
 use crate::selection::Kind;
@@ -78,6 +79,8 @@ pub struct Thing {
     pub year: Option<i64>,
     pub song_count: usize,
     pub cover: Option<PathBuf>,
+    /// Of an artist, from the internet; shown before the cover.
+    pub online: Option<Online>,
     pub stock: Stock,
     /// The colour of a genre's card, from its cover.
     pub glow: Option<Rgba>,
@@ -96,6 +99,7 @@ impl Thing {
             year: None,
             song_count,
             cover: None,
+            online: None,
             stock: kind.stock(),
             glow: None,
             is_liked: false,
@@ -157,20 +161,21 @@ fn read(reader: &Reader, kind: Kind, ids: Option<&[String]>, sort: &str) -> Resu
                 .collect()
         }
         Kind::Artists => {
-            let (rows, members, liked, loved) = reader.db(|db| {
+            let (rows, members, liked, loved, online) = reader.db(|db| {
                 let (rows, members) = match ids {
                     Some(ids) => (library::artists_by_names(db, ids)?, library::members_for_artists(db, ids)?),
                     None => (library::artists(db, name_sort)?, library::members(db, Group::Artist)?),
                 };
                 let is_by_love = matches!(sort, "mostLovedAscending" | "mostLovedDescending");
                 let loved = if is_by_love { playlists::favorites(db)? } else { Vec::new() };
-                Ok((rows, members, commands::liked_artists(db)?, loved))
+                Ok((rows, members, commands::liked_artists(db)?, loved, commands::online_artists(db)?))
             })?;
             let songs = |name: &str| members.get(name).map_or(&[] as &[Member], Vec::as_slice);
             let mut things: Vec<Thing> = in_order(rows)
                 .iter()
                 .map(|row| Thing {
                     is_liked: liked.contains(&row.name),
+                    online: online.get(&row.name).map(|pictures| reader.online(&pictures.picture_medium)),
                     ..Thing::named(kind, row, songs(&row.name).len(), reader)
                 })
                 .collect();
