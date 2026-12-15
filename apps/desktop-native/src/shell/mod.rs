@@ -202,7 +202,8 @@ impl Shell {
             let is_typing = event.context_stack.iter().any(|context| context.contains("Input"));
             let focus = keys::Focus {
                 is_typing,
-                is_modal: shell.prompts.read(cx).is_open() && shell.shape(cx) == Shape::Normal,
+                // The mini player shows no dialogs.
+                is_modal: shell.prompts.read(cx).is_open() && shell.shape(cx) != Shape::Mini,
                 is_on_control: window.focused(cx).is_some(),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {

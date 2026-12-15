@@ -437,10 +437,15 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("the third line", |bar| (12.0..13.0).contains(&seconds(bar)));
     stand.cx.simulate_keystrokes("alt-up alt-up");
     stand.wait("the first line", |bar| seconds(bar) < 1.0);
-    // A line as a card to share.
+    // A line as a card to share; the dialog keeps the plain keys to itself.
     stand.right_click("lyric-1");
     stand.cx.simulate_keystrokes("end enter");
     assert!(stand.has("moment-card"));
+    let before = seconds(&stand.bar());
+    stand.cx.simulate_keystrokes("shift-right");
+    // Longer than the player takes to answer.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!((before..before + 5.0).contains(&seconds(&stand.bar())));
     stand.cx.simulate_keystrokes("escape");
     assert!(!stand.has("moment-card"));
     stand.click("lyrics");
