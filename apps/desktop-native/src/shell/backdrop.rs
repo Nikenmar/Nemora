@@ -47,8 +47,7 @@ impl Backdrop {
         let source = self.source.as_ref()?;
         let filter = Filter { blur: filter.blur * ZOOM * scale, ..filter };
         let made = self.pictures.iter().position(|(made, _)| *made == filter).unwrap_or_else(|| {
-            let cover = filter::cover(source, size.0, size.1);
-            self.pictures.push((filter, Picture::new(filter::apply(&cover, filter))));
+            self.pictures.push((filter, Picture::new(filter::apply_to_cover(source, size.0, size.1, filter))));
             self.pictures.len() - 1
         });
         let bounds = Bounds { origin: Point::default(), size: viewport };

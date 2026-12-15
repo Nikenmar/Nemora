@@ -53,7 +53,7 @@ pub struct Filtered {
 /// Applies `filter` to `source`, a picture already at the element's size in device pixels.
 pub fn apply(source: &RgbaImage, filter: Filter) -> Filtered {
     let sigma = filter.blur.max(0.0);
-    let scale = ((sigma / 4.0).floor() as u32).max(1);
+    let scale = reduction(sigma);
     let reach = (3.0 * sigma).ceil() as u32;
     let pad = reach.div_ceil(scale) * scale;
     let (width, height) = source.dimensions();
@@ -95,6 +95,20 @@ pub fn apply(source: &RgbaImage, filter: Filter) -> Filtered {
         *out = image::Rgba([r, g, b, (alpha * 255.0).round() as u8]);
     }
     Filtered { image, scale, pad }
+}
+
+/// By how much a picture is reduced before a blur of `sigma`.
+fn reduction(sigma: f32) -> u32 {
+    ((sigma / 4.0).floor() as u32).max(1)
+}
+
+/// [`apply`] to `picture` drawn as CSS `object-fit: cover` into `width` × `height` pixels. What a
+/// large blur loses is never drawn, so a whole screen costs no more than a small window.
+pub fn apply_to_cover(picture: &RgbaImage, width: u32, height: u32, filter: Filter) -> Filtered {
+    let scale = reduction(filter.blur);
+    let small = cover(picture, width.div_ceil(scale), height.div_ceil(scale));
+    let filtered = apply(&small, Filter { blur: filter.blur / scale as f32, ..filter });
+    Filtered { scale: filtered.scale * scale, pad: filtered.pad * scale, ..filtered }
 }
 
 fn gaussian_kernel(sigma: f32) -> Vec<f32> {
@@ -255,6 +269,16 @@ mod tests {
         assert_eq!(filtered.scale, 5);
         assert_eq!(filtered.pad, 60);
         assert_eq!(filtered.image.dimensions(), (44, 36));
+    }
+
+    #[test]
+    fn a_blurred_cover_is_the_same_by_the_short_way() {
+        let picture = RgbaImage::from_fn(90, 90, |x, y| image::Rgba([(x * 2) as u8, (y * 2) as u8, 90, 255]));
+        let filter = Filter { blur: 20.0, ..Filter::default() };
+        let (long, short) = (apply(&cover(&picture, 200, 120), filter), apply_to_cover(&picture, 200, 120, filter));
+        assert_eq!((long.scale, long.pad, long.image.dimensions()), (short.scale, short.pad, short.image.dimensions()));
+        let off = long.image.iter().zip(short.image.iter()).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off <= Some(3), "{off:?}");
     }
 
     #[test]
