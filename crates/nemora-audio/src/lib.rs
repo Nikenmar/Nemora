@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod decode;
 pub mod dsp;
+pub mod excerpt;
 pub mod output;
 pub mod parametric;
 pub mod player;

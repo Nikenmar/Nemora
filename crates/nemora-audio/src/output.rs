@@ -63,6 +63,16 @@ pub struct Output {
     pub failed: Arc<AtomicBool>,
 }
 
+/// Both independent streams use the same shared device format.
+pub(crate) fn default_device() -> Result<(cpal::Device, cpal::StreamConfig), String> {
+    let device = cpal::default_host().default_output_device().ok_or("no output device")?;
+    let config = device.default_output_config().map_err(|e| e.to_string())?;
+    if config.sample_format() != cpal::SampleFormat::F32 {
+        return Err(format!("the device mixes in {:?}, not float", config.sample_format()));
+    }
+    Ok((device, config.into()))
+}
+
 impl Output {
     /// Opens the default output device at its mix format with a fresh telemetry block.
     pub fn open() -> Result<Self, String> {
@@ -71,13 +81,7 @@ impl Output {
 
     /// Opens the default output device at its mix format, sharing `telemetry` across reopens.
     pub fn open_with_telemetry(telemetry: Arc<Telemetry>) -> Result<Self, String> {
-        let host = cpal::default_host();
-        let device = host.default_output_device().ok_or("no output device")?;
-        let config = device.default_output_config().map_err(|e| e.to_string())?;
-        if config.sample_format() != cpal::SampleFormat::F32 {
-            return Err(format!("the device mixes in {:?}, not float", config.sample_format()));
-        }
-        let stream_config: cpal::StreamConfig = config.into();
+        let (device, stream_config) = default_device()?;
         let sample_rate = stream_config.sample_rate;
         let channels = stream_config.channels as usize;
         let shared = Arc::new(Shared {
@@ -140,7 +144,7 @@ enum TakeOutcome {
 /// How long the callback waits for the renderer to let go of the buffer. A top-up holds it for
 /// microseconds; giving up at once played the whole period (10 ms) as silence whenever the device
 /// asked during one, an audible dropout every few tens of seconds.
-const LOCK_WAIT: Duration = Duration::from_millis(1);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_millis(1);
 
 /// The device callback's state. It never allocates after the first call of a given size, and takes
 /// the buffer lock only briefly; if the lock stays busy past `LOCK_WAIT` it plays silence for that
