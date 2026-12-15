@@ -3,9 +3,10 @@
 //! tomorrow or until the user asks for a new one.
 
 use nemora_core::db::Db;
-use nemora_core::shuffle::Options;
+use nemora_core::shuffle::{Options, Prepared};
 pub use nemora_core::smartlists::SmartList;
 use nemora_core::smartlists::{self, Inputs, List, Mix};
+use nemora_core::tastemap::TasteMap;
 
 use crate::app::App;
 use crate::commands::{Res, fail, stored_rediscover};
@@ -16,17 +17,35 @@ const MIX_KEY: &str = "home.mix";
 fn inputs(app: &App, cache: &TasteMapCache, options: Option<Options>, intensity: Option<f64>) -> Res<Inputs> {
     let prepared = app.derived("shuffle", nemora_core::shuffle::prepare).map_err(fail)?;
     let map = cache.snapshot(app);
-    let db = app.read();
+    inputs_of(&app.read(), &prepared, map.as_ref(), options, intensity)
+}
+
+fn inputs_of(
+    db: &Db,
+    prepared: &Prepared,
+    map: Option<&TasteMap>,
+    options: Option<Options>,
+    intensity: Option<f64>,
+) -> Res<Inputs> {
     let now = nemora_core::time::now_ms();
-    let weights = nemora_core::shuffle::weights_prepared(
-        &db,
-        &prepared,
-        &[],
-        intensity.unwrap_or(0.6),
-        &options.unwrap_or_default(),
-    )
-    .map_err(fail)?;
-    smartlists::stored_inputs(&db, weights, map.as_ref(), stored_rediscover(&db), now).map_err(fail)
+    let options = options.unwrap_or_default();
+    let weights =
+        nemora_core::shuffle::weights_prepared(db, prepared, &[], intensity.unwrap_or(0.6), &options).map_err(fail)?;
+    smartlists::stored_inputs(db, weights, map, stored_rediscover(db), now).map_err(fail)
+}
+
+fn lists(inputs: &Inputs) -> Vec<SmartList> {
+    List::ALL
+        .into_iter()
+        .map(|id| SmartList { id, entries: smartlists::list(inputs, id) })
+        .filter(|l| !l.entries.is_empty())
+        .collect()
+}
+
+/// The [`smart_lists`] of a profile that is only read, without its taste map.
+pub fn lists_of(db: &Db) -> Res<Vec<SmartList>> {
+    let prepared = nemora_core::shuffle::prepare(db).map_err(fail)?;
+    Ok(lists(&inputs_of(db, &prepared, None, None, None)?))
 }
 
 /// The smart lists that have songs, in their order (Rediscover first).
@@ -36,12 +55,7 @@ pub async fn smart_lists(
     options: Option<Options>,
     intensity: Option<f64>,
 ) -> Res<Vec<SmartList>> {
-    let inputs = inputs(app, cache, options, intensity)?;
-    Ok(List::ALL
-        .into_iter()
-        .map(|id| SmartList { id, entries: smartlists::list(&inputs, id) })
-        .filter(|l| !l.entries.is_empty())
-        .collect())
+    Ok(lists(&inputs(app, cache, options, intensity)?))
 }
 
 /// The mix made last, whatever its day.
