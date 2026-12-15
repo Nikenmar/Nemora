@@ -10,6 +10,7 @@ pub mod css;
 pub mod data;
 pub mod deck;
 pub mod filter;
+pub mod folders;
 pub mod fonts;
 #[cfg(windows)]
 pub mod frame;

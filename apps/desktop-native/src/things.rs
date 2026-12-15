@@ -315,7 +315,7 @@ pub fn songs_of(reader: &Reader, kind: Kind, ids: &[String]) -> Result<Vec<Strin
             raw.sort_by_key(|playlist| ids.iter().position(|id| *id == playlist.id));
             raw.into_iter().flat_map(|playlist| playlist.songs).collect()
         }
-        Kind::Folders => Vec::new(),
+        Kind::Folders => crate::folders::songs_of(reader, ids)?,
     })
 }
 

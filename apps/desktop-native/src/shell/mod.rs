@@ -116,6 +116,9 @@ pub enum OpenPrompt {
     Rename,
     /// `why`: why Smart Shuffle plays it (surface `36c-why-this-song`).
     Why,
+    /// `add-folders` and `block-folder`: those of the page of the music folders.
+    AddFolders,
+    BlockFolder,
     /// `link`: a page is to open in the browser (surface `05-dialog-link`).
     Link,
 }
@@ -131,6 +134,8 @@ impl OpenPrompt {
             "rename" => Some(Self::Rename),
             "why" => Some(Self::Why),
             "link" => Some(Self::Link),
+            "add-folders" => Some(Self::AddFolders),
+            "block-folder" => Some(Self::BlockFolder),
             _ => None,
         }
     }
@@ -149,6 +154,11 @@ impl OpenPrompt {
                 |_, _| {},
             ),
             Self::Link => prompts::open_link::prompt("https://github.com/Nikenmar/Nemora/issues", "", parts, cx),
+            Self::AddFolders => {
+                let paths = [r"E:\Music", r"D:\Archive\Live recordings"].map(str::to_owned);
+                prompts::add_folders::prompt(paths.into(), parts, cx)
+            }
+            Self::BlockFolder => prompts::block_folders::prompt(vec![r"E:\Music\Live".to_owned()], parts),
             Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
             Self::Delete => {
                 let file = SongFile { song: id, title, path: path.unwrap_or_default() };

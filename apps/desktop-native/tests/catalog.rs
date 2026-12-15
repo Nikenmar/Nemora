@@ -286,3 +286,62 @@ fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
     let state = nemora_app::store::read(&app.read()).unwrap().state;
     assert_eq!(state.slice("ignoredSeparateArtists").unwrap().stringify(), r#"["Ash & Birch"]"#);
 }
+
+#[gpui_kit::test]
+fn folders_are_opened_blocked_and_removed(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let (music, more) = (place.0.join("music"), place.0.join("more"));
+    std::fs::create_dir_all(music.join("Live")).unwrap();
+    std::fs::create_dir_all(&more).unwrap();
+    place.add("Live/d", 150, "Ash");
+    write_wav(&more.join("e.wav"), 5, 90, &[(b"INAM", "e")]);
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Folders);
+    stand.wait_for("folder-0");
+    assert!(!stand.has("folder-1"));
+    stand.click("folder-fold-0");
+    stand.wait_for("folder-1");
+
+    // A music folder is removed, one below it goes to the blacklist.
+    stand.right_click("folder-0");
+    assert!(stand.has("menu: Remove folder") && !stand.has("menu: Blacklist folder"));
+    stand.click("menu: Info");
+    stand.wait_for("song-3");
+    stand.click("play-all");
+    stand.wait("the folder plays", |bar| bar.is_playing);
+    stand.open(Page::Folders);
+    stand.wait_for("folder-0");
+    stand.click("folder-fold-0");
+    stand.right_click("folder-1");
+    assert!(!stand.has("menu: Remove folder"));
+    stand.click("menu: Blacklist folder");
+    stand.click("block-folders");
+    stand.wait_for("folder-blocked-1");
+    assert!(!stand.has("folder-blocked-0"));
+
+    // The order of the blacklist finds it without opening anything.
+    stand.click("folders-sort");
+    stand.click("menu: Blacklisted folders");
+    stand.wait_for("folder-blocked-0");
+    stand.right_click("folder-0");
+    stand.click("menu: Restore from blacklist");
+    stand.wait_until("the blacklist is empty", |stand| !stand.has("folder-0"));
+    stand.click("folders-sort");
+    stand.click("menu: A to Z");
+    stand.wait_for("folder-0");
+
+    // The scheduler of the tests does not take an answer from another thread.
+    let deck = stand.shell.read_with(stand.cx, |shell, _| shell.deck().clone());
+    let path = more.to_string_lossy().into_owned();
+    let added = deck.read_with(stand.cx, |deck, _| deck.live().unwrap().add_folders(vec![path]));
+    added.recv_blocking().unwrap().unwrap();
+    // It stands before the other, whose own folder is shown under it.
+    stand.wait_for("folder-2");
+    stand.right_click("folder-0");
+    stand.click("menu: Remove folder");
+    stand.click("confirm");
+    stand.wait_until("it is out of the library", |stand| !stand.has("folder-2"));
+    assert!(more.join("e.wav").exists());
+    stand.stop();
+}

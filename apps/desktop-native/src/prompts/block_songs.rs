@@ -61,23 +61,12 @@ impl BlockSongs {
 impl Render for BlockSongs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
-        let effects = ["effect1", "effect2", "effect3"].map(|key| {
-            div()
-                .flex()
-                .items_center()
-                .child(div().flex_none().size(css(5.0)).mr(tw(2.5)).rounded_full().bg(t.echo))
-                .child(div().min_w_0().flex().flex_wrap().items_center().children(effect(key, t, words)))
-        });
+        let effects = effects("blacklistSongConfirmPrompt", &["effect1", "effect2", "effect3"], t, words);
         let count = self.songs.len();
         div()
             .child(title(words.count("blacklistSongConfirmPrompt.title", count), t))
             .child(body(words.count("blacklistSongConfirmPrompt.message", count), t))
-            .child(
-                div()
-                    .mt(tw(4.0))
-                    .child(body(words.t("blacklistSongConfirmPrompt.effectTitle"), t))
-                    .child(div().pl(tw(4.0)).children(effects)),
-            )
+            .child(div().mt(tw(4.0)).child(body(words.t("blacklistSongConfirmPrompt.effectTitle"), t)).child(effects))
             .child(div().mt(tw(8.0)).flex().child(
                 Checkbox::new("block-last", self.is_last).label(words.t("common.doNotShowThisMessageAgain")).on_change(
                     cx.listener(|prompt, is_last, _, cx| {
@@ -97,11 +86,22 @@ impl Render for BlockSongs {
     }
 }
 
+/// What the blacklist does, a line for each of these words of `prompt`.
+pub fn effects(prompt: &str, keys: &[&str], t: &Tokens, words: &Words) -> Div {
+    div().pl(tw(4.0)).children(keys.iter().map(|key| {
+        div()
+            .flex()
+            .items_center()
+            .child(div().flex_none().size(css(5.0)).mr(tw(2.5)).rounded_full().bg(t.echo))
+            .child(div().min_w_0().flex().flex_wrap().items_center().children(effect(prompt, key, t, words)))
+    }))
+}
+
 /// A line of what the blacklist does, with its sign and its named buttons in the echo colour. It
 /// breaks between words.
-fn effect(key: &str, t: &Tokens, words: &Words) -> Vec<AnyElement> {
+fn effect(prompt: &str, key: &str, t: &Tokens, words: &Words) -> Vec<AnyElement> {
     let span = [Component { name: "span", own: if key == "effect1" { Own::Text } else { Own::Nothing } }];
-    let pieces = words.catalog().trans(&format!("blacklistSongConfirmPrompt.{key}"), &Options::new(), Some(&span));
+    let pieces = words.catalog().trans(&format!("{prompt}.{key}"), &Options::new(), Some(&span));
     let run = |said: &str, ink: Rgba| {
         said.split_inclusive(' ')
             .map(|word| text(word.replace(' ', "\u{a0}"), 13.5, 18.0, 400.0, ink).into_any_element())

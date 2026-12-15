@@ -3,24 +3,22 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::PageView;
+use super::order::{self, EVERYTHING};
+use super::{PageView, resync};
 use crate::css::{css, tw};
-use crate::layers::{Menu, MenuItem};
 use crate::parts::Parts;
 use crate::player::Source;
 use crate::primitives::scrollbar::Scroller;
-use crate::primitives::{Button, Dropdown, EmptyState, Pulse, TitleContainer, Variant, skeleton_rows};
+use crate::primitives::{Button, EmptyState, Pulse, TitleContainer, Variant, skeleton_rows};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::song_list::{Plays, SongList};
 use crate::songs;
 use crate::theme::Tokens;
-use crate::words::{SONG_SORT_OPTIONS, Words};
+use crate::words::Words;
 
 /// The order's name among `sortingStates`.
 const SORT: &str = "songsPage";
-const EVERYTHING: &str = "notSelected";
-const FILTERS: [&str; 3] = [EVERYTHING, "blacklistedSongs", "whitelistedSongs"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -104,9 +102,6 @@ impl SongsPage {
         let count = self.list.read(cx).songs().len();
         let is_empty = count == 0;
         let page = cx.weak_entity();
-        let filters = FILTERS.map(|filter| (words.t(&format!("filterTypes.{filter}")), filter)).to_vec();
-        let sorts = SONG_SORT_OPTIONS.map(|sort| (words.song_sort(sort), sort)).to_vec();
-        let resync = words.t("settingsPage.resyncLibrary");
         let parts = self.parts.clone();
         let header = TitleContainer::new(words.t("common.song_other"));
         let header = match chosen {
@@ -137,39 +132,23 @@ impl SongsPage {
             .icon_button(select.on_click(cx.listener(|page, _, _, cx| {
                 page.parts.selection.update(cx, |selection, cx| selection.toggle_mode(Kind::Songs, cx));
             })))
-            .overflow(move |_| {
-                let parts = parts.clone();
-                let rescan = MenuItem::new(resync.clone(), move |_, cx| {
-                    if let Some(live) = parts.live(cx) {
-                        live.rescan();
-                    }
+            .overflow(move |cx| resync(&parts, cx))
+            .dropdown(order::filter(self.filter, words, {
+                let page = page.clone();
+                move |filter, _, cx| {
+                    let _ = page.update(cx, |page, cx| {
+                        page.filter = filter;
+                        page.turn(cx);
+                    });
+                }
+            }))
+            .dropdown(order::sort(&self.sort, None, words, move |sort, _, cx| {
+                let _ = page.update(cx, |page, cx| {
+                    page.sort = sort.to_owned();
+                    page.parts.set_sort(SORT, sort, cx);
+                    page.turn(cx);
                 });
-                Menu::new().item(rescan.icon("sync"))
-            })
-            .dropdown(
-                Dropdown::new("songs-filter", "filter_list", words.t(&format!("filterTypes.{}", self.filter)))
-                    .tooltip(words.t("common.filterBy"))
-                    .choices(filters, self.filter, {
-                        let page = page.clone();
-                        move |filter, _, cx| {
-                            let _ = page.update(cx, |page, cx| {
-                                page.filter = filter;
-                                page.turn(cx);
-                            });
-                        }
-                    }),
-            )
-            .dropdown(
-                Dropdown::new("songs-sort", "swap_vert", words.song_sort(&self.sort))
-                    .tooltip(words.t("common.sortBy"))
-                    .choices(sorts, &self.sort, move |sort, _, cx| {
-                        let _ = page.update(cx, |page, cx| {
-                            page.sort = sort.to_owned();
-                            page.parts.set_sort(SORT, sort, cx);
-                            page.turn(cx);
-                        });
-                    }),
-            )
+            }))
     }
 
     fn body(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -208,7 +187,7 @@ impl Render for SongsPage {
         if self.filter == EVERYTHING && is_empty && self.state != State::Failed {
             return match self.state {
                 State::Reading => page.child(self.body(cx)),
-                _ => page.child(crate::welcome::Welcome),
+                _ => page.child(crate::welcome::Welcome::new(&self.parts)),
             };
         }
         page.child(self.header(cx)).child(

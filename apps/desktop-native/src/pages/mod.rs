@@ -5,21 +5,28 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
+use crate::layers::{Menu, MenuItem};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::primitives::EmptyState;
 use crate::selection::Kind;
+use crate::words::Words;
 
 mod about;
 mod artist;
 mod catalog;
 mod collection;
+mod folder;
+mod folders;
+mod order;
 mod songs;
 mod suggestions;
 
 use artist::ArtistPage;
 use catalog::CatalogPage;
 use collection::CollectionPage;
+use folder::FolderPage;
+use folders::FoldersPage;
 use songs::SongsPage;
 
 /// What the window asks of any page.
@@ -48,6 +55,7 @@ impl Opened {
 pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     match page {
         Page::Artist { id } => return Opened::new(cx.new(|cx| ArtistPage::new(id, parts, cx))),
+        Page::Folder { path } => return Opened::new(cx.new(|cx| FolderPage::new(path, parts, cx))),
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
         Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),
@@ -55,6 +63,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     }
     let mut catalog = |kind| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
     match page {
+        Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
         Page::Artists => catalog(Kind::Artists),
         Page::Albums => catalog(Kind::Albums),
@@ -67,6 +76,17 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
 
 fn collection(kind: Kind, id: &str, parts: &Parts, cx: &mut App) -> Opened {
     Opened::new(cx.new(|cx| CollectionPage::new(kind, id, parts, cx)))
+}
+
+/// The menu that looks through the music folders again.
+fn resync(parts: &Parts, cx: &App) -> Menu {
+    let parts = parts.clone();
+    let rescan = MenuItem::new(cx.global::<Words>().t("settingsPage.resyncLibrary"), move |_, cx| {
+        if let Some(live) = parts.live(cx) {
+            live.rescan();
+        }
+    });
+    Menu::new().item(rescan.icon("sync"))
 }
 
 struct Unported(SharedString);

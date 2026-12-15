@@ -693,6 +693,13 @@ impl Live {
         cx.background_spawn(async move { work(&host).inspect_err(|error| log::warn!("{what}: {error}")) })
     }
 
+    /// Adds music folders and reads the songs in them; answers when that is done.
+    pub fn add_folders(&self, paths: Vec<String>) -> Receiver<Result<(), String>> {
+        self.ask("nemora-add-folders", |host| async move {
+            nemora_shell::commands::folders_add(host.clone(), host.app(), paths).await.map(|_| ())
+        })
+    }
+
     /// Runs work of the core on a thread of its own and answers what came of it.
     fn ask<T: Send + 'static, F: Future<Output = T>>(
         &self,

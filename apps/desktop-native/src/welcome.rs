@@ -3,12 +3,22 @@
 use gpui_kit::*;
 
 use crate::css::{css, tw};
+use crate::parts::Parts;
 use crate::primitives::{Button, Size, Variant, text, tracked};
+use crate::prompts::add_folders;
 use crate::theme::Tokens;
 use crate::words::Words;
 
 #[derive(IntoElement)]
-pub struct Welcome;
+pub struct Welcome {
+    parts: Parts,
+}
+
+impl Welcome {
+    pub fn new(parts: &Parts) -> Self {
+        Self { parts: parts.clone() }
+    }
+}
 
 impl RenderOnce for Welcome {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -27,7 +37,8 @@ impl RenderOnce for Welcome {
                         .label(words.t("foldersPage.addFolder"))
                         .icon("create_new_folder")
                         .variant(Variant::Primary)
-                        .size(Size::Large),
+                        .size(Size::Large)
+                        .on_click(move |_, window, cx| add_folders::show(&self.parts, window, cx)),
                 ),
             )
     }

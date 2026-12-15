@@ -1,5 +1,7 @@
 //! What the application's dialog shows ([`Prompt`](crate::layers::Prompt)), one module for each.
 
+pub mod add_folders;
+pub mod block_folders;
 pub mod block_songs;
 pub mod confirm;
 pub mod delete_playlists;

@@ -8,6 +8,7 @@ use nemora_i18n::{Options, Value};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
 
+use super::order::{self, EVERYTHING};
 use super::{PageView, about};
 use crate::cards;
 use crate::covers::MosaicSize;
@@ -18,7 +19,7 @@ use crate::online_info::{self, AlbumInfo, Entry};
 use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::scrollbar::Scroller;
-use crate::primitives::{Button, Dropdown, EmptyState, Hero, TitleContainer, Variant, text};
+use crate::primitives::{Button, EmptyState, Hero, TitleContainer, Variant, text};
 use crate::prompts::{confirm, refresh_rediscover};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
@@ -26,10 +27,7 @@ use crate::song_list::{Plays, SongList, artist_of};
 use crate::songs::{self, ADDED_ORDER, SongItem};
 use crate::theme::Tokens;
 use crate::things::{self, Thing};
-use crate::words::{SONG_SORT_OPTIONS, Words};
-
-const EVERYTHING: &str = "notSelected";
-const FILTERS: [&str; 3] = [EVERYTHING, "blacklistedSongs", "whitelistedSongs"];
+use crate::words::Words;
 
 pub struct CollectionPage {
     parts: Parts,
@@ -286,38 +284,21 @@ impl CollectionPage {
         let page = cx.weak_entity();
         if self.kind != Kind::Albums {
             let page = page.clone();
-            let filters = FILTERS.map(|filter| (words.t(&format!("filterTypes.{filter}")), filter)).to_vec();
-            let filter = words.t(&format!("filterTypes.{}", self.filter));
-            header = header.dropdown(
-                Dropdown::new("songs-filter", "filter_list", filter).tooltip(words.t("common.filterBy")).choices(
-                    filters,
-                    self.filter,
-                    move |filter, _, cx| {
-                        let _ = page.update(cx, |page, cx| {
-                            page.filter = filter;
-                            page.turn(cx);
-                        });
-                    },
-                ),
-            );
+            header = header.dropdown(order::filter(self.filter, words, move |filter, _, cx| {
+                let _ = page.update(cx, |page, cx| {
+                    page.filter = filter;
+                    page.turn(cx);
+                });
+            }));
         }
         let added = is_playlist.then(|| (words.t("sortTypes.addedOrder"), ADDED_ORDER));
-        let sort = match &added {
-            Some((name, id)) if *id == self.sort => name.clone(),
-            _ => words.song_sort(&self.sort),
-        };
-        let sorts = SONG_SORT_OPTIONS.iter().map(|sort| (words.song_sort(sort), *sort)).chain(added).collect();
-        header.dropdown(
-            Dropdown::new("songs-sort", "swap_vert", sort)
-                .tooltip(words.t("common.sortBy"))
-                .disabled(has_none)
-                .choices(sorts, &self.sort, move |sort, _, cx| {
-                    let _ = page.update(cx, |page, cx| {
-                        page.sort = sort.to_owned();
-                        page.turn(cx);
-                    });
-                }),
-        )
+        let sort = order::sort(&self.sort, added, words, move |sort, _, cx| {
+            let _ = page.update(cx, |page, cx| {
+                page.sort = sort.to_owned();
+                page.turn(cx);
+            });
+        });
+        header.dropdown(sort.disabled(has_none))
     }
 
     fn hero(&self, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Hero {
