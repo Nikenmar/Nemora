@@ -28,7 +28,7 @@ pub struct Shuffler<'a> {
     pub random: &'a mut dyn FnMut() -> f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlayQueue {
     pub songs: Vec<String>,
     /// The song playing, by its place.
@@ -269,6 +269,46 @@ impl PlayQueue {
         (queue, place)
     }
 
+    /// Takes the song at `from` to the place `to`. The song that plays stays the current one, and a
+    /// shuffled queue can still be put back in the order from before. `false`: nothing has moved.
+    pub fn move_song(&mut self, from: usize, to: usize) -> bool {
+        let count = self.songs.len();
+        if from == to || from >= count || to >= count {
+            return false;
+        }
+        let song = self.songs.remove(from);
+        self.songs.insert(to, song);
+        let moved = |at: usize| match at {
+            at if at == from => to,
+            at if from < at && at <= to => at - 1,
+            at if to <= at && at < from => at + 1,
+            at => at,
+        };
+        self.current = self.current.map(moved);
+        for place in &mut self.before_shuffle {
+            *place = moved(*place);
+        }
+        true
+    }
+
+    /// Takes the songs at these places out. When the current one is among them, the place before it
+    /// becomes current, so what followed it still comes next.
+    pub fn take_out(&mut self, places: &HashSet<usize>) {
+        let mut left = 0;
+        let moved: Vec<Option<usize>> = (0..self.songs.len())
+            .map(|at| {
+                let stays = !places.contains(&at);
+                left += usize::from(stays);
+                stays.then(|| left - 1)
+            })
+            .collect();
+        let place = |at: usize| moved.get(at).copied().flatten();
+        self.current = self.current.and_then(|at| place(at).or_else(|| (0..at).rev().find_map(place)));
+        self.before_shuffle = self.before_shuffle.iter().filter_map(|at| place(*at)).collect();
+        let mut at = 0..;
+        self.songs.retain(|_| at.next().is_some_and(|at| !places.contains(&at)));
+    }
+
     /// A song has started: the queue's current place follows it. `target` is the place it was
     /// played from, which tells a song that is there twice apart. With `as_current` the song is
     /// moved to follow the one that played, so the queue goes on from there.
@@ -363,5 +403,43 @@ mod tests {
         assert_eq!(next("abab", Some(2), "ab", "a"), ("aab".to_owned(), Some(1)));
         assert_eq!(next("", None, "xx", ""), ("x".to_owned(), None));
         assert_eq!(next("abc", None, "c", ""), ("cab".to_owned(), None));
+    }
+
+    /// The queue's songs, its current one, and its songs after the shuffle is undone.
+    fn told(queue: &PlayQueue) -> (String, Option<&str>, String) {
+        let mut before = queue.clone();
+        before.restore(before.current);
+        (queue.songs.concat(), queue.current.map(|at| queue.songs[at].as_str()), before.songs.concat())
+    }
+
+    #[test]
+    fn a_song_moves_and_the_rest_stay_as_they_were() {
+        // "abcde" shuffled into "cadbe".
+        let shuffled = || PlayQueue { before_shuffle: vec![1, 3, 0, 2, 4], ..queue("cadbe", Some(1)) };
+        let mut queue = shuffled();
+        assert_eq!(told(&queue), ("cadbe".to_owned(), Some("a"), "abcde".to_owned()));
+        assert!(queue.move_song(0, 3));
+        assert_eq!(told(&queue), ("adbce".to_owned(), Some("a"), "abcde".to_owned()));
+        assert!(queue.move_song(4, 0));
+        assert_eq!(told(&queue), ("eadbc".to_owned(), Some("a"), "abcde".to_owned()));
+        assert!(queue.move_song(1, 4));
+        assert_eq!(told(&queue), ("edbca".to_owned(), Some("a"), "abcde".to_owned()));
+        assert!(!queue.move_song(2, 2) && !queue.move_song(5, 0) && !queue.move_song(0, 5));
+    }
+
+    #[test]
+    fn songs_taken_out_leave_the_rest_in_place() {
+        let shuffled = || PlayQueue { before_shuffle: vec![1, 3, 0, 2, 4], ..queue("cadbe", Some(1)) };
+        let mut queue = shuffled();
+        queue.take_out(&HashSet::from([0, 3]));
+        assert_eq!(told(&queue), ("ade".to_owned(), Some("a"), "ade".to_owned()));
+        // The song that plays is taken out: "c" is before it, and "d" still follows.
+        let mut queue = shuffled();
+        queue.take_out(&HashSet::from([1]));
+        assert_eq!(told(&queue), ("cdbe".to_owned(), Some("c"), "bcde".to_owned()));
+        assert_eq!(queue.song_after("a", Repeat::Off), Some("d"));
+        let mut queue = shuffled();
+        queue.take_out(&HashSet::from([0, 1]));
+        assert_eq!((queue.current, queue.songs.concat()), (None, "dbe".to_owned()));
     }
 }

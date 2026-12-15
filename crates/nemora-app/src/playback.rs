@@ -1080,6 +1080,26 @@ impl Playback {
         self.update_queue(Update { songs: Some(songs), ..Update::default() }, false, out);
     }
 
+    /// Takes a song of the queue to another place. The shuffle that is on stays on.
+    pub fn move_in_queue(&mut self, from: usize, to: usize, out: &mut impl Outside) {
+        self.with(out, |stage, player| {
+            let mut queue = stage.core.model.queue();
+            if queue.move_song(from, to) {
+                stage.set_queue(player, &queue);
+            }
+        });
+    }
+
+    /// Takes the songs at these places out of the queue; one that plays goes on. The shuffle that is
+    /// on stays on.
+    pub fn remove_from_queue(&mut self, places: &HashSet<usize>, out: &mut impl Outside) {
+        self.with(out, |stage, player| {
+            let mut queue = stage.core.model.queue();
+            queue.take_out(places);
+            stage.set_queue(player, &queue);
+        });
+    }
+
     /// Plays the song at this place of the queue.
     pub fn go_to(&mut self, at: usize, out: &mut impl Outside) {
         self.with(out, |stage, player| stage.go_to(player, at));
