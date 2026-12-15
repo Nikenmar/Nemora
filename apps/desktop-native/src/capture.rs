@@ -9,29 +9,52 @@ use std::path::PathBuf;
 
 use gpui_kit::Window;
 #[cfg(feature = "parity")]
-use gpui_kit::{App, Keystroke, Modifiers, MouseMoveEvent, PlatformInput, point, px};
+use gpui_kit::{
+    App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
+    PlatformInput, Point, point, px,
+};
 
 /// Input the stand sends before the shot, as its web driver does over CDP
 /// (`tools/redesign/shots.mjs`, `Cdp.input`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     /// `hover:X,Y`: the mouse moves to that point of the window, in pixels.
     Hover(f32, f32),
+    /// `click:X,Y`: the mouse moves there and its left button is pressed.
+    Click(f32, f32),
+    /// `menu:X,Y`: the same with the right button.
+    Menu(f32, f32),
     /// `tab:N`: Tab is pressed N times.
     Tab(u32),
+    /// `key:NAME`: a key is pressed, by GPUI's name for it (`ctrl-up`).
+    Key(String),
+    /// `type:TEXT`: the text is typed into whatever has the focus.
+    Type(String),
+    /// `wait:MS`: the time a tooltip or a search takes.
+    Wait(u64),
 }
 
 impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
-        let bad = || format!("--input takes hover:X,Y or tab:N, got {step}");
-        match step.split_once(':') {
-            Some(("hover", at)) => {
-                let (x, y) = at.split_once(',').ok_or_else(bad)?;
-                Ok(Input::Hover(x.parse().map_err(|_| bad())?, y.parse().map_err(|_| bad())?))
-            }
-            Some(("tab", count)) => Ok(Input::Tab(count.parse().map_err(|_| bad())?)),
-            _ => Err(bad()),
-        }
+        let bad = || {
+            format!("--input takes hover:X,Y, click:X,Y, menu:X,Y, tab:N, key:NAME, type:TEXT or wait:MS, got {step}")
+        };
+        let (name, value) = step.split_once(':').ok_or_else(bad)?;
+        let at = || -> Option<(f32, f32)> {
+            let (x, y) = value.split_once(',')?;
+            Some((x.parse().ok()?, y.parse().ok()?))
+        };
+        let parsed = match name {
+            "hover" => at().map(|(x, y)| Input::Hover(x, y)),
+            "click" => at().map(|(x, y)| Input::Click(x, y)),
+            "menu" => at().map(|(x, y)| Input::Menu(x, y)),
+            "tab" => value.parse().ok().map(Input::Tab),
+            "key" => Some(Input::Key(value.to_owned())),
+            "type" => Some(Input::Type(value.to_owned())),
+            "wait" => value.parse().ok().map(Input::Wait),
+            _ => None,
+        };
+        parsed.ok_or_else(bad)
     }
 }
 
@@ -63,39 +86,97 @@ pub fn arm(window: &Window, path: Option<PathBuf>, input: Vec<Input>) {
 
 #[cfg(feature = "parity")]
 fn settle_then_send(window: &Window, frames_left: u32, input: Vec<Input>, path: PathBuf) {
-    window.on_next_frame(move |window, cx| {
+    window.on_next_frame(move |window, _| {
         if frames_left > 0 {
             window.refresh();
             settle_then_send(window, frames_left - 1, input, path);
             return;
         }
-        for step in input {
-            send(step, window, cx);
-        }
-        window.refresh();
-        wait(window, SETTLE_FRAMES, path);
+        send_all(window, input.into_iter(), path);
     });
+}
+
+/// Each step meets the window as the one before it left it, drawn.
+#[cfg(feature = "parity")]
+fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, path: PathBuf) {
+    window.on_next_frame(move |window, cx| {
+        let Some(step) = steps.next() else {
+            window.refresh();
+            wait(window, SETTLE_FRAMES, path);
+            return;
+        };
+        if let Input::Wait(ms) = step {
+            let over = cx.background_executor().timer(std::time::Duration::from_millis(ms));
+            window
+                .spawn(cx, async move |cx| {
+                    over.await;
+                    let _ = cx.update(|window, _| {
+                        window.refresh();
+                        send_all(window, steps, path);
+                    });
+                })
+                .detach();
+            return;
+        }
+        send(step, window, cx);
+        window.refresh();
+        send_all(window, steps, path);
+    });
+}
+
+#[cfg(feature = "parity")]
+fn move_to(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let event = MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() };
+    window.dispatch_event(PlatformInput::MouseMove(event), cx);
+}
+
+#[cfg(feature = "parity")]
+fn press(button: MouseButton, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    move_to(position, window, cx);
+    let modifiers = Modifiers::default();
+    let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+    window.dispatch_event(PlatformInput::MouseDown(down), cx);
+    let up = MouseUpEvent { button, position, modifiers, click_count: 1 };
+    window.dispatch_event(PlatformInput::MouseUp(up), cx);
+}
+
+#[cfg(feature = "parity")]
+fn press_key(name: &str, window: &mut Window, cx: &mut App) {
+    match Keystroke::parse_with_os(name, OperatingSystem::Windows) {
+        Ok(keystroke) => {
+            window.dispatch_keystroke(keystroke, cx);
+        }
+        Err(_) => eprintln!("--input key:{name}: GPUI knows no such key"),
+    }
 }
 
 #[cfg(feature = "parity")]
 fn send(step: Input, window: &mut Window, cx: &mut App) {
     match step {
-        Input::Hover(x, y) => {
-            let event =
-                MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() };
-            window.dispatch_event(PlatformInput::MouseMove(event), cx);
-        }
+        Input::Hover(x, y) => move_to(point(px(x), px(y)), window, cx),
+        Input::Click(x, y) => press(MouseButton::Left, point(px(x), px(y)), window, cx),
+        Input::Menu(x, y) => press(MouseButton::Right, point(px(x), px(y)), window, cx),
         Input::Tab(count) => {
             for _ in 0..count {
                 let before = window.focused(cx);
                 // The key press makes the input the keyboard's (`:focus-visible`); where nothing
                 // binds Tab, the focus moves as the platform would move it.
-                window.dispatch_keystroke(Keystroke::parse("tab").expect("a valid keystroke"), cx);
+                press_key("tab", window, cx);
                 if window.focused(cx) == before {
                     window.focus_next(cx);
                 }
             }
         }
+        Input::Key(name) => press_key(&name, window, cx),
+        Input::Type(text) => {
+            for letter in text.chars() {
+                let name = if letter == ' ' { "space".to_owned() } else { letter.to_string() };
+                let keystroke = Keystroke { key: name, key_char: Some(letter.to_string()), ..Keystroke::default() };
+                window.dispatch_keystroke(keystroke, cx);
+            }
+        }
+        // `send_all` keeps the time itself.
+        Input::Wait(_) => {}
     }
 }
 

@@ -16,8 +16,10 @@
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
-//! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says otherwise. `--input hover:X,Y` and `--input tab:N` (repeatable) are
-//! sent once the window has settled (three frames), as the stand's web driver sends them over CDP.
+//! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says
+//! otherwise. `--input` (repeatable: `hover:X,Y`, `click:X,Y`, `menu:X,Y`, `tab:N`, `key:NAME`,
+//! `type:TEXT`, `wait:MS`) is sent once the window has settled, as the stand's web driver sends its own
+//! over CDP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
