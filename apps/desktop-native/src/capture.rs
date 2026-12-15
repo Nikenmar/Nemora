@@ -66,22 +66,19 @@ const SETTLE_FRAMES: u32 = 3;
 /// Whether this build can photograph a frame.
 pub const AVAILABLE: bool = cfg!(feature = "parity");
 
-/// Writes the frame `SETTLE_FRAMES` frames from now to `path`, then quits; with `input`, the
-/// input is sent once the window has settled (`SETTLE_FRAMES` frames: showing the window resets
-/// GPUI's mouse position to the real cursor's) and the frame `SETTLE_FRAMES` after it is written.
+/// Sends `input` once the window has settled (`SETTLE_FRAMES` frames), writes the frame
+/// `SETTLE_FRAMES` after it to `path`, then quits. The mouse leaves the window first: showing it
+/// puts GPUI's mouse where the real cursor is, and that may be over something.
 /// Without the `parity` feature there is no read-back and nothing is armed; `main` refuses
 /// `--capture` first.
-pub fn arm(window: &Window, path: Option<PathBuf>, input: Vec<Input>) {
+pub fn arm(window: &Window, path: Option<PathBuf>, mut input: Vec<Input>) {
     #[cfg(feature = "parity")]
     if let Some(path) = path {
-        if input.is_empty() {
-            wait(window, SETTLE_FRAMES, path);
-        } else {
-            settle_then_send(window, SETTLE_FRAMES, input, path);
-        }
+        input.insert(0, Input::Hover(-1.0, -1.0));
+        settle_then_send(window, SETTLE_FRAMES, input, path);
     }
     #[cfg(not(feature = "parity"))]
-    let _ = (window, path, input);
+    let _ = (window, path, &mut input);
 }
 
 #[cfg(feature = "parity")]
