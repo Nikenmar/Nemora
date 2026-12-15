@@ -33,6 +33,63 @@ pub struct LineWrapper {
     pub(crate) font_size: Pixels,
     char_widths: CharWidthCache,
     text_buffer: String,
+    /// Nemora fork (NEMORA.md, F20).
+    shaped: Option<ShapedText>,
+}
+
+/// Nemora fork (NEMORA.md, F20): where the characters of the text to be cut stand once it is shaped.
+pub(crate) struct ShapedText {
+    /// The x of every byte index, the length of the text included, as if it all stood on one line.
+    xs: Vec<Pixels>,
+    letter_spacing: Pixels,
+}
+
+impl ShapedText {
+    /// `lines` are those of `text`, shaped without wrapping. `None` when its characters do not
+    /// follow each other from left to right.
+    pub(crate) fn new(
+        text: &str,
+        lines: &[crate::WrappedLine],
+        letter_spacing: Pixels,
+    ) -> Option<Self> {
+        let mut xs = vec![Pixels::MIN; text.len() + 1];
+        let (mut start, mut left) = (0, px(0.));
+        for line in lines {
+            let mut last = px(0.);
+            let runs = line.unwrapped_layout.runs.iter();
+            for glyph in runs.flat_map(|run| run.glyphs.iter()) {
+                if glyph.position.x < last - px(0.5) {
+                    return None;
+                }
+                last = last.max(glyph.position.x);
+                let x = xs.get_mut(start + glyph.index)?;
+                if *x == Pixels::MIN {
+                    *x = left + glyph.position.x;
+                }
+            }
+            start += line.text.len();
+            left += line.unwrapped_layout.width;
+            // The line break, if there is one, takes no room.
+            *xs.get_mut(start)? = left;
+            start += 1;
+        }
+        // What has no glyph of its own ends with the one before it.
+        let mut next = left;
+        for x in xs.iter_mut().rev() {
+            if *x == Pixels::MIN {
+                *x = next;
+            }
+            next = *x;
+        }
+        if letter_spacing != px(0.) {
+            let mut before = 0;
+            for (index, x) in xs.iter_mut().enumerate() {
+                *x += letter_spacing * before as f32;
+                before += usize::from(text.is_char_boundary(index + 1));
+            }
+        }
+        Some(Self { xs, letter_spacing })
+    }
 }
 
 /// Cached character widths for one font and size.
@@ -66,6 +123,50 @@ impl LineWrapper {
             font_size,
             char_widths,
             text_buffer: String::new(),
+            shaped: None,
+        }
+    }
+
+    /// Nemora fork (NEMORA.md, F20): the text cut next is measured as it was shaped.
+    pub(crate) fn measure_by(&mut self, shaped: Option<ShapedText>) {
+        self.shaped = shaped;
+    }
+
+    /// The width of the grapheme at this place of the text that is cut.
+    fn width_at(&mut self, ix: usize, grapheme: &str) -> Pixels {
+        match &self.shaped {
+            Some(shaped) => shaped.xs[ix + grapheme.len()] - shaped.xs[ix],
+            None => self.width_for_grapheme(grapheme),
+        }
+    }
+
+    fn affix_width(&mut self, affix: &str) -> Pixels {
+        let spacing = self
+            .shaped
+            .as_ref()
+            .map_or(px(0.), |shaped| shaped.letter_spacing);
+        affix
+            .chars()
+            .map(|c| self.width_for_char(c) + spacing)
+            .sum()
+    }
+
+    /// Whether a text of this width does not fit: to the pixel while it is a sum of characters,
+    /// to a 1/64 of it when it was shaped.
+    fn is_over(&self, width: Pixels, room: Pixels) -> bool {
+        if self.shaped.is_some() {
+            width > room + px(1. / 64.)
+        } else {
+            width.floor() > room
+        }
+    }
+
+    /// What is left of a text that is cut: CSS keeps a space before the ellipsis.
+    fn kept<'a>(&self, text: &'a str) -> &'a str {
+        if self.shaped.is_some() {
+            text
+        } else {
+            trim_truncation_end(text)
         }
     }
 
@@ -93,6 +194,7 @@ impl LineWrapper {
             text_system,
             font_id,
             font_size,
+            shaped: _,
         } = self;
         text.clear();
         for fragment in fragments {
@@ -244,10 +346,7 @@ impl LineWrapper {
         truncate_from: TruncateFrom,
     ) -> Option<Range<usize>> {
         let mut width = px(0.);
-        let suffix_width = truncation_affix
-            .chars()
-            .map(|c| self.width_for_char(c))
-            .fold(px(0.0), |a, x| a + x);
+        let suffix_width = self.affix_width(truncation_affix);
         let mut truncate_ix = 0;
 
         match truncate_from {
@@ -258,9 +357,9 @@ impl LineWrapper {
                         truncate_ix = ix + grapheme.len();
                     }
 
-                    width += self.width_for_grapheme(grapheme);
+                    width += self.width_at(ix, grapheme);
 
-                    if width.floor() > truncate_width {
+                    if self.is_over(width, truncate_width) {
                         return Some(0..truncate_ix);
                     }
                 }
@@ -271,17 +370,17 @@ impl LineWrapper {
                         truncate_ix = ix;
                     }
 
-                    width += self.width_for_grapheme(grapheme);
+                    width += self.width_at(ix, grapheme);
 
-                    if width.floor() > truncate_width {
-                        return Some(trim_truncation_end(&line[..truncate_ix]).len()..line.len());
+                    if self.is_over(width, truncate_width) {
+                        return Some(self.kept(&line[..truncate_ix]).len()..line.len());
                     }
                 }
             }
             TruncateFrom::Middle => {
                 let total_width: Pixels = line
-                    .chars()
-                    .map(|character| self.width_for_char(character))
+                    .grapheme_indices(true)
+                    .map(|(ix, grapheme)| self.width_at(ix, grapheme))
                     .sum();
                 if total_width <= truncate_width {
                     return None;
@@ -298,7 +397,7 @@ impl LineWrapper {
                 let mut front_width = px(0.);
                 let mut front_end_ix = 0usize;
                 for (ix, grapheme) in line.grapheme_indices(true) {
-                    let grapheme_width = self.width_for_grapheme(grapheme);
+                    let grapheme_width = self.width_at(ix, grapheme);
                     if front_width + grapheme_width > front_budget {
                         break;
                     }
@@ -309,7 +408,7 @@ impl LineWrapper {
                 let mut back_width = px(0.);
                 let mut back_start_ix = line.len();
                 for (ix, grapheme) in line.grapheme_indices(true).rev() {
-                    let grapheme_width = self.width_for_grapheme(grapheme);
+                    let grapheme_width = self.width_at(ix, grapheme);
                     if back_width + grapheme_width > back_budget {
                         break;
                     }
@@ -383,10 +482,7 @@ impl LineWrapper {
             return self.truncate_line(text, wrap_width, truncation_affix, runs, truncate_from);
         }
 
-        let affix_width: Pixels = truncation_affix
-            .chars()
-            .map(|c| self.width_for_char(c))
-            .sum();
+        let affix_width = self.affix_width(truncation_affix);
 
         let mut width = px(0.);
         let mut line = 0usize;
@@ -407,7 +503,7 @@ impl LineWrapper {
                 if line >= max_lines - 1 && !text[ix + grapheme.len()..].trim().is_empty() {
                     // Newline on the last allowed line with real content
                     // below. Truncate here.
-                    let truncated = trim_truncation_end(&text[..truncate_ix]);
+                    let truncated = self.kept(&text[..truncate_ix]);
                     let result = SharedString::from(format!("{truncated}{truncation_affix}"));
                     let runs = truncate_runs(
                         runs,
@@ -430,7 +526,7 @@ impl LineWrapper {
                 continue;
             }
 
-            let grapheme_width = self.width_for_grapheme(grapheme);
+            let grapheme_width = self.width_at(ix, grapheme);
 
             if is_break && first_non_whitespace_ix.is_some() {
                 last_candidate_ix = ix;
@@ -442,6 +538,11 @@ impl LineWrapper {
             }
 
             width += grapheme_width;
+
+            // A space after the last word that fits hangs past the edge, as in CSS.
+            if grapheme == " " && width > wrap_width {
+                continue;
+            }
 
             if line < max_lines - 1 {
                 // Before the last line: replicate wrap_line's boundary logic.
@@ -477,7 +578,7 @@ impl LineWrapper {
                         for (offset, carried_grapheme) in
                             text[last_wrap_ix..ix + grapheme.len()].grapheme_indices(true)
                         {
-                            prefix_width += self.width_for_grapheme(carried_grapheme);
+                            prefix_width += self.width_at(last_wrap_ix + offset, carried_grapheme);
                             if prefix_width + affix_width > wrap_width {
                                 break;
                             }
@@ -494,7 +595,7 @@ impl LineWrapper {
             }
 
             if line >= max_lines - 1 && width > wrap_width {
-                let truncated = trim_truncation_end(&text[..truncate_ix]);
+                let truncated = self.kept(&text[..truncate_ix]);
                 let result = SharedString::from(format!("{truncated}{truncation_affix}"));
                 let runs = truncate_runs(
                     runs,
@@ -1196,6 +1297,33 @@ mod tests {
                 result.len(),
             );
         }
+    }
+
+    // Nemora fork (NEMORA.md, F20).
+    #[test]
+    fn test_truncate_shaped_line() {
+        let mut wrapper = build_wrapper();
+        let text = "ab cd ef";
+        let narrow = wrapper.width_for_char('a') - px(2.);
+        let affix = wrapper.width_for_char('…');
+        let mut cut = |room: Pixels, letter_spacing: Pixels| {
+            let xs = (0..=text.len())
+                .map(|ix| (narrow + letter_spacing) * ix as f32)
+                .collect();
+            wrapper.measure_by(Some(ShapedText { xs, letter_spacing }));
+            let runs = generate_test_runs(&[text.len()]);
+            let (result, _) =
+                wrapper.truncate_line(text.into(), room, "…", &runs, TruncateFrom::End);
+            result
+        };
+        // It fits as it was shaped, though its characters one by one would not.
+        assert_eq!(cut(narrow * 8., px(0.)), text);
+        // The space before the ellipsis stays, as in CSS.
+        assert_eq!(cut(narrow * 6.5 + affix, px(0.)), "ab cd …");
+        assert_eq!(cut(narrow * 5.5 + affix, px(0.)), "ab cd…");
+        // The letter spacing is in the widths, and in that of the ellipsis.
+        assert_eq!(cut((narrow - px(1.)) * 8., px(-1.)), text);
+        assert_eq!(cut((narrow - px(1.)) * 5. + affix - px(0.5), px(-1.)), "ab cd…");
     }
 
     #[test]

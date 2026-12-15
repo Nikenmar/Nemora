@@ -715,6 +715,16 @@ impl TextMeasure {
             // Taking a wrapper from the pool locks it twice and moves its
             // character width cache around, so only do it when truncating.
             let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+            // Nemora fork (NEMORA.md, F20): cut by the widths the text is drawn with.
+            let spacing = crate::text_system::letter_spacing_of(&text_style.font());
+            let spacing = font_size * (spacing as f32 / 1000.0);
+            let shaped = window
+                .text_system()
+                .shape_text(text.clone(), font_size, &runs, None, None)
+                .log_err()
+                .and_then(|lines| crate::text_system::ShapedText::new(text, &lines, spacing));
+            let is_shaped = shaped.is_some();
+            line_wrapper.measure_by(shaped);
             if let Some(max_lines) = text_style.line_clamp
                 && let Some(wrap_width) = wrap_width
             {
@@ -726,7 +736,8 @@ impl TextMeasure {
                     &runs,
                     truncate_from,
                 )
-            } else if let Some(unclipped) = window
+            } else if !is_shaped
+                && let Some(unclipped) = window
                 .text_system()
                 .shape_text(text.clone(), font_size, &runs, None, None)
                 .log_err()

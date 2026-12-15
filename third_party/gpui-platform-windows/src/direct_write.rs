@@ -1776,6 +1776,10 @@ fn apply_font_features(
             direct_write_features.AddFontFeature(make_direct_write_feature(tag, *value))?;
         }
     }
+    // Nemora fork (NEMORA.md, F18): the pairs of a font's GPOS table are set closer only when asked.
+    if !tag_values.iter().any(|(tag, _)| tag.as_str() == "kern") {
+        unsafe { direct_write_features.AddFontFeature(make_direct_write_feature("kern", 1))? };
+    }
     unsafe {
         direct_write_features.AddFontFeature(feature_liga)?;
         direct_write_features.AddFontFeature(feature_clig)?;
