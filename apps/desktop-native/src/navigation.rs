@@ -100,17 +100,12 @@ impl Page {
     }
 }
 
-/// A page passed on the way, with how far it was scrolled, in pixels.
+/// A page passed on the way. Its number is never another stop's, so what the window keeps of the
+/// page (how far it is scrolled, its filter) is found again on the way back.
 #[derive(Debug, Clone, PartialEq)]
 struct Stop {
     page: Page,
-    scroll: f32,
-}
-
-impl Stop {
-    fn new(page: Page) -> Self {
-        Self { page, scroll: 0.0 }
-    }
+    id: u64,
 }
 
 /// Where the last step led, which the page's transition follows.
@@ -126,6 +121,8 @@ pub struct Navigation {
     stops: Vec<Stop>,
     current: usize,
     step: Step,
+    /// The number of the next stop.
+    next: u64,
 }
 
 /// A page was asked for that is open already.
@@ -136,20 +133,21 @@ impl EventEmitter<AlreadyOpen> for Navigation {}
 
 impl Navigation {
     pub fn new(start: Page) -> Self {
-        Self { stops: vec![Stop::new(start)], current: 0, step: Step::Forward }
+        Self { stops: vec![Stop { page: start, id: 0 }], current: 0, step: Step::Forward, next: 1 }
     }
 
     pub fn page(&self) -> &Page {
         &self.stops[self.current].page
     }
 
-    pub fn scroll(&self) -> f32 {
-        self.stops[self.current].scroll
+    /// The number of the stop that is open.
+    pub fn stop(&self) -> u64 {
+        self.stops[self.current].id
     }
 
-    /// Keeps how far the open page is scrolled, for coming back to it. Nothing is drawn for it.
-    pub fn keep_scroll(&mut self, scroll: f32) {
-        self.stops[self.current].scroll = scroll;
+    /// The numbers of every stop on the way.
+    pub fn stops(&self) -> impl Iterator<Item = u64> {
+        self.stops.iter().map(|stop| stop.id)
     }
 
     pub fn step(&self) -> Step {
@@ -196,7 +194,8 @@ impl Navigation {
 
     /// Home, with the way there forgotten.
     pub fn home(&mut self, cx: &mut Context<Self>) {
-        *self = Self { step: Step::Back, ..Self::new(Page::Home) };
+        let id = self.take_number();
+        (self.stops, self.current, self.step) = (vec![Stop { page: Page::Home, id }], 0, Step::Back);
         cx.notify();
     }
 
@@ -217,10 +216,16 @@ impl Navigation {
             return false;
         }
         self.stops.truncate(self.current + 1);
-        self.stops.push(Stop::new(page));
+        let id = self.take_number();
+        self.stops.push(Stop { page, id });
         self.current += 1;
         self.step = Step::Forward;
         true
+    }
+
+    fn take_number(&mut self) -> u64 {
+        self.next += 1;
+        self.next - 1
     }
 }
 
@@ -241,14 +246,16 @@ mod tests {
         navigation.update(cx, |n, cx| {
             assert!(!n.can_go_back() && !n.can_go_forward());
             n.open(Page::Songs, cx);
-            n.keep_scroll(420.0);
+            let songs = n.stop();
             n.open(album("a"), cx);
-            assert_eq!(n.scroll(), 0.0);
+            let ahead = n.stop();
+            assert_ne!(ahead, songs);
             n.back(cx);
-            assert_eq!((n.page(), n.scroll(), n.step()), (&Page::Songs, 420.0, Step::Back));
+            assert_eq!((n.page(), n.stop(), n.step()), (&Page::Songs, songs, Step::Back));
             assert!(n.can_go_forward());
             n.open(Page::Artists, cx);
             assert!(!n.can_go_forward());
+            assert!(n.stops().all(|stop| stop != ahead));
             n.forward(cx);
             assert_eq!(n.page(), &Page::Artists);
         });
