@@ -11,6 +11,7 @@ export type UsePlayerListenersLater = {
   addSongTitleToTitleBar: () => void;
   handleSkipForwardClick: (reason?: SongSkipReason) => void;
   managePlaybackErrors: (appError: unknown) => void;
+  songFinished: () => void;
   toggleSongPlayback: (startPlay?: boolean) => void;
 };
 
@@ -80,7 +81,12 @@ export const usePlayerListeners = ({ handleBeforeQuitEvent, manageWindowBlurOrFo
     //   dispatch({ type: 'PLAYER_WAITING_STATUS', data: false });
     // };
 
-    const handleSkipForwardClickWithParams = () => later().handleSkipForwardClick('PLAYER_SKIP');
+    const handleSkipForwardClickWithParams = () => {
+      // NATIVE: in 3.0.5 a song that starts again right away had closed its session by then, as one
+      // the user left.
+      later().songFinished();
+      later().handleSkipForwardClick('PLAYER_SKIP');
+    };
 
     // The decoder knows the real length even when the stored metadata does not.
     //

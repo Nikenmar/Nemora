@@ -3,7 +3,8 @@
  * (crates/nemora-app/tests/playback_oracle.rs): the hooks `app/usePlaybackController.tsx`,
  * `app/usePlayerListeners.ts` and `app/useQueueOperations.ts`, the parts of `App.tsx` around them,
  * the player, the listening session, the recovery ladder, the resume position and the sound, all
- * copied unchanged. Regenerate with `tools/oracle/run.ps1 -Name playback -Old E:\NemoraReborn\apps\desktop`.
+ * copied, and corrected only where a comment says NATIVE: mistakes of 3.0.5 that the native build does
+ * not repeat. Regenerate with `tools/oracle/run.ps1 -Name playback -Old E:\NemoraReborn\apps\desktop`.
  *
  * Random lives of the application on a clock of the oracle's own, from its start to its quit: what
  * the user does, what the engine says (what a real one would), answers of the library that come

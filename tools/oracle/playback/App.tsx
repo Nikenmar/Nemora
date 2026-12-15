@@ -79,7 +79,7 @@ export const App = (
   }, []);
 
   // app/usePlayerListeners.ts
-  usePlayerListeners({ handleBeforeQuitEvent, manageWindowBlurOrFocus, manageWindowFullscreen, refStartPlay, later: () => ({ addSongTitleToTitleBar, handleSkipForwardClick, managePlaybackErrors, toggleSongPlayback }) });
+  usePlayerListeners({ handleBeforeQuitEvent, manageWindowBlurOrFocus, manageWindowFullscreen, refStartPlay, later: () => ({ addSongTitleToTitleBar, handleSkipForwardClick, managePlaybackErrors, songFinished: () => recordRef.current?.stopRecording('finished'), toggleSongPlayback }) });
 
   useEffect(() => {
     // LOCAL STORAGE

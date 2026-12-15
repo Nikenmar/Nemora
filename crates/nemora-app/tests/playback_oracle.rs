@@ -622,3 +622,26 @@ fn the_equalizer_is_saved_in_the_engines_order() {
     let saved = playback.model().local_storage().get("equalizerPreset").unwrap();
     assert_eq!(equalizer::gains_of(saved), gains);
 }
+
+/// The oracle's library answers at once, so this is a case of its own: in 3.0.5 the queue was ordered
+/// again although the user had switched the mode off.
+#[test]
+fn weights_that_come_once_smart_shuffle_is_off_leave_the_queue_alone() {
+    let storage = SLICES.iter().map(|name| ((*name).to_owned(), slice_defaults(name).unwrap().clone())).collect();
+    let mut playback = Playback::new(Model::new(Json::Object(storage)), None);
+    let draws: Vec<f64> = (0..64).map(|i| f64::from(i * 37 % 64) / 64.0).collect();
+    let mut out = Outer { draws: draws.into_iter(), ..Outer::default() };
+    let songs: Vec<String> = ["a", "b", "c", "d", "e"].map(str::to_owned).to_vec();
+    playback.create_queue(songs.clone(), "songs", None, Some(false), false, &mut out);
+    playback.toggle_smart_shuffle(Some(true), &mut out);
+    playback.smart_data(Purpose::TurnOn, Some(MegaData::default()), &mut out);
+    playback.take_requests();
+
+    playback.steer(Steer::Filter(Filter::BoostNew, true), &mut out);
+    let asked = playback.take_requests();
+    assert!(matches!(asked[..], [Request::SmartData { purpose: Purpose::Reorder, .. }]), "{asked:?}");
+    playback.toggle_smart_shuffle(Some(false), &mut out);
+    assert_eq!(playback.model().queue().songs, songs);
+    playback.smart_data(Purpose::Reorder, Some(MegaData::default()), &mut out);
+    assert_eq!(playback.model().queue().songs, songs);
+}

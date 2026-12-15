@@ -180,14 +180,24 @@ impl PlayQueue {
     }
 
     /// Puts back the order from before the shuffle, if there is one; the song at `playing` (the
-    /// first when nothing is) stays the current one.
+    /// first when nothing is) stays the current one. The songs stay those the queue has now: what
+    /// was added since the shuffle comes last.
     fn restore(&mut self, playing: Option<usize>) {
         if self.before_shuffle.is_empty() {
             return;
         }
         let playing = self.songs.get(playing.unwrap_or(0)).cloned();
         let positions = std::mem::take(&mut self.before_shuffle);
-        self.songs = positions.iter().filter_map(|at| self.songs.get(*at).cloned()).collect();
+        let mut left: HashMap<&str, usize> = HashMap::new();
+        for song in &self.songs {
+            *left.entry(song).or_default() += 1;
+        }
+        let mut take =
+            |song: &&String| left.get_mut(song.as_str()).filter(|count| **count > 0).map(|count| *count -= 1).is_some();
+        let mut restored: Vec<&String> =
+            positions.iter().filter_map(|at| self.songs.get(*at)).filter(&mut take).collect();
+        restored.extend(self.songs.iter().filter(&mut take));
+        self.songs = restored.into_iter().cloned().collect();
         if let Some(playing) = playing {
             self.current = place_of(&self.songs, &playing);
         }

@@ -188,6 +188,8 @@ export async function steer(action: SteeringAction) {
   if (!store.state.player.isTierShuffling) return;
   await loadShuffleData();
   trace.step('weights');
+  // NATIVE: 3.0.5 ordered the queue again even when the mode had been switched off meanwhile.
+  if (!store.state.player.isTierShuffling) return;
   reorderRemaining();
   trace.step('reorder');
   await trace.end({ queue: store.state.localStorage.queue.queue.length });

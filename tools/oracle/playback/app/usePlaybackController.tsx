@@ -193,6 +193,8 @@ export const usePlaybackController = ({
           type: 'CURRENT_SONG_DATA_CHANGE',
           data: audioPlayerData
         });
+        // NATIVE: 3.0.5 played the file with the sound of the version heard before it.
+        setPlayingVersion(null);
         player.src = `${audioPlayerData.path}?ts=${Date.now()}`;
         refStartPlay.current = isStartPlay;
         if (isStartPlay) toggleSongPlayback();
@@ -255,6 +257,25 @@ export const usePlaybackController = ({
     [playSong]
   );
 
+  // NATIVE: in 3.0.5 a move that lands on the song in the player (the only one of the queue, the same
+  // one twice in a row) played or paused it, and what was heard from then on was not recorded.
+  const moveTo = useCallback(
+    (index: number) => {
+      const { songId, duration } = store.state.currentSongData;
+      if (!songId || store.state.localStorage.queue.queue[index] !== songId) {
+        changeQueueCurrentSongIndex(index);
+        return;
+      }
+      storage.queue.setCurrentSongIndex(index);
+      intent.begin();
+      playbackRecovery.reset();
+      player.currentTime = 0;
+      toggleSongPlayback(true);
+      recordListeningData(songId, duration, true);
+    },
+    [changeQueueCurrentSongIndex, intent, recordListeningData, toggleSongPlayback]
+  );
+
   const handleSkipBackwardClick = useCallback(() => {
     const queue = store.state.localStorage.queue;
     const { currentSongIndex } = queue;
@@ -266,9 +287,9 @@ export const usePlaybackController = ({
     setStartReason('user_previous');
     if (typeof currentSongIndex === 'number') {
       if (currentSongIndex === 0) {
-        if (queue.queue.length > 0) changeQueueCurrentSongIndex(queue.queue.length - 1);
-      } else changeQueueCurrentSongIndex(currentSongIndex - 1);
-    } else changeQueueCurrentSongIndex(0);
+        if (queue.queue.length > 0) moveTo(queue.queue.length - 1);
+      } else moveTo(currentSongIndex - 1);
+    } else moveTo(0);
     // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changeQueueCurrentSongIndex]);
@@ -293,10 +314,10 @@ export const usePlaybackController = ({
       } else if (typeof currentSongIndex === 'number') {
         if (queue.queue.length > 0) {
           if (queue.queue.length - 1 === currentSongIndex) {
-            if (store.state.player.isRepeating === 'repeat') changeQueueCurrentSongIndex(0);
-          } else changeQueueCurrentSongIndex(currentSongIndex + 1);
+            if (store.state.player.isRepeating === 'repeat') moveTo(0);
+          } else moveTo(currentSongIndex + 1);
         } else console.log('Queue is empty.');
-      } else if (queue.queue.length > 0) changeQueueCurrentSongIndex(0);
+      } else if (queue.queue.length > 0) moveTo(0);
     },
     // App's refs and setStartReason (which only writes a ref) are stable; the list is App's, as it was.
     // eslint-disable-next-line react-hooks/exhaustive-deps

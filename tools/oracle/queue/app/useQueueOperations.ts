@@ -26,6 +26,21 @@ export type UseQueueOperationsDeps = {
   setStartReason: (reason: StartReason) => void;
 };
 
+// NATIVE: 3.0.5 took the songs by their old places alone. Songs added since were lost with the order
+// that came back, and a removed one left a hole or took another's place.
+/** The order from before the shuffle, of the songs the queue has now; those added since come last. */
+const restoredOrder = (queue: string[], positions: number[]) => {
+  const left = new Map<string, number>();
+  for (const id of queue) left.set(id, (left.get(id) ?? 0) + 1);
+  const take = (id: string | undefined) => {
+    const count = id === undefined ? 0 : (left.get(id) ?? 0);
+    if (count > 0) left.set(id!, count - 1);
+    return count > 0;
+  };
+  const restored = positions.map((pos) => queue[pos]).filter(take);
+  return [...restored, ...queue.filter(take)];
+};
+
 export const useQueueOperations = ({ t, addNewNotifications, changeQueueCurrentSongIndex, playSong, setStartReason }: UseQueueOperationsDeps) => {
   const toggleShuffling = useCallback((isShuffling?: boolean) => {
     dispatch({ type: 'TOGGLE_SHUFFLE_STATE', data: isShuffling });
@@ -118,7 +133,7 @@ export const useQueueOperations = ({ t, addNewNotifications, changeQueueCurrentS
         const q = store.state.localStorage.queue;
         if (wasOn && Array.isArray(q.queueBeforeShuffle) && q.queueBeforeShuffle.length > 0) {
           const playing = q.queue[q.currentSongIndex ?? 0];
-          const restored = q.queueBeforeShuffle.map((pos) => q.queue[pos]);
+          const restored = restoredOrder(q.queue, q.queueBeforeShuffle);
           storage.queue.setQueue({
             ...q,
             queue: restored,
@@ -213,13 +228,7 @@ export const useQueueOperations = ({ t, addNewNotifications, changeQueueCurrentS
         queue.queueBeforeShuffle.length > 0
       ) {
         const currentQueuePlayingSong = queue.queue.at(currentQueue.currentSongIndex ?? 0);
-        const restoredQueue: string[] = [];
-
-        for (let i = 0; i < queue.queueBeforeShuffle.length; i += 1) {
-          restoredQueue.push(queue.queue[queue.queueBeforeShuffle[i]]);
-        }
-
-        queue.queue = restoredQueue;
+        queue.queue = restoredOrder(queue.queue, queue.queueBeforeShuffle);
         queue.queueBeforeShuffle = [];
         if (currentQueuePlayingSong)
           queue.currentSongIndex = queue.queue.indexOf(currentQueuePlayingSong);

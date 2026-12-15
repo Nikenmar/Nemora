@@ -289,13 +289,9 @@ impl<O: Outside> Host for Stage<'_, O> {
             }
             Media::DurationChange => self.ask(Request::LengthChanged),
             Media::Ended => {
-                let was = self.core.listening.as_ref().map(|listening| listening.started_at);
-                let is_repeated = self.core.model.repeat() == Repeat::One;
+                // Before the queue moves on: a song that starts again opens another session.
+                self.stop_listening(player, EndReason::Finished);
                 self.skip_forward(player, Skip::Player);
-                // A song that repeats has closed its session and opened another just now.
-                if was.is_some() && !is_repeated {
-                    self.stop_listening(player, EndReason::Finished);
-                }
             }
             Media::Error => self.refused(player),
             Media::LoadStart | Media::SpeedChange => {}
@@ -468,6 +464,9 @@ impl<O: Outside> Stage<'_, O> {
         let path = text(&file, "path").to_owned();
         let duration = file.get("duration").and_then(Json::as_f64).unwrap_or(0.0);
         self.change(player, ActionKind::CurrentSongDataChange, file);
+        // Not with the sound of the version that played before.
+        self.core.sound.nothing_plays();
+        self.apply_sound(player);
         self.set_source(player, &path);
         self.core.start_play = start_play;
         if start_play {
@@ -579,6 +578,28 @@ impl<O: Outside> Stage<'_, O> {
         self.play_song(player, queue.songs.get(at).map(String::as_str), true, false, Some(at));
     }
 
+    /// The song in the player starts from the top, as another listen.
+    fn start_again(&mut self, player: &mut Player) {
+        player.seek(0.0, self);
+        self.toggle(player, Some(true));
+        let duration = self.core.model.song().get("duration").and_then(Json::as_f64).unwrap_or(0.0);
+        let id = self.core.model.song_id().to_owned();
+        self.listen(player, &id, duration, true, true, None);
+    }
+
+    /// The queue moves to this place. Where the song in the player follows itself (the only one of
+    /// the queue, the same one twice in a row) it starts again; picked by the user it would pause.
+    fn move_to(&mut self, player: &mut Player, at: usize) {
+        let song = self.core.model.song_id();
+        if song.is_empty() || self.core.model.queue().songs.get(at).is_none_or(|next| next != song) {
+            return self.go_to(player, at);
+        }
+        self.save(player, "queue", "currentSongIndex", Json::Number(at as f64));
+        self.begin();
+        self.core.recovery = Recovery::default();
+        self.start_again(player);
+    }
+
     fn skip_back(&mut self, player: &mut Player) {
         if player.position(self.out.now()) > 5.0 {
             return player.seek(0.0, self);
@@ -588,9 +609,9 @@ impl<O: Outside> Stage<'_, O> {
         let queue = self.core.model.queue();
         match queue.current {
             Some(0) if queue.songs.is_empty() => {}
-            Some(0) => self.go_to(player, queue.songs.len() - 1),
-            Some(at) => self.go_to(player, at - 1),
-            None => self.go_to(player, 0),
+            Some(0) => self.move_to(player, queue.songs.len() - 1),
+            Some(at) => self.move_to(player, at - 1),
+            None => self.move_to(player, 0),
         }
     }
 
@@ -602,21 +623,16 @@ impl<O: Outside> Stage<'_, O> {
         self.starts_for(StartReason::Auto);
         let repeat = self.core.model.repeat();
         if repeat == Repeat::One && skip == Skip::Player {
-            player.seek(0.0, self);
-            self.toggle(player, Some(true));
-            let song = self.core.model.song();
-            let duration = song.get("duration").and_then(Json::as_f64).unwrap_or(0.0);
-            let id = self.core.model.song_id().to_owned();
-            return self.listen(player, &id, duration, true, true, None);
+            return self.start_again(player);
         }
         let queue = self.core.model.queue();
         if queue.songs.is_empty() {
             return;
         }
         match queue.current {
-            Some(at) if at + 1 != queue.songs.len() => self.go_to(player, at + 1),
+            Some(at) if at + 1 != queue.songs.len() => self.move_to(player, at + 1),
             Some(_) if repeat != Repeat::All => {}
-            _ => self.go_to(player, 0),
+            _ => self.move_to(player, 0),
         }
     }
 
@@ -1100,6 +1116,8 @@ impl Playback {
                     stage.change(player, ActionKind::ToggleTierShuffleState, Json::Bool(true));
                     stage.ask(Request::Tell(Told::SmartShuffleOn));
                 }
+                // The mode may have been switched off while the weights were read.
+                Purpose::Reorder if stage.core.model.shuffle_mode() != ShuffleMode::Smart => {}
                 Purpose::Reorder => {
                     let not_now: HashSet<String> = stage.core.steering.not_now.iter().cloned().collect();
                     let (queue, is_ordered) = stage

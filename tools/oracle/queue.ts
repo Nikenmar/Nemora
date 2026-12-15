@@ -1,14 +1,13 @@
 /*
- * Oracle: the play queue's operations as the web view has them (3.0.5, copied unchanged:
+ * Oracle: the play queue's operations as the web view has them (3.0.5, copied:
  * `app/useQueueOperations.ts`, `other/updateQueueOnSongPlay.tsx`, `other/shuffleQueueRandomly.ts`,
  * `other/megaShuffleQueue.ts`, `other/smartShuffle.ts`), for the Rust port
  * (crates/nemora-app/tests/queue_oracle.rs).
  * Regenerate with `tools/oracle/run.ps1 -Name queue -Old E:\NemoraReborn\apps\desktop`.
  *
  * Random lives of a queue: what is asked, the random numbers it took, and the queue, the shuffle
- * mode, the song played and the notice after it. A place the view leaves empty in the queue (it
- * puts back an order from before a shuffle that the queue has outgrown) is left out: the port
- * never has one.
+ * mode, the song played and the notice after it. One mistake of the view is corrected in the copy
+ * (NATIVE): an order from before a shuffle comes back with the songs the queue has by then.
  */
 import { useQueueOperations } from './queue/app/useQueueOperations';
 import { reorderRemaining, smartShuffleData, steeringStore } from './queue/other/smartShuffle';
@@ -98,13 +97,7 @@ const life = async () => {
       const current = prng() < 0.5 ? undefined : prng() < 0.15 ? null : int(queue.length + 1);
       const songs = prng() < 0.4 ? undefined : prng() < 0.6 ? [...queue, ...someSongs(2)] : queue.filter(() => prng() < 0.8);
       const shuffle = prng() < 0.4;
-      const before = store.state.localStorage.queue.queueBeforeShuffle;
-      const outgrown = !!before && before.length !== (songs ?? queue).length;
-      const { currentSongIndex } = store.state.localStorage.queue;
-      const isPlaying = current === undefined && (currentSongIndex ?? 0) < (songs ?? queue).length;
-      // The view puts the order back over a queue that has outgrown it only with a song playing in
-      // it, and never shuffles in the same step (Smart Shuffle throws on an empty place).
-      const restore = prng() < 0.35 && (!outgrown || (isPlaying && !shuffle));
+      const restore = prng() < 0.35;
       // 'same': the argument left out, which JSON cannot tell from null.
       op = ['update', current === undefined ? 'same' : current, songs, shuffle, prng() < 0.6, restore];
       updateQueueData(current, songs && [...songs], op[3] as boolean, op[4] as boolean, op[5] as boolean);
@@ -129,18 +122,6 @@ const life = async () => {
       op = ['reorder'];
       reorderRemaining();
     }
-    const after = store.state.localStorage.queue;
-    const at = after.currentSongIndex;
-    // A place past the end stays the one it is.
-    const isInside = at !== null && at < after.queue.length;
-    const holes = isInside ? after.queue.filter((song, place) => song === undefined && place < at).length : 0;
-    store.state.localStorage.queue = {
-      ...after,
-      queue: after.queue.filter((song) => song !== undefined),
-      currentSongIndex: at === null || at < 0 ? null : at - holes
-    };
-    const [song, from] = (played ?? []) as [string | null, number];
-    if (holes > 0 && played) played = [song, from - holes];
     const { isShuffling, isTierShuffling } = store.state.player;
     steps.push({
       op,
