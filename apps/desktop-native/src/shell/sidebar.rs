@@ -58,7 +58,7 @@ impl Sidebar {
         let words = cx.global::<Words>().t(link.words);
         let is_open = *self.navigation.read(cx).page() == link.page;
         let id = ElementId::from(link.words);
-        let focus = focus(&id, false, window, cx);
+        let focus = focus(&id, window, cx);
         let ring = focus.visible.then(|| outline(-2.0, None, 0.0, window, cx));
         let hover = t.surface_2;
         div()

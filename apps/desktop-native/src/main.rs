@@ -225,7 +225,7 @@ fn main() {
             capture::arm(window, capture.clone(), input.clone());
             let library = library.clone();
             cx.new(|cx| {
-                let shell = Shell::new(library, live, window, cx).with_prompt(prompt).serving(window, cx);
+                let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx).serving(window, cx);
                 if let Some(page) = open {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }

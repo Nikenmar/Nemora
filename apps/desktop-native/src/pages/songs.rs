@@ -12,6 +12,7 @@ use crate::css::{css, tw};
 use crate::data::{Library, SongItem};
 use crate::deck::Deck;
 use crate::player::Press;
+use crate::primitives::scrollbar::scrollbar;
 use crate::primitives::{Button, Dropdown, TitleContainer, Variant, tabular, text};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -100,7 +101,6 @@ impl SongsPage {
 
 impl Render for SongsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.global::<Tokens>().clone();
         div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0)).child(self.header(cx)).child(
             div()
                 .relative()
@@ -112,7 +112,7 @@ impl Render for SongsPage {
                 // Measured: the rows stop 12 CSS px plus the 9 px scrollbar short of the list.
                 .pr(px(20.4))
                 .child(self.list(cx))
-                .child(div().absolute().top(px(0.9)).right(px(0.8)).w(px(7.0)).h(px(16.0)).rounded_full().bg(t.line)),
+                .child(scrollbar("songs-scrollbar", &self.scroll, cx)),
         )
     }
 }

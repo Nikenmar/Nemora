@@ -8,7 +8,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::notices::{Notice, NoticeButton};
 use nemora_i18n::{Options, Value};
@@ -19,13 +18,14 @@ use crate::data::Library;
 use crate::deck::Deck;
 use crate::fonts::SANS;
 use crate::layers::showcase::Showcase;
-use crate::layers::{Menus, NoticeBoard, Prompt, Tips};
+use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips};
 use crate::look::Look;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
 use crate::player::{Live, Press};
 use crate::primitives::EmptyState;
+use crate::prompts;
 use crate::theme::{Appearance, Tokens};
 use crate::words::Words;
 
@@ -69,13 +69,23 @@ impl Size {
 pub enum OpenPrompt {
     /// `showcase`: every primitive (surface `00-primitives`).
     Showcase,
+    /// `shortcuts`: the keys of the window (surface `05-dialog-shortcuts`).
+    Shortcuts,
 }
 
 impl OpenPrompt {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "showcase" => Some(Self::Showcase),
+            "shortcuts" => Some(Self::Shortcuts),
             _ => None,
+        }
+    }
+
+    fn prompt(self) -> Prompt {
+        match self {
+            Self::Showcase => Prompt::new(|_, _| Showcase::new()),
+            Self::Shortcuts => prompts::shortcuts::prompt(),
         }
     }
 }
@@ -89,7 +99,7 @@ pub struct Shell {
     sidebar: Entity<Sidebar>,
     player_bar: Entity<PlayerBar>,
     songs: Entity<SongsPage>,
-    prompt: Option<OpenPrompt>,
+    prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
     menus: Entity<Menus>,
     tips: Entity<Tips>,
@@ -124,12 +134,18 @@ impl Shell {
             if event.keystroke.key == "tab"
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
             {
-                return if event.keystroke.modifiers.shift { window.focus_prev(cx) } else { window.focus_next(cx) };
+                let is_back = event.keystroke.modifiers.shift;
+                let prompts = shell.prompts.clone();
+                return match prompts.read(cx).is_open() {
+                    true => prompts.update(cx, |prompts, cx| prompts.walk(is_back, window, cx)),
+                    false if is_back => window.focus_prev(cx),
+                    false => window.focus_next(cx),
+                };
             }
             let is_typing = shell.search.read(cx).is_focused(window, cx);
             let focus = keys::Focus {
                 is_typing,
-                is_modal: shell.prompt.is_some(),
+                is_modal: shell.prompts.read(cx).is_open(),
                 is_on_control: window.focused(cx).is_some(),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
@@ -151,7 +167,7 @@ impl Shell {
             deck,
             navigation,
             look,
-            prompt: None,
+            prompts: Prompts::of_app(cx),
             notices,
             menus: Menus::of_app(cx),
             tips: Tips::of_app(cx),
@@ -159,8 +175,10 @@ impl Shell {
         }
     }
 
-    pub fn with_prompt(mut self, prompt: Option<OpenPrompt>) -> Self {
-        self.prompt = prompt;
+    pub fn with_prompt(self, prompt: Option<OpenPrompt>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if let Some(prompt) = prompt {
+            Prompts::show(prompt.prompt(), window, cx);
+        }
         self
     }
 
@@ -195,6 +213,7 @@ impl Shell {
             Shortcut::Theme => return self.change_theme(cx),
             Shortcut::Lyrics => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Lyrics, cx)),
             Shortcut::Queue => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Queue, cx)),
+            Shortcut::Shortcuts => return Prompts::show(prompts::shortcuts::prompt(), window, cx),
             Shortcut::Home => return self.navigation.update(cx, Navigation::home),
             Shortcut::PageBack => return self.navigation.update(cx, Navigation::back),
             Shortcut::PageForward => return self.navigation.update(cx, Navigation::forward),
@@ -296,9 +315,7 @@ impl Render for Shell {
                     .child(self.notices.clone()),
             )
             .child(self.player_bar.clone())
-            .when_some(self.prompt, |root, prompt| match prompt {
-                OpenPrompt::Showcase => root.child(Prompt::new(Showcase::new())),
-            })
+            .child(self.prompts.clone())
             .child(self.menus.clone())
             .child(self.tips.clone())
     }

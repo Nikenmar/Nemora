@@ -16,11 +16,12 @@ use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::clock;
 use crate::deck::Deck;
-use crate::layers::{Menu, MenuItem, Menus, NoticeBoard, Tip};
+use crate::layers::{Menu, MenuItem, Menus, NoticeBoard, Prompts, Tip};
 use crate::navigation::{Navigation, Page};
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::{Button, Size as ButtonSize, Slider, Variant, icon, tabular, text};
+use crate::prompts;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -106,7 +107,12 @@ impl PlayerBar {
             panel.update(cx, |panel, cx| panel.set_open(true, cx));
         });
         let equalizer = Page::Settings { section: Some("equalizer".to_owned()) };
+        let shortcuts = MenuItem::new(words.t("settingsPage.appShortcuts"), |window, cx| {
+            Prompts::show(prompts::shortcuts::prompt(), window, cx);
+        });
         Menu::new()
+            .item(shortcuts.icon("trail_length_short"))
+            .line()
             .item(MenuItem::new(words.t("settingsPage.equalizer"), self.open_page(equalizer)).icon("graphic_eq"))
             .item(sound.icon("speed"))
             .line()
@@ -226,7 +232,7 @@ impl PlayerBar {
     }
 
     fn play_button(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let focus = focus(&"play-pause".into(), false, window, cx);
+        let focus = focus(&"play-pause".into(), window, cx);
         let ring = focus.visible.then(|| outline(2.0, None, 0.0, window, cx));
         div()
             .id("play-pause")

@@ -119,6 +119,12 @@ impl Stand<'_> {
         board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
     }
 
+    /// Whether the element is drawn.
+    fn has(&mut self, id: &'static str) -> bool {
+        self.cx.run_until_parked();
+        self.cx.debug_bounds(id).is_some()
+    }
+
     fn page(&mut self) -> Page {
         self.cx.run_until_parked();
         self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
@@ -292,10 +298,23 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("sound-reset");
     stand.wait("the original", |bar| bar.sound.heard.is_original() && !bar.sound.heard.keep_pitch);
     stand.click("sound");
-    assert_eq!(stand.cx.debug_bounds("sound-panel"), None);
+    assert!(!stand.has("sound-panel"));
     stand.click("sound");
     stand.cx.simulate_click(point(px(700.0), px(300.0)), Modifiers::none());
-    assert_eq!(stand.cx.debug_bounds("sound-panel"), None);
+    assert!(!stand.has("sound-panel"));
+
+    // The dialog: the keyboard stays in it, and a click beside it or Escape closes it.
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("home enter");
+    assert!(stand.has("prompt-menu"));
+    stand.cx.simulate_keystrokes("tab escape");
+    assert!(!stand.has("prompt-menu"));
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("home enter");
+    stand.cx.simulate_click(point(px(700.0), px(300.0)), Modifiers::none());
+    assert!(stand.has("prompt-menu"), "a click inside keeps it");
+    stand.cx.simulate_click(point(px(20.0), px(300.0)), Modifiers::none());
+    assert!(!stand.has("prompt-menu"));
 
     // The keys: Space is the player's while no control has the focus.
     stand.cx.simulate_keystrokes("space");

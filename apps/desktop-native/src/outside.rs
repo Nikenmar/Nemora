@@ -10,9 +10,10 @@ use nemora_app::outside::taskbar;
 use nemora_shell::music::Errand;
 
 use crate::deck::Deck;
-use crate::layers::{NoticeBoard, notices};
+use crate::layers::{NoticeBoard, Prompts, notices};
 use crate::navigation::Page;
 use crate::player::News;
+use crate::prompts::unplayable;
 use crate::shell::Shell;
 use crate::words::Words;
 
@@ -50,9 +51,13 @@ pub fn serve(deck: &Entity<Deck>, notices: &Entity<NoticeBoard>, window: &mut Wi
                     });
                     continue;
                 }
-                // Its dialog comes with the prompts (docs/gpui/05-ui-port.md, U6).
                 News::Unplayable(why) => {
                     log::warn!("a song cannot be played: {why:?}");
+                    let _ = cx.update(|window, cx| {
+                        Prompts::show(unplayable::prompt(why.as_deref()), window, cx);
+                        let notice = unplayable::notice(cx.global::<Words>());
+                        let _ = board.update(cx, |board, cx| board.show(notice, cx));
+                    });
                     continue;
                 }
             };

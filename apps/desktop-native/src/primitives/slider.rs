@@ -143,7 +143,7 @@ fn call(handler: &Option<Handler>, place: f32, window: &mut Window, cx: &mut App
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let focus = focus(&self.id, false, window, cx);
+        let focus = focus(&self.id, window, cx);
         let held = window.with_id(self.id.clone(), |window| window.use_keyed_state("held", cx, |_, _| Held::default()));
         let (is_dragged, is_hovered) = (held.read(cx).is_dragged, held.read(cx).is_hovered);
         let is_held = is_hovered || is_dragged || focus.visible;

@@ -19,6 +19,7 @@ pub mod outside;
 pub mod pages;
 pub mod player;
 pub mod primitives;
+pub mod prompts;
 pub mod reveal;
 pub mod shell;
 pub mod sound_file;

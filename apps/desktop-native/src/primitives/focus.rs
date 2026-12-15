@@ -23,20 +23,9 @@ pub struct Focus {
 }
 
 /// The focus of the primitive with this id, kept across frames. Call while rendering it.
-/// `autofocus`: it takes the focus when it first appears, as a modal `<dialog>` gives it to its
-/// first focusable element (not from the keyboard, so without the outline).
-pub fn focus(id: &ElementId, autofocus: bool, window: &mut Window, cx: &mut App) -> Focus {
+pub fn focus(id: &ElementId, window: &mut Window, cx: &mut App) -> Focus {
     let handle = window.with_id(id.clone(), |window| {
-        window
-            .use_keyed_state("focus", cx, |window, cx| {
-                let handle = cx.focus_handle().tab_stop(true);
-                if autofocus {
-                    window.focus(&handle, cx);
-                }
-                handle
-            })
-            .read(cx)
-            .clone()
+        window.use_keyed_state("focus", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone()
     });
     let focused = handle.is_focused(window);
     Focus { visible: focused && window.last_input_was_keyboard(), focused, handle }

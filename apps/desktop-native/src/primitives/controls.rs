@@ -37,7 +37,7 @@ impl RenderOnce for Segmented {
         let t = cx.global::<Tokens>().clone();
         // Every option is a button of its own in the Tab order (`focus-visible:outline-offset-1`).
         let focuses: Vec<Focus> = window.with_id(self.id.clone(), |window| {
-            self.options.iter().map(|option| focus(&option.clone().into(), false, window, cx)).collect()
+            self.options.iter().map(|option| focus(&option.clone().into(), window, cx)).collect()
         });
         let rings: Vec<Option<Canvas<()>>> =
             focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, window, cx))).collect();
@@ -97,7 +97,7 @@ impl Toggle {
 impl RenderOnce for Toggle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         // Tailwind's `shadow-sm`: 0 1px 2px 0 rgb(0 0 0 / 0.05).
         let knob_shadow = BoxShadow::new(px(0.0), css(1.0), with_alpha(t.shade, 0.05)).blur_radius(css(2.0) / 2.0);
@@ -156,7 +156,7 @@ impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         // The label around box and text takes the focus (`rounded-md`, offset 2).
-        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, Some(6.0), 0.0, window, cx));
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let hover_border: Hsla = t.ink.into();
@@ -216,7 +216,7 @@ impl Dropdown {
 impl RenderOnce for Dropdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let focus = (!self.disabled).then(|| focus(&self.id, false, window, cx));
+        let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         let hover_fill = with_alpha(t.line, 0.7);
         div()
@@ -261,7 +261,7 @@ impl RenderOnce for Field {
         let hover_border: Hsla = t.line.into();
         // `focus:border-line`; no outline, from the keyboard either: the view's stylesheet takes it
         // off text fields, which show their focus with the caret and this border.
-        let focus = focus(&self.id, false, window, cx);
+        let focus = focus(&self.id, window, cx);
         div()
             .id(self.id)
             .w_full()

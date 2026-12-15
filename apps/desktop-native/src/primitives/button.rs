@@ -79,7 +79,6 @@ pub struct Button {
     lit: bool,
     disabled: bool,
     pending: bool,
-    autofocus: bool,
     square: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
@@ -99,7 +98,6 @@ impl Button {
             lit: false,
             disabled: false,
             pending: false,
-            autofocus: false,
             square: None,
             tooltip: None,
             on_click: None,
@@ -143,12 +141,6 @@ impl Button {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
-        self
-    }
-
-    /// Takes the focus when it first appears (`focus::focus`).
-    pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
         self
     }
 
@@ -295,7 +287,7 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         // A disabled button is out of the Tab order, as a disabled <button> is.
-        let focus = (!self.disabled).then(|| focus(&self.id, self.autofocus, window, cx));
+        let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let look = self.look();
         let sizing = self.size.sizing();
         let colors = colors(look, self.active || self.lit, &t);

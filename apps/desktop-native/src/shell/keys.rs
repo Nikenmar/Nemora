@@ -23,6 +23,7 @@ pub enum Shortcut {
     Lyrics,
     Queue,
     Search,
+    Shortcuts,
     Home,
     PageBack,
     PageForward,
@@ -74,6 +75,7 @@ pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
             "]" => Shortcut::Speed(0.05),
             "[" => Shortcut::Speed(-0.05),
             "\\" => Shortcut::UsualSpeed,
+            "/" => Shortcut::Shortcuts,
             _ => return None,
         });
     }

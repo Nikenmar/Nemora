@@ -471,7 +471,7 @@ fn tap(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let focus = (!is_off).then(|| focus(&id.into(), false, window, cx));
+    let focus = (!is_off).then(|| focus(&id.into(), window, cx));
     let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(0.0, Some(corner), 0.0, window, cx));
     div()
         .id(id)

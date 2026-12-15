@@ -13,7 +13,7 @@ pub mod tooltip;
 
 pub use menu::{Menu, MenuHead, MenuItem, Menus};
 pub use notices::NoticeBoard;
-pub use prompt::Prompt;
+pub use prompt::{Prompt, Prompts};
 pub use tooltip::{Tip, Tips};
 
 /// `--shadow-float`: 0 18px 50px, black at 55% dark and 18% light; CSS blurs by half the radius as a
