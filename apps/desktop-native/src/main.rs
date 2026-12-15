@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--playing <song title>] [--prompt <name>] [--input <step>]... [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -8,6 +8,10 @@
 //! (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar, 40% in, as
 //! the stand's web run does. `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>` (only `showcase` so far).
+//!
+//! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
+//! the player bar works, and what is heard is recorded there. It is refused for the profile of the
+//! installed Nemora, which a build under development must not write to: pass a copy.
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
@@ -23,6 +27,7 @@ use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
 use nemora_desktop_native::geometry;
+use nemora_desktop_native::player::{Live, is_installed_profile};
 use nemora_desktop_native::reveal;
 use nemora_desktop_native::shell::{OpenPrompt, Shell};
 use nemora_desktop_native::theme::{Appearance, Tokens};
@@ -37,6 +42,7 @@ struct Args {
     capture: Option<PathBuf>,
     profile: Option<PathBuf>,
     playing: Option<String>,
+    play: bool,
     prompt: Option<OpenPrompt>,
     input: Vec<capture::Input>,
     view: ViewSource,
@@ -57,6 +63,7 @@ impl Args {
                     });
                 }
                 "--profile" => args.profile = Some(PathBuf::from(raw.next().ok_or("--profile takes a folder")?)),
+                "--play" => args.play = true,
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
                 "--prompt" => {
@@ -73,11 +80,40 @@ impl Args {
                 other => return Err(format!("unknown argument {other}")),
             }
         }
+        if args.play {
+            let Some(profile) = &args.profile else { return Err("--play takes a --profile".to_owned()) };
+            if is_installed_profile(profile) {
+                return Err("--play is not for the installed Nemora's profile: pass a copy of it".to_owned());
+            }
+            if args.capture.is_some() || args.playing.is_some() || args.view != ViewSource::default() {
+                return Err("--play goes on from the profile as it is".to_owned());
+            }
+        }
         Ok(args)
     }
 }
 
+/// Nemora's own warnings, to the console it was started from; GPUI's are left out.
+struct Console;
+
+impl log::Log for Console {
+    fn enabled(&self, about: &log::Metadata) -> bool {
+        about.level() <= log::Level::Warn && about.target().starts_with("nemora")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{}: {}", record.target(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn main() {
+    if log::set_logger(&Console).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(message) => {
@@ -115,6 +151,17 @@ fn main() {
             }
         },
         None => Library::empty(),
+    };
+
+    let live = match &args.profile {
+        Some(profile) if args.play => match Live::open(profile, nemora_shell::music::device()) {
+            Ok(live) => Some(live),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        },
+        _ => None,
     };
 
     gpui_kit::application().run(move |cx| {
@@ -159,7 +206,13 @@ fn main() {
             }
             capture::arm(window, capture.clone(), input.clone());
             let library = library.clone();
-            cx.new(|_| Shell::new(library, &tokens).with_prompt(prompt))
+            cx.new(|cx| {
+                let shell = Shell::new(library, &tokens).with_prompt(prompt);
+                match live {
+                    Some(live) => shell.with_live(live, cx).following(cx),
+                    None => shell,
+                }
+            })
         })
         .detach_and_log_err(cx);
     });
@@ -185,6 +238,18 @@ mod tests {
         assert!(parse("--theme sepia").is_err());
         assert!(parse("--capture").is_err());
         assert!(parse("--what").is_err());
+    }
+
+    #[test]
+    fn plays_only_from_a_copy_as_it_is() {
+        assert!(parse("--play --profile E:/p").unwrap().play);
+        assert!(parse("--play").is_err());
+        assert!(parse("--play --profile E:/p --fresh-view").is_err());
+        assert!(parse("--play --profile E:/p --playing Key").is_err());
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            let installed = PathBuf::from(roaming).join("Nemora").display().to_string();
+            assert!(Args::parse(["--play", "--profile", &installed].map(String::from).into_iter()).is_err());
+        }
     }
 
     #[test]
