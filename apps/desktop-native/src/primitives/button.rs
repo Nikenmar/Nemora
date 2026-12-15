@@ -1,4 +1,4 @@
-//! `Button.tsx`: a pill with an icon, a label or both, in thirteen looks and three sizes.
+//! `Button.tsx`: a pill with an icon, a label or both, in fifteen looks and three sizes.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,6 +19,9 @@ pub enum Variant {
     Primary,
     /// The usual button, on surface-2.
     Secondary,
+    /// The main action over a cover's light, in the text's own colour, and a quieter one beside it.
+    Ink,
+    InkSoft,
     /// One of several to choose from: blue while it is the chosen one.
     Choice,
     /// A quieter labelled action.
@@ -236,6 +239,20 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: t.accent_hover.into(),
             hover_ink: t.on_accent.into(),
         },
+        Variant::Ink => Colors {
+            fill: Some(t.ink.into()),
+            ink: t.canvas.into(),
+            border: None,
+            hover_fill: t.ink.into(),
+            hover_ink: t.canvas.into(),
+        },
+        Variant::InkSoft => Colors {
+            fill: Some(Rgba { a: 0.1, ..t.ink }.into()),
+            ink: t.ink.into(),
+            border: None,
+            hover_fill: Rgba { a: 0.2, ..t.ink }.into(),
+            hover_ink: t.ink.into(),
+        },
         Variant::Choice if active => Colors {
             fill: Some(t.accent_soft.into()),
             ink: t.echo.into(),
@@ -361,7 +378,7 @@ impl RenderOnce for Button {
         let colors = colors(look, self.active || self.lit, &t);
         let icon_only = self.label.is_none() && !self.icons.is_empty();
         let pending_now = self.pending && self.disabled;
-        let filled = self.active || self.filled || look == Variant::Primary;
+        let filled = self.active || self.filled || matches!(look, Variant::Primary | Variant::Ink);
 
         let tip = self.tooltip.filter(|words| self.label.as_ref() != Some(words)).map(|words| {
             let tip = Tip::new(self.id.clone(), words).focused(focus.as_ref().is_some_and(|focus| focus.visible));
@@ -403,10 +420,14 @@ impl RenderOnce for Button {
             button = button.opacity(0.4);
         } else {
             let (hover_fill, hover_ink) = (colors.hover_fill, colors.hover_ink);
-            let is_plain = look == Variant::Plain;
+            let faint = match look {
+                Variant::Plain => Some(0.8),
+                Variant::Ink => Some(0.9),
+                _ => None,
+            };
             button = button.cursor_pointer().hover(move |s| {
                 let s = s.bg(hover_fill).text_color(hover_ink);
-                if is_plain { s.opacity(0.8) } else { s }
+                if let Some(faint) = faint { s.opacity(faint) } else { s }
             });
             if let Some(handler) = self.on_click {
                 button = button.on_click(move |event, window, cx| {

@@ -4,9 +4,8 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::balanced::balanced;
-use super::{text, tracked};
-use crate::css::{css, css_line, tw};
+use super::{Headline, text};
+use crate::css::{css, tw};
 use crate::shell::Size;
 use crate::theme::Tokens;
 
@@ -91,7 +90,7 @@ impl RenderOnce for Hero {
             .flex_1()
             .min_w_0()
             .child(text(self.kind, 12.0, 16.0, 400.0, t.ink_dim))
-            .child(div().mt(tw(1.0)).child(Headline(self.title)))
+            .child(div().mt(tw(1.0)).child(Headline::new(self.title, 34.0, 38.0)))
             .children(self.subtitle.map(|subtitle| div().mt(tw(2.0)).child(subtitle)))
             .child(div().mt(tw(2.0)).flex().flex_wrap().items_center().gap_x(tw(4.0)).gap_y(tw(1.0)).children(facts))
             .when(!self.actions.is_empty(), |d| {
@@ -136,93 +135,3 @@ impl RenderOnce for Hero {
             )
     }
 }
-
-/// The title in as many lines as it needs, two at most, all about as long (`line-clamp-2`,
-/// `text-wrap: balance`). It takes the whole width it is given.
-struct Headline(SharedString);
-
-const SIZE: f32 = 34.0;
-const LINE: f32 = 38.0;
-const TRACKING: f32 = -0.01;
-
-impl Headline {
-    fn lines(title: &SharedString, width: Pixels, window: &Window) -> Vec<SharedString> {
-        let mut font = window.text_style().font();
-        font.weight = FontWeight(600.0);
-        font.features = FontFeatures(std::sync::Arc::new(vec![letter_spacing_feature(TRACKING)]));
-        let mut lines = balanced(title, css(SIZE), &font, width, window).lines;
-        if lines.len() > 2 {
-            // What is cut is cut at the end of the second line.
-            let rest = lines.split_off(1).join(" ");
-            lines.push(rest.into());
-        }
-        lines
-    }
-}
-
-impl Element for Headline {
-    type RequestLayoutState = ();
-    type PrepaintState = AnyElement;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        _: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        style.size.width = relative(1.0).into();
-        let title = self.0.clone();
-        let layout = window.request_measured_layout(style, move |known, available, window, _| {
-            let width = known.width.unwrap_or(match available.width {
-                AvailableSpace::Definite(width) => width,
-                AvailableSpace::MinContent | AvailableSpace::MaxContent => return Size2::default(),
-            });
-            size(width, css_line(LINE) * Self::lines(&title, width, window).len() as f32)
-        });
-        (layout, ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        (): &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let ink = cx.global::<Tokens>().ink;
-        let lines = Self::lines(&self.0, bounds.size.width, window);
-        let mut title = div()
-            .w(bounds.size.width)
-            .children(lines.into_iter().map(|line| tracked(text(line, SIZE, LINE, 600.0, ink), TRACKING).truncate()))
-            .into_any_element();
-        title.prepaint_as_root(bounds.origin, bounds.size.map(AvailableSpace::Definite), window, cx);
-        title
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (): &mut (),
-        title: &mut AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        title.paint(window, cx);
-    }
-}
-
-type Size2 = gpui_kit::Size<Pixels>;
