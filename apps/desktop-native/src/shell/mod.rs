@@ -85,6 +85,16 @@ impl Size {
         self.0 < 1024.0
     }
 
+    /// The width of the sidebar.
+    pub fn sidebar(self) -> Pixels {
+        css(if self.is_narrow() { 72.0 } else { 216.0 })
+    }
+
+    /// What is left for a page beside it.
+    pub fn page(self) -> Pixels {
+        px(self.0) - self.sidebar()
+    }
+
     /// `sm`: up to 800 px.
     pub fn is_small(self) -> bool {
         self.0 <= 800.0

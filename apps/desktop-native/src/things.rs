@@ -245,6 +245,14 @@ pub fn by_ids(reader: &Reader, kind: Kind, ids: &[String]) -> Result<Vec<Thing>,
     read(reader, kind, Some(ids), "")
 }
 
+/// The albums with songs of this artist, from A to Z.
+pub fn albums_of(reader: &Reader, artist: &str) -> Result<Vec<Thing>, String> {
+    let index = reader.albums()?;
+    let albums = index.by_artist.get(artist).into_iter().flatten();
+    let ids: Vec<String> = albums.map(|&at| index.rows[at].key.clone()).collect();
+    by_ids(reader, Kind::Albums, &ids)
+}
+
 /// The covers of some of these songs, enough for any [mosaic](crate::covers::CoverCache::mosaic).
 pub fn mosaic(reader: &Reader, mut songs: Vec<String>, order: Mosaic) -> Result<Vec<Option<PathBuf>>, String> {
     if order == Mosaic::Shuffled {

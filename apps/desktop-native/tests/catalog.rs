@@ -208,3 +208,35 @@ fn the_pages_of_an_album_and_of_playlists_hold_their_songs(cx: &mut TestAppConte
     });
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn the_page_of_an_artist_plays_and_likes_them(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Artist { id: "Ash".into() });
+    stand.wait_for("song-1");
+    assert!(!stand.has("song-2"));
+    // An album is an artist's by its own artist, and these files name none.
+    assert!(!stand.has("album-0"));
+    // There is nothing more to show.
+    assert!(!stand.has("all-albums") && !stand.has("all-songs"));
+
+    stand.click("like-artist");
+    stand.click("songs-more");
+    stand.click("menu: Select");
+    stand.cx.simulate_keystrokes("ctrl-a");
+    assert!(stand.has("song-check-1"));
+    stand.cx.simulate_keystrokes("escape");
+
+    stand.click("songs-sort");
+    stand.click("menu: Z to A");
+    stand.wait_until("the order is turned", |stand| {
+        stand.click("songs-more");
+        stand.click("menu: Play all");
+        title(&stand.bar()) == "c"
+    });
+    stand.open(Page::Artists);
+    stand.wait_for("artist-liked-0");
+    stand.stop();
+}

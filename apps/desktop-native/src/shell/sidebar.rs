@@ -216,25 +216,17 @@ impl Render for Sidebar {
         ];
         let cell = |button: Button| div().flex_1().flex().justify_center().child(button);
 
-        div()
-            .flex_none()
-            .w(css(if is_narrow { 72.0 } else { 216.0 }))
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(t.chrome)
-            .child(list)
-            .child(
-                div()
-                    .flex_none()
-                    .w_full()
-                    .flex()
-                    .when(is_narrow, |d| d.flex_col().gap(tw(1.0)))
-                    .border_t(px(1.0))
-                    .border_color(t.line)
-                    .px(tw(2.5))
-                    .py(tw(2.0))
-                    .children(docks.map(cell)),
-            )
+        div().flex_none().w(Size::of(window).sidebar()).h_full().flex().flex_col().bg(t.chrome).child(list).child(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .when(is_narrow, |d| d.flex_col().gap(tw(1.0)))
+                .border_t(px(1.0))
+                .border_color(t.line)
+                .px(tw(2.5))
+                .py(tw(2.0))
+                .children(docks.map(cell)),
+        )
     }
 }

@@ -79,7 +79,7 @@ pub struct Scroller {
 }
 
 /// The room the scrollbar takes.
-const ROOM: f32 = 9.0;
+pub const ROOM: f32 = 9.0;
 
 impl Default for Scroller {
     fn default() -> Self {

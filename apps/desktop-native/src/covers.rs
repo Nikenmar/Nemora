@@ -313,12 +313,8 @@ impl CoverCache {
         canvas(
             move |bounds, window, _| {
                 let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
-                let online = online.as_ref().and_then(|online| match &covers.downloads {
-                    Some(downloads) => downloads.file(online, window.current_view()),
-                    None => online.file(),
-                });
-                match online.or(file.as_deref()) {
-                    Some(file) => covers.ask((Source::File(file.to_owned()), width, height), or, window),
+                match covers.file_of(online.as_ref(), file, window) {
+                    Some(file) => covers.ask((Source::File(file), width, height), or, window),
                     None => covers.get((Source::Stock(or), width, height)),
                 }
             },
@@ -331,6 +327,15 @@ impl CoverCache {
             },
         )
         .size_full()
+    }
+
+    /// The file of a picture from the internet, or `file` until it comes.
+    fn file_of(&self, online: Option<&Online>, file: Option<PathBuf>, window: &Window) -> Option<PathBuf> {
+        let online = online.and_then(|online| match &self.downloads {
+            Some(downloads) => downloads.file(online, window.current_view()),
+            None => online.file(),
+        });
+        online.map(Path::to_owned).or(file)
     }
 
     /// The covers of songs as one picture filling its place.
@@ -354,11 +359,17 @@ impl CoverCache {
         .size_full()
     }
 
-    /// The picture behind the head of a page.
-    pub fn backdrop(self: &Rc<Self>, file: Option<&Path>, or: Stock) -> Canvas<Option<Arc<RenderImage>>> {
-        let (covers, file) = (self.clone(), file.map(Path::to_owned));
+    /// The picture behind the head of a page: the same one the head shows.
+    pub fn backdrop(
+        self: &Rc<Self>,
+        online: Option<&Online>,
+        file: Option<&Path>,
+        or: Stock,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        let (covers, online, file) = (self.clone(), online.cloned(), file.map(Path::to_owned));
         canvas(
             move |bounds, window, _| {
+                let file = covers.file_of(online.as_ref(), file, window);
                 let source = Source::Backdrop(file, or, device(css(56.0), window));
                 let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
                 covers.ask((source, width, height), or, window)

@@ -1,0 +1,270 @@
+//! `ArtistInfoPage.tsx`: an artist, the albums and the songs they are in.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use nemora_app::events::Batch;
+
+use super::PageView;
+use crate::cards::Cards;
+use crate::css::{css, tw};
+use crate::layers::{Menu, MenuItem, Menus};
+use crate::parts::Parts;
+use crate::primitives::scrollbar::{ROOM, Scroller};
+use crate::primitives::{Button, Dropdown, Hero, SectionTitle};
+use crate::selection::Kind;
+use crate::shelf::{self, Changed};
+use crate::shell::Size;
+use crate::song_list::{Plays, SongList};
+use crate::songs::{self, SongItem};
+use crate::things::{self, Thing};
+use crate::words::{SONG_SORT_OPTIONS, Words};
+
+/// The songs there are before "Show all".
+const FIRST_SONGS: usize = 5;
+
+pub struct ArtistPage {
+    parts: Parts,
+    /// Their name.
+    id: String,
+    /// None until it is read, and when no song is theirs any more.
+    thing: Option<Thing>,
+    albums: Entity<Cards>,
+    songs: Entity<SongList>,
+    shows_all_albums: bool,
+    shows_all_songs: bool,
+    sort: &'static str,
+    /// The library has changed since it was read.
+    is_stale: bool,
+    reading: Task<()>,
+    scroll: Scroller,
+}
+
+/// The artist, their albums and their songs.
+type Found = (Option<Thing>, Vec<Thing>, Vec<SongItem>);
+
+impl ArtistPage {
+    pub fn new(id: &str, parts: &Parts, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(&parts.shelf, |page, _, Changed(batch), cx| {
+            if page.is_changed(batch) {
+                page.is_stale = true;
+                cx.notify();
+            }
+        })
+        .detach();
+        // The titles say how many are chosen.
+        cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
+        Self {
+            parts: parts.clone(),
+            id: id.to_owned(),
+            thing: None,
+            albums: cx.new(|cx| Cards::new(parts, Kind::Albums, cx)),
+            songs: cx.new(|cx| SongList::new(parts, Plays::List(Kind::Artists.source(id)), cx)),
+            shows_all_albums: false,
+            shows_all_songs: false,
+            sort: "aToZ",
+            is_stale: true,
+            reading: Task::ready(()),
+            scroll: Scroller::default(),
+        }
+    }
+
+    fn is_changed(&self, batch: &Batch) -> bool {
+        batch.artists || batch.albums || batch.refreshes_songs(self.sort)
+    }
+
+    /// Reads it again; what is on screen stays there until then.
+    fn read(&mut self, cx: &mut Context<Self>) {
+        self.is_stale = false;
+        let (id, sort) = (self.id.clone(), self.sort);
+        let shelf = self.parts.shelf.clone();
+        self.reading = shelf::ask(
+            self,
+            &shelf,
+            cx,
+            move |reader| {
+                let ids = [id];
+                let thing = things::by_ids(reader, Kind::Artists, &ids)?.into_iter().next();
+                let songs = things::songs_of(reader, Kind::Artists, &ids)?;
+                let songs = songs::arranged(reader, &songs, "notSelected", sort)?;
+                Ok((thing, things::albums_of(reader, &ids[0])?, songs))
+            },
+            |page, found: Result<Found, String>, cx| {
+                match found {
+                    Ok((thing, albums, songs)) => {
+                        page.thing = thing;
+                        page.albums.update(cx, |cards, cx| cards.show(albums, cx));
+                        page.songs.update(cx, |list, cx| list.show(songs, cx));
+                    }
+                    Err(error) => log::warn!("the artist: {error}"),
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn hero(&self, thing: &Thing, cx: &mut Context<Self>) -> Hero {
+        let words = cx.global::<Words>();
+        let name = match thing.title.as_ref() {
+            "" => words.t("common.unknownArtist"),
+            _ => thing.title.clone(),
+        };
+        let covers = &self.parts.covers;
+        let (online, file) = (thing.online.as_ref(), thing.cover.as_deref());
+        // The picture is round with the box it fills.
+        let cover = covers.online_picture(online, file, thing.stock, css(1000.0));
+        let backdrop = covers.backdrop(online, file, thing.stock);
+        let like = if thing.is_liked { "dislikeArtist" } else { "likeArtist" };
+        let like = words.with(&format!("artistInfoPage.{like}"), &nemora_i18n::Options::new().text("name", &*name));
+        let length: i64 = self.songs.read(cx).songs().iter().map(|song| song.duration_ms).sum();
+        let hero = Hero::new(words.t("common.artist_one"), name, cover, backdrop)
+            .round()
+            .fact(words.count("common.albumWithCount", self.albums.read(cx).things().len()))
+            .fact(words.count("common.songWithCount", thing.song_count))
+            .when(length > 0, |hero| hero.fact(words.length(length)));
+        let (artist, is_liked) = (thing.id.to_string(), thing.is_liked);
+        hero.action(Button::new("like-artist").label(like).icon("favorite").active(is_liked).on_click(cx.listener(
+            move |page, _, _, cx| {
+                if let Some(live) = page.parts.live(cx) {
+                    live.like_artists(vec![artist.clone()], Some(!is_liked));
+                }
+            },
+        )))
+    }
+
+    /// The albums, as many as fit in a line until all are asked for.
+    fn albums(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let count = self.albums.read(cx).things().len();
+        if count == 0 {
+            return None;
+        }
+        // The content's own width, in the units of the web view.
+        let width = Size::of(window).page() - css(26.0) - tw(4.0) - px(ROOM);
+        let fitting = (((width / css(1.0)) - 30.0) / 250.0).floor().max(0.0) as usize;
+        let most = match fitting {
+            _ if self.shows_all_albums => usize::MAX,
+            0 => 4,
+            fitting => fitting,
+        };
+        self.albums.update(cx, |cards, cx| cards.show_first(most, cx));
+        let words = cx.global::<Words>();
+        let chosen = self.parts.selection.read(cx).ids(Kind::Albums).len();
+        let title = SectionTitle::new(words.t("artistInfoPage.appearsInAlbums")).stacked();
+        let title = match chosen {
+            0 => title.meta(count_of(words, "common.albumWithCount", count, most)),
+            chosen => title.chosen(words.count("common.selectionWithCount", chosen)),
+        };
+        let title = title.when(count > most, |title| {
+            let all = Button::new("all-albums").label(words.t("common.showAll")).icon("apps");
+            title.control(all.on_click(cx.listener(|page, _, _, cx| {
+                page.shows_all_albums = true;
+                cx.notify();
+            })))
+        });
+        Some(section().child(title).child(self.albums.clone()))
+    }
+
+    fn songs(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let count = self.songs.read(cx).songs().len();
+        if count == 0 {
+            return None;
+        }
+        let most = if self.shows_all_songs { usize::MAX } else { FIRST_SONGS };
+        self.songs.update(cx, |list, cx| list.show_first(most, cx));
+        let words = cx.global::<Words>();
+        let chosen = self.parts.selection.read(cx).ids(Kind::Songs).len();
+        let title = SectionTitle::new(words.t("artistInfoPage.appearsInSongs"));
+        let title = match chosen {
+            0 => title.meta(count_of(words, "common.songWithCount", count, most)),
+            chosen => title.chosen(words.count("common.selectionWithCount", chosen)),
+        };
+        let title = title.when(count > most, |title| {
+            let all = Button::new("all-songs").label(words.t("common.showAll")).icon("apps");
+            title.control(all.on_click(cx.listener(|page, _, _, cx| {
+                page.shows_all_songs = true;
+                cx.notify();
+            })))
+        });
+        let (list, parts) = (self.songs.clone(), self.parts.clone());
+        let more = Button::new("songs-more")
+            .label(words.t("common.moreOptions"))
+            .icon("more_horiz")
+            .on_open(move |button, window, cx| Menus::show_under(more(&list, &parts, cx), button, window, cx));
+        let page = cx.weak_entity();
+        let sorts = SONG_SORT_OPTIONS.map(|sort| (words.song_sort(sort), sort)).to_vec();
+        let sort = Dropdown::new("songs-sort", "swap_vert", words.song_sort(self.sort)).choices(
+            sorts,
+            self.sort,
+            move |sort, _, cx| {
+                let _ = page.update(cx, |page, cx| {
+                    (page.sort, page.is_stale) = (sort, true);
+                    cx.notify();
+                });
+            },
+        );
+        Some(section().child(title.control(more).control(sort)).child(self.songs.clone()))
+    }
+}
+
+/// A part of the page (`MainContainer`).
+fn section() -> Div {
+    div().flex_none().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0))
+}
+
+/// How many there are, and how many of them are shown when that is not all.
+fn count_of(words: &Words, key: &str, count: usize, most: usize) -> SharedString {
+    let all = words.count(key, count);
+    if count <= most {
+        return all;
+    }
+    format!("{all} ({})", words.count("common.shownWithCount", most)).into()
+}
+
+/// What else may be done with all of the songs.
+fn more(list: &Entity<SongList>, parts: &Parts, cx: &App) -> Menu {
+    let words = cx.global::<Words>();
+    let play = |is_shuffled: bool, key: &str, icon: &'static str| {
+        let list = list.clone();
+        MenuItem::new(words.t(key), move |_, cx| list.read(cx).play_all(is_shuffled, cx)).icon(icon)
+    };
+    let is_choosing = parts.selection.read(cx).is_on(Kind::Songs);
+    let (key, icon) = if is_choosing { ("common.unselectAll", "remove_done") } else { ("common.select", "checklist") };
+    let parts = parts.clone();
+    let choose = MenuItem::new(words.t(key), move |_, cx| {
+        parts.selection.update(cx, |selection, cx| selection.toggle_mode(Kind::Songs, cx));
+    });
+    Menu::new()
+        .item(play(true, "common.shuffleAndPlay", "shuffle"))
+        .item(play(false, "common.playAll", "play_arrow"))
+        .item(choose.icon(icon))
+}
+
+impl PageView for ArtistPage {
+    /// The songs; of the albums, when some are being chosen.
+    fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.parts.selection.read(cx).is_on(Kind::Albums) {
+            return self.albums.update(cx, |cards, cx| cards.select_all(cx));
+        }
+        self.songs.update(cx, |list, cx| list.select_all(cx));
+    }
+}
+
+impl Render for ArtistPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.is_stale {
+            self.read(cx);
+        }
+        let page = div().size_full();
+        let Some(thing) = self.thing.clone() else { return page };
+        let content = div()
+            .flex()
+            .flex_col()
+            .pl(css(26.0))
+            .pr(tw(4.0))
+            .pt(tw(4.0))
+            .pb(tw(8.0))
+            .child(div().flex().flex_none().child(self.hero(&thing, cx)))
+            .children(self.albums(window, cx))
+            .children(self.songs(cx));
+        page.child(self.scroll.show("artist-scroll", content, cx))
+    }
+}

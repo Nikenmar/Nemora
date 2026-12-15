@@ -105,6 +105,70 @@ pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
     }))
 }
 
+/// The `TitleContainer` of a part of a page: a smaller title with its meta, and what it offers on the
+/// right of it or under it.
+#[derive(IntoElement)]
+pub struct SectionTitle {
+    title: SharedString,
+    meta: Option<(SharedString, bool)>,
+    controls: Vec<AnyElement>,
+    is_stacked: bool,
+}
+
+impl SectionTitle {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        Self { title: title.into(), meta: None, controls: Vec::new(), is_stacked: false }
+    }
+
+    pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
+        self.meta = Some((meta.into(), false));
+        self
+    }
+
+    /// How many are chosen, in place of the meta.
+    pub fn chosen(mut self, words: impl Into<SharedString>) -> Self {
+        self.meta = Some((words.into(), true));
+        self
+    }
+
+    pub fn control(mut self, control: impl IntoElement) -> Self {
+        self.controls.push(control.into_any_element());
+        self
+    }
+
+    /// The controls stand under the title.
+    pub fn stacked(mut self) -> Self {
+        self.is_stacked = true;
+        self
+    }
+}
+
+impl RenderOnce for SectionTitle {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>();
+        let title = div()
+            .flex()
+            .min_w_0()
+            .items_start()
+            .gap(tw(3.0))
+            .child(tracked(text(self.title, 24.0, 32.0, 600.0, t.ink), -0.01))
+            .when_some(self.meta, |b, (meta, is_chosen)| {
+                let ink = if is_chosen { t.echo } else { Rgba { a: 0.7 * t.ink.a, ..t.ink } };
+                b.child(text(meta, 14.0, 20.0, 400.0, ink).mt(px(SECTION_META_DROP)))
+            });
+        let controls = div().flex().items_center().gap(tw(2.0)).children(self.controls);
+        let block = div().flex().mt(tw(1.0)).mb(tw(4.0));
+        if self.is_stacked {
+            block.flex_col().gap(tw(3.0)).child(title).child(controls)
+        } else {
+            block.flex_wrap().items_center().justify_between().pr(tw(4.0)).child(title).child(controls)
+        }
+    }
+}
+
+/// As [`META_DROP`], of a 24 px title over a 32 px line and a 14 px meta over a 20 px one.
+const SECTION_META_DROP: f32 = 9.0;
+
 /// `TitleContainer`: a list page's title with its meta, then the main actions, quiet icon actions
 /// and a ⋯ button on the left, sort and filter on the right.
 #[derive(IntoElement)]

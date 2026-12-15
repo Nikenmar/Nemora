@@ -80,6 +80,8 @@ pub struct SongList {
     has_tracks: bool,
     /// Under each song, why it is here.
     reasons: Option<Rc<Vec<SharedString>>>,
+    /// No more rows than this are drawn; the acts are for all of the songs.
+    most: usize,
     shown: Shown,
     spot: Rc<Cell<Spot>>,
 }
@@ -102,6 +104,7 @@ impl SongList {
             extra: None,
             has_tracks: false,
             reasons: None,
+            most: usize::MAX,
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
         }
@@ -136,6 +139,14 @@ impl SongList {
     pub fn show_reasons(&mut self, reasons: Option<Vec<SharedString>>, cx: &mut Context<Self>) {
         self.reasons = reasons.map(Rc::new);
         cx.notify();
+    }
+
+    /// Draws the first `most` songs only.
+    pub fn show_first(&mut self, most: usize, cx: &mut Context<Self>) {
+        if self.most != most {
+            self.most = most;
+            cx.notify();
+        }
     }
 
     pub fn spot(&self) -> Spot {
@@ -533,9 +544,10 @@ fn bars(t: &Tokens) -> Div {
 impl Render for SongList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list = cx.entity();
-        let rows: Windowed = windowed::rows("songs", self.songs.len(), css(ROW), move |range, window, cx| {
-            list.update(cx, |list, cx| list.rows(range, window, cx))
-        });
+        let rows: Windowed =
+            windowed::rows("songs", self.songs.len().min(self.most), css(ROW), move |range, window, cx| {
+                list.update(cx, |list, cx| list.rows(range, window, cx))
+            });
         div().w_full().child(rows.keep(&self.spot))
     }
 }

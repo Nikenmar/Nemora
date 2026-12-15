@@ -10,10 +10,12 @@ use crate::parts::Parts;
 use crate::primitives::EmptyState;
 use crate::selection::Kind;
 
+mod artist;
 mod catalog;
 mod collection;
 mod songs;
 
+use artist::ArtistPage;
 use catalog::CatalogPage;
 use collection::CollectionPage;
 use songs::SongsPage;
@@ -43,6 +45,7 @@ impl Opened {
 
 pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
     match page {
+        Page::Artist { id } => return Opened::new(cx.new(|cx| ArtistPage::new(id, parts, cx))),
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
         Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),

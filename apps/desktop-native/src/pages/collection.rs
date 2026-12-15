@@ -274,7 +274,7 @@ impl CollectionPage {
             covers.mosaic(&thing.mosaic, MosaicSize::Large)
         };
         let kind = words.t(&format!("common.{}_one", self.kind.noun()));
-        let backdrop = covers.backdrop(thing.cover.as_deref(), thing.stock);
+        let backdrop = covers.backdrop(None, thing.cover.as_deref(), thing.stock);
         let mut hero = Hero::new(kind, thing.title.clone(), cover, backdrop)
             .fact(words.count("common.songWithCount", thing.song_count));
         let length: i64 = self.list.read(cx).songs().iter().map(|song| song.duration_ms).sum();
