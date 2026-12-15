@@ -172,7 +172,7 @@ impl Cards {
     fn sleeve(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Blank { at, card, is_chosen, check, t } = blank;
         let side = self.side();
-        let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
+        let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0));
         let corner = match check {
             Some(check) => div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element(),
             None => self.play_button(at, &t, window, cx).into_any_element(),
