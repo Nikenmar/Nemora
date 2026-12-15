@@ -203,18 +203,17 @@ fn fixed2(x: f64) -> i64 {
     (x * 100.0 + 0.5).floor() as i64
 }
 
-/// Parses an LRC (or plain) text.
-pub fn parse(text: &str) -> Lyrics {
-    let synced = is_synced(text);
+/// The original lines, each followed by its translations.
+fn groups(text: &str, synced: bool) -> Vec<Vec<Partial<'_>>> {
     let lines: Vec<&str> = lines_of(text).filter(|l| !l.trim().is_empty() && !is_match(&METADATA_LINE, l)).collect();
-    let partials: Vec<Partial<'_>> = lines.iter().filter_map(|l| partial(l)).collect();
+    let partials = lines.into_iter().filter_map(partial);
 
     // Group originals with their translation lines: by time when synced, else a line without a
     // language tag starts a group.
-    let mut groups: Vec<Vec<&Partial<'_>>> = Vec::new();
+    let mut groups: Vec<Vec<Partial<'_>>> = Vec::new();
     if synced {
         let mut keys: Vec<i64> = Vec::new();
-        for p in &partials {
+        for p in partials {
             let key = fixed2(seconds_of_line(p.input));
             match keys.iter().position(|k| *k == key) {
                 Some(i) => groups[i].push(p),
@@ -225,13 +224,30 @@ pub fn parse(text: &str) -> Lyrics {
             }
         }
     } else {
-        for p in &partials {
+        for p in partials {
             if p.lang.is_none() || groups.is_empty() {
                 groups.push(Vec::new());
             }
             groups.last_mut().unwrap().push(p);
         }
     }
+    groups
+}
+
+/// The original lines as they stand in the text, with their times and without their translations:
+/// what 1.x judged the language of a text without times by. A Windows text keeps its `\r`.
+pub fn original_lines(text: &str) -> Vec<&str> {
+    let whole = |group: Vec<Partial<'_>>| {
+        let start = group[0].input.as_ptr() as usize - text.as_ptr() as usize;
+        text[start..].split('\n').next().unwrap_or_default()
+    };
+    groups(text, is_synced(text)).into_iter().map(whole).collect()
+}
+
+/// Parses an LRC (or plain) text.
+pub fn parse(text: &str) -> Lyrics {
+    let synced = is_synced(text);
+    let groups = groups(text, synced);
 
     let originals: Vec<&str> = groups.iter().map(|g| g[0].input).collect();
     let mut translated_languages: Vec<String> = Vec::new();

@@ -9,6 +9,7 @@ pub mod excerpt;
 pub mod for_you;
 pub mod guessr;
 pub mod json;
+pub mod lyrics;
 pub mod model;
 pub mod net;
 pub mod notices;
