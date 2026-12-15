@@ -574,6 +574,11 @@ pub fn weighted_order(
 
 // ----- stored data ------------------------------------------------------------------------------
 
+/// Whether any tierlist of the user feeds the shuffle.
+pub fn has_influence(db: &crate::db::Db) -> crate::Result<bool> {
+    Ok(stored_tierlists(db)?.iter().any(|tierlist| tierlist.influences_shuffle))
+}
+
 /// Tierlists as the shuffle sees them; pending items are left out.
 pub fn stored_tierlists(db: &crate::db::Db) -> crate::Result<Vec<Tierlist>> {
     let mut stmt =
@@ -946,7 +951,7 @@ pub fn weights_prepared(
 }
 
 /// Why a song plays where it does (PLAN/14 C1): its parts and the facts behind them.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Explanation {
     pub song_id: String,

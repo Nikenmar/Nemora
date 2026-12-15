@@ -3,7 +3,8 @@
 //! tomorrow or until the user asks for a new one.
 
 use nemora_core::shuffle::Options;
-use nemora_core::smartlists::{self, Entry, Inputs, List, Mix};
+pub use nemora_core::smartlists::SmartList;
+use nemora_core::smartlists::{self, Inputs, List, Mix};
 
 use crate::app::App;
 use crate::commands::{Res, fail, stored_rediscover};
@@ -25,14 +26,6 @@ fn inputs(app: &App, cache: &TasteMapCache, options: Option<Options>, intensity:
     )
     .map_err(fail)?;
     smartlists::stored_inputs(&db, weights, map.as_ref(), stored_rediscover(&db), now).map_err(fail)
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct SmartList {
-    pub id: List,
-    pub entries: Vec<Entry>,
 }
 
 /// The smart lists that have songs, in their order (Rediscover first).

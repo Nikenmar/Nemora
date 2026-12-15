@@ -13,6 +13,7 @@ nemora-app.workspace = true
 nemora-audio.workspace = true
 nemora-core.workspace = true
 nemora-i18n.workspace = true
+getrandom.workspace = true
 image.workspace = true
 regex.workspace = true
 serde.workspace = true
@@ -45,6 +46,7 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Dwm",
   "Win32_Storage_FileSystem",
   "Win32_System_Power",
+  "Win32_System_Time",
   "Win32_Media_Audio",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_WinRT",
@@ -55,3 +57,6 @@ windows = { version = "0.62", features = [
 
 [features]
 specta = ["dep:specta", "nemora-core/specta", "nemora-audio/specta"]
+
+[dev-dependencies]
+rusqlite.workspace = true

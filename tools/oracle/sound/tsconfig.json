@@ -1,6 +1,12 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "paths": { "@platform/ipc": ["./other/outside.ts"], "@platform/runtime/flush": ["./other/outside.ts"] }
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "paths": {
+      "react/jsx-runtime": ["../playback/jsx.ts"],
+      "@platform/ipc": ["./other/outside.ts"],
+      "@platform/runtime/flush": ["./other/outside.ts"]
+    }
   }
 }

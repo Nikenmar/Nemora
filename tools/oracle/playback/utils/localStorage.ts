@@ -31,7 +31,17 @@ const setVolumeOptions = (type: string, data: Any) => {
 export default {
   getAllItems,
   setItem,
+  preferences: {
+    setPreferences: (type: string, data: Any) => {
+      const storage = getAllItems();
+      setAllItems({ ...storage, preferences: { ...storage.preferences, [type]: data } });
+    }
+  },
   playback: { setPlaybackOptions, setCurrentSongOptions, setVolumeOptions },
+  duels: {
+    setDuelsData: (type: string, data: Any) => setItem('duels', type, data),
+    getDuelsData: (type: string) => getAllItems().duels[type]
+  },
   queue: {
     setQueue: (queue: Any) => setAllItems({ ...getAllItems(), queue }),
     setCurrentSongIndex: (index: number | null) => setItem('queue', 'currentSongIndex', index)

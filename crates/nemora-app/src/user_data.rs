@@ -82,6 +82,32 @@ pub fn set(db: &Db, key: &str, value: &Value) -> nemora_core::Result<()> {
     }
 }
 
+/// Replaces one preference. All of them are stored, the defaults too, as the view does.
+pub fn set_preference(db: &Db, key: &str, value: Value) -> nemora_core::Result<()> {
+    let mut preferences = get(db)?["preferences"].take();
+    if let Some(preferences) = preferences.as_object_mut() {
+        preferences.insert(key.to_owned(), value);
+    }
+    set(db, "preferences", &preferences)
+}
+
+/// The playlists pinned to the sidebar, in the order they were pinned.
+pub fn pinned_playlists(db: &Db) -> nemora_core::Result<Vec<String>> {
+    Ok(serde_json::from_value(get(db)?["preferences"]["pinnedPlaylists"].take()).unwrap_or_default())
+}
+
+/// Pins a playlist after the others, or unpins it; the list as it is then.
+pub fn toggle_pinned_playlist(db: &Db, playlist: &str) -> nemora_core::Result<Vec<String>> {
+    let mut pinned = pinned_playlists(db)?;
+    if pinned.iter().any(|id| id == playlist) {
+        pinned.retain(|id| id != playlist);
+    } else {
+        pinned.push(playlist.to_owned());
+    }
+    set_preference(db, "pinnedPlaylists", json!(pinned))?;
+    Ok(pinned)
+}
+
 /// Writes a quiet local key only if its stored value actually differs from `value`.
 pub fn set_quiet_if_changed(db: &Db, key: &str, value: &Value) -> nemora_core::Result<bool> {
     let default_map = defaults();
@@ -96,6 +122,18 @@ pub fn set_quiet_if_changed(db: &Db, key: &str, value: &Value) -> nemora_core::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlists_are_pinned_in_order_and_unpinned() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(pinned_playlists(&db).unwrap().is_empty());
+        set_preference(&db, "enableObsWidget", json!(true)).unwrap();
+        toggle_pinned_playlist(&db, "b").unwrap();
+        assert_eq!(toggle_pinned_playlist(&db, "a").unwrap(), ["b", "a"]);
+        assert_eq!(toggle_pinned_playlist(&db, "b").unwrap(), ["a"]);
+        assert_eq!(pinned_playlists(&db).unwrap(), ["a"]);
+        assert_eq!(get(&db).unwrap()["preferences"]["enableObsWidget"], json!(true));
+    }
 
     #[test]
     fn stored_values_merge_over_the_defaults_one_level_deep() {

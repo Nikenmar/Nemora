@@ -24,7 +24,8 @@ import { clock, fresh, passTo, texts } from './playback/env';
 import { App } from './playback/App';
 import { boot, player } from './playback/app/bootstrap';
 import { answerWith } from './playback/ipc';
-import { smartShuffleData } from './playback/other/smartShuffle';
+import { explainSong, loadShuffleData, NO_STEERING, reorderRemaining, smartShuffleData, steer, steeringStore } from './playback/other/smartShuffle';
+import type { SteeringAction } from './playback/other/smartShuffle';
 import { songSoundStore, switchSongSound } from './playback/other/songSound';
 import { setSound, versionStore } from './playback/other/soundEffects';
 import { runEffects } from './playback/react';
@@ -68,6 +69,7 @@ const songData = (id: string) => ({
   title: chance(0.9) ? `Song ${id}` : '',
   path: `nemora://songs/${id.replace(':', '-')}.mp3`,
   duration: chance(0.85) ? 200 : 0,
+  isAFavorite: chance(0.4),
   version: versionOf(id)
 });
 const fileData = () => ({
@@ -96,12 +98,21 @@ const life = async () => {
     return new Promise((resolve, reject) => waiting.push({ at: asked++, what, about, resolve, reject }));
   };
   let smart = { hasInfluence: true, data: smartData() };
-  let isTurningOn = false;
+  let likes: 'change' | 'same' | 'fail' = 'change';
   let beforeQuit: () => Promise<void> = async () => undefined;
   const listens = new Proxy({}, { get: () => () => undefined });
   const openedWith = chance(0.15) ? fileData() : null;
   const api = {
-    playerControls: { songPlaybackStateChange: (isPlaying: boolean) => ask('playing', isPlaying) },
+    playerControls: {
+      songPlaybackStateChange: (isPlaying: boolean) => ask('playing', isPlaying),
+      // Answered at once: the view gives a late answer to whatever song is in the player by then, the
+      // port to its own song only.
+      toggleLikeSongs: async (songs: string[], isLiked: boolean) => {
+        if (songs[0]) ask('like', songs[0], isLiked);
+        if (likes === 'fail' || !songs[0]) throw new Error('gone');
+        return { likes: likes === 'change' && isLiked ? songs : [], dislikes: likes === 'change' && !isLiked ? songs : [] };
+      }
+    },
     quitEvent: { beforeQuitEvent: (handler: () => Promise<void>) => (beforeQuit = handler) },
     windowControls: listens,
     fullscreen: listens,
@@ -116,15 +127,18 @@ const life = async () => {
     unknownSource: { getSongFromUnknownSource: (path: string) => later('file', path) },
     tierlistsData: {
       getTierlistData: async () => {
-        ask('smart', true);
-        isTurningOn = true;
+        ask('tierlists');
         return [{ influencesShuffle: smart.hasInfluence }];
       },
-      getMegaShuffleData: async () => {
-        if (!isTurningOn) ask('smart', false);
-        isTurningOn = false;
+      getMegaShuffleData: async (_songs: string[], intensity: number, by: { options: object; steering?: object }) => {
+        ask('smart', intensity, by.options, by.steering ?? null);
         return smart.data;
-      }
+      },
+      explainShuffle: async (songs: string[], intensity: number, options: object) => {
+        ask('explain', songs, intensity, options);
+        return {};
+      },
+      energyAnalysis: async () => ask('energy')
     }
   };
   texts.written = (key, text) => {
@@ -183,6 +197,7 @@ const life = async () => {
   const queue = someSongs();
   const last = chance(0.7) ? pick(SONGS) : '';
   const isTierShuffling = chance(0.25);
+  const isSteered = isTierShuffling && chance(0.7);
   const saved = {
     playback: {
       currentSong: { songId: last, stoppedPosition: pick([0, 40.5, 199]) },
@@ -199,6 +214,10 @@ const life = async () => {
   fresh(api, { 'nemora.resumePosition': remembered, 'nemora.sound': ownSound });
   open(saved);
   smartShuffleData.current = { weights: {}, pairFeedback: [] } as never;
+  steeringStore.setState(() => NO_STEERING);
+  // Forgets the reasons read in the life before.
+  await loadShuffleData();
+  asks = [];
   versionStore.setState(() => null);
   songSoundStore.setState(() => ({}));
   boot();
@@ -227,6 +246,7 @@ const life = async () => {
         queue: { at: l.queue.currentSongIndex, songs: l.queue.queue, before: l.queue.queueBeforeShuffle ?? [], id: l.queue.queueId ?? null },
         player: { playing: p.isCurrentSongPlaying, repeat: p.isRepeating, shuffle: p.isShuffling, smart: p.isTierShuffling, volume: p.volume, position: p.songPosition },
         sound: [player.varispeed, player.playbackRate],
+        steering: steeringStore.state,
         media: {
           source: player.src,
           position: player.currentTime,
@@ -249,7 +269,7 @@ const life = async () => {
     });
     return { ...rest, state: Object.fromEntries(parts) };
   };
-  const start = { now: clock.now, saved, remembered, sound: ownSound, openedWith, smart: structuredClone(smart), after: look() };
+  const start = { now: clock.now, saved, remembered, sound: ownSound, openedWith: structuredClone(openedWith), smart: structuredClone(smart), after: look() };
 
   // ----- the steps -------------------------------------------------------------------------------
   const engineSays = (): unknown[] | null => {
@@ -302,7 +322,73 @@ const life = async () => {
     return ['answer', question.at, fails ? { error: 'gone' } : { ok: answer }];
   };
 
+  const aSteer = (): SteeringAction => {
+    const songId = pick(SONGS);
+    switch (int(9)) {
+      case 0:
+        return { kind: 'lessArtist', artist: pick(['Ado', 'ZUTOMAYO']) };
+      case 1:
+        return { kind: 'moreLike', songId, title: `Song ${songId}` };
+      case 2:
+      case 3:
+        return { kind: 'notNow', songId, title: `Song ${songId}` };
+      case 4:
+        return { kind: 'filter', filter: pick(['onlyUnheard', 'onlyRanked', 'boostNew'] as const), isOn: chance(0.7) };
+      case 5: {
+        const what = pick(['lessArtists', 'moreLike', 'notNow'] as const);
+        return { kind: 'remove', what, value: pick([...steeringStore.state[what], songId]) };
+      }
+      case 6: {
+        const mode = pick(['comfort', 'discovery', 'rediscover', 'flow', undefined] as const);
+        return mode ? { kind: 'mode', mode } : { kind: 'mode' };
+      }
+      case 7:
+        if (chance(0.3)) return { kind: 'clear' };
+        return chance(0.5) ? { kind: 'lens', lens: 't1', name: 'Tierlist' } : { kind: 'lens', songs: someSongs(), name: 'Island' };
+      default:
+        return chance(0.7) ? { kind: 'follow', on: true, name: `Song ${songId}` } : { kind: 'follow', on: false, ...(chance(0.5) ? { name: 'Nothing' } : {}) };
+    }
+  };
+  const aPreference = () => {
+    if (chance(0.2)) return ['tierShuffleIntensity', pick([0, 0.25, 0.6, 1])];
+    const key = pick([
+      'isSessionFiltersEnabled', 'isSessionFiltersEnabled', 'isSkipAwareDisabled', 'isListeningLearningDisabled',
+      'isAdaptiveShuffleDisabled', 'isImplicitDuelsDisabled', 'isFreshnessByDaysDisabled', 'isFairRotationDisabled',
+      'isForgottenFavouritesDisabled', 'isArtistFatigueEnabled', 'isNightShuffleEnabled', 'isFollowTasteMapEnabled',
+      'isEnergyFlowEnabled'
+    ] as const);
+    return [key, chance(0.7)];
+  };
+
   const userDoes = (): unknown[] | null => {
+    const steers = prng() / (isSteered ? 5 : 1);
+    if (steers < 0.1) {
+      const act = aSteer();
+      void steer(act);
+      return ['steer', act];
+    }
+    if (steers < 0.14) {
+      const [key, value] = aPreference();
+      storage.preferences.setPreferences(key as never, value as never);
+      if (store.state.player.isTierShuffling) void loadShuffleData().then(reorderRemaining);
+      return ['smart setting', key, value];
+    }
+    if (steers < 0.15) {
+      document.dispatchEvent(Object.assign(new Event('app/dataUpdates'), { detail: [{ dataType: 'eloDuels' }] }));
+      return ['duel'];
+    }
+    // With no song in the player the view marks nothing as a favourite.
+    if (steers >= 0.96 && store.state.currentSongData.songId) {
+      likes = pick(['change', 'change', 'same', 'fail'] as const);
+      const op = ['like', chance(0.4) ? null : chance(0.5), chance(0.3), likes];
+      app.toggleIsFavorite((op[1] as boolean | null) ?? undefined, op[2] as boolean);
+      return op;
+    }
+    if (steers < 0.18) {
+      const songs = someSongs();
+      songs.forEach((id) => void explainSong(id));
+      return ['explain', songs];
+    }
     const { queue: songs, queueBeforeShuffle: before, currentSongIndex: at } = store.state.localStorage.queue;
     const isRestorable = !before?.length || before.length === songs.length;
     const roll = int(100);
@@ -428,6 +514,9 @@ const life = async () => {
       op = ['wait', pick([1, 40, 250, 1000, 1500, 2000, 4000, 11000])];
       until += op[1] as number;
     }
+    // Reasons asked for are waited for: when the weights change in between, the view forgets that it
+    // has asked and asks again.
+    if (op[0] === 'explain') until += 30;
     await passTo(until);
     steps.push({ op: structuredClone(op), ...look() });
   }
@@ -447,4 +536,4 @@ const main = async () => {
   }
   process.stdout.write(JSON.stringify(lives));
 };
-void main();
+void main().catch((e) => process.stderr.write(String(e.stack)));

@@ -91,6 +91,15 @@ pub struct Entry {
     pub reason: Reason,
 }
 
+/// A smart list with its songs, in their order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct SmartList {
+    pub id: List,
+    pub entries: Vec<Entry>,
+}
+
 /// A part of the day, as Night shuffle counts it: 0-6, 6-12, 12-18, 18-24 local time.
 pub fn quarter_of(ms: i64, utc_offset_min: i64) -> usize {
     ((ms / 60_000 + utc_offset_min).rem_euclid(1440) / 360) as usize
