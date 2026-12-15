@@ -1477,6 +1477,7 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// Rounded clips around the element being painted, innermost last (NEMORA.md, F7).
     rounded_mask_stack: Vec<(Bounds<Pixels>, Corners<Pixels>)>,
+    edge_fade: Option<[Pixels; 4]>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2694,6 +2695,7 @@ impl Window {
             snapping_layers: Vec::new(),
             content_mask_stack: Vec::new(),
             rounded_mask_stack: Vec::new(),
+            edge_fade: None,
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -4958,15 +4960,45 @@ impl Window {
         result
     }
 
-    /// The rounded clip around the element being painted, in device pixels, or none.
+    /// Invoke the given function so that everything it paints fades out towards the top and the
+    /// bottom of `bounds`, over these shares of its height: a vertical CSS `mask-image`. A fade
+    /// inside another replaces it (NEMORA.md, F13). This method should only be called during
+    /// element painting.
+    pub fn with_edge_fade<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        top: f32,
+        bottom: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let height = bounds.size.height;
+        let around = self.edge_fade.replace([
+            bounds.top(),
+            bounds.top() + height * top,
+            bounds.bottom() - height * bottom,
+            bounds.bottom(),
+        ]);
+        let result = f(self);
+        self.edge_fade = around;
+        result
+    }
+
+    /// The rounded clip and the fade around the element being painted, in device pixels, or none.
     fn rounded_mask(&self) -> RoundedMask {
-        self.rounded_mask_stack
+        let fade = self
+            .edge_fade
+            .map(|fade| fade.map(|height| height.scale(self.scale_factor())))
+            .unwrap_or_default();
+        let clip = self
+            .rounded_mask_stack
             .last()
             .map(|(bounds, corner_radii)| RoundedMask {
                 bounds: self.snap_bounds(*bounds),
                 corner_radii: corner_radii.scale(self.scale_factor()),
+                ..Default::default()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        RoundedMask { fade, ..clip }
     }
 
     /// Updates the global element offset relative to the current offset. This is used to implement

@@ -41,11 +41,15 @@ struct Corners {
 struct RoundedMask {
     Bounds bounds;
     Corners corner_radii;
+    // The heights between which the drawing fades in at the top and out at the bottom; zeros mean
+    // no fade (F13).
+    float4 fade;
 };
 
 struct PreparedRoundedMask {
     nointerpolation float4 bounds: ROUNDED_MASK0;
     nointerpolation float4 radii: ROUNDED_MASK1;
+    nointerpolation float4 fade: ROUNDED_MASK2;
 };
 
 struct Edges {
@@ -346,20 +350,35 @@ PreparedRoundedMask prepare_rounded_mask(RoundedMask mask) {
     output.bounds = float4(mask.bounds.origin, mask.bounds.size);
     output.radii = float4(mask.corner_radii.top_left, mask.corner_radii.top_right,
                           mask.corner_radii.bottom_right, mask.corner_radii.bottom_left);
+    output.fade = mask.fade;
     return output;
 }
 
-// How much of the pixel at `position` the rounded clip lets through, anti-aliased over one pixel
-// like a quad's own corners.
-float rounded_mask_coverage(float2 position, PreparedRoundedMask mask) {
-    if (all(mask.radii == float4(0.0, 0.0, 0.0, 0.0))) {
+bool has_fade(float4 fade) {
+    return fade.w > fade.x;
+}
+
+// A vertical `mask-image: linear-gradient(transparent, black, black, transparent)`.
+float edge_fade_coverage(float y, float4 fade) {
+    if (!has_fade(fade)) {
         return 1.0;
+    }
+    return saturate((y - fade.x) / max(fade.y - fade.x, 1e-3))
+        * saturate((fade.w - y) / max(fade.w - fade.z, 1e-3));
+}
+
+// How much of the pixel at `position` the rounded clip and the fade let through; the clip is
+// anti-aliased over one pixel like a quad's own corners.
+float rounded_mask_coverage(float2 position, PreparedRoundedMask mask) {
+    float fade = edge_fade_coverage(position.y, mask.fade);
+    if (all(mask.radii == float4(0.0, 0.0, 0.0, 0.0))) {
+        return fade;
     }
     Bounds bounds;
     bounds.origin = mask.bounds.xy;
     bounds.size = mask.bounds.zw;
     Corners radii = { mask.radii.x, mask.radii.y, mask.radii.z, mask.radii.w };
-    return saturate(0.5 - quad_sdf(position, bounds, radii));
+    return fade * saturate(0.5 - quad_sdf(position, bounds, radii));
 }
 
 PreparedBackground prepare_background(Background background) {
@@ -672,6 +691,7 @@ bool is_opaque_rectangle(Quad quad) {
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
         && !has_rounded_corners(quad.rounded_mask.corner_radii)
+        && !has_fade(quad.rounded_mask.fade)
         && opaque_pass_off == 0u;
 }
 

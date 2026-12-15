@@ -936,6 +936,10 @@ pub struct RoundedMask {
     pub bounds: Bounds<ScaledPixels>,
     /// The radii of its corners.
     pub corner_radii: Corners<ScaledPixels>,
+    /// Where the drawing fades at the top and the bottom: from nothing at the first height to whole
+    /// at the second, and from whole at the third to nothing at the fourth. All zero for no fade
+    /// (NEMORA.md, F13).
+    pub fade: [ScaledPixels; 4],
 }
 
 #[derive(Default, Debug, Copy, Clone)]
