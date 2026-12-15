@@ -515,7 +515,7 @@ impl Life {
             }
             "steer" => playback.steer(steer(&op[1]), out),
             "smart setting" => {
-                playback.set_preference(text(1), to_json(&op[2]), out);
+                playback.with_model(|model| model.save("preferences", text(1), to_json(&op[2])), out);
                 playback.smart_settings_changed(out);
             }
             "duel" => playback.duels_changed(out),

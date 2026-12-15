@@ -1100,6 +1100,13 @@ impl Playback {
         }
     }
 
+    /// The intensity and the options Smart Shuffle runs by now: the smart lists and the mix are made
+    /// by the same.
+    pub fn smart_settings(&self) -> (f64, Options) {
+        let Core { steering, model, .. } = &self.core;
+        (steering.intensity(model), steering.options(model))
+    }
+
     /// Why a song plays where it does; asks for it when it is not known yet.
     pub fn explain(&mut self, song: &str, out: &impl Outside) -> Explained<'_> {
         self.core.explanations.of(song, out.now())
@@ -1110,9 +1117,13 @@ impl Playback {
         self.core.explanations.answered(question, explanations);
     }
 
-    /// Saves one preference (`preferences.<key>`).
-    pub fn set_preference(&mut self, key: &str, value: Json, out: &mut impl Outside) {
-        self.with(out, |stage, player| stage.save(player, "preferences", key, value));
+    /// Changes the model from outside of playback; the engine follows it.
+    pub fn with_model<R>(&mut self, f: impl FnOnce(&mut Model) -> R, out: &mut impl Outside) -> R {
+        self.with(out, |stage, player| {
+            let result = f(&mut stage.core.model);
+            stage.follow(player);
+            result
+        })
     }
 
     /// Off, the queue, the song; or the mode given.

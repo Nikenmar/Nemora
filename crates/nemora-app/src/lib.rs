@@ -2,9 +2,11 @@
 //! "Модель приложения"). It holds what the web view keeps in its own state today and reads and writes
 //! it in the same format, so a profile moves between the web build and the native one.
 
+pub mod duels;
 pub mod equalizer;
 pub mod events;
 pub mod excerpt;
+pub mod for_you;
 pub mod guessr;
 pub mod json;
 pub mod model;
