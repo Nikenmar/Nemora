@@ -1,6 +1,6 @@
 /*
- * Oracle: runs the web view's network modules and safeStorage (3.0.5, copied unchanged into
- * tools/oracle/net/) against hand-made service responses in tools/oracle/net/responses/ and
+ * Oracle: runs the web view's network modules and safeStorage (3.0.5, copied into
+ * tools/oracle/net/ and corrected where a comment says NATIVE) against hand-made service responses in tools/oracle/net/responses/ and
  * prints every recorded request (method, URL, headers, body) and result as JSON, for the Rust
  * port (crates/nemora-app/tests/net_oracle.rs).
  *
@@ -918,7 +918,7 @@ async function main() {
   }[] = [
     { name: 'all_found', apiKey: 'TEST_LASTFM_KEY', songTitle: 'Группа крови', songArtists: ['Кино'], itunesKey: 'found_several', deezerKey: 'found_several', lastFmKey: 'found_full' },
     { name: 'empty_artists', apiKey: 'TEST_LASTFM_KEY', songTitle: '残酷な天使のテーゼ', songArtists: [], itunesKey: 'found_bad_date', deezerKey: 'not_found_empty', lastFmKey: 'found_no_album_no_tags' },
-    { name: 'null_artists_itunes_undefined_quirk', apiKey: 'TEST_LASTFM_KEY', songTitle: 'Quirk Track', songArtists: null, itunesKey: 'not_found_zero', deezerKey: 'not_found_empty', lastFmKey: 'found_no_album_no_tags' },
+    { name: 'null_artists', apiKey: 'TEST_LASTFM_KEY', songTitle: 'Quirk Track', songArtists: null, itunesKey: 'not_found_zero', deezerKey: 'not_found_empty', lastFmKey: 'found_no_album_no_tags' },
     { name: 'multi_artists_empty_key', apiKey: '', songTitle: 'Song Title', songArtists: ['Artist A', 'Artist B'], itunesKey: 'empty_error_message', deezerKey: 'found_several', lastFmKey: 'found_empty_album_title' },
     { name: 'null_lastfm_album', apiKey: 'TEST_LASTFM_KEY', songTitle: 'Null Fields', songArtists: ['Test Artist'], itunesKey: 'not_found_zero', deezerKey: 'not_found_empty', lastFmKey: 'found_null_album' },
     { name: 'lastfm_error_json_is_empty_ok', apiKey: 'TEST_LASTFM_KEY', songTitle: 'Missing', songArtists: ['Nobody'], itunesKey: 'error_message', deezerKey: 'error_body', lastFmKey: 'not_found_error' },

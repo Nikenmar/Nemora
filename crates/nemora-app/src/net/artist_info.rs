@@ -6,10 +6,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use super::build_env::BuildEnv;
-use super::client::{
-    HttpRequest, HttpResponse, HttpTransport, NetClient, PrivacyEntry, build_url_with_query, encode_uri_component,
-    js_trim,
-};
+use super::client::{HttpRequest, HttpResponse, HttpTransport, NetClient, PrivacyEntry, build_url_with_query, js_trim};
 use super::is_online::OnlineCheck;
 use super::last_fm::artist_info::{LastFmArtistInfoApi, LastFmArtistInfoError, get_artist_info_from_last_fm};
 use super::repository::{Artist, NetworkRepository, OnlineArtistArtworks, PaletteData, SavableArtist};
@@ -81,12 +78,8 @@ pub enum ArtistInfoError {
 }
 
 /// Builds the Deezer `/search/artist` GET request (pure; accounted under [`PrivacyEntry::Pages`]).
-///
-/// Preserves the 3.0.5 double-encoding quirk: `artistName.trim()` is passed through
-/// `encodeURIComponent` before `URLSearchParams.set('q', ...)`, encoding `%` as `%25`.
 pub fn build_deezer_artist_search_request(artist_name: &str) -> HttpRequest {
-    let double_encoded_value = encode_uri_component(js_trim(artist_name));
-    let url = build_url_with_query(DEEZER_BASE_URL, Some("/search/artist"), &[("q", &double_encoded_value)]);
+    let url = build_url_with_query(DEEZER_BASE_URL, Some("/search/artist"), &[("q", js_trim(artist_name))]);
     HttpRequest::get(url, PrivacyEntry::Pages)
 }
 
@@ -130,36 +123,36 @@ pub fn valid_deezer_artist_image(image_url: Option<&str>) -> Option<&str> {
     None
 }
 
-fn first_non_empty<'a>(options: &[Option<&'a str>]) -> Option<&'a str> {
-    options.iter().copied().flatten().find(|s| !s.is_empty())
+/// The first picture that is not Deezer's placeholder.
+fn first_valid<'a>(options: &[Option<&'a str>]) -> Option<&'a str> {
+    options.iter().copied().find_map(valid_deezer_artist_image)
 }
 
 /// Picks the closest Deezer artist match for `artist_name` and extracts valid artwork URLs (pure).
-///
-/// Mirrors the TypeScript quirk that evaluates the `||` fallback chain BEFORE checking
-/// [`valid_deezer_artist_image`], so a non-empty placeholder URL in `picture_small` blocks falling
-/// back to `picture_medium`.
+/// A size that has only a placeholder takes the picture of another.
 pub fn select_artist_artworks(artist_name: &str, candidates: &[DeezerArtistInfo]) -> Option<OnlineArtistArtworks> {
     if candidates.is_empty() {
         return None;
     }
     let closest = first_closest_match(artist_name, candidates, |item| Some(item.name.as_str()))?;
-    let small_raw = first_non_empty(&[
+    let picture_small = first_valid(&[
         closest.picture_small.as_deref(),
         closest.picture_medium.as_deref(),
         closest.picture_big.as_deref(),
         closest.picture_xl.as_deref(),
-    ]);
-    let medium_raw = first_non_empty(&[
+    ])?;
+    let picture_medium = first_valid(&[
         closest.picture_medium.as_deref(),
         closest.picture_big.as_deref(),
         closest.picture_xl.as_deref(),
         closest.picture_small.as_deref(),
-    ]);
+    ])?;
     let picture_xl = valid_deezer_artist_image(closest.picture_xl.as_deref()).map(str::to_owned);
-    let picture_small = valid_deezer_artist_image(small_raw)?.to_owned();
-    let picture_medium = valid_deezer_artist_image(medium_raw)?.to_owned();
-    Some(OnlineArtistArtworks { picture_small, picture_medium, picture_xl })
+    Some(OnlineArtistArtworks {
+        picture_small: picture_small.to_owned(),
+        picture_medium: picture_medium.to_owned(),
+        picture_xl,
+    })
 }
 
 fn parse_similar_artists<R: NetworkRepository + ?Sized>(

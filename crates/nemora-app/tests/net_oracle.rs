@@ -807,7 +807,7 @@ fn pure_build_and_parse_work_without_transport_and_date_tz_is_exact() {
     assert_eq!(art.low_res_artwork_url, "https://i.scdn.co/a");
 
     let dz_req = build_deezer_artist_search_request("Daft Punk");
-    assert_eq!(dz_req.url, "https://api.deezer.com/search/artist?q=Daft%2520Punk");
+    assert_eq!(dz_req.url, "https://api.deezer.com/search/artist?q=Daft+Punk");
     let dz_res =
         HttpResponse { status: 200, status_text: "OK".to_owned(), body: r#"{"data":[],"total":0}"#.to_owned() };
     assert!(parse_deezer_artist_search_response(&dz_res).is_empty());

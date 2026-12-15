@@ -5607,7 +5607,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -5926,7 +5926,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -5959,13 +5959,23 @@
     "body": "{\"artist\":{\"name\":\"Кино\",\"mbid\":\"11111111-2222-3333-4444-555555555555\",\"url\":\"https://www.last.fm/music/%D0%9A%D0%B8%D0%BD%D0%BE\",\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/34s/artist.png\",\"size\":\"small\"}],\"streamable\":\"0\",\"ontour\":\"0\",\"stats\":{\"listeners\":\"650000\",\"playcount\":\"25000000\"},\"similar\":{\"artist\":[{\"name\":\"Nautilus Pompilius\",\"url\":\"https://www.last.fm/music/Nautilus+Pompilius\",\"image\":[]},{\"name\":\"ДДТ\",\"url\":\"https://www.last.fm/music/%D0%94%D0%94%D0%A2\",\"image\":[]},{\"name\":\"Земфира\",\"url\":\"https://www.last.fm/music/%D0%97%D0%B5%D0%BC%D1%84%D0%B8%D1%80%D0%B0\",\"image\":[]}]},\"tags\":{\"tag\":[{\"name\":\"russian rock\",\"url\":\"https://www.last.fm/tag/russian+rock\"},{\"name\":\"post-punk\",\"url\":\"https://www.last.fm/tag/post-punk\"}]},\"bio\":{\"links\":{\"link\":{\"#text\":\"\",\"rel\":\"original\",\"href\":\"https://last.fm/music/Kino/+wiki\"}},\"published\":\"12 May 2006, 15:00\",\"summary\":\"Kino was a Soviet rock band formed in Leningrad.\",\"content\":\"Full bio text here.\"}}}"
    },
    "repoState": {
-    "setArtistsCalls": 0,
-    "events": [],
-    "generatedPaletteUrls": [],
+    "setArtistsCalls": 1,
+    "events": [
+     {
+      "dataType": "artists/artworks"
+     }
+    ],
+    "generatedPaletteUrls": [
+     "https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg"
+    ],
     "artistsOnlineArtworks": [
      {
       "artistId": "art-kino",
-      "onlineArtworkPaths": null
+      "onlineArtworkPaths": {
+       "picture_small": "https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg",
+       "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg",
+       "picture_xl": "https://e-cdns-images.dzcdn.net/images/artist/eee555/1000x1000.jpg"
+      }
      },
      {
       "artistId": "art-ddt",
@@ -5992,7 +6002,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6003,9 +6013,66 @@
      "body": null
     }
    ],
-   "ok": false,
-   "errorName": "Error",
-   "errorMessage": "Failed to fetch artist info or artworks from deezer network from last-fm network."
+   "ok": true,
+   "value": {
+    "artistArtworks": {
+     "picture_small": "https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg",
+     "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg",
+     "picture_xl": "https://e-cdns-images.dzcdn.net/images/artist/eee555/1000x1000.jpg"
+    },
+    "artistBio": "Kino was a Soviet rock band formed in Leningrad.",
+    "artistPalette": {
+     "paletteId": "gen:https://e-cdns-images.dzcdn.net/images/artist/eee555/250x250.jpg",
+     "DarkVibrant": {
+      "hsl": [
+       0.1,
+       0.5,
+       0.3
+      ],
+      "hex": "#734426",
+      "population": 42
+     }
+    },
+    "similarArtists": {
+     "availableArtists": [
+      {
+       "name": "ДДТ",
+       "url": "https://www.last.fm/music/%D0%94%D0%94%D0%A2",
+       "artistData": {
+        "artistId": "art-ddt",
+        "name": "ДДТ",
+        "songs": [],
+        "isAFavorite": false,
+        "artworkPaths": {
+         "isDefaultArtwork": true,
+         "artworkPath": "default://artist",
+         "optimizedArtworkPath": "default://artist"
+        }
+       }
+      }
+     ],
+     "unAvailableArtists": [
+      {
+       "name": "Nautilus Pompilius",
+       "url": "https://www.last.fm/music/Nautilus+Pompilius"
+      },
+      {
+       "name": "Земфира",
+       "url": "https://www.last.fm/music/%D0%97%D0%B5%D0%BC%D1%84%D0%B8%D1%80%D0%B0"
+      }
+     ]
+    },
+    "tags": [
+     {
+      "name": "russian rock",
+      "url": "https://www.last.fm/tag/russian+rock"
+     },
+     {
+      "name": "post-punk",
+      "url": "https://www.last.fm/tag/post-punk"
+     }
+    ]
+   }
   },
   {
    "name": "no_close_match",
@@ -6058,7 +6125,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6124,7 +6191,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6190,7 +6257,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6256,7 +6323,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6322,7 +6389,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6507,7 +6574,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=AC%252FDC%2520%2526%2520Friends",
+     "url": "https://api.deezer.com/search/artist?q=AC%2FDC+%26+Friends",
      "headers": [],
      "body": null
     },
@@ -6573,7 +6640,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6649,7 +6716,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://api.deezer.com/search/artist?q=%25D0%259A%25D0%25B8%25D0%25BD%25D0%25BE",
+     "url": "https://api.deezer.com/search/artist?q=%D0%9A%D0%B8%D0%BD%D0%BE",
      "headers": [],
      "body": null
     },
@@ -6969,7 +7036,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://itunes.apple.com/search?media=music&term=%E6%AE%8B%E9%85%B7%E3%81%AA%E5%A4%A9%E4%BD%BF%E3%81%AE%E3%83%86%E3%83%BC%E3%82%BC+",
+     "url": "https://itunes.apple.com/search?media=music&term=%E6%AE%8B%E9%85%B7%E3%81%AA%E5%A4%A9%E4%BD%BF%E3%81%AE%E3%83%86%E3%83%BC%E3%82%BC",
      "headers": [],
      "body": null
     },
@@ -7019,7 +7086,7 @@
    ]
   },
   {
-   "name": "null_artists_itunes_undefined_quirk",
+   "name": "null_artists",
    "apiKey": "TEST_LASTFM_KEY",
    "songTitle": "Quirk Track",
    "songArtists": null,
@@ -7044,7 +7111,7 @@
    "requests": [
     {
      "method": "GET",
-     "url": "https://itunes.apple.com/search?media=music&term=Quirk+Track+undefined",
+     "url": "https://itunes.apple.com/search?media=music&term=Quirk+Track",
      "headers": [],
      "body": null
     },
@@ -7614,7 +7681,7 @@
    "lastFmEmptyAlbum": null
   },
   {
-   "afterSearch": "null_artists_itunes_undefined_quirk",
+   "afterSearch": "null_artists",
    "itunesHit": null,
    "itunesMiss": null,
    "lastFmHit": null,

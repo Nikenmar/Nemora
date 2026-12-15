@@ -262,13 +262,10 @@ fn push_truthy_str(out: &mut Vec<String>, obj: Option<&serde_json::Map<String, V
 // ---------------------------------------------------------------------------
 
 /// Builds the iTunes `/search` GET request (pure; accounted under [`PrivacyEntry::TagSearch`]).
-///
-/// Preserves the 3.0.5 quirk: `` `${songTitle} ${songArtist}` `` produces `"{songTitle} undefined"`
-/// when `song_artist` is `None`.
 pub fn build_itunes_search_request(song_title: &str, song_artist: Option<&str>) -> HttpRequest {
-    let term = match song_artist {
+    let term = match song_artist.filter(|artist| !artist.is_empty()) {
         Some(artist) => format!("{song_title} {artist}"),
-        None => format!("{song_title} undefined"),
+        None => song_title.to_owned(),
     };
     let url = build_url_with_query(ITUNES_API_URL, Some("/search"), &[("media", "music"), ("term", &term)]);
     HttpRequest::get(url, PrivacyEntry::TagSearch)

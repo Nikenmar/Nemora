@@ -17,7 +17,8 @@ async function fetchSongMetadataResultsFromITunes(
 ): Promise<SongMetadataResultFromInternet[]> {
   const url = new URL('/search', ITUNES_API_URL);
   url.searchParams.set('media', 'music');
-  url.searchParams.set('term', `${songTitle} ${songArtist}`);
+  // NATIVE: without an artist 3.0.5 searched for the word "undefined" too.
+  url.searchParams.set('term', songArtist ? `${songTitle} ${songArtist}` : songTitle);
 
   const res = await fetch(url, { signal: resultsController.signal });
 

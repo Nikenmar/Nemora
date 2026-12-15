@@ -14,7 +14,8 @@ const getArtistInfoFromDeezer = async (artistName: string): Promise<DeezerArtist
   if (isConnectedToInternet) {
     try {
       const url = new URL('/search/artist', DEEZER_BASE_URL);
-      url.searchParams.set('q', encodeURIComponent(artistName.trim()));
+      // NATIVE: 3.0.5 encoded the name once more, which searchParams does already. (Deezer understood both.)
+      url.searchParams.set('q', artistName.trim());
 
       const res = await fetch(url);
       if (res.ok) {
@@ -73,18 +74,10 @@ const getArtistArtworksFromNet = async (artist: SavableArtist) => {
 
       if (closestResult) {
         const picture_xl = getAValidDeezerArtistImage(closestResult?.picture_xl);
-        const picture_small = getAValidDeezerArtistImage(
-          closestResult?.picture_small ||
-            closestResult?.picture_medium ||
-            closestResult?.picture_big ||
-            closestResult?.picture_xl
-        );
-        const picture_medium = getAValidDeezerArtistImage(
-          closestResult?.picture_medium ||
-            closestResult?.picture_big ||
-            closestResult?.picture_xl ||
-            closestResult?.picture_small
-        );
+        // NATIVE: 3.0.5 chose the size first, so Deezer's empty picture in one size hid the others.
+        const { picture_small: small, picture_medium: medium, picture_big: big, picture_xl: xl } = closestResult;
+        const picture_small = [small, medium, big, xl].find(getAValidDeezerArtistImage);
+        const picture_medium = [medium, big, xl, small].find(getAValidDeezerArtistImage);
 
         if (picture_small && picture_medium)
           return {
