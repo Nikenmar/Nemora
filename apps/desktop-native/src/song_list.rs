@@ -35,6 +35,16 @@ pub const ROW: f32 = 52.0;
 /// What a line under a row adds to it.
 const NOTE: f32 = 18.0;
 
+/// How the songs stand on the page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    Rows,
+    /// Short cards with the song's length, so many in a line.
+    Cards(usize),
+    /// Large cards under their covers, so many in a line.
+    Tiles(usize),
+}
+
 type PlayPlace = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a double click on a row does.
@@ -84,6 +94,7 @@ fn standing(place: usize, from: usize, to: usize) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
     current: Option<String>,
+    next: Option<String>,
     is_playing: bool,
     is_liked: bool,
     sounds: SoundBoard,
@@ -95,6 +106,7 @@ impl Shown {
     fn of(bar: &Bar) -> Self {
         Self {
             current: bar.song.as_ref().map(|song| song.id.clone()),
+            next: bar.next.clone(),
             is_playing: bar.is_playing,
             is_liked: bar.is_liked,
             sounds: bar.sound.clone(),
@@ -122,8 +134,7 @@ pub struct SongList {
     reasons: Option<Rc<Vec<SharedString>>>,
     /// A line under every row, in their order.
     notes: Option<Rc<Vec<SharedString>>>,
-    /// The songs stand as short cards in so many columns, not as rows.
-    columns: Option<usize>,
+    placing: Placing,
     /// No more rows than this are drawn; the acts are for all of the songs.
     most: usize,
     shown: Shown,
@@ -153,7 +164,7 @@ impl SongList {
             has_tracks: false,
             reasons: None,
             notes: None,
-            columns: None,
+            placing: Placing::Rows,
             most: usize::MAX,
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
@@ -179,7 +190,13 @@ impl SongList {
 
     /// The songs stand as short cards in columns (`SongCard` with `compactDuration`).
     pub fn in_columns(mut self) -> Self {
-        self.columns = Some(1);
+        self.placing = Placing::Cards(1);
+        self
+    }
+
+    /// The songs stand as large cards under their covers (`SongCard`).
+    pub fn in_tiles(mut self) -> Self {
+        self.placing = Placing::Tiles(1);
         self
     }
 
@@ -274,8 +291,10 @@ impl SongList {
 
     /// Draws so many columns and rows of cards.
     pub fn show_columns(&mut self, columns: usize, rows: usize, cx: &mut Context<Self>) {
-        if self.columns != Some(columns) {
-            self.columns = Some(columns);
+        let placing =
+            if matches!(self.placing, Placing::Tiles(_)) { Placing::Tiles(columns) } else { Placing::Cards(columns) };
+        if self.placing != placing {
+            self.placing = placing;
             cx.notify();
         }
         self.show_first(columns * rows, cx);
@@ -321,7 +340,7 @@ impl SongList {
     pub fn select_all(&self, cx: &mut App) {
         let songs = self.songs.clone();
         // Of a shelf only the cards that are seen are chosen.
-        let most = if self.columns.is_some() { self.most } else { usize::MAX };
+        let most = if self.placing == Placing::Rows { usize::MAX } else { self.most };
         self.parts.selection.update(cx, |selection, cx| {
             selection.all(Kind::Songs, songs.iter().take(most).map(|song| song.id.as_ref()), cx)
         });
@@ -476,138 +495,6 @@ impl SongList {
             .children(ring);
         let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { self.carried_away(at, row, cx) };
         div().h(css(ROW)).child(row)
-    }
-
-    /// `SongCard.tsx` with its length: the cover, the words, the heart and how long it plays.
-    fn card(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let songs = self.songs.clone();
-        let song = &songs[at];
-        let words = cx.global::<Words>().clone();
-        let selection = self.parts.selection.read(cx);
-        let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
-        let is_current = self.is_current(song);
-        let cover = self.parts.covers.picture(song.cover.as_deref(), Stock::Song, css(COVER));
-        let button = if is_choosing {
-            let (parts, id) = (self.parts.clone(), song.id.clone());
-            let check = Checkbox::new(("song-check", at), is_chosen).on_change(move |_, _, cx| {
-                cx.stop_propagation();
-                parts.selection.update(cx, |selection, cx| selection.toggle(Kind::Songs, &id, cx));
-            });
-            div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element()
-        } else {
-            self.card_button(at, is_current && self.shown.is_playing, t, cx).into_any_element()
-        };
-        let cover = div()
-            .relative()
-            .flex_none()
-            .size(tw(12.0))
-            .rounded(css(COVER))
-            .bg(t.surface_2)
-            .child(cover)
-            .when(song.is_blocked, |d| {
-                d.child(div().absolute().inset_0().rounded(css(COVER)).bg(Rgba { a: 0.5, ..t.shade }))
-            })
-            .child(button)
-            .when(is_chosen, |d| d.child(outline(2.0, Some(COVER), 0.0, window, cx)));
-        let tag = song.version_tag().or_else(|| self.shown.sounds.own_of(&song.id).map(own_name));
-        let (open, page) = (self.parts.clone(), Page::Song { id: song.id.to_string() });
-        let title = link(
-            ("song-title", at),
-            cut(text(song.title.clone(), 13.5, 18.0, 500.0, if is_current { t.echo } else { t.ink })),
-            move |_, cx| {
-                cx.stop_propagation();
-                open.open(page.clone(), cx);
-            },
-            window,
-            cx,
-        );
-        let title = title.child(Tip::of_cut_text(("song-title-tip", at), song.title.clone()));
-        let tag = tag.map(|tag| text(format!("- {tag}"), 12.5, 18.0, 400.0, t.ink_dim).flex_none());
-        let info = div()
-            .flex_1()
-            .min_w_0()
-            .px(tw(0.5))
-            .child(div().flex().min_w_0().gap(css(4.0)).child(title).children(tag))
-            .child(self.second_line(at, song, t, &words, window, cx).mt(tw(0.5)));
-        let length = tabular(text(song.duration.clone(), 12.0, 16.0, 400.0, t.ink_dim)).flex_none();
-        let focus = focus(&self.key(at), window, cx);
-        let ring = focus.visible.then(|| outline(-2.0, Some(COVER), 0.0, window, cx));
-        let hover = t.glass_hover;
-        div()
-            .id(self.key(at))
-            .debug_selector(|| format!("song-{at}"))
-            .group(ROW_GROUP)
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(tw(3.0))
-            .py(tw(1.5))
-            .pr(tw(2.0))
-            .rounded(css(COVER))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .track_focus(&focus.handle)
-            .on_click(cx.listener(move |list, event, window, cx| list.click(at, event, window, cx)))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |list, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    list.show_menu(at, event.position, window, cx);
-                }),
-            )
-            .when(song.is_blocked, |d| {
-                let title = Options::new().text("title", song.title.to_string());
-                d.child(Tip::new(("song-blocked", at), words.with("notifications.songBlacklisted", &title)))
-            })
-            .child(cover)
-            .child(info)
-            .child(self.heart(at, song, t, &words, cx))
-            .child(length)
-            .children(ring)
-            .into_any_element()
-    }
-
-    /// The button over the cover of a card, there while the mouse is on the card or the song plays.
-    fn card_button(&self, at: usize, is_playing: bool, t: &Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
-        let shadow = BoxShadow::new(px(0.0), css(6.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(18.0) / 2.0);
-        div()
-            .id(("song-play", at))
-            .debug_selector(|| format!("song-play-{at}"))
-            .absolute()
-            .bottom(tw(1.0))
-            .right(tw(1.0))
-            .size(tw(10.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(t.accent)
-            .text_color(t.on_accent)
-            .shadow(vec![shadow])
-            .when(!is_playing, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
-            .on_click(cx.listener(move |list, _, window, cx| {
-                cx.stop_propagation();
-                list.play(at, window, cx);
-            }))
-            .child(glyph(if is_playing { "pause" } else { "play_arrow" }, 24.0, true))
-    }
-
-    /// The cards, so many in a line.
-    fn cards(&self, columns: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let count = self.songs.len().min(self.most);
-        let mut lines = div().w_full().flex().flex_col().gap(tw(1.0));
-        for first in (0..count).step_by(columns) {
-            let mut line = div().w_full().flex().gap(tw(7.0));
-            for at in first..first + columns {
-                // A place without a song keeps the others as narrow as they are above.
-                let card = (at < count).then(|| self.card(at, t, window, cx));
-                line = line.child(card.unwrap_or_else(|| div().flex_1().into_any_element()));
-            }
-            lines = lines.child(line);
-        }
-        lines
     }
 
     fn draggable(&self, at: usize, row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -795,6 +682,14 @@ impl SongList {
         line
     }
 
+    fn like(&self, at: usize, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let Some(song) = self.songs.get(at) else { return };
+        if let Some(live) = self.parts.live(cx) {
+            live.like(vec![song.id.to_string()], Some(!self.is_liked(song)));
+        }
+    }
+
     fn heart(&self, at: usize, song: &SongItem, t: &Tokens, words: &Words, cx: &mut Context<Self>) -> Stateful<Div> {
         let is_liked = self.is_liked(song);
         let hover = Rgba { a: t.line.a * 0.6, ..t.line };
@@ -812,20 +707,13 @@ impl SongList {
             .text_color(if is_liked { t.echo } else { t.ink_dim })
             .hover(move |s| s.bg(hover))
             .when(!is_liked, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
-            .on_click(cx.listener(move |list, _, _, cx| {
-                cx.stop_propagation();
-                let Some(song) = list.songs.get(at) else { return };
-                if let Some(live) = list.parts.live(cx) {
-                    live.like(vec![song.id.to_string()], Some(!list.is_liked(song)));
-                }
-            }))
+            .on_click(cx.listener(move |list, _, _, cx| list.like(at, cx)))
             .child(glyph("favorite", 17.0, is_liked))
             .child(Tip::new(("song-heart-tip", at), tip))
     }
 }
 
-/// The corners of a card.
-const COVER: f32 = 6.0;
+mod cards;
 
 const ROW_GROUP: &str = "song-row";
 
@@ -883,7 +771,7 @@ pub fn artist_of(
 }
 
 /// `EqualizerBars`, where the animation stands when nothing moves.
-fn bars(t: &Tokens) -> Div {
+pub fn bars(t: &Tokens) -> Div {
     div().flex_none().w(tw(3.5)).h(tw(3.0)).mr(tw(0.5)).flex().items_end().justify_between().children(
         [0.91, 0.45, 0.42, 0.93].map(|height| div().w(css(2.0)).h(tw(3.0 * height)).rounded_full().bg(t.echo)),
     )
@@ -922,9 +810,11 @@ impl Render for Ghost {
 
 impl Render for SongList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(columns) = self.columns {
-            let t = cx.global::<Tokens>().clone();
-            return self.cards(columns, &t, window, cx);
+        let t = cx.global::<Tokens>().clone();
+        match self.placing {
+            Placing::Rows => {}
+            Placing::Cards(columns) => return self.cards(columns, &t, window, cx),
+            Placing::Tiles(columns) => return self.tiles(columns, &t, window, cx),
         }
         if !cx.has_active_drag() {
             self.carried = None;

@@ -31,6 +31,8 @@ enum Placing {
     Grid,
     /// The first ones, in lines.
     Lines(usize),
+    /// The first ones in one line, each in the middle of its equal share.
+    Spread(usize),
 }
 
 pub struct Cards {
@@ -67,7 +69,15 @@ impl Cards {
 
     /// Shows no more than `most` of them, in lines.
     pub fn show_first(&mut self, most: usize, cx: &mut Context<Self>) {
-        let placing = Placing::Lines(most);
+        self.place(Placing::Lines(most), cx);
+    }
+
+    /// Shows no more than `most` of them, in one line as wide as the page.
+    pub fn spread(&mut self, most: usize, cx: &mut Context<Self>) {
+        self.place(Placing::Spread(most), cx);
+    }
+
+    fn place(&mut self, placing: Placing, cx: &mut Context<Self>) {
         if self.placing != placing {
             self.placing = placing;
             cx.notify();
@@ -77,7 +87,10 @@ impl Cards {
     /// Chooses every card there is to see.
     pub fn select_all(&self, cx: &mut App) {
         let (kind, things) = (self.kind, self.things.clone());
-        let most = if let Placing::Lines(most) = self.placing { most } else { usize::MAX };
+        let most = match self.placing {
+            Placing::Grid => usize::MAX,
+            Placing::Lines(most) | Placing::Spread(most) => most,
+        };
         let ids = things.iter().take(most).map(|thing| thing.id.as_ref());
         self.parts.selection.update(cx, |selection, cx| selection.all(kind, ids, cx));
     }
@@ -444,6 +457,12 @@ impl Render for Cards {
             Placing::Lines(most) => {
                 let count = self.things.len().min(most);
                 div().w_full().flex().flex_wrap().children(self.cards(0..count, window, cx))
+            }
+            Placing::Spread(most) => {
+                let count = self.things.len().min(most);
+                let mut cards = self.cards(0..count, window, cx).into_iter();
+                let share = |_| div().flex_1().min_w_0().flex().justify_center().children(cards.next());
+                div().w_full().flex().children((0..most).map(share))
             }
         }
     }

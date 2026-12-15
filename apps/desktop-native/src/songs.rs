@@ -12,6 +12,7 @@ use nemora_shell::view::{row_view_id, version_of};
 
 use crate::data::clock;
 use crate::shelf::Reader;
+use crate::things::CARD_THUMB;
 
 /// The thumbnail the rows use (`covers.rs`, `THUMB_SIZES`).
 pub const ROW_THUMB: u32 = 128;
@@ -41,6 +42,11 @@ pub struct SongItem {
 
 impl SongItem {
     pub fn of(row: &SongRow, reader: &Reader) -> Self {
+        Self::with_cover(row, reader, ROW_THUMB)
+    }
+
+    /// The row with its cover as large as this thumbnail of the store.
+    fn with_cover(row: &SongRow, reader: &Reader, thumb: u32) -> Self {
         let version = row.version.as_ref().map(|version| {
             let sound = Sound {
                 semitones: version.semitones,
@@ -59,7 +65,7 @@ impl SongItem {
             track: row.track_no,
             duration_ms: row.duration_ms,
             duration: clock(row.duration_ms).into(),
-            cover: reader.cover(row.cover_hash.as_deref(), ROW_THUMB),
+            cover: reader.cover(row.cover_hash.as_deref(), thumb),
             path: row.path.as_ref().map(PathBuf::from),
             is_liked: row.is_favorite,
             is_blocked: row.is_blacklisted,
@@ -122,12 +128,22 @@ pub const ADDED_ORDER: &str = "addedOrder";
 
 /// The rows with these ids under a filter and in an order, both by the view's names.
 pub fn arranged(reader: &Reader, ids: &[String], filter: &str, sort: &str) -> Result<Vec<SongItem>, String> {
+    Ok(sorted(reader, ids, filter, sort)?.iter().map(|row| SongItem::of(row, reader)).collect())
+}
+
+/// The first songs with these ids in an order, for a shelf: their covers are large.
+pub fn shelf(reader: &Reader, ids: &[String], sort: &str, most: usize) -> Result<Vec<SongItem>, String> {
+    let rows = sorted(reader, ids, "notSelected", sort)?;
+    Ok(rows.iter().take(most).map(|row| SongItem::with_cover(row, reader, CARD_THUMB)).collect())
+}
+
+fn sorted(reader: &Reader, ids: &[String], filter: &str, sort: &str) -> Result<Vec<SongRow>, String> {
     let mut rows = reader.db(|db| nemora_shell::commands::rows_for(db, ids))?;
     nemora_shell::commands::keep_by_scope(&mut rows, &song_scope(Some(filter), None));
     if sort != ADDED_ORDER {
         nemora_shell::commands::sort_rows(&mut rows, &order(sort));
     }
-    Ok(rows.iter().map(|row| SongItem::of(row, reader)).collect())
+    Ok(rows)
 }
 
 /// What plays from a list: the songs that are not blocked.
