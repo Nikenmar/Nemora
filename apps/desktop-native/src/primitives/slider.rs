@@ -1,0 +1,251 @@
+//! A range input as the view styles it (`styles.css`, "RANGE INPUTS"; `VolumeSlider.tsx`,
+//! `SeekBarSlider.tsx`): a 4 px track whose played part is ink, and a thumb that shows under the
+//! mouse or with the keyboard's focus.
+
+use std::rc::Rc;
+
+use gpui_kit::*;
+
+use super::focus::{focus, outline};
+use crate::css::css;
+use crate::theme::Tokens;
+
+/// The thumb's side, in CSS pixels. Its centre stays inside the track, so the mouse is read between
+/// its halves, as Chromium reads it.
+const THUMB: f32 = 12.0;
+
+/// What a place on the slider, 0 to 1, is given to.
+type Handler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
+/// The slider's own state from frame to frame.
+#[derive(Default)]
+struct Held {
+    is_dragged: bool,
+    is_hovered: bool,
+    bounds: Bounds<Pixels>,
+}
+
+impl Held {
+    /// The place under the mouse, 0 to 1.
+    fn place(&self, x: Pixels) -> f32 {
+        let thumb = css(THUMB);
+        ((x - self.bounds.left() - thumb / 2.0) / (self.bounds.size.width - thumb).max(px(1.0))).clamp(0.0, 1.0)
+    }
+}
+
+/// A controlled slider: it draws `value` and reports where the mouse and the keys put it.
+#[derive(IntoElement)]
+pub struct Slider {
+    id: ElementId,
+    value: f32,
+    step: f32,
+    coverage: &'static [f32],
+    is_echo_on_hover: bool,
+    on_input: Option<Handler>,
+    on_commit: Option<Handler>,
+    on_wheel: Option<Handler>,
+}
+
+impl Slider {
+    /// `value`: the played part, 0 to 1.
+    pub fn new(id: impl Into<ElementId>, value: f32) -> Self {
+        Self {
+            id: id.into(),
+            value: value.clamp(0.0, 1.0),
+            step: 0.01,
+            coverage: &[1.0, 1.0, 1.0, 1.0],
+            is_echo_on_hover: false,
+            on_input: None,
+            on_commit: None,
+            on_wheel: None,
+        }
+    }
+
+    /// How far an arrow key moves it, of the whole.
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = step;
+        self
+    }
+
+    /// Chromium snaps the track to whole pixels, but the played part is a `::before` moved by
+    /// `translate(-50%)`, so its edges are anti-aliased. GPUI snaps every quad, so the played part is
+    /// drawn as rows of whole pixels at the coverage measured in the reference, from the track's top
+    /// row down.
+    pub fn coverage(mut self, rows: &'static [f32]) -> Self {
+        self.coverage = rows;
+        self
+    }
+
+    /// The played part turns echo under the mouse (`hover:before:bg-echo`, the seek bar).
+    pub fn echo_on_hover(mut self) -> Self {
+        self.is_echo_on_hover = true;
+        self
+    }
+
+    /// While the mouse is held: the place it is at.
+    pub fn on_input(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_input = Some(Rc::new(handler));
+        self
+    }
+
+    /// The place it was let go at, or moved to with a key.
+    pub fn on_commit(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_commit = Some(Rc::new(handler));
+        self
+    }
+
+    /// A turn of the wheel: 1 up, -1 down.
+    pub fn on_wheel(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_wheel = Some(Rc::new(handler));
+        self
+    }
+}
+
+fn call(handler: &Option<Handler>, place: f32, window: &mut Window, cx: &mut App) {
+    if let Some(handler) = handler {
+        handler(place, window, cx);
+    }
+}
+
+impl RenderOnce for Slider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.global::<Tokens>().clone();
+        let focus = focus(&self.id, false, window, cx);
+        let held = window.with_id(self.id.clone(), |window| window.use_keyed_state("held", cx, |_, _| Held::default()));
+        let (is_dragged, is_hovered) = (held.read(cx).is_dragged, held.read(cx).is_hovered);
+        let has_thumb = is_hovered || is_dragged || focus.visible;
+        let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
+        let name = self.id.to_string();
+
+        let (value, step) = (self.value, self.step);
+        let (input, commit, wheel) = (self.on_input, self.on_commit, self.on_wheel);
+
+        // The mouse is followed wherever it goes until the button is let go.
+        let follow = {
+            let (held, input, commit) = (held.clone(), input.clone(), commit.clone());
+            canvas(
+                {
+                    let held = held.clone();
+                    move |bounds, _, cx| held.update(cx, |held, _| held.bounds = bounds)
+                },
+                move |_, (), window, _| {
+                    if !is_dragged {
+                        return;
+                    }
+                    window.on_mouse_event({
+                        let (held, input, commit) = (held.clone(), input.clone(), commit.clone());
+                        move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let place = held.read(cx).place(event.position.x);
+                            if event.dragging() {
+                                call(&input, place, window, cx);
+                            } else {
+                                // Let go outside the window.
+                                held.update(cx, |held, _| held.is_dragged = false);
+                                call(&commit, place, window, cx);
+                            }
+                            window.refresh();
+                        }
+                    });
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                            let place = held.update(cx, |held, _| {
+                                held.is_dragged = false;
+                                held.place(event.position.x)
+                            });
+                            call(&commit, place, window, cx);
+                            window.refresh();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_full()
+        };
+
+        let ink = if self.is_echo_on_hover && is_hovered { t.echo } else { t.ink };
+        let track = div().relative().w_full().h(css(4.0)).rounded_full().bg(t.line).child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(relative(value))
+                .rounded_full()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .children(
+                    self.coverage
+                        .iter()
+                        .map(|&alpha| div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: ink.a * alpha, ..ink })),
+                ),
+        );
+        // The thumb's left edge runs from 0 to the track's width less the thumb.
+        let thumb =
+            has_thumb.then(|| {
+                div().absolute().inset_0().pr(css(THUMB)).flex().items_center().child(
+                    div().relative().w_full().h(css(THUMB)).child(
+                        div().absolute().top_0().left(relative(value)).size(css(THUMB)).rounded_full().bg(t.ink),
+                    ),
+                )
+            });
+
+        div()
+            .id(self.id)
+            .debug_selector(|| name)
+            .relative()
+            .w_full()
+            .h(css(24.0))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .track_focus(&focus.handle)
+            .on_hover({
+                let held = held.clone();
+                move |is_over, _, cx| {
+                    held.update(cx, |held, cx| {
+                        held.is_hovered = *is_over;
+                        cx.notify();
+                    });
+                }
+            })
+            .on_mouse_down(MouseButton::Left, {
+                let (held, input) = (held.clone(), input.clone());
+                move |event, window, cx| {
+                    let place = held.update(cx, |held, _| {
+                        held.is_dragged = true;
+                        held.place(event.position.x)
+                    });
+                    call(&input, place, window, cx);
+                    window.refresh();
+                }
+            })
+            .on_scroll(move |event, window, cx| {
+                let turn = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                if turn != 0.0 && wheel.is_some() {
+                    call(&wheel, turn.signum(), window, cx);
+                    cx.stop_propagation();
+                }
+            })
+            .on_key_down(move |event, window, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let place = match event.keystroke.key.as_str() {
+                    "right" | "up" => value + step,
+                    "left" | "down" => value - step,
+                    "home" => 0.0,
+                    "end" => 1.0,
+                    _ => return,
+                };
+                call(&commit, place.clamp(0.0, 1.0), window, cx);
+                cx.stop_propagation();
+            })
+            .child(follow)
+            .child(track)
+            .children(thumb)
+            .children(ring)
+    }
+}

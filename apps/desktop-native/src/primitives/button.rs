@@ -19,6 +19,8 @@ pub enum Variant {
     Outline,
     /// Icon buttons and actions that should not draw the eye.
     Ghost,
+    /// The player's skip buttons: the text's own colour, fainter under the mouse, with no fill.
+    Plain,
     /// Destructive actions.
     Danger,
 }
@@ -53,6 +55,10 @@ impl Size {
     }
 }
 
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+/// Given where the menu is to open.
+type OnMenu = Box<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
+
 /// A button. Without a variant it is `Secondary` with a label and `Ghost` without one, as in the view.
 #[derive(IntoElement)]
 pub struct Button {
@@ -65,6 +71,9 @@ pub struct Button {
     disabled: bool,
     pending: bool,
     autofocus: bool,
+    square: Option<f32>,
+    on_click: Option<OnClick>,
+    on_menu: Option<OnMenu>,
 }
 
 impl Button {
@@ -79,6 +88,9 @@ impl Button {
             disabled: false,
             pending: false,
             autofocus: false,
+            square: None,
+            on_click: None,
+            on_menu: None,
         }
     }
 
@@ -123,6 +135,23 @@ impl Button {
     /// `pendingAnimationOnDisabled`: while disabled, a turning ring stands in for the icon.
     pub fn pending(mut self, pending: bool) -> Self {
         self.pending = pending;
+        self
+    }
+
+    /// The side of an icon button that is not its size's own (`!h-9 !w-9`), in CSS pixels.
+    pub fn square(mut self, side: f32) -> Self {
+        self.square = Some(side);
+        self
+    }
+
+    pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    /// The right mouse button: a menu opens at the mouse.
+    pub fn on_menu(mut self, handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_menu = Some(Box::new(handler));
         self
     }
 
@@ -178,6 +207,13 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
                 hover_ink: if active { t.echo.into() } else { t.ink.into() },
             }
         }
+        Variant::Plain => Colors {
+            fill: None,
+            ink: t.ink.into(),
+            border: None,
+            hover_fill: transparent_black(),
+            hover_ink: t.ink.into(),
+        },
         Variant::Danger => Colors {
             fill: Some(t.danger_soft.into()),
             ink: t.danger.into(),
@@ -227,8 +263,10 @@ impl RenderOnce for Button {
         let pending_now = self.pending && self.disabled;
         let filled = self.active || look == Variant::Primary;
 
+        let name = self.id.to_string();
         let mut button = div()
             .id(self.id)
+            .debug_selector(|| name)
             .flex_none()
             .flex()
             .items_center()
@@ -240,7 +278,7 @@ impl RenderOnce for Button {
             .when_some(colors.fill, |b, fill| b.bg(fill))
             .when_some(colors.border, |b, border| b.border(css(1.0)).border_color(border));
         button = if icon_only {
-            button.w(css(sizing.height)).text_size(css(sizing.icon_text))
+            button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
             button.gap(css(sizing.gap)).px(css(sizing.padding))
         };
@@ -248,7 +286,24 @@ impl RenderOnce for Button {
             button = button.opacity(0.4);
         } else {
             let (hover_fill, hover_ink) = (colors.hover_fill, colors.hover_ink);
-            button = button.cursor_pointer().hover(move |s| s.bg(hover_fill).text_color(hover_ink));
+            let is_plain = look == Variant::Plain;
+            button = button.cursor_pointer().hover(move |s| {
+                let s = s.bg(hover_fill).text_color(hover_ink);
+                if is_plain { s.opacity(0.8) } else { s }
+            });
+            if let Some(handler) = self.on_click {
+                button = button.on_click(move |event, window, cx| {
+                    // `removeFocusOnClick`: Space after a click is the player's again.
+                    window.blur(cx);
+                    handler(event, window, cx);
+                });
+            }
+        }
+        if let Some(handler) = self.on_menu {
+            button = button.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                cx.stop_propagation();
+                handler(event.position, window, cx);
+            });
         }
 
         if let Some(focus) = &focus {
