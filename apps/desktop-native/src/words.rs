@@ -34,6 +34,10 @@ impl Words {
         }
     }
 
+    pub fn catalog(&self) -> &Catalog {
+        &self.0
+    }
+
     pub fn language(&self) -> &str {
         self.0.language()
     }

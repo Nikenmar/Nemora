@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_channel::{Receiver, Sender};
-use nemora_app::json::Json;
-use nemora_app::playback::{Outside, Playback, Request, Skip};
+use nemora_app::json::{self, Json};
+use nemora_app::model::{Action, ActionKind};
+use nemora_app::notices::Message;
+use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{ShuffleMode, Update};
 use nemora_app::view_state::Repeat;
+use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
@@ -41,6 +44,8 @@ pub struct Bar {
     pub is_muted: bool,
     /// 0 to 100.
     pub volume: f64,
+    /// The speed of everything that plays, 1 as it is.
+    pub rate: f64,
 }
 
 impl Bar {
@@ -58,6 +63,7 @@ impl Bar {
             is_smart: playback.tier_shuffling,
             is_muted: playback.muted,
             volume: playback.volume,
+            rate: playback.rate,
         }
     }
 
@@ -77,6 +83,7 @@ impl Bar {
             is_smart: mode == ShuffleMode::Smart,
             is_muted,
             volume,
+            rate: model.playback_rate(),
         }
     }
 
@@ -123,6 +130,8 @@ pub enum Press {
     Like,
     /// The slider's place, 0 to 100.
     Volume(f64),
+    /// The speed of everything that plays.
+    Rate(f64),
     /// The place in the song, in seconds.
     Seek(f64),
     /// A song of the list, which becomes the queue.
@@ -137,15 +146,27 @@ pub enum Press {
     },
 }
 
+/// What the window hears from the player and the core behind it.
+#[derive(Debug, Clone)]
+pub enum News {
+    Errand(Errand),
+    /// The core's word for the user: a code and its data.
+    Message(Message),
+    Told(Told),
+    /// A song cannot be played, and why.
+    Unplayable(Option<String>),
+}
+
 /// The player of an open profile. It stops, with everything kept, when this is dropped.
 pub struct Live {
     /// Shut before the player it asks.
     _door: Option<Door>,
     music: Music<Native>,
+    host: Native,
     profile: PathBuf,
     bar: Arc<Mutex<Bar>>,
     changed: Receiver<()>,
-    errands: Receiver<Errand>,
+    news: Receiver<News>,
 }
 
 impl Live {
@@ -154,21 +175,29 @@ impl Live {
         // Windows opens the cover of its media controls only by a whole path with its own slashes.
         let profile = std::path::absolute(profile).map_err(|e| format!("the profile's path: {e}"))?;
         let app = App::open(&profile).map_err(|e| format!("open the profile: {e}"))?;
-        // The lists of the window do not follow the library yet, so nobody listens here.
-        let host = Native::new(app, |_, _| {});
+        let (hand, news) = async_channel::unbounded();
+        // The lists of the window do not follow the library yet, so nobody hears of its changes.
+        let messages = hand.clone();
+        let host = Native::new(app, move |name, payload| {
+            if name == "nemora://message"
+                && let Some(code) = payload["code"].as_str()
+            {
+                let data = payload["data"].as_object().cloned();
+                let _ = messages.try_send(News::Message(Message { code: code.to_owned(), data }));
+            }
+        });
         let bar = Arc::new(Mutex::new(Bar::saved(&Library::empty())));
         // One wake-up waiting is enough: whoever takes it reads the bar as it is then.
         let (wake, changed) = async_channel::bounded(1);
-        let (hand, errands) = async_channel::unbounded();
         let watch = watch(Arc::clone(&bar), wake, hand);
         let music = Music::start(host.clone(), Shared::default(), engine, None, Box::new(watch))?;
         // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
         // a copy of the profile. So this build answers them only under a name given to it.
         let door = match std::env::var_os(agent::PIPE_ENV) {
-            Some(_) => Door::open(host, music.agents())?,
+            Some(_) => Door::open(host.clone(), music.agents())?,
             None => None,
         };
-        Ok(Self { _door: door, music, profile, bar, changed, errands })
+        Ok(Self { _door: door, music, host, profile, bar, changed, news })
     }
 
     pub fn bar(&self) -> Bar {
@@ -180,9 +209,9 @@ impl Live {
         self.changed.clone()
     }
 
-    /// What other programs need of the window ([`crate::outside`]); it ends with the player.
-    pub fn errands(&self) -> Receiver<Errand> {
-        self.errands.clone()
+    /// What the window is told and asked for ([`crate::outside`]); it ends with the player.
+    pub fn news(&self) -> Receiver<News> {
+        self.news.clone()
     }
 
     /// The media keys and the taskbar's buttons.
@@ -199,21 +228,49 @@ impl Live {
         &self.profile
     }
 
+    /// Keeps the theme the user chose, for the next window and the buttons over the taskbar.
+    pub fn choose_theme(&self, is_dark: bool) {
+        let theme = serde_json::json!({ "isDarkMode": is_dark, "useSystemTheme": false });
+        let app = self.host.app();
+        if let Err(error) = nemora_shell::commands::user_data_set(app, "theme".to_owned(), theme.clone()) {
+            log::warn!("keep the theme: {error}");
+        }
+        let theme = json::parse(&theme.to_string()).expect("JSON");
+        self.music.act(move |playback, desk| {
+            let changed =
+                playback.with_model(|model| model.apply(&Action::new(ActionKind::AppThemeChange, theme)), desk);
+            if let Err(error) = changed {
+                log::warn!("the player's theme: {error}");
+            }
+        });
+    }
+
+    /// Looks through the music folders again; what comes of it is told by messages.
+    pub fn rescan(&self) {
+        self.host.run("nemora-rescan", |host| async move {
+            if let Err(error) = nemora_shell::commands::library_rescan(host.clone(), host.app()).await {
+                log::warn!("rescan the library: {error}");
+            }
+        });
+    }
+
     pub fn press(&self, press: Press) {
         self.music.act(move |playback, desk| do_press(playback, press, desk));
     }
 }
 
-fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>, hand: Sender<Errand>) -> impl FnMut(&Step) + Send {
+fn watch(bar: Arc<Mutex<Bar>>, wake: Sender<()>, hand: Sender<News>) -> impl FnMut(&Step) + Send {
     move |step| {
         for errand in step.errands {
-            let _ = hand.try_send(errand.clone());
+            let _ = hand.try_send(News::Errand(errand.clone()));
         }
         for request in step.requests {
-            // The notices and dialogs come with their surfaces (docs/gpui/05-ui-port.md, U2).
-            if let Request::Tell(_) | Request::Unplayable(_) = request {
-                log::info!("the player says: {request:?}");
-            }
+            let news = match request {
+                Request::Tell(told) => News::Told(told.clone()),
+                Request::Unplayable(why) => News::Unplayable(why.clone()),
+                _ => continue,
+            };
+            let _ = hand.try_send(news);
         }
         let is_new = Bar::of(step.playback, step.now);
         let mut shown = bar.lock().unwrap_or_else(PoisonError::into_inner);
@@ -252,6 +309,7 @@ fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
             }
         }
         Press::Volume(percent) => playback.set_volume(percent, out),
+        Press::Rate(rate) => playback.set_playback_rate(rate, out),
         Press::Seek(seconds) => playback.seek(seconds, out),
         Press::Song { list, song } => {
             // A blocked song is not in the list that plays, and cannot be started from it.

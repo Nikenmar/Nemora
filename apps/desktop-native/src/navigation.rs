@@ -1,7 +1,7 @@
 //! The pages and the way through them: what `App.tsx` keeps as `navigationHistory`
 //! (`changeCurrentActivePage`, `updatePageHistoryIndex`, `updateCurrentlyActivePageData`).
 
-use gpui_kit::Context;
+use gpui_kit::{Context, EventEmitter};
 use serde_json::Value;
 
 /// A page with what it shows (`PageTitles` and its `PageData`).
@@ -128,6 +128,12 @@ pub struct Navigation {
     step: Step,
 }
 
+/// A page was asked for that is open already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlreadyOpen;
+
+impl EventEmitter<AlreadyOpen> for Navigation {}
+
 impl Navigation {
     pub fn new(start: Page) -> Self {
         Self { stops: vec![Stop::new(start)], current: 0, step: Step::Forward }
@@ -158,14 +164,14 @@ impl Navigation {
         self.current + 1 < self.stops.len()
     }
 
-    /// Opens a page after the one that is open; the pages ahead are forgotten. `false`: it is the
-    /// open page already.
-    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
-        let is_new = self.go_to(page);
-        if is_new {
+    /// Opens a page after the one that is open; the pages ahead are forgotten. The open page is not
+    /// opened again: whoever subscribes hears [`AlreadyOpen`].
+    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.go_to(page) {
             cx.notify();
+        } else {
+            cx.emit(AlreadyOpen);
         }
-        is_new
     }
 
     /// Changes what the open page shows without a step of its own (the search's words).
@@ -234,14 +240,14 @@ mod tests {
         let navigation = cx.new(|_| Navigation::new(Page::Home));
         navigation.update(cx, |n, cx| {
             assert!(!n.can_go_back() && !n.can_go_forward());
-            assert!(n.open(Page::Songs, cx));
+            n.open(Page::Songs, cx);
             n.keep_scroll(420.0);
-            assert!(n.open(album("a"), cx));
+            n.open(album("a"), cx);
             assert_eq!(n.scroll(), 0.0);
             n.back(cx);
             assert_eq!((n.page(), n.scroll(), n.step()), (&Page::Songs, 420.0, Step::Back));
             assert!(n.can_go_forward());
-            assert!(n.open(Page::Artists, cx));
+            n.open(Page::Artists, cx);
             assert!(!n.can_go_forward());
             n.forward(cx);
             assert_eq!(n.page(), &Page::Artists);
@@ -251,13 +257,20 @@ mod tests {
     #[gpui_kit::test]
     fn the_open_page_is_not_opened_again(cx: &mut TestAppContext) {
         let navigation = cx.new(|_| Navigation::new(Page::Songs));
+        let mut asked_again = cx.events::<AlreadyOpen, _>(&navigation);
         navigation.update(cx, |n, cx| {
-            assert!(!n.open(Page::Songs, cx));
+            n.open(Page::Songs, cx);
             assert!(!n.can_go_back());
-            assert!(n.open(album("a"), cx));
-            assert!(!n.open(album("a"), cx));
-            assert!(n.open(album("b"), cx));
+            n.open(album("a"), cx);
+            n.open(album("a"), cx);
+            n.open(album("b"), cx);
+            n.back(cx);
+            n.back(cx);
+            assert_eq!(n.page(), &Page::Songs);
         });
+        assert_eq!(asked_again.try_recv(), Ok(AlreadyOpen));
+        assert_eq!(asked_again.try_recv(), Ok(AlreadyOpen));
+        assert!(asked_again.try_recv().is_err());
     }
 
     #[gpui_kit::test]

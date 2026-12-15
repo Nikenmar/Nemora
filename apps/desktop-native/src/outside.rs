@@ -1,20 +1,29 @@
-//! What other programs need of the window: Windows' media controls, the buttons over the taskbar and
-//! the window's title. The player says what each of them shows (`nemora_shell::music::Errand`).
+//! What the window is told and asked for from outside it: by the player and the core (notices), by
+//! agents (pages, notices) and for Windows (the media controls, the buttons over the taskbar, the
+//! window's title; the player says what each of them shows, `nemora_shell::music::Errand`).
+
+use std::time::Duration;
 
 use gpui_kit::{Context, Entity, Window, WindowAppearance};
+use nemora_app::notices::Notice;
 use nemora_app::outside::taskbar;
 use nemora_shell::music::Errand;
 
 use crate::deck::Deck;
+use crate::layers::{NoticeBoard, notices};
 use crate::navigation::Page;
+use crate::player::News;
 use crate::shell::Shell;
+use crate::words::Words;
 
-/// Does the player's errands on the window's thread for as long as both are there.
-pub fn serve(deck: &Entity<Deck>, window: &mut Window, cx: &mut Context<Shell>) {
+/// Does what is asked and shows what is told, on the window's thread, for as long as the window and
+/// the player are both there.
+pub fn serve(deck: &Entity<Deck>, notices: &Entity<NoticeBoard>, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(live) = deck.read(cx).live() else { return };
     live.system_dark(is_dark(window));
 
-    let (errands, keys, profile) = (live.errands(), live.keys(), live.profile().to_owned());
+    let (news, keys, profile) = (live.news(), live.keys(), live.profile().to_owned());
+    let board = notices.downgrade();
     cx.observe_window_appearance(window, |shell, window, cx| {
         if let Some(live) = shell.deck().read(cx).live() {
             live.system_dark(is_dark(window));
@@ -24,9 +33,29 @@ pub fn serve(deck: &Entity<Deck>, window: &mut Window, cx: &mut Context<Shell>) 
     #[cfg(windows)]
     let owner = crate::reveal::hwnd(window);
     cx.spawn_in(window, async move |shell, cx| {
+        let mut agents_said = 0_u64;
         // The calls to Windows are made between GPUI's own turns: they may let the window's
         // messages through before they return.
-        while let Ok(errand) = errands.recv().await {
+        while let Ok(news) = news.recv().await {
+            let errand = match news {
+                News::Errand(errand) => errand,
+                News::Message(message) => {
+                    let _ = board.update(cx, |board, cx| board.message(message, cx));
+                    continue;
+                }
+                News::Told(told) => {
+                    let _ = board.update(cx, |board, cx| {
+                        let notice = notices::of_player(&told, cx.global::<Words>());
+                        board.show(notice, cx);
+                    });
+                    continue;
+                }
+                // Its dialog comes with the prompts (docs/gpui/05-ui-port.md, U6).
+                News::Unplayable(why) => {
+                    log::warn!("a song cannot be played: {why:?}");
+                    continue;
+                }
+            };
             match errand {
                 Errand::Media(now) => nemora_shell::smtc::smtc_update(
                     &keys,
@@ -56,8 +85,12 @@ pub fn serve(deck: &Entity<Deck>, window: &mut Window, cx: &mut Context<Shell>) 
                         shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                     });
                 }
-                // The notices come with their surface (docs/gpui/05-ui-port.md, U2).
-                Errand::Notice(_) => log::info!("an agent: {errand:?}"),
+                Errand::Notice(said) => {
+                    agents_said += 1;
+                    let mut notice = Notice::new(format!("agent-{agents_said}"), said.text).icon(said.icon);
+                    notice.duration = Some(Duration::from_millis(said.duration_ms.into()));
+                    let _ = board.update(cx, |board, cx| board.show(notice, cx));
+                }
                 #[cfg(not(windows))]
                 Errand::Taskbar(_) => {}
             }

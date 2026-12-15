@@ -112,6 +112,11 @@ impl Stand<'_> {
         bar
     }
 
+    fn notices(&mut self) -> Vec<String> {
+        let board = self.shell.read_with(self.cx, |shell, _| shell.notices().clone());
+        board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
+    }
+
     fn page(&mut self) -> Page {
         self.cx.run_until_parked();
         self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
@@ -242,13 +247,28 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("title-forward");
     assert_eq!(stand.page(), Page::Settings { section: None });
 
+    // The keys: Space is the player's while no control has the focus.
+    stand.cx.simulate_keystrokes("space");
+    stand.wait("Space plays", |bar| bar.is_playing);
+    stand.cx.simulate_keystrokes("space ctrl-up ctrl-]");
+    stand.wait("a pause, louder and faster", |bar| !bar.is_playing && bar.volume == 27.0 && bar.rate == 1.05);
+    assert_eq!(stand.notices(), ["Playback rate changed to 1.05 x"]);
+    stand.cx.simulate_keystrokes("ctrl-\\ alt-left");
+    stand.wait("the usual speed", |bar| bar.rate == 1.0);
+    assert_eq!(stand.notices(), ["Playback rate has been reset to 1x"]);
+    assert_eq!(stand.page(), Page::Albums);
+    stand.click("sidebar-album");
+    assert_eq!(stand.notices()[0], "You are already in the current page.");
+    stand.cx.simulate_keystrokes("ctrl-y");
+
     stand.stop();
     drop(stand);
 
     let mut stand = open(&place, &over, cx);
     let bar = stand.wait("the same song where it was", |bar| title(bar) == "b" && seconds(bar) >= 10.0);
     assert!(!bar.is_playing && bar.is_muted && bar.is_liked);
-    assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 22.0));
+    assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 27.0));
+    assert!(!data::is_dark(&place.profile()).unwrap());
     stand.stop();
     over.store(true, Ordering::Relaxed);
 }

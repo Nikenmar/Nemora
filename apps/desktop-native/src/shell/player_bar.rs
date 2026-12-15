@@ -11,7 +11,7 @@ use super::Size;
 use super::light::bar_light;
 use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
-use crate::data::{NowPlaying, clock};
+use crate::data::clock;
 use crate::deck::Deck;
 use crate::layers::Tip;
 use crate::navigation::{Navigation, Page};
@@ -201,7 +201,9 @@ impl PlayerBar {
                 this.seeking = None;
                 this.seek_to(place, cx);
             }))
-            .on_wheel(listen(cx, |this, turn, cx| this.seek_by(f64::from(turn) * WHEEL_SECONDS, cx)));
+            .on_wheel(listen(cx, |this, turn, cx| {
+                this.deck.update(cx, |deck, cx| deck.seek_by(f64::from(turn) * WHEEL_SECONDS, cx));
+            }));
         div()
             .w_full()
             .flex()
@@ -220,14 +222,6 @@ impl PlayerBar {
             deck.seek((f64::from(place) * length).round().min(length), cx);
         });
         cx.notify();
-    }
-
-    fn seek_by(&mut self, seconds: f64, cx: &mut Context<Self>) {
-        self.deck.update(cx, |deck, cx| {
-            let Some(NowPlaying { position_ms, duration_ms, .. }) = deck.bar().song else { return };
-            let to = position_ms as f64 / 1000.0 + seconds;
-            deck.seek(to.clamp(0.0, duration_ms as f64 / 1000.0), cx);
-        });
     }
 
     /// `OtherSongControlsContainer`.
@@ -250,9 +244,7 @@ impl PlayerBar {
             .on_input(listen(cx, set_volume))
             .on_commit(listen(cx, set_volume))
             .on_wheel(listen(cx, |this, turn, cx| {
-                let deck = this.deck.read(cx);
-                let volume = deck.bar().volume + f64::from(turn) * WHEEL_VOLUME;
-                deck.press(Press::Volume(volume.clamp(0.0, 100.0)));
+                this.deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx));
             }));
         let words = cx.global::<Words>();
         let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));

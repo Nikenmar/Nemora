@@ -63,6 +63,32 @@ impl Deck {
         self.press(Press::Seek(seconds));
     }
 
+    /// Moves the volume by so many points of 100.
+    pub fn turn_volume(&mut self, by: f64, cx: &mut Context<Self>) {
+        let volume = (self.bar.volume + by).clamp(0.0, 100.0);
+        if volume.is_finite() {
+            self.bar.volume = volume;
+            cx.notify();
+            self.press(Press::Volume(volume));
+        }
+    }
+
+    /// Moves the place in the song by so many seconds, within its length.
+    pub fn seek_by(&mut self, seconds: f64, cx: &mut Context<Self>) {
+        let Some(song) = &self.bar.song else { return };
+        let to = song.position_ms as f64 / 1000.0 + seconds;
+        self.seek(to.clamp(0.0, song.duration_ms as f64 / 1000.0), cx);
+    }
+
+    /// Plays everything at this speed, from a quarter to four times its own; returns the speed taken.
+    pub fn set_rate(&mut self, rate: f64, cx: &mut Context<Self>) -> f64 {
+        let rate = (rate.clamp(0.25, 4.0) * 100.0).round() / 100.0;
+        self.bar.rate = rate;
+        cx.notify();
+        self.press(Press::Rate(rate));
+        rate
+    }
+
     /// Stops the player and waits until it has kept everything.
     pub fn stop(&mut self) {
         self.live = None;

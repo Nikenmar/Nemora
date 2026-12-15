@@ -6,9 +6,12 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use nemora_app::notices::{Notice, NoticeButton};
+use nemora_i18n::{Options, Value};
 
 use crate::covers::CoverCache;
 use crate::css::css;
@@ -16,20 +19,23 @@ use crate::data::Library;
 use crate::deck::Deck;
 use crate::fonts::SANS;
 use crate::layers::showcase::Showcase;
-use crate::layers::{Prompt, Tips};
+use crate::layers::{NoticeBoard, Prompt, Tips};
 use crate::look::Look;
-use crate::navigation::{Navigation, Page};
+use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
-use crate::player::Live;
+use crate::player::{Live, Press};
 use crate::primitives::EmptyState;
-use crate::theme::Tokens;
+use crate::theme::{Appearance, Tokens};
+use crate::words::Words;
 
+mod keys;
 mod light;
 mod player_bar;
 mod sidebar;
 mod title_bar;
 
+use keys::Shortcut;
 use player_bar::PlayerBar;
 use sidebar::Sidebar;
 use title_bar::TitleBar;
@@ -80,6 +86,7 @@ pub struct Shell {
     player_bar: Entity<PlayerBar>,
     songs: Entity<SongsPage>,
     prompt: Option<OpenPrompt>,
+    notices: Entity<NoticeBoard>,
     tips: Entity<Tips>,
     page_light: Option<Arc<RenderImage>>,
 }
@@ -92,6 +99,33 @@ impl Shell {
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
+        let notices = cx.new(NoticeBoard::new);
+        cx.subscribe(&navigation, |shell, _, _: &AlreadyOpen, cx| {
+            let mut notice =
+                Notice::new("alreadyInCurrentPage", cx.global::<Words>().t("notifications.alreadyInPage")).icon("info");
+            notice.duration = Some(Duration::from_millis(2_500));
+            shell.notices.update(cx, |board, cx| board.show(notice, cx));
+        })
+        .detach();
+        cx.subscribe(&notices, |shell, _, button: &NoticeButton, cx| match button {
+            NoticeButton::ResyncLibrary => {
+                if let Some(live) = shell.deck.read(cx).live() {
+                    live.rescan();
+                }
+            }
+        })
+        .detach();
+        cx.observe_keystrokes(|shell, event, window, cx| {
+            let focus = keys::Focus {
+                is_typing: false,
+                is_modal: shell.prompt.is_some(),
+                is_on_control: window.focused(cx).is_some(),
+            };
+            if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
+                shell.act(shortcut, cx);
+            }
+        })
+        .detach();
         let look = cx.new(|cx| Look::new(library.look, &deck, cx));
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
@@ -104,6 +138,7 @@ impl Shell {
             navigation,
             look,
             prompt: None,
+            notices,
             tips: Tips::of_app(cx),
             page_light,
         }
@@ -117,7 +152,7 @@ impl Shell {
     /// Follows the player and does what other programs need of the window.
     pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.deck.update(cx, |deck, cx| deck.keep_up(cx));
-        outside::serve(&self.deck, window, cx);
+        outside::serve(&self.deck, &self.notices, window, cx);
         cx.observe_window_activation(window, |shell, window, cx| {
             if !window.is_window_active() {
                 shell.tips.update(cx, Tips::dismiss);
@@ -127,12 +162,65 @@ impl Shell {
         self
     }
 
+    /// Does what a key asks for.
+    fn act(&mut self, shortcut: Shortcut, cx: &mut Context<Self>) {
+        let press = match shortcut {
+            Shortcut::PlayPause => Press::PlayPause,
+            Shortcut::Next => Press::Next,
+            Shortcut::Back => Press::Back,
+            Shortcut::Mute => Press::Mute,
+            Shortcut::Shuffle => Press::Shuffle,
+            Shortcut::Repeat => Press::Repeat,
+            Shortcut::Like => Press::Like,
+            Shortcut::Seek(seconds) => return self.deck.update(cx, |deck, cx| deck.seek_by(seconds, cx)),
+            Shortcut::Volume(by) => return self.deck.update(cx, |deck, cx| deck.turn_volume(by, cx)),
+            Shortcut::Speed(by) => return self.change_speed(Some(by), cx),
+            Shortcut::UsualSpeed => return self.change_speed(None, cx),
+            Shortcut::Theme => return self.change_theme(cx),
+            Shortcut::Lyrics => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Lyrics, cx)),
+            Shortcut::Queue => return self.navigation.update(cx, |pages, cx| pages.toggle(Page::Queue, cx)),
+            Shortcut::Home => return self.navigation.update(cx, Navigation::home),
+            Shortcut::PageBack => return self.navigation.update(cx, Navigation::back),
+            Shortcut::PageForward => return self.navigation.update(cx, Navigation::forward),
+            Shortcut::Search => return,
+        };
+        self.deck.read(cx).press(press);
+    }
+
+    /// Changes the speed by this much, or back to the usual one, and says so.
+    fn change_speed(&mut self, by: Option<f64>, cx: &mut Context<Self>) {
+        let rate = self.deck.update(cx, |deck, cx| deck.set_rate(by.map_or(1.0, |by| deck.bar().rate + by), cx));
+        let words = cx.global::<Words>();
+        let text = match by {
+            Some(_) => {
+                words.with("notifications.playbackRateChanged", &Options::new().with("val", Value::Number(rate)))
+            }
+            None => words.t("notifications.playbackRateReset"),
+        };
+        self.notices.update(cx, |board, cx| board.show(Notice::new("playbackRate", text).icon("avg_pace"), cx));
+    }
+
+    fn change_theme(&mut self, cx: &mut Context<Self>) {
+        let appearance = match self.look.read(cx).appearance() {
+            Appearance::Light => Appearance::Dark,
+            Appearance::Dark => Appearance::Light,
+        };
+        self.look.update(cx, |look, cx| look.set_appearance(appearance, cx));
+        if let Some(live) = self.deck.read(cx).live() {
+            live.choose_theme(appearance == Appearance::Dark);
+        }
+    }
+
     pub fn deck(&self) -> &Entity<Deck> {
         &self.deck
     }
 
     pub fn navigation(&self) -> &Entity<Navigation> {
         &self.navigation
+    }
+
+    pub fn notices(&self) -> &Entity<NoticeBoard> {
+        &self.notices
     }
 
     pub fn look(&self) -> &Entity<Look> {
@@ -182,7 +270,15 @@ impl Render for Shell {
             .font_family(SANS)
             .text_color(t.ink)
             .child(self.title_bar.clone())
-            .child(div().flex_1().min_h_0().flex().child(self.sidebar.clone()).child(self.page(&t, cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.sidebar.clone())
+                    .child(self.page(&t, cx))
+                    .child(self.notices.clone()),
+            )
             .child(self.player_bar.clone())
             .when_some(self.prompt, |root, prompt| match prompt {
                 OpenPrompt::Showcase => root.child(Prompt::new(Showcase::new())),

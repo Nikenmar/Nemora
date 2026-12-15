@@ -5,10 +5,12 @@ use gpui_kit::{BoxShadow, Rgba, px};
 use crate::css::css;
 use crate::theme::{Appearance, Tokens};
 
+pub mod notices;
 pub mod prompt;
 pub mod showcase;
 pub mod tooltip;
 
+pub use notices::NoticeBoard;
 pub use prompt::Prompt;
 pub use tooltip::{Tip, Tips};
 

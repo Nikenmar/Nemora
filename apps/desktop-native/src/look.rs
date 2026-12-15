@@ -123,6 +123,10 @@ impl Look {
         self.show(cx);
     }
 
+    pub fn appearance(&self) -> Appearance {
+        self.appearance
+    }
+
     pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         self.appearance = appearance;
         self.show(cx);

@@ -1,4 +1,4 @@
-//! `Button.tsx`: a pill with an icon, a label or both, in five looks and three sizes.
+//! `Button.tsx`: a pill with an icon, a label or both, in seven looks and three sizes.
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -6,7 +6,7 @@ use gpui_kit::*;
 use super::focus::{focus, outline};
 use super::{glyph, label};
 use crate::css::{css, tw};
-use crate::layers::Tip;
+use crate::layers::{Tip, shadow_float};
 use crate::theme::Tokens;
 
 /// `ButtonVariant`: what the button weighs on the page.
@@ -22,6 +22,8 @@ pub enum Variant {
     Ghost,
     /// The player's skip buttons: the text's own colour, fainter under the mouse, with no fill.
     Plain,
+    /// Over the page itself, with a shadow of its own.
+    Floating,
     /// Destructive actions.
     Danger,
 }
@@ -223,6 +225,13 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: transparent_black(),
             hover_ink: t.ink.into(),
         },
+        Variant::Floating => Colors {
+            fill: Some(t.surface_3.into()),
+            ink: t.ink.into(),
+            border: Some(t.glass_border.into()),
+            hover_fill: t.surface_3.into(),
+            hover_ink: t.ink.into(),
+        },
         Variant::Danger => Colors {
             fill: Some(t.danger_soft.into()),
             ink: t.danger.into(),
@@ -290,7 +299,8 @@ impl RenderOnce for Button {
             .whitespace_nowrap()
             .text_color(colors.ink)
             .when_some(colors.fill, |b, fill| b.bg(fill))
-            .when_some(colors.border, |b, border| b.border(css(1.0)).border_color(border));
+            .when_some(colors.border, |b, border| b.border(css(1.0)).border_color(border))
+            .when(look == Variant::Floating, |b| b.shadow(vec![shadow_float(&t)]));
         button = if icon_only {
             button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
