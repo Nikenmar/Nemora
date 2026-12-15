@@ -36,6 +36,20 @@ impl Native {
             heard: Box::new(heard),
         }))
     }
+
+    /// Runs one of the application's commands, which are asynchronous, on a thread of its own.
+    pub fn run<F: Future<Output = ()>>(&self, name: &str, work: impl FnOnce(Self) -> F + Send + 'static) {
+        let host = self.clone();
+        let spawned = std::thread::Builder::new().name(name.to_owned()).spawn(move || {
+            match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(runtime) => runtime.block_on(work(host)),
+                Err(error) => log::warn!("a runtime for a command: {error}"),
+            }
+        });
+        if let Err(error) = spawned {
+            log::warn!("the thread {name}: {error}");
+        }
+    }
 }
 
 impl Events for Native {

@@ -129,6 +129,8 @@ pub struct Playback {
     pub muted: bool,
     /// 0 to 100; NaN when the slice holds no number, which the view compares as false.
     pub volume: f64,
+    /// The speed of everything that plays, 1 as it is.
+    pub rate: f64,
 }
 
 /// The ten slices as the native build holds them.
@@ -215,6 +217,7 @@ impl ViewState {
             tier_shuffling: truthy(&["isTierShuffling"]),
             muted: truthy(&["volume", "isMuted"]),
             volume: at(&["volume", "value"]).and_then(Json::as_f64).unwrap_or(f64::NAN),
+            rate: at(&["playbackRate"]).and_then(Json::as_f64).filter(|rate| *rate != 0.0).unwrap_or(1.0),
         }
     }
 
