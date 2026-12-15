@@ -21,7 +21,7 @@ use crate::model::{Action, ActionKind, Model};
 use crate::player::{Engine, EngineEvent, Host, Media, Player, ReverbSize};
 use crate::queue::{Place, PlayQueue, ShuffleMode, Shuffler, Update};
 use crate::smart_shuffle::{Explained, Explanations, Mode, Question, Steer, Steering};
-use crate::sound::{Change, Sound, SoundBoard, Unit};
+use crate::sound::{Change, Owner, Sound, SoundBoard, Unit};
 use crate::view_state::Repeat;
 
 /// How long a reason for the next song holds, in milliseconds: a skip that plays nothing (the end
@@ -1259,6 +1259,13 @@ impl Playback {
     /// The sounds the library's songs were switched to, read at the start.
     pub fn set_switched_sounds(&mut self, sounds: HashMap<String, Sound>) {
         self.core.sound.set_all_own(sounds);
+    }
+
+    /// The version has been removed. One that plays is heard with its sound to the end.
+    pub fn version_removed(&mut self, version: i64) {
+        if self.core.sound.playing().is_some_and(|playing| playing.owner == Owner::Version(version)) {
+            self.core.sound.nothing_plays();
+        }
     }
 
     /// The change of the playing version has been saved.

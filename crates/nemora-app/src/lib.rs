@@ -21,4 +21,5 @@ pub mod songs;
 pub mod sound;
 pub mod store;
 pub mod user_data;
+pub mod version_menu;
 pub mod view_state;
