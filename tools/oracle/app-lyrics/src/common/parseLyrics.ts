@@ -19,7 +19,7 @@ const ALBUM_MATCH_REGEX = /^\[al:(?<album>.+)\]$/gm;
 const DURATION_MATCH_REGEX = /^\[length:(?<duration>.+)\]$/gm;
 const LANG_MATCH_REGEX = /^\[lang:(?<lang>.+)\]$/gm;
 const COPYRIGHT_MATCH_REGEX = /^\[copyright:(?<copyright>.+)\]$/gm;
-const LYRIC_LINE_LANG_MATCH_REGEX = /\[lang:(?<lang>.+)\](.+)$/gm;
+const LYRIC_LINE_LANG_MATCH_REGEX = /\[lang:(?<lang>[^\]]+)\](.+)$/gm;
 const LYRIC_OFFSET_MATCH_REGEX = /^\[offset:(?<lyricsOffset>[+-]?\d+)\]$/gm;
 const START_TIMESTAMP_MATCH_REGEX = /(?<extSyncTimeStamp>\[\d+:\d{1,2}\.\d{1,3}\])/gm;
 
@@ -175,7 +175,11 @@ const parseLyricsText = (line: string, lineEndTime: number): string | SyncedLyri
   return textLine || INSTRUMENTAL_LYRIC_IDENTIFIER;
 };
 
-const isNotALyricsMetadataLine = (line: string) => !/^\[\w+:.{1,}\]$/gm.test(line);
+// NATIVE: 3.0.5 dropped a sung line that ends in a bracket (`[00:12.00]Again [x2]`).
+const SUNG_LINE =
+  /^(?:\[(?:\d+:\d{1,2}\.\d{1,3}|lang:\w{2,3}(?:-\w{2,8})?)\])+(?!\[(?:\d+:\d{1,2}\.\d{1,3}|lang:\w{2,3}(?:-\w{2,8})?)\])\s*\S/;
+const isNotALyricsMetadataLine = (line: string) =>
+  SUNG_LINE.test(line) || !/^\[\w+:.{1,}\]$/gm.test(line);
 
 const partiallyParseLrcLyricLine = (line: string) => {
   const match = LYRICS_LINE_REGEX.exec(line);

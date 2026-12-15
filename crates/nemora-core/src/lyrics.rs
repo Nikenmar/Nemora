@@ -18,21 +18,28 @@ fn re(p: &str) -> Regex {
 }
 
 const W: &str = "[A-Za-z0-9_]";
+/// A language, with a region or without (`ru`, `zh-CN`).
+const LANG: &str = "[A-Za-z0-9_]{2,3}(?:-[A-Za-z0-9_]{2,8})?";
 static LYRICS_LINE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"^(?<timestamp>\[[0-9]+:[0-9]{{1,2}}\.[0-9]{{1,3}}\])?(\[(?:lang:)?(?<lang>{W}{{2,3}})\])?(?=(?<lyric>.+$))"
+        r"^(?<timestamp>\[[0-9]+:[0-9]{{1,2}}\.[0-9]{{1,3}}\])?(\[(?:lang:)?(?<lang>{LANG})\])?(?=(?<lyric>.+$))"
     ))
 });
 static SYNCED: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"^(\[(?:lang:)?(?<lang>{W}{{2,3}})\])?(?<timestamp>\[(?<sec>[0-9]+):(?<ms>[0-9]{{1,2}}\.[0-9]{{1,3}})\])(\[(?:lang:)?(?:{W}{{2,3}})\])?(?=(?<lyric>.+$))"
+        r"^(\[(?:lang:)?(?<lang>{LANG})\])?(?<timestamp>\[(?<sec>[0-9]+):(?<ms>[0-9]{{1,2}}\.[0-9]{{1,3}})\])(\[(?:lang:)?(?:{LANG})\])?(?=(?<lyric>.+$))"
     ))
 });
 static EXTENDED_LINE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?<ts>[\[<][0-9]+:[0-9]{1,2}\.[0-9]{1,3}[\]>]) ?(?=(?<lyric>[^<>\n]+))"));
 static METADATA_LINE: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"^\[{W}+:.{{1,}}\]$")));
+/// Times and a language with something sung after them, which may end in a bracket as a tag does.
+static SUNG_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    let tag = format!(r"\[(?:[0-9]+:[0-9]{{1,2}}\.[0-9]{{1,3}}|lang:{LANG})\]");
+    re(&format!(r"^(?:{tag})+(?!{tag})\s*\S"))
+});
 static LANG_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"^\[lang:(?<lang>.+)\]$"));
-static LINE_LANG_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"\[lang:(?<lang>.+)\](.+)$"));
+static LINE_LANG_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"\[lang:(?<lang>[^\]]+)\](.+)$"));
 static COPYRIGHT: LazyLock<Regex> = LazyLock::new(|| re(r"^\[copyright:(?<c>.+)\]$"));
 static OFFSET: LazyLock<Regex> = LazyLock::new(|| re(r"^\[offset:(?<o>[+-]?[0-9]+)\]$"));
 
@@ -205,7 +212,8 @@ fn fixed2(x: f64) -> i64 {
 
 /// The original lines, each followed by its translations.
 fn groups(text: &str, synced: bool) -> Vec<Vec<Partial<'_>>> {
-    let lines: Vec<&str> = lines_of(text).filter(|l| !l.trim().is_empty() && !is_match(&METADATA_LINE, l)).collect();
+    let is_metadata = |line: &str| is_match(&METADATA_LINE, line) && !is_match(&SUNG_LINE, line);
+    let lines: Vec<&str> = lines_of(text).filter(|l| !l.trim().is_empty() && !is_metadata(l)).collect();
     let partials = lines.into_iter().filter_map(partial);
 
     // Group originals with their translation lines: by time when synced, else a line without a

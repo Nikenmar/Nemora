@@ -1,8 +1,8 @@
 /*
- * Oracle: 1.1.9's LRC parser on hand-written edge cases and generated lyrics.
+ * Oracle: the LRC parser of 1.1.9 (and 3.0.5), corrected where a comment in the copy says NATIVE, on hand-written edge cases and generated lyrics.
  * Regenerate with `tools/oracle/run.ps1 -Name lyrics`.
  */
-import parseLyrics from '@old/common/parseLyrics';
+import parseLyrics from './app-lyrics/src/common/parseLyrics';
 
 const makePrng = (seed: number) => () => {
   seed |= 0;
@@ -38,7 +38,11 @@ const handWritten = [
   '',
   '\n\n\n',
   '[00:01.00]text with ] bracket\n[00:02.00][brackets] inside',
-  '[00:01.00]<00:01.00>half<00:01.20>words without spaces'
+  '[00:01.00]<00:01.00>half<00:01.20>words without spaces',
+  '[00:01.00]Again [x2]\n[00:02.00][Chorus]\n[00:03.00][00:04.00]\n[00:05.00]\n[00:06]\n[by:someone]',
+  'Again [x2]\n[lang:es]Otra vez [x2]\n[Chorus: all]\n[lang:es]',
+  '[00:01.00]line\n[00:01.00][lang:zh-CN]一行 [x2]\n[00:02.00]next\n[lang:pt-BR][00:02.00]próxima',
+  'line\n[lang:zh-CN]一行\n[ru]строка'
 ];
 
 const WORDS = ['love', 'night', 'drive', 'звезда', 'город', 'sky', 'rain', 'fire', 'hello', 'world', '...', '♪'];

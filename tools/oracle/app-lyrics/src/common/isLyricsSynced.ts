@@ -1,9 +1,10 @@
+// NATIVE: a language may have a region (`zh-CN`); 3.0.5 took the tag of such a line for its text.
 // matches unsynced, synced, or an enhanced synced lyrics line
 export const LYRICS_LINE_REGEX =
-  /^(?<timestamp>\[\d+:\d{1,2}\.\d{1,3}])?(\[(?:lang:)?(?<lang>\w{2,3})])?(?=(?<lyric>.+$))/gm;
+  /^(?<timestamp>\[\d+:\d{1,2}\.\d{1,3}])?(\[(?:lang:)?(?<lang>\w{2,3}(?:-\w{2,8})?)])?(?=(?<lyric>.+$))/gm;
 
 export const SYNCED_LYRICS_REGEX =
-  /^(\[(?:lang:)?(?<lang>\w{2,3})])?(?<timestamp>\[(?<sec>\d+):(?<ms>\d{1,2}\.\d{1,3})])(\[(?:lang:)?(?:\w{2,3})])?(?=(?<lyric>.+$))/gm;
+  /^(\[(?:lang:)?(?<lang>\w{2,3}(?:-\w{2,8})?)])?(?<timestamp>\[(?<sec>\d+):(?<ms>\d{1,2}\.\d{1,3})])(\[(?:lang:)?(?:\w{2,3}(?:-\w{2,8})?)])?(?=(?<lyric>.+$))/gm;
 export const EXTENDED_SYNCED_LYRICS_LINE_REGEX =
   /(?<extSyncTimeStamp>[[<]\d+:\d{1,2}\.\d{1,3}[\]>]) ?(?=(?<lyric>[^<>\n]+))/gm;
 export const EXTENDED_SYNCED_LYRICS_REGEX =
