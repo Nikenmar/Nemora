@@ -33,7 +33,7 @@ pub use client::{
     USER_AGENT, UreqTransport,
 };
 pub use hash_text::{DigestEncoding, HashAlgorithm, HashError, hash_text, md5_digest};
-pub use is_online::{FixedOnlineCheck, OnlineCheck, SystemOnlineCheck, is_connected_to_internet};
+pub use is_online::{FixedOnlineCheck, OnlineCheck, OnlineWatch, SystemOnlineCheck, is_connected_to_internet};
 pub use last_fm::{
     LastFmAlbumError, LastFmAlbumInfo, LastFmArtistBio, LastFmArtistInfoApi, LastFmArtistInfoData,
     LastFmArtistInfoError, LastFmArtistSimilar, LastFmArtistStats, LastFmArtistTags, LastFmSimilarArtistElement,

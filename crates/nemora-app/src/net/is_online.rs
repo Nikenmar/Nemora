@@ -35,15 +35,78 @@ pub fn is_connected_to_internet() -> bool {
     platform::is_online()
 }
 
+/// Calls back whenever an address of this computer comes or goes, which is when
+/// [`is_connected_to_internet`] may answer differently; until it is dropped.
+///
+/// The call comes on a thread of the system's. It must not drop the watch: that waits for it.
+pub struct OnlineWatch {
+    _watch: platform::Watch,
+}
+
+impl OnlineWatch {
+    /// None when the system will not tell.
+    pub fn start(changed: impl Fn() + Send + Sync + 'static) -> Option<Self> {
+        Some(Self { _watch: platform::Watch::start(Box::new(changed))? })
+    }
+}
+
+type Changed = Box<dyn Fn() + Send + Sync>;
+
 #[cfg(windows)]
 mod platform {
+    use std::ffi::c_void;
+
+    use super::Changed;
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, ERROR_SUCCESS};
+    use windows::Win32::NetworkManagement::IpHelper::{
+        CancelMibChangeNotify2, MIB_NOTIFICATION_TYPE, MIB_UNICASTIPADDRESS_ROW, NotifyUnicastIpAddressChange,
+    };
     use windows::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_FRIENDLY_NAME, GAA_FLAG_SKIP_MULTICAST,
         GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::AF_UNSPEC;
+
+    pub(super) struct Watch {
+        handle: HANDLE,
+        /// What the system calls with; it stays where it is until the calls are over.
+        _changed: Box<Changed>,
+    }
+
+    // SAFETY: the handle is only given back to the system, which any thread may do.
+    unsafe impl Send for Watch {}
+
+    impl Watch {
+        pub(super) fn start(changed: Changed) -> Option<Self> {
+            let changed = Box::new(changed);
+            let context: *const Changed = &*changed;
+            let mut handle = HANDLE::default();
+            // SAFETY: `context` points into the box the watch keeps; `drop` ends the calls first.
+            let status = unsafe {
+                NotifyUnicastIpAddressChange(AF_UNSPEC, Some(call), Some(context.cast()), false, &mut handle)
+            };
+            (status == ERROR_SUCCESS).then_some(Self { handle, _changed: changed })
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            // SAFETY: the handle is of `start`. It returns when no call is going on any more.
+            let _ = unsafe { CancelMibChangeNotify2(self.handle) };
+        }
+    }
+
+    unsafe extern "system" fn call(
+        context: *const c_void,
+        _: *const MIB_UNICASTIPADDRESS_ROW,
+        _: MIB_NOTIFICATION_TYPE,
+    ) {
+        // SAFETY: the context of `start`, alive until its `drop` has returned.
+        let changed = unsafe { &*context.cast::<Changed>() };
+        changed();
+    }
 
     /// Checks whether any non-loopback, non-tunnel adapter is up and holds a unicast address.
     ///
@@ -100,6 +163,14 @@ mod platform {
 
 #[cfg(not(windows))]
 mod platform {
+    pub(super) struct Watch;
+
+    impl Watch {
+        pub(super) fn start(_: super::Changed) -> Option<Self> {
+            None
+        }
+    }
+
     /// Non-Windows targets fall back to `true`, letting each HTTP call's own error path decide.
     pub(super) fn is_online() -> bool {
         true
@@ -120,5 +191,11 @@ mod tests {
     fn system_online_check_executes_without_panicking() {
         // The machine may be online or offline; we only verify the Win32 call completes cleanly.
         let _ = SystemOnlineCheck.is_online();
+    }
+
+    #[test]
+    fn a_watch_starts_and_ends() {
+        let watch = OnlineWatch::start(|| ());
+        assert_eq!(watch.is_some(), cfg!(windows));
     }
 }
