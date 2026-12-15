@@ -6461,13 +6461,14 @@ impl Window {
     }
 
     /// Nemora fork (NEMORA.md, F3): the fractional origin minus the snapped one, of the node
-    /// whose bounds were read last (the element being prepainted).
-    pub(crate) fn last_layout_residual(&self) -> Point<Pixels> {
+    /// whose bounds were read last (the element being prepainted). Public for an element that lays
+    /// out its own rows, as `uniform_list` does (F16).
+    pub fn last_layout_residual(&self) -> Point<Pixels> {
         self.last_layout_residual
     }
 
     /// Nemora fork (NEMORA.md, F3): the fractional size minus the snapped one, of the same node.
-    pub(crate) fn last_layout_size_residual(&self) -> Size<Pixels> {
+    pub fn last_layout_size_residual(&self) -> Size<Pixels> {
         self.last_layout_size_residual
     }
 
