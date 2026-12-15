@@ -16,6 +16,7 @@ const THUMB: f32 = 12.0;
 
 /// What a place on the slider, 0 to 1, is given to.
 type Handler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+type Reset = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The slider's own state from frame to frame.
 #[derive(Default)]
@@ -41,6 +42,10 @@ pub struct Slider {
     step: f32,
     coverage: &'static [f32],
     is_echo_on_hover: bool,
+    ink: Option<Rgba>,
+    is_from_middle: bool,
+    is_thumb_shown: bool,
+    on_reset: Option<Reset>,
     on_input: Option<Handler>,
     on_commit: Option<Handler>,
     on_wheel: Option<Handler>,
@@ -55,6 +60,10 @@ impl Slider {
             step: 0.01,
             coverage: &[1.0, 1.0, 1.0, 1.0],
             is_echo_on_hover: false,
+            ink: None,
+            is_from_middle: false,
+            is_thumb_shown: false,
+            on_reset: None,
             on_input: None,
             on_commit: None,
             on_wheel: None,
@@ -79,6 +88,30 @@ impl Slider {
     /// The played part turns echo under the mouse (`hover:before:bg-echo`, the seek bar).
     pub fn echo_on_hover(mut self) -> Self {
         self.is_echo_on_hover = true;
+        self
+    }
+
+    /// The colour of the played part.
+    pub fn ink(mut self, ink: Rgba) -> Self {
+        self.ink = Some(ink);
+        self
+    }
+
+    /// The played part runs from the middle, which has a mark: less to the left, more to the right.
+    pub fn from_middle(mut self) -> Self {
+        self.is_from_middle = true;
+        self
+    }
+
+    /// `thumb-visible`: the thumb shows without the mouse, a little smaller.
+    pub fn always_with_thumb(mut self) -> Self {
+        self.is_thumb_shown = true;
+        self
+    }
+
+    /// A double click: the value as it was made.
+    pub fn on_reset(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_reset = Some(Rc::new(handler));
         self
     }
 
@@ -113,7 +146,8 @@ impl RenderOnce for Slider {
         let focus = focus(&self.id, false, window, cx);
         let held = window.with_id(self.id.clone(), |window| window.use_keyed_state("held", cx, |_, _| Held::default()));
         let (is_dragged, is_hovered) = (held.read(cx).is_dragged, held.read(cx).is_hovered);
-        let has_thumb = is_hovered || is_dragged || focus.visible;
+        let is_held = is_hovered || is_dragged || focus.visible;
+        let thumb = css(if is_held { THUMB } else { THUMB * 0.85 });
         let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
         let name = self.id.to_string();
 
@@ -165,32 +199,50 @@ impl RenderOnce for Slider {
             .size_full()
         };
 
-        let ink = if self.is_echo_on_hover && is_hovered { t.echo } else { t.ink };
-        let track = div().relative().w_full().h(css(4.0)).rounded_full().bg(t.line).child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .w(relative(value))
-                .rounded_full()
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .children(
-                    self.coverage
-                        .iter()
-                        .map(|&alpha| div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: ink.a * alpha, ..ink })),
-                ),
-        );
-        // The thumb's left edge runs from 0 to the track's width less the thumb.
-        let thumb =
-            has_thumb.then(|| {
-                div().absolute().inset_0().pr(css(THUMB)).flex().items_center().child(
-                    div().relative().w_full().h(css(THUMB)).child(
-                        div().absolute().top_0().left(relative(value)).size(css(THUMB)).rounded_full().bg(t.ink),
+        let ink = if self.is_echo_on_hover && is_hovered { t.echo } else { self.ink.unwrap_or(t.ink) };
+        let start = if self.is_from_middle { value.min(0.5) } else { 0.0 };
+        let length = if self.is_from_middle { (value - 0.5).abs() } else { value };
+        let middle = self
+            .is_from_middle
+            .then(|| div().absolute().left(relative(0.5)).top(css(-4.0)).w(css(1.0)).h(css(12.0)).bg(t.ink_dim));
+        let track = div()
+            .relative()
+            .w_full()
+            .h(css(4.0))
+            .rounded_full()
+            .bg(t.line)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(relative(start))
+                    .w(relative(length))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .children(
+                        self.coverage
+                            .iter()
+                            .map(|&alpha| div().flex_none().w_full().h(px(1.0)).bg(Rgba { a: ink.a * alpha, ..ink })),
                     ),
-                )
-            });
+            )
+            .children(middle);
+        // The thumb's left edge runs from 0 to the track's width less the thumb.
+        let thumb = (is_held || self.is_thumb_shown).then(|| {
+            div().absolute().inset_0().pr(css(THUMB)).flex().items_center().child(
+                div().relative().w_full().h(css(THUMB)).child(
+                    div()
+                        .absolute()
+                        .top((css(THUMB) - thumb) / 2.0)
+                        .left(relative(value))
+                        .ml((css(THUMB) - thumb) / 2.0)
+                        .size(thumb)
+                        .rounded_full()
+                        .bg(t.ink),
+                ),
+            )
+        });
 
         div()
             .id(self.id)
@@ -212,8 +264,11 @@ impl RenderOnce for Slider {
                 }
             })
             .on_mouse_down(MouseButton::Left, {
-                let (held, input) = (held.clone(), input.clone());
+                let (held, input, reset) = (held.clone(), input.clone(), self.on_reset);
                 move |event, window, cx| {
+                    if let Some(reset) = reset.as_ref().filter(|_| event.click_count == 2) {
+                        return reset(window, cx);
+                    }
                     let place = held.update(cx, |held, _| {
                         held.is_dragged = true;
                         held.place(event.position.x)

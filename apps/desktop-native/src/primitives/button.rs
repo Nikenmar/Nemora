@@ -76,6 +76,7 @@ pub struct Button {
     variant: Option<Variant>,
     size: Size,
     active: bool,
+    lit: bool,
     disabled: bool,
     pending: bool,
     autofocus: bool,
@@ -95,6 +96,7 @@ impl Button {
             variant: None,
             size: Size::Medium,
             active: false,
+            lit: false,
             disabled: false,
             pending: false,
             autofocus: false,
@@ -130,6 +132,12 @@ impl Button {
     /// `isActive`: the button's state is on; its icon is filled, a ghost one turns echo.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
+        self
+    }
+
+    /// A ghost button in the echo colour without its state being on: what it opens is open.
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
         self
     }
 
@@ -290,7 +298,7 @@ impl RenderOnce for Button {
         let focus = (!self.disabled).then(|| focus(&self.id, self.autofocus, window, cx));
         let look = self.look();
         let sizing = self.size.sizing();
-        let colors = colors(look, self.active, &t);
+        let colors = colors(look, self.active || self.lit, &t);
         let icon_only = self.label.is_none() && !self.icons.is_empty();
         let pending_now = self.pending && self.disabled;
         let filled = self.active || look == Variant::Primary;

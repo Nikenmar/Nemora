@@ -34,6 +34,7 @@ mod light;
 mod player_bar;
 mod search;
 mod sidebar;
+mod sound_panel;
 mod title_bar;
 
 use keys::Shortcut;
@@ -144,7 +145,8 @@ impl Shell {
             title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), search.clone(), cx)),
             search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
-            player_bar: cx.new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), covers.clone(), cx)),
+            player_bar: cx
+                .new(|cx| PlayerBar::new(deck.clone(), navigation.clone(), notices.clone(), covers.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,

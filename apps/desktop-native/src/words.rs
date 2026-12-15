@@ -2,14 +2,16 @@
 //! language the profile asks for.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui_kit::{Global, SharedString};
 use nemora_core::db::Db;
 use nemora_i18n::bundled::pick_language;
 use nemora_i18n::{Catalog, Options};
 
-/// The catalogue the whole window reads (`cx.global::<Words>()`).
-pub struct Words(Catalog);
+/// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
+#[derive(Clone)]
+pub struct Words(Arc<Catalog>);
 
 impl Global for Words {}
 
@@ -17,7 +19,7 @@ impl Words {
     /// The words of a language by the profile's setting: `system`, nothing or a language the view
     /// does not ship follow Windows (`other/appLanguage.ts`).
     pub fn saved(language: Option<&str>) -> Self {
-        Self(Catalog::bundled(pick_language(language, &nemora_shell::system::languages())))
+        Self(Arc::new(Catalog::bundled(pick_language(language, &nemora_shell::system::languages()))))
     }
 
     /// The words of the profile, opened read-only; those of Windows if it cannot be read.

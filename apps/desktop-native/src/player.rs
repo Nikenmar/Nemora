@@ -15,6 +15,7 @@ use nemora_app::notices::Message;
 use nemora_app::playback::{Outside, Playback, Request, Skip, Told};
 use nemora_app::queue::{ShuffleMode, Update};
 use nemora_app::smart_shuffle::{Mode, Steer};
+use nemora_app::sound::{Change, Playing, Sound, SoundBoard, Unit};
 use nemora_app::view_state::Repeat;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
@@ -24,10 +25,43 @@ use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
 
 use crate::data::{Library, NowPlaying};
+use crate::sound_file::SoundFile;
 
 /// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
 /// position (`SeekBarSlider.tsx`), in milliseconds.
 const POSITION_STEP: i64 = 500;
+
+/// How what plays sounds now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BarSound {
+    pub heard: Sound,
+    /// How the panel writes the speed.
+    pub unit: Unit,
+    /// The name of the sound beside the title; none for the original.
+    pub tag: Option<String>,
+    /// The version that plays, whose sound is heard instead of the panel's own.
+    pub playing: Option<Playing>,
+}
+
+impl BarSound {
+    fn of(board: &SoundBoard) -> Self {
+        Self { heard: *board.heard(), unit: board.unit, tag: board.tag(), playing: board.playing().cloned() }
+    }
+
+    /// As the player will answer a change of the panel.
+    pub fn change(&mut self, change: Change) {
+        self.heard = change.over(self.heard);
+        self.tag = self.heard.tag();
+        if let Some(playing) = &mut self.playing {
+            (playing.sound, playing.is_changed) = (self.heard, true);
+        }
+    }
+
+    /// What a file with this sound is named after; none for the original.
+    pub fn file_name(&self) -> Option<String> {
+        self.tag.clone().or_else(|| self.playing.as_ref().map(|playing| playing.name.clone()))
+    }
+}
 
 /// What the player bar shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +84,7 @@ pub struct Bar {
     pub volume: f64,
     /// The speed of everything that plays, 1 as it is.
     pub rate: f64,
+    pub sound: BarSound,
 }
 
 impl Bar {
@@ -70,6 +105,7 @@ impl Bar {
             is_muted: playback.muted,
             volume: playback.volume,
             rate: playback.rate,
+            sound: BarSound::default(),
         }
     }
 
@@ -92,6 +128,7 @@ impl Bar {
             is_muted,
             volume,
             rate: model.playback_rate(),
+            sound: BarSound::of(playback.sound()),
         }
     }
 
@@ -111,8 +148,10 @@ fn song_of(song: &Json, position: f64) -> Option<NowPlaying> {
     let artists = song.get("artists").and_then(Json::as_array).unwrap_or_default();
     let length = song.get("duration").and_then(Json::as_f64).unwrap_or(0.0);
     Some(NowPlaying {
+        id: text(song, "songId").unwrap_or_default(),
         title,
-        artists: artists.iter().filter_map(|artist| text(artist, "name")).collect::<Vec<_>>().join(", "),
+        artists: artists.iter().filter_map(|artist| text(artist, "name")).collect(),
+        album: song.get("album").and_then(|album| text(album, "albumId")),
         cover: text(song, "artworkPath").as_deref().and_then(cover_file),
         position_ms: (position * 1000.0) as i64,
         duration_ms: (length * 1000.0) as i64,
@@ -142,6 +181,9 @@ pub enum Press {
     Volume(f64),
     /// The speed of everything that plays.
     Rate(f64),
+    /// The sound heard now is changed: the playing version's, or else the panel's own.
+    Sound(Change),
+    SoundUnit(Unit),
     /// The place in the song, in seconds.
     Seek(f64),
     /// A song of the list, which becomes the queue.
@@ -273,6 +315,34 @@ impl Live {
         });
     }
 
+    /// Keeps the panel's change in the version that plays, or in the song switched to a sound.
+    pub fn keep_sound(&self) {
+        self.music.act(|playback, desk| desk.keep_sound(playback));
+    }
+
+    /// Answers whether the sound went past full scale since the last ask.
+    pub fn clipped(&self) -> Receiver<bool> {
+        let (answer, asked) = async_channel::bounded(1);
+        self.music.act(move |_, desk| {
+            let _ = answer.try_send(desk.take_clipped());
+        });
+        asked
+    }
+
+    /// Writes a song with a sound into a file; answers how many samples went past full scale.
+    pub fn write_sound_file(&self, file: SoundFile, path: PathBuf) -> Receiver<Result<u64, String>> {
+        let (answer, written) = async_channel::bounded(1);
+        self.host.run("nemora-sound-file", move |host| async move {
+            let SoundFile { song, name, sound, format, .. } = file;
+            let sound = sound.map(|sound| nemora_shell::music::version(name, &sound));
+            let path = path.to_string_lossy().into_owned();
+            let saved =
+                nemora_shell::versions::version_render(host.app(), song, sound, format.name().to_owned(), path).await;
+            let _ = answer.try_send(saved.map(|saved| saved.overs).map_err(|error| error.to_string()));
+        });
+        written
+    }
+
     pub fn press(&self, press: Press) {
         self.music.act(move |playback, desk| do_press(playback, press, desk));
     }
@@ -335,6 +405,8 @@ fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
         }
         Press::Volume(percent) => playback.set_volume(percent, out),
         Press::Rate(rate) => playback.set_playback_rate(rate, out),
+        Press::Sound(change) => playback.set_sound(change, out),
+        Press::SoundUnit(unit) => playback.set_sound_unit(unit, out),
         Press::Seek(seconds) => playback.seek(seconds, out),
         Press::Song { list, song } => {
             // A blocked song is not in the list that plays, and cannot be started from it.

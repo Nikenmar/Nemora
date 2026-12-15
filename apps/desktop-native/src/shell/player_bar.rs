@@ -6,15 +6,17 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::smart_shuffle::{Mode, Steer};
+use nemora_app::sound::{Unit, speed_label};
 use nemora_app::view_state::Repeat;
 
 use super::Size;
 use super::light::bar_light;
+use super::sound_panel::SoundPanel;
 use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
 use crate::data::clock;
 use crate::deck::Deck;
-use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::layers::{Menu, MenuItem, Menus, NoticeBoard, Tip};
 use crate::navigation::{Navigation, Page};
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
@@ -33,18 +35,22 @@ pub struct PlayerBar {
     covers: Rc<CoverCache>,
     /// The place in the song under the pressed mouse, 0 to 1: the song jumps when it is let go.
     seeking: Option<f32>,
+    sound_panel: Entity<SoundPanel>,
 }
 
 impl PlayerBar {
     pub fn new(
         deck: Entity<Deck>,
         navigation: Entity<Navigation>,
+        notices: Entity<NoticeBoard>,
         covers: Rc<CoverCache>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&deck, |_, _, cx| cx.notify()).detach();
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        Self { deck, navigation, covers, seeking: None }
+        let sound_panel = cx.new(|cx| SoundPanel::new(deck.clone(), notices, cx));
+        cx.observe(&sound_panel, |_, _, cx| cx.notify()).detach();
+        Self { deck, navigation, covers, seeking: None, sound_panel }
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -95,9 +101,14 @@ impl PlayerBar {
     /// What the bar has no button for.
     fn more(&self, cx: &App) -> Menu {
         let words = cx.global::<Words>();
+        let panel = self.sound_panel.clone();
+        let sound = MenuItem::new(words.t("sound.title"), move |_, cx| {
+            panel.update(cx, |panel, cx| panel.set_open(true, cx));
+        });
         let equalizer = Page::Settings { section: Some("equalizer".to_owned()) };
         Menu::new()
             .item(MenuItem::new(words.t("settingsPage.equalizer"), self.open_page(equalizer)).icon("graphic_eq"))
+            .item(sound.icon("speed"))
             .line()
             .item(MenuItem::new(words.t("player.showCurrentQueue"), self.open_page(Page::Queue)).icon("table_rows"))
     }
@@ -106,6 +117,7 @@ impl PlayerBar {
     fn song(&self, t: &Tokens, words: &Words, bar: &Bar, size: Size, window: &Window) -> Div {
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
         let Some(song) = &bar.song else { return side };
+        let artists = song.artists.join(", ");
         let cover = self.covers.cover(song.cover.as_deref(), Stock::Song, css(48.0), window);
         let cover = div()
             .flex_none()
@@ -129,8 +141,19 @@ impl PlayerBar {
             .flex()
             .flex_col()
             .gap(tw(0.5))
-            .child(cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title))
-            .child(cut("playing-artists", text(song.artists.clone(), 12.0, 16.0, 400.0, t.ink_dim), &song.artists));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        cut("playing-title", text(song.title.clone(), 14.0, 20.0, 600.0, t.ink), &song.title).min_w_0(),
+                    )
+                    // How it sounds now, beside the title and not a part of it.
+                    .children(bar.sound.tag.as_ref().map(|tag| {
+                        text(format!("- {tag}"), 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
+                    })),
+            )
+            .child(cut("playing-artists", text(artists.clone(), 12.0, 16.0, 400.0, t.ink_dim), &artists));
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(
             Button::new("like")
                 .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
@@ -271,6 +294,39 @@ impl PlayerBar {
         cx.notify();
     }
 
+    /// Slowed & reverb: lit, with the speed beside it, while an effect is on.
+    fn sound(&self, bar: &Bar, cx: &App) -> Div {
+        let heard = bar.sound.heard;
+        let (is_on, panel) = (!heard.is_original(), self.sound_panel.clone());
+        let t = cx.global::<Tokens>();
+        let place = panel.read(cx).button();
+        let speed = speed_label(heard.semitones, Unit::Semitones);
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| ()).absolute().size_full())
+            .child(
+                Button::new("sound")
+                    .icon("speed")
+                    .active(is_on)
+                    .lit(panel.read(cx).is_open())
+                    .tooltip(cx.global::<Words>().t("sound.title"))
+                    .on_click({
+                        let panel = panel.clone();
+                        move |_, _, cx| panel.update(cx, |panel, cx| panel.toggle(cx))
+                    }),
+            )
+            .when(heard.semitones.abs() > 1e-9, |d| {
+                d.child(
+                    tabular(text(speed.trim_end_matches(" st").to_owned(), 10.0, 15.0, 600.0, t.echo))
+                        .ml(tw(-1.0))
+                        .mr(tw(1.0)),
+                )
+            })
+            .child(panel)
+    }
+
     /// `OtherSongControlsContainer`.
     fn other(&self, bar: &Bar, size: Size, cx: &mut Context<Self>) -> Div {
         let is_queue = *self.navigation.read(cx).page() == Page::Queue;
@@ -314,7 +370,7 @@ impl PlayerBar {
                     "player.openInFullScreen",
                 ))
             })
-            .child(button("sound", "speed", "sound.title"))
+            .child(self.sound(bar, cx))
             .child(
                 button("mute", volume_icon, "player.muteUnmute").active(bar.is_muted).on_click(self.press(Press::Mute)),
             )

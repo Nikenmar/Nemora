@@ -2,6 +2,8 @@
 
 use gpui_kit::Context;
 
+use nemora_app::sound::{Change, Unit};
+
 use crate::data::Library;
 use crate::player::{Bar, Live, Press};
 
@@ -87,6 +89,19 @@ impl Deck {
         cx.notify();
         self.press(Press::Rate(rate));
         rate
+    }
+
+    /// Changes the sound heard now; the panel shows it at once.
+    pub fn set_sound(&mut self, change: Change, cx: &mut Context<Self>) {
+        self.bar.sound.change(change);
+        cx.notify();
+        self.press(Press::Sound(change));
+    }
+
+    pub fn set_sound_unit(&mut self, unit: Unit, cx: &mut Context<Self>) {
+        self.bar.sound.unit = unit;
+        cx.notify();
+        self.press(Press::SoundUnit(unit));
     }
 
     /// Stops the player and waits until it has kept everything.

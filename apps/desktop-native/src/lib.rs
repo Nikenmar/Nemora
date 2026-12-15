@@ -21,5 +21,6 @@ pub mod player;
 pub mod primitives;
 pub mod reveal;
 pub mod shell;
+pub mod sound_file;
 pub mod theme;
 pub mod words;

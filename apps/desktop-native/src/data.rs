@@ -41,8 +41,13 @@ pub struct SongItem {
 /// The song in the player bar and how far into it the player is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NowPlaying {
+    /// The row's id, as the lists and the player name it.
+    pub id: String,
     pub title: String,
-    pub artists: String,
+    /// Who plays it; a name is the artist's id too.
+    pub artists: Vec<String>,
+    /// Its album's id.
+    pub album: Option<String>,
     pub cover: Option<PathBuf>,
     pub position_ms: i64,
     pub duration_ms: i64,
@@ -127,8 +132,10 @@ pub fn is_dark(profile: &Path) -> Result<bool, String> {
 
 fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlaying {
     NowPlaying {
+        id: row_view_id(row),
         title: row.title.clone(),
-        artists: row.artists.join(", "),
+        artists: row.artists.clone(),
+        album: row.album.clone(),
         cover: cover(row, covers, LARGE_THUMB),
         position_ms,
         duration_ms: row.duration_ms,

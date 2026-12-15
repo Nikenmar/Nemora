@@ -10,12 +10,14 @@ use gpui_kit::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext,
     VisualTestContext, point, px, size,
 };
+use nemora_app::version_menu::FileFormat;
 use nemora_app::view_state::Repeat;
 use nemora_audio::Player;
 use nemora_desktop_native::data::{self, ViewSource};
 use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Bar, Live};
 use nemora_desktop_native::shell::Shell;
+use nemora_desktop_native::sound_file::SoundFile;
 use nemora_desktop_native::theme::{Appearance, Tokens};
 use nemora_desktop_native::words::Words;
 use nemora_shell::app::App;
@@ -120,6 +122,24 @@ impl Stand<'_> {
     fn page(&mut self) -> Page {
         self.cx.run_until_parked();
         self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
+    }
+
+    /// Writes what plays into a file as it sounds. Not through the panel's button: its answer comes
+    /// from another thread, which the scheduler of the tests does not take.
+    #[track_caller]
+    fn save_sound(&mut self, to: &Path) {
+        let bar = self.bar();
+        let song = bar.song.as_ref().unwrap();
+        let file = SoundFile {
+            song: song.id.clone(),
+            title: song.title.clone(),
+            name: bar.sound.file_name().unwrap(),
+            sound: Some(bar.sound.heard),
+            format: FileFormat::Float,
+        };
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let written = deck.read_with(self.cx, |deck, _| deck.live().unwrap().write_sound_file(file, to.to_owned()));
+        written.recv_blocking().unwrap().unwrap();
     }
 
     /// The window goes: the player writes everything first.
@@ -255,15 +275,37 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     assert_eq!(stand.page(), Page::Queue);
     stand.click("title-back");
 
+    // The sound panel: its own changes are heard and shown, a press outside closes it.
+    stand.click("sound");
+    stand.click("sound.preset.slowed");
+    let bar = stand.wait("slowed", |bar| bar.sound.tag.as_deref() == Some("Slowed"));
+    assert_eq!(bar.sound.heard.semitones, -2.0);
+    stand.click("sound-plus-reverb");
+    stand.wait("with reverb", |bar| bar.sound.tag.as_deref() == Some("Slowed + Reverb"));
+    stand.double_click("sound-speed");
+    stand.wait("the speed as it was", |bar| bar.sound.heard.semitones == 0.0 && bar.sound.heard.reverb > 0.0);
+    let file = place.0.join("saved.wav");
+    stand.save_sound(&file);
+    assert!(file.is_file());
+    stand.click("sound-keep-pitch");
+    stand.wait("the pitch kept", |bar| bar.sound.heard.keep_pitch);
+    stand.click("sound-reset");
+    stand.wait("the original", |bar| bar.sound.heard.is_original() && !bar.sound.heard.keep_pitch);
+    stand.click("sound");
+    assert_eq!(stand.cx.debug_bounds("sound-panel"), None);
+    stand.click("sound");
+    stand.cx.simulate_click(point(px(700.0), px(300.0)), Modifiers::none());
+    assert_eq!(stand.cx.debug_bounds("sound-panel"), None);
+
     // The keys: Space is the player's while no control has the focus.
     stand.cx.simulate_keystrokes("space");
     stand.wait("Space plays", |bar| bar.is_playing);
     stand.cx.simulate_keystrokes("space ctrl-up ctrl-]");
     stand.wait("a pause, louder and faster", |bar| !bar.is_playing && bar.volume == 27.0 && bar.rate == 1.05);
-    assert_eq!(stand.notices(), ["Playback rate changed to 1.05 x"]);
+    assert_eq!(stand.notices()[0], "Playback rate changed to 1.05 x");
     stand.cx.simulate_keystrokes("ctrl-\\ alt-left");
     stand.wait("the usual speed", |bar| bar.rate == 1.0);
-    assert_eq!(stand.notices(), ["Playback rate has been reset to 1x"]);
+    assert_eq!(stand.notices()[0], "Playback rate has been reset to 1x");
     assert_eq!(stand.page(), Page::Albums);
     stand.click("sidebar-album");
     assert_eq!(stand.notices()[0], "You are already in the current page.");
