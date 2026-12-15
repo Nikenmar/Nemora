@@ -6,6 +6,7 @@ use std::rc::Rc;
 use async_channel::Receiver;
 use gpui_kit::{App, Entity};
 use nemora_app::notices::Notice;
+use nemora_shell::native::Native;
 
 use crate::covers::CoverCache;
 use crate::deck::Deck;
@@ -61,6 +62,24 @@ impl Parts {
         if let Some(live) = self.live(cx) {
             live.keep_sort(list, order.to_owned());
         }
+    }
+
+    /// Runs a command of the core off the window's thread, then `then` with what came of it. Nothing
+    /// happens over a profile that is only read.
+    pub fn work<T: Send + 'static>(
+        &self,
+        what: &'static str,
+        cx: &App,
+        work: impl FnOnce(&Native) -> Result<T, String> + Send + 'static,
+        then: impl FnOnce(Result<T, String>, &Self, &mut App) + 'static,
+    ) {
+        let Some(live) = self.live(cx) else { return };
+        let (done, parts) = (live.work(what, cx, work), self.clone());
+        cx.spawn(async move |cx| {
+            let done = done.await;
+            cx.update(|cx| then(done, &parts, cx));
+        })
+        .detach();
     }
 
     /// Does `then` with the answer of work on another thread, back on the window's.

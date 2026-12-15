@@ -8,9 +8,12 @@ use nemora_app::events::Batch;
 use super::PageView;
 use crate::cards::Cards;
 use crate::css::{css, tw};
+use crate::layers::{Menu, MenuItem, Menus, Prompts};
 use crate::parts::Parts;
+use crate::playlists;
 use crate::primitives::scrollbar::Scroller;
-use crate::primitives::{Button, Dropdown, EmptyState, TitleContainer};
+use crate::primitives::{Button, Dropdown, EmptyState, TitleContainer, Variant};
+use crate::prompts::name_playlist;
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::things;
@@ -33,6 +36,8 @@ pub struct CatalogPage {
     is_stale: bool,
     is_read: bool,
     reading: Task<()>,
+    /// A playlist's file being chosen and read.
+    importing: Option<Task<()>>,
     scroll: Scroller,
 }
 
@@ -54,6 +59,7 @@ impl CatalogPage {
             is_stale: true,
             is_read: false,
             reading: Task::ready(()),
+            importing: None,
             scroll: Scroller::default(),
             parts: parts.clone(),
         }
@@ -91,6 +97,29 @@ impl CatalogPage {
         cx.notify();
     }
 
+    fn import(&mut self, cx: &mut Context<Self>) {
+        let done = playlists::import(&self.parts, cx);
+        self.importing = Some(cx.spawn(async move |page, cx| {
+            done.await;
+            let _ = page.update(cx, |page, cx| {
+                page.importing = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Of the page of the playlists, over its empty room.
+    fn show_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (words, parts, page) = (cx.global::<Words>(), self.parts.clone(), cx.weak_entity());
+        let create =
+            MenuItem::new(words.t("playlistsPage.createNewPlaylist"), move |window, cx| add(&parts, window, cx));
+        let import = MenuItem::new(words.t("playlistsPage.importPlaylist"), move |_, cx| {
+            let _ = page.update(cx, |page, cx| page.import(cx));
+        });
+        Menus::show(Menu::new().item(create.icon("add")).item(import.icon("publish")), at, window, cx);
+    }
+
     fn header(&self, cx: &mut Context<Self>) -> TitleContainer {
         let words = cx.global::<Words>();
         let (kind, noun) = (self.kind, self.kind.noun());
@@ -103,13 +132,29 @@ impl CatalogPage {
             0 => header.meta(words.count(&format!("common.{noun}WithCount"), count)),
             chosen => header.chosen(words.count("common.selectionWithCount", chosen)),
         };
+        let select_key = if is_choosing { "common.unselectAll" } else { "common.select" };
         let select = Button::new("catalog-select")
             .icon(if is_choosing { "remove_done" } else { "checklist" })
-            .label(words.t(if is_choosing { "common.unselectAll" } else { "common.select" }))
             .on_click(cx.listener(move |page, _, _, cx| {
                 page.parts.selection.update(cx, |selection, cx| selection.toggle_mode(kind, cx));
             }));
-        let mut header = header.button(select).dropdowns_after(if kind == Kind::Artists { 2.0 } else { 4.0 });
+        let mut header = if kind == Kind::Playlists {
+            let add = Button::new("playlist-add")
+                .label(words.t("playlistsPage.addPlaylist"))
+                .icon("add")
+                .variant(Variant::Primary)
+                .on_click(cx.listener(|page, _, window, cx| add(&page.parts, window, cx)));
+            let import = Button::new("playlist-import")
+                .label(words.t("playlistsPage.importPlaylist"))
+                .icon("publish")
+                .pending(true)
+                .disabled(self.importing.is_some())
+                .on_click(cx.listener(|page, _, _, cx| page.import(cx)));
+            header.button(add).button(select.active(is_choosing).tooltip(words.t(select_key))).button(import)
+        } else {
+            header.button(select.label(words.t(select_key)))
+        };
+        header = header.dropdowns_after(if kind == Kind::Artists { 2.0 } else { 4.0 });
         if kind == Kind::Artists {
             let filters = [EVERYTHING, FAVORITES].map(|id| (words.t(&format!("filterTypes.{id}")), id)).to_vec();
             let filter = words.t(&format!("filterTypes.{}", self.filter));
@@ -144,6 +189,12 @@ impl CatalogPage {
     }
 }
 
+/// Opens the dialog for a new playlist.
+fn add(parts: &Parts, window: &mut Window, cx: &mut App) {
+    let prompt = name_playlist::new(parts, window, cx);
+    Prompts::show(prompt, window, cx);
+}
+
 /// The order's name among `sortingStates`.
 fn sort_name(kind: Kind) -> &'static str {
     match kind {
@@ -176,7 +227,14 @@ impl Render for CatalogPage {
         }
         let is_empty = self.cards.read(cx).things().is_empty();
         let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0));
-        if is_empty && self.filter == EVERYTHING {
+        let page = page.when(self.kind == Kind::Playlists, |page| {
+            page.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|page, event: &MouseDownEvent, window, cx| page.show_menu(event.position, window, cx)),
+            )
+        });
+        // There are always the three the application keeps.
+        if is_empty && self.filter == EVERYTHING && self.kind != Kind::Playlists {
             let (icon, key) = match self.kind {
                 Kind::Artists => ("group", "artistsPage.empty"),
                 Kind::Genres => ("category", "genresPage.empty"),

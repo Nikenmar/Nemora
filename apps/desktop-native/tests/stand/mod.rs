@@ -189,6 +189,17 @@ impl Stand<'_> {
         }
     }
 
+    /// Waits until this is so.
+    #[track_caller]
+    pub fn wait_until(&mut self, what: &str, is_so: impl Fn(&mut Self) -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !is_so(self) {
+            self.bar();
+            assert!(Instant::now() < until, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Hands on what the core says of its changes, as `outside::serve` does.
     fn hear(&mut self) {
         let parts = self.shell.read_with(self.cx, |shell, _| shell.parts().clone());

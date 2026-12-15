@@ -5,9 +5,11 @@ use nemora_app::notices::Notice;
 
 use super::play;
 use crate::css::css;
-use crate::layers::{Menu, MenuHead, MenuItem};
+use crate::layers::{Menu, MenuHead, MenuItem, Prompts};
 use crate::parts::Parts;
 use crate::player::Press;
+use crate::playlists;
+use crate::prompts::{delete_playlists, name_playlist};
 use crate::selection::Kind;
 use crate::things::{self, Thing};
 use crate::words::Words;
@@ -45,8 +47,36 @@ pub fn of(thing: &Thing, kind: Kind, parts: &Parts, window: &Window, cx: &App) -
             words.t(queue_key),
             "queue",
             Box::new(move |parts, _, cx| add_to_queue(kind, queued.clone(), parts, cx)),
-        ))
-        .line();
+        ));
+    let is_playlist = kind == Kind::Playlists;
+    // The application keeps three of them itself.
+    let is_own = is_playlist && (is_many || !things::is_system(&id));
+    if is_playlist && !is_many {
+        let is_pinned = parts.pins.read(cx).pinned().iter().any(|pinned| pinned.id == id);
+        let (key, icon) = if is_pinned { ("sideBar.unpin", "keep_off") } else { ("sideBar.pin", "keep") };
+        let id = id.clone();
+        let pin = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
+            parts.pins.update(cx, |pins, cx| pins.toggle(&id, cx));
+        });
+        menu = menu.item(item(words.t(key), icon, pin));
+    }
+    menu = menu.line();
+
+    if is_own && !is_many {
+        let key = if thing.cover.is_some() { "playlist.changeArtwork" } else { "playlist.addArtwork" };
+        let playlist = id.clone();
+        let change = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
+            playlists::change_artwork(playlist.clone(), parts, cx);
+        });
+        menu = menu.item(item(words.t(key), "photo_camera", change));
+        let playlist = thing.clone();
+        let rename = Box::new(move |parts: &Parts, window: &mut Window, cx: &mut App| {
+            let picture = playlist.cover.clone();
+            let prompt = name_playlist::rename(&playlist.id, &playlist.title, picture, parts, window, cx);
+            Prompts::show(prompt, window, cx);
+        });
+        menu = menu.item(item(words.t("playlist.renamePlaylist"), "edit", rename));
+    }
 
     if kind == Kind::Artists {
         let key = match (is_many, thing.is_liked) {
@@ -66,15 +96,39 @@ pub fn of(thing: &Thing, kind: Kind, parts: &Parts, window: &Window, cx: &App) -
         );
         menu = menu.item(like.filled(!is_many && thing.is_liked));
     }
-    if !is_many {
-        let page = kind.page(&id);
-        menu =
-            menu.item(item(words.t("common.info"), "info", Box::new(move |parts, _, cx| parts.open(page.clone(), cx))));
+    let select = {
+        let id = id.clone();
+        item(
+            words.t(if is_chosen { "common.unselect" } else { "common.select" }),
+            "checklist",
+            Box::new(move |parts, _, cx| parts.selection.update(cx, |selection, cx| selection.toggle(kind, &id, cx))),
+        )
+    };
+    let page = kind.page(&id);
+    let info = item(words.t("common.info"), "info", Box::new(move |parts, _, cx| parts.open(page.clone(), cx)));
+    if !is_playlist {
+        return if is_many { menu.item(select) } else { menu.item(info).item(select) };
     }
-    menu.item(item(
-        words.t(if is_chosen { "common.unselect" } else { "common.select" }),
-        "checklist",
-        Box::new(move |parts, _, cx| parts.selection.update(cx, |selection, cx| selection.toggle(kind, &id, cx))),
+    menu = menu.item(select);
+    if !is_many {
+        let playlist = thing.clone();
+        let export = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
+            playlists::export(playlist.id.to_string(), &playlist.title, parts, cx);
+        });
+        menu = menu.item(item(words.t("playlist.exportPlaylist"), "upload", export)).item(info);
+    }
+    if !is_own {
+        return menu;
+    }
+    let key = if is_many { "playlist.deleteSelectedPlaylists" } else { "playlist.deletePlaylist_one" };
+    menu.line().item(item(
+        words.t(key),
+        "delete_outline",
+        Box::new(move |parts, window, cx| {
+            let prompt = delete_playlists::prompt(ids.clone(), parts, cx);
+            Prompts::show(prompt, window, cx);
+            parts.selection.update(cx, |selection, cx| selection.clear(cx));
+        }),
     ))
 }
 

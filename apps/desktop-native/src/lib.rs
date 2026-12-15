@@ -26,6 +26,7 @@ pub mod parts;
 pub mod picture;
 pub mod pins;
 pub mod player;
+pub mod playlists;
 pub mod primitives;
 pub mod prompts;
 pub mod reveal;

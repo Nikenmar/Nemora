@@ -76,3 +76,76 @@ fn albums_and_genres_are_chosen_and_opened(cx: &mut TestAppContext) {
     assert_eq!(stand.page(), Page::Genre { id: "Jazz".into() });
     stand.stop();
 }
+
+#[gpui_kit::test]
+fn playlists_are_made_renamed_written_and_deleted(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Playlists);
+    stand.wait_for("playlist-2");
+    assert!(!stand.has("playlist-3"));
+
+    // The three the application keeps are not to be renamed or deleted.
+    stand.right_click("playlist-0");
+    assert!(stand.has("menu: Unpin from sidebar") && stand.has("menu: Export playlist"));
+    assert!(!stand.has("menu: Rename playlist") && !stand.has("menu: Delete playlist"));
+    assert!(!stand.has("menu: Create new playlist"), "the page's own menu is not over a card");
+    stand.cx.simulate_keystrokes("escape");
+
+    // A name is needed; with one the dialog closes and the playlist is there.
+    stand.click("playlist-add");
+    stand.wait_for("playlist-save");
+    stand.click("playlist-save");
+    assert!(stand.notices().iter().any(|said| said == "Playlist name is required"));
+    stand.cx.simulate_input("  Aurora ");
+    stand.cx.simulate_keystrokes("enter");
+    stand.wait_for("playlist-3");
+    assert!(!stand.has("playlist-save"));
+
+    // From A to Z it is the first.
+    stand.right_click("playlist-0");
+    stand.click("menu: Rename playlist");
+    stand.wait_for("playlist-save");
+    stand.cx.simulate_input("Zenith");
+    stand.click("playlist-save");
+    stand.wait_until("the new name sorts it last", |stand| {
+        stand.right_click("playlist-3");
+        let is_there = stand.has("menu: Rename playlist");
+        stand.cx.simulate_keystrokes("escape");
+        is_there
+    });
+
+    // A file of songs becomes a playlist, and goes back to a file.
+    let list = place.0.join("Brought.m3u8");
+    let song = place.0.join("music").join("a.wav");
+    std::fs::write(&list, format!("#EXTM3U\n{}\n", song.display())).unwrap();
+    stand.click("playlist-import");
+    stand.cx.simulate_path_prompt_response({
+        let list = list.clone();
+        move |options| {
+            assert_eq!(options.filters[0].1.as_ref(), "*.m3u8;*.m3u");
+            Some(vec![list])
+        }
+    });
+    stand.wait_for("playlist-4");
+    let written = place.0.join("out");
+    stand.right_click("playlist-0");
+    stand.click("menu: Export playlist");
+    stand.cx.simulate_new_path_selection({
+        let written = written.clone();
+        move |_| Some(written)
+    });
+    let written = written.with_extension("m3u8");
+    stand.wait_until("the list is written", |_| {
+        std::fs::read_to_string(&written).is_ok_and(|text| text.contains("a.wav"))
+    });
+
+    stand.right_click("playlist-0");
+    stand.click("menu: Delete playlist");
+    stand.wait_for("delete-playlists");
+    stand.click("delete-playlists");
+    stand.wait_until("it is gone", |stand| !stand.has("playlist-4"));
+    assert!(song.exists());
+    stand.stop();
+}

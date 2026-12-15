@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
+use gpui_kit::{AppContext, Task};
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{
     LyricsMessage, LyricsRepository, LyricsRequestType, LyricsSession, LyricsType, SongLyrics, StoredLyrics,
@@ -661,6 +662,17 @@ impl Live {
         self.ask("nemora-cover", move |host| async move {
             nemora_shell::tags_cmd::artwork_save(host.app(), cover, to).map_err(|error| error.to_string())
         })
+    }
+
+    /// Runs a command of the core off the window's thread and answers what came of it.
+    pub fn work<T: Send + 'static>(
+        &self,
+        what: &'static str,
+        cx: &gpui_kit::App,
+        work: impl FnOnce(&Native) -> Result<T, String> + Send + 'static,
+    ) -> Task<Result<T, String>> {
+        let host = self.host.clone();
+        cx.background_spawn(async move { work(&host).inspect_err(|error| log::warn!("{what}: {error}")) })
     }
 
     /// Runs work of the core on a thread of its own and answers what came of it.
