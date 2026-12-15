@@ -5743,7 +5743,8 @@ impl Window {
         saturation: f32,
     ) {
         self.invalidator.debug_assert_paint();
-        if blur <= Pixels::ZERO && saturation == 1.0 {
+        // An element with no opacity shows nothing of its backdrop either.
+        if (blur <= Pixels::ZERO && saturation == 1.0) || self.element_opacity() == 0.0 {
             return;
         }
         let scale_factor = self.scale_factor();
