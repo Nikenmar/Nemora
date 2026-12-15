@@ -7,6 +7,7 @@
 //!    [`HttpTransport`].
 
 use std::fmt;
+use std::time::Duration;
 
 use thiserror::Error;
 use url::Url;
@@ -18,6 +19,9 @@ use super::similarity::is_js_whitespace;
 /// User-Agent sent by [`UreqTransport`], matching `nemora-core` (`lyrics.rs`, `autoeq.rs`,
 /// `spotify.rs`).
 pub const USER_AGENT: &str = concat!("Nemora ", env!("CARGO_PKG_VERSION"), " (https://github.com/Nikenmar/Nemora)");
+
+/// As `nemora-core`'s Spotify import, the longest wait for a page.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Entries listed under "Sent over the internet" in Settings > About > Privacy
 /// (`apps/desktop/src/renderer/src/components/SettingsPage/PrivacyPrompt.tsx`, `ONLINE`).
@@ -225,9 +229,8 @@ pub trait HttpTransport {
 
 /// Production HTTP transport backed by `ureq`.
 ///
-/// Mirrors the TypeScript `fetch` behaviour: no extra timeouts and no retries beyond `ureq`'s
-/// own defaults, and `http_status_as_error(false)` so 4xx/5xx responses are returned as
-/// [`HttpResponse`] for each module's parser to handle.
+/// 4xx/5xx responses are returned as [`HttpResponse`] for each module's parser to handle, as
+/// `fetch` does. Nothing is sent twice.
 #[derive(Clone)]
 pub struct UreqTransport {
     agent: ureq::Agent,
@@ -240,11 +243,10 @@ impl Default for UreqTransport {
 }
 
 impl UreqTransport {
-    /// Builds an agent with the Nemora User-Agent, `http_status_as_error(false)`, and no added
-    /// timeouts or retries.
+    /// A request gives up after [`REQUEST_TIMEOUT`]: here it holds a thread, unlike a `fetch`.
     pub fn new() -> Self {
-        let agent: ureq::Agent =
-            ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT).build().into();
+        let config = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT);
+        let agent = config.timeout_global(Some(REQUEST_TIMEOUT)).build().into();
         Self { agent }
     }
 }
