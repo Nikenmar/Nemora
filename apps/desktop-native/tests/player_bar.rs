@@ -11,6 +11,7 @@ use gpui_kit::{
     VisualTestContext, point, px, size,
 };
 use nemora_app::songs::song_sort;
+use nemora_app::user_data;
 use nemora_app::version_menu::FileFormat;
 use nemora_app::view_state::Repeat;
 use nemora_audio::Player;
@@ -91,7 +92,8 @@ impl Place {
                 "name": "best", "influencesShuffle": true,
                 "tiers": [{ "tierId": "s", "name": "S", "items": [song_id] }],
             });
-            playlists::save_tierlist(db, None, &tierlist)
+            playlists::save_tierlist(db, None, &tierlist)?;
+            user_data::toggle_pinned_playlist(db, "Favorites")
         })
         .unwrap();
         Self(dir)
@@ -386,6 +388,14 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.click("title-forward");
     assert_eq!(stand.page(), Page::Settings { section: None });
 
+    // A pinned playlist opens its page, and its menu takes it out of the sidebar.
+    stand.click("pinned-playlist");
+    assert_eq!(stand.page(), Page::Playlist { id: "Favorites".to_owned() });
+    stand.click("title-back");
+    stand.right_click("pinned-playlist");
+    stand.cx.simulate_keystrokes("home enter");
+    assert!(!stand.has("pinned-playlist"));
+
     // The bar's menus: the right button on Smart Shuffle steers it, and turns it on.
     stand.click("player-more");
     stand.cx.simulate_keystrokes("end up up enter");
@@ -569,6 +579,7 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     drop(stand);
 
     let mut stand = open(&place, &over, cx);
+    assert!(!stand.has("pinned-playlist"));
     let bar = stand.wait("the same song where it was", |bar| title(bar) == "b" && seconds(bar) >= 10.0);
     assert!(!bar.is_playing && bar.is_muted && bar.is_liked);
     assert_eq!((bar.repeat, bar.volume.round()), (Repeat::All, 27.0));

@@ -6,8 +6,13 @@ use gpui_kit::*;
 
 use super::Size;
 use crate::css::{css, tw};
-use crate::navigation::{Navigation, Page};
+use crate::deck::Deck;
+use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::navigation::Page;
+use crate::parts::Parts;
+use crate::pins::Pinned;
 use crate::primitives::focus::{focus, outline};
+use crate::primitives::link::cut;
 use crate::primitives::{Button, Size as ButtonSize, Variant, glyph, label, text};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -43,20 +48,76 @@ const GROUPS: [(Option<&str>, &[Link]); 3] =
     [(None, &HOME), (Some("sideBar.library"), &LIBRARY), (Some("sideBar.yours"), &YOURS)];
 
 pub struct Sidebar {
-    navigation: Entity<Navigation>,
+    parts: Parts,
+    hides_taste_map: bool,
     scroll: ScrollHandle,
 }
 
 impl Sidebar {
-    pub fn new(navigation: Entity<Navigation>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        Self { navigation, scroll: ScrollHandle::new() }
+    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+        cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.pins, |_, _, cx| cx.notify()).detach();
+        let hides_taste_map = |deck: &Entity<Deck>, cx: &App| deck.read(cx).bar().preferences.hides_taste_map;
+        cx.observe(&parts.deck, move |sidebar, deck, cx| {
+            let hides = hides_taste_map(&deck, cx);
+            if std::mem::replace(&mut sidebar.hides_taste_map, hides) != hides {
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { hides_taste_map: hides_taste_map(&parts.deck, cx), parts, scroll: ScrollHandle::new() }
+    }
+
+    /// A playlist of the user's, with the way to take it out of here in its menu.
+    fn pinned(&self, playlist: &Pinned, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = cx.global::<Tokens>().clone();
+        let page = Page::Playlist { id: playlist.id.clone() };
+        let is_open = *self.parts.navigation.read(cx).page() == page;
+        let id = ElementId::from(SharedString::from(format!("pinned-{}", playlist.id)));
+        let focus = focus(&id, window, cx);
+        let ring = focus.visible.then(|| outline(-2.0, None, 0.0, window, cx));
+        let cover = self.parts.covers.cover(playlist.cover.as_deref(), playlist.stock(), css(22.0), window);
+        let hover = t.surface_2;
+        div()
+            .id(id)
+            .debug_selector(|| "pinned-playlist".into())
+            .flex_none()
+            .relative()
+            .h(tw(8.0))
+            .w_full()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .gap(tw(2.5))
+            .px(tw(3.0))
+            .cursor_pointer()
+            .when(is_open, |d| d.bg(t.surface_2))
+            .hover(move |s| s.bg(hover))
+            .track_focus(&focus.handle)
+            .on_click(cx.listener(move |sidebar, _, _, cx| sidebar.parts.open(page.clone(), cx)))
+            .on_mouse_down(MouseButton::Right, {
+                let (pins, id) = (self.parts.pins.clone(), playlist.id.clone());
+                move |event, window, cx| {
+                    cx.stop_propagation();
+                    let (pins, id) = (pins.clone(), id.clone());
+                    let unpin = MenuItem::new(cx.global::<Words>().t("sideBar.unpin"), move |_, cx| {
+                        pins.update(cx, |pins, cx| pins.toggle(&id, cx));
+                    });
+                    Menus::show(Menu::new().item(unpin.icon("keep_off")), event.position, window, cx);
+                }
+            })
+            .children(cover.map(|cover| img(cover).flex_none().size(css(22.0)).rounded(css(4.0))))
+            .child(
+                cut(text(playlist.name.clone(), 12.5, 18.0, 400.0, t.ink))
+                    .child(Tip::of_cut_text(format!("pinned-name-{}", playlist.id), playlist.name.clone())),
+            )
+            .children(ring)
     }
 
     fn link(&self, link: &'static Link, is_narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.global::<Tokens>().clone();
         let words = cx.global::<Words>().t(link.words);
-        let is_open = *self.navigation.read(cx).page() == link.page;
+        let is_open = *self.parts.navigation.read(cx).page() == link.page;
         let id = ElementId::from(link.words);
         let focus = focus(&id, window, cx);
         let ring = focus.visible.then(|| outline(-2.0, None, 0.0, window, cx));
@@ -77,7 +138,7 @@ impl Sidebar {
             .map(|d| if is_open { d.bg(t.accent) } else { d.hover(move |s| s.bg(hover)) })
             .track_focus(&focus.handle)
             .on_click(cx.listener(move |sidebar, _, _, cx| {
-                sidebar.navigation.update(cx, |navigation, cx| navigation.open(link.page.clone(), cx));
+                sidebar.parts.navigation.update(cx, |navigation, cx| navigation.open(link.page.clone(), cx));
             }))
             .child(glyph(link.icon, 20.0, is_open).text_color(if is_open { t.on_accent } else { t.ink_dim }))
             .when(!is_narrow, |d| d.child(label(words, 13.5, 18.0, 500.0).min_w_0().overflow_hidden().text_ellipsis()))
@@ -89,7 +150,7 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let is_narrow = Size::of(window).is_narrow();
-        let is_settings = matches!(self.navigation.read(cx).page(), Page::Settings { .. });
+        let is_settings = matches!(self.parts.navigation.read(cx).page(), Page::Settings { .. });
 
         let mut list = div()
             .id("sidebar-links")
@@ -102,19 +163,38 @@ impl Render for Sidebar {
             .pb(tw(2.0))
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
+        let header = |title: &str, cx: &App| {
+            let words = cx.global::<Words>().t(title);
+            div().flex_none().px(tw(3.0)).pb(tw(1.0)).pt(tw(4.0)).child(text(words, 11.5, 14.0, 400.0, t.ink_dim))
+        };
+        let is_shown = |link: &&Link| !self.hides_taste_map || link.page != Page::TasteMap;
         for (title, links) in GROUPS {
-            let header = title.filter(|_| !is_narrow).map(|title| {
-                let words = cx.global::<Words>().t(title);
-                div().flex_none().px(tw(3.0)).pb(tw(1.0)).pt(tw(4.0)).child(text(words, 11.5, 14.0, 400.0, t.ink_dim))
-            });
-            list =
-                list.child(
-                    div().flex_none().flex().flex_col().gap(tw(0.5)).children(header).child(
-                        div().flex().flex_col().gap(tw(0.5)).children(
-                            links.iter().map(|link| self.link(link, is_narrow, window, cx)).collect::<Vec<_>>(),
-                        ),
+            let header = title.filter(|_| !is_narrow).map(|title| header(title, cx));
+            list = list.child(
+                div().flex_none().flex().flex_col().gap(tw(0.5)).children(header).child(
+                    div().flex().flex_col().gap(tw(0.5)).children(
+                        links
+                            .iter()
+                            .filter(is_shown)
+                            .map(|link| self.link(link, is_narrow, window, cx))
+                            .collect::<Vec<_>>(),
                     ),
-                );
+                ),
+            );
+        }
+
+        let pinned = self.parts.pins.read(cx).pinned().to_vec();
+        if !pinned.is_empty() && !is_narrow {
+            let links: Vec<_> = pinned.iter().map(|playlist| self.pinned(playlist, window, cx)).collect();
+            list = list.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(tw(0.5))
+                    .child(header("sideBar.pinned", cx))
+                    .child(div().flex().flex_col().gap(tw(0.5)).children(links)),
+            );
         }
 
         let dock = |id: &'static str, icon: &'static str, words: &str| {
@@ -123,7 +203,10 @@ impl Render for Sidebar {
         let settings = dock("dock-settings", "settings", "settingsPage.settings")
             .when(is_settings, |b| b.variant(Variant::Primary))
             .on_click(cx.listener(|sidebar, _, _, cx| {
-                sidebar.navigation.update(cx, |navigation, cx| navigation.open(Page::Settings { section: None }, cx));
+                sidebar
+                    .parts
+                    .navigation
+                    .update(cx, |navigation, cx| navigation.open(Page::Settings { section: None }, cx));
             }));
         // SongGuessr and the duels open with their games (docs/gpui/05-ui-port.md, U5).
         let docks = [

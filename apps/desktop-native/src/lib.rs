@@ -21,6 +21,7 @@ pub mod navigation;
 pub mod outside;
 pub mod pages;
 pub mod parts;
+pub mod pins;
 pub mod player;
 pub mod primitives;
 pub mod prompts;

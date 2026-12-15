@@ -22,6 +22,7 @@ use nemora_shell::view::row_view_id;
 use crate::geometry::{self, Saved};
 use crate::look::Choice;
 use crate::navigation::Page;
+use crate::pins::Pinned;
 
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
@@ -64,6 +65,8 @@ pub struct Preferences {
     pub shows_spectrum: bool,
     /// The full screen left alone shows the cover's light instead of its controls.
     pub has_ambient: bool,
+    /// The taste map is not offered.
+    pub hides_taste_map: bool,
     /// Smart Shuffle keeps to itself why a song comes.
     pub hides_reasons: bool,
     /// Nothing moves that can stand still: always, or while the battery is the only power.
@@ -90,6 +93,7 @@ impl Preferences {
             romanizes_lyrics: is_on("autoConvertLyrics"),
             shows_spectrum: is_on("isFullScreenSpectrum"),
             has_ambient: is_on("isAmbientFullScreen"),
+            hides_taste_map: is_on("isTasteMapHidden"),
             hides_reasons: is_on("isShuffleReasonsHidden"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
@@ -270,6 +274,33 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         places: geometry::saved(profile),
         is_mini_on_top: user_data["preferences"]["isMiniPlayerAlwaysOnTop"].as_bool().unwrap_or(false),
     })
+}
+
+/// The playlists pinned to the sidebar, in the order they were pinned; the gone ones are left out.
+pub fn pinned(db: &Db, covers: &CoverStore) -> Result<Vec<Pinned>, String> {
+    let read = || -> nemora_core::Result<Vec<Pinned>> {
+        let ids = nemora_app::user_data::pinned_playlists(db)?;
+        let mut playlists = if ids.is_empty() { Vec::new() } else { nemora_core::playlists::list(db)? };
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                if matches!(id.as_str(), "Favorites" | "History" | "Rediscover") {
+                    return Some(Pinned { name: id.clone(), id, cover: None });
+                }
+                let playlist = playlists.swap_remove(playlists.iter().position(|playlist| playlist.id == id)?);
+                let hash = playlist.custom_cover.or_else(|| playlist.covers.into_iter().next());
+                let cover = hash.map(|hash| covers.thumbnail_path(&hash, ROW_THUMB)).filter(|path| path.is_file());
+                Some(Pinned { id, name: playlist.name, cover })
+            })
+            .collect())
+    };
+    read().map_err(|e| format!("read the pinned playlists: {e}"))
+}
+
+/// [`pinned`] of a profile that is only read.
+pub fn pinned_of(profile: &Path) -> Result<Vec<Pinned>, String> {
+    let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
+    pinned(&db, &CoverStore::new(profile.join("covers")))
 }
 
 /// Why Smart Shuffle plays a song where it does, with its settings as they ship.

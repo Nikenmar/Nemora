@@ -26,6 +26,7 @@ use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
 use crate::pages::SongsPage;
 use crate::parts::Parts;
+use crate::pins::Pins;
 use crate::player::{Live, Press, SongFile};
 use crate::primitives::EmptyState;
 use crate::prompts;
@@ -229,6 +230,7 @@ impl Shell {
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
             up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
             visuals: cx.new(|_| Visuals::new(deck.clone())),
+            pins: cx.new(|cx| Pins::new(deck.clone(), cx)),
             covers: covers.clone(),
         };
         let mut is_still = deck.read(cx).is_still();
@@ -244,7 +246,7 @@ impl Shell {
         Self {
             title_bar: cx.new(|cx| TitleBar::new(parts.clone(), search.clone(), cx)),
             search,
-            sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(parts.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
             mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
             full_screen: cx.new(|cx| FullScreen::new(parts.clone(), ambient.clone(), cx)),

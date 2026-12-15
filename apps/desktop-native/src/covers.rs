@@ -24,6 +24,11 @@ pub enum Stock {
     Logo,
     /// A song without a cover.
     Song,
+    /// A playlist without a picture, and the three the application makes by itself.
+    Playlist,
+    Favorites,
+    History,
+    Rediscover,
 }
 
 impl Stock {
@@ -36,6 +41,10 @@ impl Stock {
         match self {
             Stock::Logo => stock!("logo_light_mode.webp"),
             Stock::Song => stock!("song_cover_default.webp"),
+            Stock::Playlist => stock!("playlist_cover_default.webp"),
+            Stock::Favorites => stock!("favorites-playlist-icon.webp"),
+            Stock::History => stock!("history-playlist-icon.webp"),
+            Stock::Rediscover => stock!("rediscover-playlist-icon.webp"),
         }
     }
 }

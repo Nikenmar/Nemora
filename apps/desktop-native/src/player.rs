@@ -35,7 +35,8 @@ use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
 use serde::Deserialize;
 
-use crate::data::{Library, NowPlaying, Preferences};
+use crate::data::{self, Library, NowPlaying, Preferences};
+use crate::pins::Pinned;
 use crate::sound_file::SoundFile;
 
 /// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
@@ -398,6 +399,20 @@ impl Live {
         });
         if let Err(error) = kept {
             log::warn!("keep {object}.{key}: {error}");
+        }
+    }
+
+    /// The playlists pinned to the sidebar.
+    pub fn pinned(&self) -> Result<Vec<Pinned>, String> {
+        let app = self.host.app();
+        data::pinned(&app.read(), &app.covers)
+    }
+
+    /// Pins a playlist after the others, or unpins it.
+    pub fn toggle_pin(&self, playlist: &str) {
+        let toggled = self.host.app().write(|db| nemora_app::user_data::toggle_pinned_playlist(db, playlist));
+        if let Err(error) = toggled {
+            log::warn!("pin a playlist: {error}");
         }
     }
 
