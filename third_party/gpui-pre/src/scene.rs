@@ -993,6 +993,9 @@ pub struct Shadow {
     pub shape_corner_radii: Corners<ScaledPixels>,
     pub inset: PaddedBool32,
     pub pad: u32, // align to 8 bytes
+    /// The box the shadow is of, whose corners are `corner_radii`: nothing of a drop shadow shows
+    /// inside it. Empty for a shadow drawn whole.
+    pub cutout: Bounds<ScaledPixels>,
     pub rounded_mask: RoundedMask,
 }
 

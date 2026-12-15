@@ -761,9 +761,16 @@ impl Style {
                 self.backdrop_saturation.unwrap_or(1.0),
             );
         }
-        window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
-
         let background_color = self.background.as_ref().and_then(Fill::color);
+        let is_opaque = background_color.is_some_and(|color| {
+            color.tag == BackgroundTag::Solid && color.solid.a >= 1.0
+        });
+        if is_opaque {
+            window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
+        } else {
+            window.paint_outer_shadows(bounds, corner_radii, &self.box_shadow);
+        }
+
         if background_color.is_some_and(|color| !color.is_transparent()) {
             let mut border_color = match background_color {
                 Some(color) => match color.tag {

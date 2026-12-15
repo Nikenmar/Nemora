@@ -5346,11 +5346,37 @@ impl Window {
         corner_radii: Corners<Pixels>,
         shadows: &[BoxShadow],
     ) {
+        self.paint_shadows_around(bounds, corner_radii, shadows, false);
+    }
+
+    /// Paint the drop shadows from `shadows` as CSS does: only outside `bounds`, so that a
+    /// translucent box is not darkened by its own shadow. Should be called before its background.
+    pub fn paint_outer_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+    ) {
+        self.paint_shadows_around(bounds, corner_radii, shadows, true);
+    }
+
+    fn paint_shadows_around(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        is_cut: bool,
+    ) {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
+        let (cutout, cutout_radii) = if is_cut {
+            (self.snap_bounds(bounds), corner_radii.scale(scale_factor))
+        } else {
+            Default::default()
+        };
         for shadow in shadows {
             if shadow.inset {
                 continue;
@@ -5368,12 +5394,13 @@ impl Window {
                 bounds: shape_bounds.dilate(blur_radius * 3.),
                 content_mask,
                 rounded_mask: self.rounded_mask(),
-                corner_radii: Corners::default(),
+                corner_radii: cutout_radii,
                 color: shadow.color.opacity(opacity),
                 shape_bounds,
                 shape_corner_radii: corner_radii.scale(scale_factor),
                 inset: false.into(),
                 pad: 0,
+                cutout,
             });
         }
     }
@@ -5420,6 +5447,7 @@ impl Window {
                 shape_corner_radii: hole_corner_radii.scale(scale_factor),
                 inset: true.into(),
                 pad: 0,
+                cutout: Bounds::default(),
             });
         }
     }

@@ -1050,6 +1050,7 @@ struct Shadow {
     Corners shape_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
+    Bounds cutout;
     RoundedMask rounded_mask;
 };
 
@@ -1165,6 +1166,10 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
         alpha = 1.0 - alpha;
         float element_distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
         alpha *= saturate(0.5 - element_distance);
+    } else if (shadow.cutout.size.x > 0.) {
+        // CSS draws a drop shadow only outside the box it is of.
+        float box_distance = quad_sdf(input.position.xy, shadow.cutout, shadow.corner_radii);
+        alpha *= saturate(0.5 + box_distance);
     }
     alpha *= rounded_mask_coverage(input.position.xy, input.rounded_mask);
 
