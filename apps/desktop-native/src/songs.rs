@@ -1,0 +1,96 @@
+//! A song as a line of a list, and how lists of them are read.
+
+use std::path::PathBuf;
+
+use gpui_kit::SharedString;
+use nemora_app::player::ReverbSize;
+use nemora_app::songs::{month_start, song_scope, song_sort};
+use nemora_app::sound::{Sound, version_tag};
+use nemora_core::library::{self, SongRow, SongSort};
+use nemora_shell::view::row_view_id;
+
+use crate::data::clock;
+use crate::shelf::Reader;
+
+/// The thumbnail the rows use (`covers.rs`, `THUMB_SIZES`).
+pub const ROW_THUMB: u32 = 128;
+
+/// One row of a list, with its words ready to be drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongItem {
+    /// The id the player and its queue know the row by.
+    pub id: SharedString,
+    pub title: SharedString,
+    /// A name is the artist's id too.
+    pub artists: Vec<SharedString>,
+    /// The name is the album's id too.
+    pub album: Option<SharedString>,
+    pub year: SharedString,
+    pub track: Option<i64>,
+    pub duration_ms: i64,
+    pub duration: SharedString,
+    pub cover: Option<PathBuf>,
+    pub path: Option<PathBuf>,
+    pub is_liked: bool,
+    /// The user asked never to play it: it stays in the list and out of the queue.
+    pub is_blocked: bool,
+    /// A version of a song: its name and sound, which the title does not tell.
+    pub version: Option<(String, Sound)>,
+}
+
+impl SongItem {
+    pub fn of(row: &SongRow, reader: &Reader) -> Self {
+        let version = row.version.as_ref().map(|version| {
+            let sound = Sound {
+                semitones: version.semitones,
+                keep_pitch: version.keep_pitch,
+                reverb: version.reverb,
+                size: ReverbSize::named(&version.size),
+            };
+            (version.name.clone(), sound)
+        });
+        Self {
+            id: row_view_id(row).into(),
+            title: row.title.clone().into(),
+            artists: row.artists.iter().map(SharedString::from).collect(),
+            album: row.album.clone().map(SharedString::from),
+            year: row.year.map(|year| year.to_string()).unwrap_or_default().into(),
+            track: row.track_no,
+            duration_ms: row.duration_ms,
+            duration: clock(row.duration_ms).into(),
+            cover: reader.cover(row.cover_hash.as_deref(), ROW_THUMB),
+            path: row.path.as_ref().map(PathBuf::from),
+            is_liked: row.is_favorite,
+            is_blocked: row.is_blacklisted,
+            version,
+        }
+    }
+
+    /// What tells a version from its song ("Slowed").
+    pub fn version_tag(&self) -> Option<String> {
+        self.version.as_ref().map(|(name, sound)| version_tag(name, sound))
+    }
+}
+
+/// The core's order for a name of the view's, plays of a month counted from its first day here.
+pub fn order(sort: &str) -> SongSort {
+    song_sort(Some(sort), &month_start(&nemora_shell::clock::local_day()))
+}
+
+/// Every song of the library under a filter and in an order, both by the view's names.
+pub fn all(reader: &Reader, filter: &str, sort: &str) -> Result<Vec<SongItem>, String> {
+    let scope = song_scope(Some(filter), None);
+    let page = reader.db(|db| library::songs(db, &scope, &order(sort), 0, i64::MAX))?;
+    Ok(page.rows.iter().map(|row| SongItem::of(row, reader)).collect())
+}
+
+/// The rows with these ids, in this order.
+pub fn by_ids(reader: &Reader, ids: &[String]) -> Result<Vec<SongItem>, String> {
+    let rows = reader.db(|db| nemora_shell::commands::rows_for(db, ids))?;
+    Ok(rows.iter().map(|row| SongItem::of(row, reader)).collect())
+}
+
+/// What plays from a list: the songs that are not blocked.
+pub fn playable(songs: &[SongItem]) -> Vec<String> {
+    songs.iter().filter(|song| !song.is_blocked).map(|song| song.id.to_string()).collect()
+}

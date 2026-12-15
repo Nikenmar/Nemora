@@ -77,7 +77,7 @@ impl Words {
 }
 
 /// `songSortOptions` of `SongsPage/SongOptions.tsx`: the orders the Songs page's dropdown lists.
-const SONG_SORT_OPTIONS: [&str; 14] = [
+pub const SONG_SORT_OPTIONS: [&str; 14] = [
     "aToZ",
     "zToA",
     "dateAddedAscending",

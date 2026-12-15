@@ -8,6 +8,7 @@ use gpui_kit::{Context, Entity};
 use crate::covers::Stock;
 use crate::data;
 use crate::deck::Deck;
+use crate::shelf::{Changed, Shelf};
 
 /// A playlist as a line of a list shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +37,13 @@ pub struct Pins {
 }
 
 impl Pins {
-    pub fn new(deck: Entity<Deck>, cx: &mut Context<Self>) -> Self {
+    pub fn new(deck: Entity<Deck>, shelf: &Entity<Shelf>, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(shelf, |pins, _, Changed(batch), cx| {
+            if batch.refreshes_playlists() {
+                pins.read(cx);
+            }
+        })
+        .detach();
         let mut pins = Self { deck, pinned: Vec::new() };
         pins.read(cx);
         pins

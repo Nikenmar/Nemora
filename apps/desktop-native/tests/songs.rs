@@ -1,0 +1,83 @@
+//! The Songs page over a real library: its order, its filter, what is chosen on it and the menus.
+
+mod stand;
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use gpui_kit::{Modifiers, TestAppContext};
+use stand::*;
+
+#[gpui_kit::test]
+fn the_list_is_ordered_filtered_and_played(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-2");
+
+    stand.click("songs-sort");
+    stand.click("menu: Z to A");
+    stand.double_click("song-0");
+    let bar = stand.wait("the last letter plays first", |bar| title(bar) == "c" && bar.is_playing);
+    assert_eq!(bar.next.map(|next| next.is_empty()), Some(false));
+
+    // The menu of the last row puts it right after the one that plays.
+    stand.right_click("song-2");
+    stand.click("menu: Play next");
+    stand.click("next");
+    stand.wait("the song put next", |bar| title(bar) == "a" && bar.is_playing);
+    assert!(stand.notices().iter().any(|said| said.contains('a')));
+
+    // A blocked song leaves the list of those that are not.
+    stand.prefer("doNotShowBlacklistSongConfirm");
+    stand.wait("the setting", |bar| bar.preferences.blocks_at_once);
+    stand.right_click("song-1");
+    stand.click("menu: Blacklist song");
+    stand.click("songs-filter");
+    stand.click("menu: Whitelisted songs");
+    assert!(stand.has("song-1") && !stand.has("song-2"));
+    stand.click("songs-filter");
+    stand.click("menu: Blacklisted songs");
+    assert!(stand.has("song-0") && !stand.has("song-1"));
+    stand.stop();
+
+    // The next window opens in the same order.
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-0");
+    stand.double_click("song-0");
+    stand.wait("the order is kept", |bar| title(bar) == "c" && bar.is_playing);
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn songs_are_chosen_and_acted_on_together(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-2");
+
+    let first = stand.place("song-0", 0.5);
+    stand.cx.simulate_click(first, Modifiers::control());
+    assert!(stand.has("song-check-0"));
+    let last = stand.place("song-2", 0.5);
+    stand.cx.simulate_click(last, Modifiers::shift());
+    stand.right_click("song-1");
+    assert!(stand.has("menu: Add all to play next"));
+    stand.click("menu: Add/remove songs from favorites");
+    stand.cx.simulate_keystrokes("escape");
+    assert!(!stand.has("song-check-0"));
+    stand.right_click("song-1");
+    assert!(stand.has("menu: Remove from favorites"));
+    stand.cx.simulate_keystrokes("escape");
+
+    stand.cx.simulate_keystrokes("ctrl-a");
+    assert!(stand.has("song-check-2"));
+    stand.click("songs-select");
+    assert!(!stand.has("song-check-2"));
+
+    // The heart of a row turns it over.
+    stand.click("song-heart-1");
+    stand.right_click("song-1");
+    assert!(stand.has("menu: Add to favorites"));
+    stand.stop();
+}

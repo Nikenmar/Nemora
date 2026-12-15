@@ -38,18 +38,23 @@ enum Act {
 pub struct MenuItem {
     label: SharedString,
     icon: Option<&'static str>,
+    is_filled: bool,
     is_danger: bool,
     act: Act,
 }
 
 impl MenuItem {
     pub fn new(label: impl Into<SharedString>, on_pick: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Self { label: label.into(), icon: None, is_danger: false, act: Act::Pick(Rc::new(on_pick)) }
+        Self::of(label.into(), Act::Pick(Rc::new(on_pick)))
     }
 
     /// Opens `menu` in place of the one it is in.
     pub fn submenu(label: impl Into<SharedString>, menu: Menu) -> Self {
-        Self { label: label.into(), icon: None, is_danger: false, act: Act::Open(Rc::new(menu)) }
+        Self::of(label.into(), Act::Open(Rc::new(menu)))
+    }
+
+    fn of(label: SharedString, act: Act) -> Self {
+        Self { label, icon: None, is_filled: false, is_danger: false, act }
     }
 
     pub fn icon(mut self, name: &'static str) -> Self {
@@ -60,6 +65,12 @@ impl MenuItem {
     /// A choice among several: the taken one has a check.
     pub fn checked(mut self, is_checked: bool) -> Self {
         self.icon = is_checked.then_some("check");
+        self
+    }
+
+    /// Its icon is filled: the state it speaks of is on.
+    pub fn filled(mut self, is_filled: bool) -> Self {
+        self.is_filled = is_filled;
         self
     }
 
@@ -199,6 +210,11 @@ impl Menus {
         });
     }
 
+    /// [`show`](Self::show) under the control that opens it.
+    pub fn show_under(menu: Menu, control: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        Self::show(menu, point(control.left(), control.bottom() + css(6.0)), window, cx);
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -255,6 +271,7 @@ impl Menus {
                     .item(MenuItem {
                         label: cx.global::<Words>().t("common.back"),
                         icon: Some("arrow_back"),
+                        is_filled: false,
                         is_danger: false,
                         act: Act::Back,
                     })
@@ -325,7 +342,9 @@ impl Menus {
 
     fn row(&self, index: usize, row: &Row, is_on: bool, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let Row::Item(item) = row else {
-            return div().flex_none().mx(tw(1.5)).my(tw(1.0)).h(css(1.0)).bg(t.glass_border).into_any_element();
+            // A whole pixel: a shorter one is lost between two where the scale rounds it away.
+            let (line, room) = (px(1.0), css(LINE));
+            return div().flex_none().mx(tw(1.5)).my((room - line) / 2.0).h(line).bg(t.glass_border).into_any_element();
         };
         let (ink, icon_ink) = if item.is_danger { (t.danger, t.danger) } else { (t.ink, t.ink_dim) };
         let name = format!("menu: {}", item.label);
@@ -342,7 +361,12 @@ impl Menus {
             .cursor_pointer()
             .when(is_on, |d| d.bg(t.glass_hover))
             // Every item keeps the icon's place, so the labels line up when some have none.
-            .child(div().flex_none().size(css(18.0)).children(item.icon.map(|name| icon(name, 18.0, false, icon_ink))))
+            .child(
+                div()
+                    .flex_none()
+                    .size(css(18.0))
+                    .children(item.icon.map(|name| icon(name, 18.0, item.is_filled, icon_ink))),
+            )
             .child(
                 label(item.label.clone(), 13.5, 18.0, 400.0)
                     .min_w_0()

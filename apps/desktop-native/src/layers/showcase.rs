@@ -3,6 +3,7 @@
 
 use gpui_kit::*;
 
+use super::Menu;
 use crate::css::{css, tw};
 use crate::primitives::{
     Button, Checkbox, Dropdown, EmptyState, Field, Pulse, Segmented, TitleContainer, Toggle, Variant, icon,
@@ -57,7 +58,7 @@ impl RenderOnce for Showcase {
             .icon_button(Button::new("title-add").icon("add"))
             .icon_button(Button::new("title-tune").icon("tune"))
             .icon_button(Button::new("title-share").icon("ios_share"))
-            .overflow()
+            .overflow(|_| Menu::new())
             .dropdown(Dropdown::new("title-sort", "swap_vert", "Newest"));
         let buttons = section()
             .gap(tw(2.0))

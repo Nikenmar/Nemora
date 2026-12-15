@@ -1,12 +1,16 @@
 //! The choice controls: `ui/Segmented.tsx`, `ui/Toggle.tsx`, `Checkbox.tsx`, `Dropdown.tsx` and the
 //! one-line field of `ui/classes.ts` (`fieldClass`).
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::focus::{Focus, focus, outline};
 use super::{icon, label, text};
 use crate::css::{css, tw};
+use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::theme::Tokens;
 
 fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
@@ -213,12 +217,40 @@ pub struct Dropdown {
     icon: &'static str,
     value: SharedString,
     disabled: bool,
+    tooltip: Option<SharedString>,
+    menu: Option<OnList>,
 }
+
+/// Gives the menu of the choices.
+type OnList = Box<dyn Fn() -> Menu>;
 
 impl Dropdown {
     /// `icon`: `swap_vert` for a sort, `filter_list` for a filter, `tune` otherwise (`guessIcon`).
     pub fn new(id: impl Into<ElementId>, icon: &'static str, value: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), icon, value: value.into(), disabled: false }
+        Self { id: id.into(), icon, value: value.into(), disabled: false, tooltip: None, menu: None }
+    }
+
+    /// What the choice is about.
+    pub fn tooltip(mut self, words: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(words.into());
+        self
+    }
+
+    /// What there is to choose from: words and an id of each. `on_pick` hears the id.
+    pub fn choices(
+        mut self,
+        choices: Vec<(SharedString, &'static str)>,
+        chosen: &str,
+        on_pick: impl Fn(&'static str, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        let (chosen, on_pick) = (chosen.to_owned(), Rc::new(on_pick));
+        self.menu = Some(Box::new(move || {
+            Menu::new().items(choices.iter().map(|(words, id)| {
+                let (id, on_pick) = (*id, on_pick.clone());
+                MenuItem::new(words.clone(), move |window, cx| on_pick(id, window, cx)).checked(id == chosen)
+            }))
+        }));
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -233,8 +265,18 @@ impl RenderOnce for Dropdown {
         let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         let hover_fill = with_alpha(t.line, 0.7);
+        let name = self.id.to_string();
+        let tip = self.tooltip.map(|words| Tip::new(self.id.clone(), words).slow());
+        let place = Rc::new(Cell::new(Bounds::default()));
+        let kept = place.clone();
         div()
             .id(self.id)
+            .debug_selector(|| name)
+            .child(canvas(move |bounds, _, _| kept.set(bounds), |_, _, _, _| ()).absolute().inset_0())
+            .children(tip)
+            .when_some(self.menu.filter(|_| !self.disabled), |b, menu| {
+                b.on_click(move |_, window, cx| Menus::show_under(menu(), place.get(), window, cx))
+            })
             .flex_none()
             .flex()
             .items_center()

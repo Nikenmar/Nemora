@@ -24,13 +24,14 @@ use crate::look::Look;
 use crate::lyrics::Lyrics;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::outside;
-use crate::pages::SongsPage;
+use crate::pages::{self, Opened};
 use crate::parts::Parts;
 use crate::pins::Pins;
 use crate::player::{Live, Press, SongFile};
-use crate::primitives::EmptyState;
 use crate::prompts;
+use crate::selection::Selection;
 use crate::shapes::{Shape, Shapes};
+use crate::shelf::{Shelf, Store};
 use crate::theme::{Appearance, Tokens};
 use crate::visuals::Visuals;
 use crate::words::Words;
@@ -63,6 +64,9 @@ use sidebar::Sidebar;
 pub use sound_panel::SoundPanel;
 use title_bar::TitleBar;
 pub use up_next::UpNext;
+
+/// How many pages passed on the way are kept as they were left.
+const PAGES_KEPT: usize = 12;
 
 /// The window's width, for the view's breakpoints (`tailwind.config.js`, `screens`). A media query
 /// reads it in the window's own pixels: the page's zoom is not in it.
@@ -152,7 +156,8 @@ pub struct Shell {
     mini_player: Entity<MiniPlayer>,
     full_screen: Entity<FullScreen>,
     ambient: Entity<Ambient>,
-    songs: Entity<SongsPage>,
+    /// The pages by the number of their stop on the way, the one shown last at the end.
+    pages: Vec<(u64, Page, Opened)>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
     menus: Entity<Menus>,
@@ -164,7 +169,12 @@ impl Shell {
     /// The window over a profile's library, with the player when it plays from it. It opens on the
     /// profile's start page.
     pub fn new(library: Library, live: Option<Live>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let covers = Rc::new(CoverCache::default());
+        let covers = Rc::new(if live.is_some() { CoverCache::working(cx) } else { CoverCache::default() });
+        let store = live.as_ref().map(|live| Store::Live(live.host().clone()));
+        let shelf = cx.new(|_| match store {
+            Some(store) => Shelf::new(store, library.sorts.clone()),
+            None => Shelf::of_profile(&library.profile, library.sorts.clone()),
+        });
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
         cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
@@ -231,8 +241,10 @@ impl Shell {
             sound_panel: cx.new(|cx| SoundPanel::new(deck.clone(), notices.clone(), cx)),
             up_next: cx.new(|cx| UpNext::new(deck.clone(), cx)),
             visuals: cx.new(|_| Visuals::new(deck.clone())),
-            pins: cx.new(|cx| Pins::new(deck.clone(), cx)),
-            covers: covers.clone(),
+            pins: cx.new(|cx| Pins::new(deck.clone(), &shelf, cx)),
+            shelf,
+            selection: cx.new(|_| Selection::default()),
+            covers,
         };
         let mut is_still = deck.read(cx).is_still();
         show_stillness(is_still, cx);
@@ -252,7 +264,7 @@ impl Shell {
             mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
             full_screen: cx.new(|cx| FullScreen::new(parts.clone(), ambient.clone(), cx)),
             ambient,
-            songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
+            pages: Vec::new(),
             deck,
             navigation,
             parts,
@@ -283,7 +295,7 @@ impl Shell {
     pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.deck.update(cx, |deck, cx| deck.keep_up(cx));
         self.parts.shapes.update(cx, |shapes, cx| shapes.serve(window, cx));
-        outside::serve(&self.deck, &self.notices, window, cx);
+        outside::serve(&self.parts, window, cx);
         cx.observe_window_activation(window, |shell, window, cx| {
             if !window.is_window_active() {
                 shell.tips.update(cx, Tips::dismiss);
@@ -304,6 +316,7 @@ impl Shell {
                 | Shortcut::PageBack
                 | Shortcut::PageForward
                 | Shortcut::Search
+                | Shortcut::SelectAll
         );
         if is_of_pages && self.shape(cx) != Shape::Normal {
             return;
@@ -341,6 +354,11 @@ impl Shell {
             }
             Shortcut::OnTop => return,
             Shortcut::Search => return self.search.update(cx, |search, cx| search.focus(window, cx)),
+            Shortcut::SelectAll => {
+                let select_all = self.open_page(cx).select_all.clone();
+                return select_all(cx);
+            }
+            Shortcut::Unselect => return self.parts.selection.update(cx, Selection::clear),
         };
         self.deck.read(cx).press(press);
     }
@@ -373,6 +391,10 @@ impl Shell {
         self.parts.shapes.read(cx).shape()
     }
 
+    pub fn parts(&self) -> &Parts {
+        &self.parts
+    }
+
     pub fn shapes(&self) -> &Entity<Shapes> {
         &self.parts.shapes
     }
@@ -393,9 +415,30 @@ impl Shell {
         &self.look
     }
 
+    /// The page that is open: the one kept with its stop, or a new one. Pages the way no longer
+    /// leads to are let go, and of many those not shown for the longest.
+    fn open_page(&mut self, cx: &mut Context<Self>) -> &Opened {
+        let navigation = self.navigation.read(cx);
+        let (stop, page) = (navigation.stop(), navigation.page().clone());
+        let stops: Vec<u64> = navigation.stops().collect();
+        // A search goes on at its stop with other words.
+        let is_same = |kept: &Page| std::mem::discriminant(kept) == std::mem::discriminant(&page);
+        let kept = self.pages.iter().position(|(at, kept, _)| *at == stop && is_same(kept));
+        let opened = match kept {
+            Some(at) => self.pages.remove(at).2,
+            None => pages::open(&page, &self.parts, cx),
+        };
+        self.pages.retain(|(at, ..)| *at != stop && stops.contains(at));
+        if self.pages.len() >= PAGES_KEPT {
+            self.pages.remove(0);
+        }
+        self.pages.push((stop, page, opened));
+        &self.pages[self.pages.len() - 1].2
+    }
+
     /// `Body.tsx`: a panel set into the frame. Only its corner under the title bar is rounded; the
     /// others meet the window's edge or the player.
-    fn page(&self, t: &Tokens, cx: &App) -> Div {
+    fn page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> Div {
         let light = self.page_light.clone().map(|light| {
             img(light)
                 .absolute()
@@ -406,11 +449,7 @@ impl Shell {
                 .object_fit(ObjectFit::Fill)
                 .rounded_tl(css(16.0))
         });
-        let page = match self.navigation.read(cx).page() {
-            Page::Songs => self.songs.clone().into_any_element(),
-            // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
-            page => EmptyState::new("construction", format!("{page:?}")).into_any_element(),
-        };
+        let page = self.open_page(cx).view.clone();
         div()
             .relative()
             .flex_1()

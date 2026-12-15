@@ -1,0 +1,531 @@
+//! The songs of a page (`SongsPage/Song.tsx` in a `VirtualizedList`): one list for every page that
+//! shows songs, which says what plays from it, what its menu adds and what its rows are numbered by.
+
+use std::cell::Cell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use nemora_app::sound::{SoundBoard, own_name};
+use nemora_i18n::Options;
+
+use crate::covers::Stock;
+use crate::css::{css, tw};
+use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::navigation::Page;
+use crate::parts::Parts;
+use crate::player::{Bar, Press, Source};
+use crate::primitives::focus::{focus, outline};
+use crate::primitives::link::{cut, link};
+use crate::primitives::windowed::{self, Spot, Windowed};
+use crate::primitives::{Checkbox, glyph, tabular, text};
+use crate::selection::Kind;
+use crate::shell::Size;
+use crate::song_menu;
+use crate::songs::{SongItem, playable};
+use crate::theme::Tokens;
+use crate::words::Words;
+
+/// `SONG_ROW_HEIGHT`: a row and the 2 px under it.
+pub const ROW: f32 = 52.0;
+
+type PlayPlace = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// What a double click on a row does.
+#[derive(Clone)]
+pub enum Plays {
+    /// The list becomes the queue, made from this.
+    List(Source),
+    /// The song plays and the queue stays as it is.
+    Song,
+    /// What the page says, given the row's place.
+    Place(PlayPlace),
+}
+
+/// The page's own items at the top of a row's menu, given the row's place and the songs the act is
+/// for: all the chosen ones when the row is among them.
+pub type Extra = Rc<dyn Fn(usize, &[String], &App) -> Vec<MenuItem>>;
+
+/// What the rows show of the player.
+#[derive(Debug, Clone, PartialEq)]
+struct Shown {
+    current: Option<String>,
+    is_playing: bool,
+    is_liked: bool,
+    sounds: SoundBoard,
+    shows_index: bool,
+    shows_track: bool,
+}
+
+impl Shown {
+    fn of(bar: &Bar) -> Self {
+        Self {
+            current: bar.song.as_ref().map(|song| song.id.clone()),
+            is_playing: bar.is_playing,
+            is_liked: bar.is_liked,
+            sounds: bar.sound.clone(),
+            shows_index: bar.preferences.numbers_songs,
+            shows_track: bar.preferences.numbers_by_track,
+        }
+    }
+}
+
+pub struct SongList {
+    parts: Parts,
+    songs: Rc<Vec<SongItem>>,
+    plays: Plays,
+    extra: Option<Extra>,
+    /// The rows know their place on an album.
+    has_tracks: bool,
+    /// Under each song, why it is here.
+    reasons: Option<Rc<Vec<SharedString>>>,
+    shown: Shown,
+    spot: Rc<Cell<Spot>>,
+}
+
+impl SongList {
+    pub fn new(parts: &Parts, plays: Plays, cx: &mut Context<Self>) -> Self {
+        cx.observe(&parts.deck, |list, deck, cx| {
+            let shown = Shown::of(deck.read(cx).bar());
+            if list.shown != shown {
+                list.shown = shown;
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
+        Self {
+            parts: parts.clone(),
+            songs: Rc::default(),
+            plays,
+            extra: None,
+            has_tracks: false,
+            reasons: None,
+            shown: Shown::of(parts.deck.read(cx).bar()),
+            spot: Rc::default(),
+        }
+    }
+
+    pub fn extra(mut self, extra: impl Fn(usize, &[String], &App) -> Vec<MenuItem> + 'static) -> Self {
+        self.extra = Some(Rc::new(extra));
+        self
+    }
+
+    /// Numbers the rows by the album's tracks when the user prefers so.
+    pub fn with_tracks(mut self) -> Self {
+        self.has_tracks = true;
+        self
+    }
+
+    pub fn songs(&self) -> &Rc<Vec<SongItem>> {
+        &self.songs
+    }
+
+    pub fn show(&mut self, songs: Vec<SongItem>, cx: &mut Context<Self>) {
+        self.songs = Rc::new(songs);
+        cx.notify();
+    }
+
+    /// Gives every row, in their order, the reason it is here.
+    pub fn show_reasons(&mut self, reasons: Option<Vec<SharedString>>, cx: &mut Context<Self>) {
+        self.reasons = reasons.map(Rc::new);
+        cx.notify();
+    }
+
+    pub fn spot(&self) -> Spot {
+        self.spot.get()
+    }
+
+    /// Plays the whole list from its first song, or mixed.
+    pub fn play_all(&self, is_shuffled: bool, cx: &App) {
+        let Plays::List(from) = &self.plays else { return };
+        let press = Press::List { list: playable(&self.songs), is_shuffled, from: from.clone() };
+        self.parts.deck.read(cx).press(press);
+    }
+
+    /// Does what the list does with the song of this place.
+    pub fn play(&self, at: usize, window: &mut Window, cx: &mut App) {
+        let Some(song) = self.songs.get(at) else { return };
+        let id = song.id.to_string();
+        let press = match &self.plays {
+            Plays::List(from) => Press::Song { list: playable(&self.songs), song: id, from: from.clone() },
+            Plays::Song => Press::Play(id),
+            Plays::Place(play) => return play.clone()(at, window, cx),
+        };
+        self.parts.deck.read(cx).press(press);
+    }
+
+    /// Ctrl+A, and the page's own button for it.
+    pub fn select_all(&self, cx: &mut App) {
+        let songs = self.songs.clone();
+        self.parts
+            .selection
+            .update(cx, |selection, cx| selection.all(Kind::Songs, songs.iter().map(|song| song.id.as_ref()), cx));
+    }
+
+    fn click(&mut self, at: usize, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.click_count() == 2 || event.is_keyboard() {
+            return self.play(at, window, cx);
+        }
+        let (songs, modifiers) = (self.songs.clone(), event.modifiers());
+        let Some(id) = songs.get(at).map(|song| song.id.clone()) else { return };
+        self.parts.selection.update(cx, |selection, cx| {
+            if modifiers.shift {
+                selection.up_to(Kind::Songs, songs.iter().map(|song| song.id.as_ref()), &id, cx);
+            } else if modifiers.control || selection.is_on(Kind::Songs) {
+                selection.toggle(Kind::Songs, &id, cx);
+            }
+        });
+    }
+
+    fn show_menu(&mut self, at: usize, place: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(song) = self.songs.get(at) else { return };
+        let selection = self.parts.selection.read(cx);
+        let chosen = selection.with(Kind::Songs, &song.id);
+        let list = cx.weak_entity();
+        let about = song_menu::Row {
+            is_chosen: selection.has(Kind::Songs, &song.id),
+            extra: self.extra.as_ref().map(|extra| extra(at, &chosen, cx)).unwrap_or_default(),
+            chosen,
+            is_liked: self.is_liked(song),
+            has_reason: self.reasons.is_some(),
+            play: Rc::new(move |window, cx| {
+                let _ = list.update(cx, |list, cx| list.play(at, window, cx));
+            }),
+        };
+        let menu = song_menu::of_song(song, about, &self.parts, window, cx);
+        Menus::show(menu, place, window, cx);
+    }
+
+    fn is_current(&self, song: &SongItem) -> bool {
+        self.shown.current.as_deref() == Some(song.id.as_ref())
+    }
+
+    fn is_liked(&self, song: &SongItem) -> bool {
+        if self.is_current(song) { self.shown.is_liked } else { song.is_liked }
+    }
+
+    /// What the row is numbered by, if anything.
+    fn number(&self, song: &SongItem, at: usize) -> Option<String> {
+        let track = song.track.filter(|_| self.has_tracks);
+        (self.shown.shows_index || track.is_some() && self.shown.shows_track)
+            .then(|| track.unwrap_or(at as i64 + 1).to_string())
+    }
+
+    fn rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = cx.global::<Tokens>().clone();
+        // The list may have become shorter since the layout.
+        range.filter(|at| *at < self.songs.len()).map(|at| self.row(at, &t, window, cx).into_any_element()).collect()
+    }
+
+    /// `Song.tsx`.
+    fn row(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let songs = self.songs.clone();
+        let song = &songs[at];
+        let size = Size::of(window);
+        let words = cx.global::<Words>().clone();
+        let selection = self.parts.selection.read(cx);
+        let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
+        let is_current = self.is_current(song);
+
+        let mark = if is_choosing {
+            let (parts, id) = (self.parts.clone(), song.id.clone());
+            let check = Checkbox::new(("song-check", at), is_chosen).on_change(move |_, _, cx| {
+                cx.stop_propagation();
+                parts.selection.update(cx, |selection, cx| selection.toggle(Kind::Songs, &id, cx));
+            });
+            Some(div().flex_none().w(tw(6.0)).flex().items_center().justify_center().child(check))
+        } else if song.is_blocked {
+            let sign = glyph("block", 18.0, false).text_color(t.ink_dim);
+            let said =
+                words.with("notifications.songBlacklisted", &Options::new().text("title", song.title.to_string()));
+            Some(
+                div()
+                    .flex_none()
+                    .w(tw(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(sign)
+                    .child(Tip::new(("song-blocked", at), said)),
+            )
+        } else {
+            self.number(song, at).map(|number| {
+                let number = tabular(text(number, 12.0, 16.0, 400.0, t.ink_dim));
+                div().flex_none().w(tw(7.0)).flex().justify_end().child(number)
+            })
+        };
+
+        let focus = focus(&ElementId::Name(song.id.clone()), window, cx);
+        let ring = focus.visible.then(|| outline(-2.0, Some(8.0), 0.0, window, cx));
+        let (fill, hover) = if is_chosen { (Some(t.accent_soft), t.accent_soft) } else { (None, t.surface_2) };
+        let row = div()
+            .id(ElementId::Name(song.id.clone()))
+            .debug_selector(|| format!("song-{at}"))
+            .group(ROW_GROUP)
+            .relative()
+            .h(css(50.0))
+            .mr(tw(3.0))
+            .rounded(css(8.0))
+            .flex()
+            .items_center()
+            .px(css(10.0))
+            .gap(css(14.0))
+            .when_some(fill, |d, fill| d.bg(fill))
+            .when(!is_chosen && song.is_blocked, |d| d.opacity(0.4))
+            .hover(move |s| s.bg(hover))
+            .track_focus(&focus.handle)
+            .on_click(cx.listener(move |list, event, window, cx| list.click(at, event, window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |list, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    list.show_menu(at, event.position, window, cx);
+                }),
+            )
+            .children(mark)
+            .child(self.cover(at, song, is_current, t, window, cx))
+            .child(self.words(at, song, is_current, size, t, &words, window, cx))
+            .children(ring);
+        div().h(css(ROW)).child(row)
+    }
+
+    /// The cover with its play button, there while the mouse is on the row or the song plays.
+    fn cover(
+        &self,
+        at: usize,
+        song: &SongItem,
+        is_current: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let is_playing = is_current && self.shown.is_playing;
+        let cover = self.parts.covers.soon(song.cover.as_deref(), Stock::Song, css(38.0), window);
+        let play = div()
+            .id(("song-play", at))
+            .debug_selector(|| format!("song-play-{at}"))
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(Rgba { a: 0.45, ..t.shade })
+            .text_color(t.on_media)
+            .when(!is_playing, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .on_click(cx.listener(move |list, _, window, cx| {
+                cx.stop_propagation();
+                list.play(at, window, cx);
+            }))
+            .child(glyph(if is_playing { "pause" } else { "play_arrow" }, 22.0, true));
+        div()
+            .relative()
+            .flex_none()
+            .size(css(38.0))
+            .rounded(css(6.0))
+            .bg(t.surface_2)
+            .overflow_hidden()
+            .when_some(cover, |d, cover| d.child(img(cover).size_full()))
+            .child(play)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn words(
+        &self,
+        at: usize,
+        song: &SongItem,
+        is_current: bool,
+        size: Size,
+        t: &Tokens,
+        words: &Words,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let small = |content: SharedString, ink: Rgba| text(content, 12.0, 16.0, 400.0, ink);
+        let tag = song.version_tag().or_else(|| self.shown.sounds.own_of(&song.id).map(own_name));
+        let title = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(css(6.0))
+            .children(is_current.then(|| bars(t)))
+            .child(
+                cut(text(song.title.clone(), 13.5, 18.0, 500.0, if is_current { t.echo } else { t.ink }))
+                    .child(Tip::of_cut_text(("song-title", at), song.title.clone())),
+            )
+            .children(tag.map(|tag| text(format!("- {tag}"), 12.75, 18.0, 400.0, t.ink_dim).flex_none().ml(css(-2.0))));
+        let info = share(1.7)
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(tw(0.5))
+            .child(title)
+            .child(self.second_line(at, song, t, words, window, cx));
+        let album = song.album.clone().map_or_else(
+            || small(words.t("common.unknownAlbum"), t.ink_dim).into_any_element(),
+            |album| {
+                let parts = self.parts.clone();
+                let open = album.to_string();
+                let ink = t.ink;
+                let name = cut(label_of(album.clone()))
+                    .text_color(t.ink_dim)
+                    .hover(move |s| s.text_color(ink))
+                    .child(Tip::of_cut_text(("song-album-tip", at), album));
+                link(
+                    ("song-album", at),
+                    name,
+                    move |_, cx| {
+                        cx.stop_propagation();
+                        parts.open(Page::Album { id: open.clone() }, cx);
+                    },
+                    window,
+                    cx,
+                )
+                .into_any_element()
+            },
+        );
+        let number = |content: SharedString, width: f32, ink: Rgba| {
+            div().flex_none().w(css(width)).flex().justify_end().child(tabular(small(content, ink)))
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(tw(4.0))
+            .child(info)
+            .when(!size.is_narrow(), |d| {
+                d.child(share(1.0).flex().child(album)).child(number(song.year.clone(), 44.0, t.ink_faint))
+            })
+            .when(!size.is_small(), |d| d.child(self.heart(at, song, t, words, cx)))
+            .child(number(song.duration.clone(), 48.0, t.ink_dim))
+    }
+
+    /// Who plays it, every name a link, and why it is here.
+    fn second_line(
+        &self,
+        at: usize,
+        song: &SongItem,
+        t: &Tokens,
+        words: &Words,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let small = |content: SharedString, ink: Rgba| text(content, 12.0, 16.0, 400.0, ink);
+        let mut line = div().flex().min_w_0().overflow_hidden().h(css(16.0));
+        if song.artists.is_empty() {
+            line = line.child(small(words.t("common.unknownArtist"), t.ink_dim));
+        }
+        for (number, name) in song.artists.iter().enumerate() {
+            if number > 0 {
+                line = line.child(small(", ".into(), t.ink_dim).flex_none());
+            }
+            line = line.child(artist(("song-artist", at * 100 + number), name, t, &self.parts, window, cx));
+        }
+        if let Some(reason) = self.reasons.as_ref().and_then(|reasons| reasons.get(at)).filter(|why| !why.is_empty()) {
+            let (parts, id, title) = (self.parts.clone(), song.id.to_string(), song.title.to_string());
+            let why = link(
+                ("song-reason", at),
+                cut(small(reason.clone(), t.ink_faint)),
+                move |window, cx| {
+                    cx.stop_propagation();
+                    crate::prompts::why_song::open(id.clone(), title.clone(), &parts, window, cx);
+                },
+                window,
+                cx,
+            );
+            line = line.child(small("\u{a0}·\u{a0}".into(), t.ink_faint).flex_none()).child(why);
+        }
+        line
+    }
+
+    fn heart(&self, at: usize, song: &SongItem, t: &Tokens, words: &Words, cx: &mut Context<Self>) -> Stateful<Div> {
+        let is_liked = self.is_liked(song);
+        let hover = Rgba { a: t.line.a * 0.6, ..t.line };
+        let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
+        div()
+            .id(("song-heart", at))
+            .debug_selector(|| format!("song-heart-{at}"))
+            .flex_none()
+            .size(tw(7.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .text_color(if is_liked { t.echo } else { t.ink_dim })
+            .hover(move |s| s.bg(hover))
+            .when(!is_liked, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .on_click(cx.listener(move |list, _, _, cx| {
+                cx.stop_propagation();
+                let Some(song) = list.songs.get(at) else { return };
+                if let Some(live) = list.parts.live(cx) {
+                    live.like(vec![song.id.to_string()], Some(!list.is_liked(song)));
+                }
+            }))
+            .child(glyph("favorite", 17.0, is_liked))
+            .child(Tip::new(("song-heart-tip", at), tip))
+    }
+}
+
+const ROW_GROUP: &str = "song-row";
+
+/// A column of the row that takes this part of the free width (`minmax(0, <part>fr)`).
+fn share(part: f32) -> Div {
+    let mut column = div().flex_1().min_w_0();
+    column.style().flex_grow = Some(part);
+    column
+}
+
+fn label_of(words: SharedString) -> Div {
+    crate::primitives::label(words, 12.0, 16.0, 400.0)
+}
+
+/// `SongArtist.tsx`: a name that opens its page.
+pub fn artist(
+    id: impl Into<ElementId>,
+    name: &SharedString,
+    t: &Tokens,
+    parts: &Parts,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let page = Page::Artist { id: name.to_string() };
+    let (open, parts) = ((page.clone(), parts.clone()), parts.clone());
+    let words = cut(text(name.clone(), 12.0, 16.0, 400.0, t.ink_dim));
+    link(
+        id,
+        words,
+        move |_, cx| {
+            cx.stop_propagation();
+            open.1.open(open.0.clone(), cx);
+        },
+        window,
+        cx,
+    )
+    .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+        cx.stop_propagation();
+        let (page, parts) = (page.clone(), parts.clone());
+        let about = MenuItem::new(cx.global::<Words>().t("common.info"), move |_, cx| parts.open(page.clone(), cx));
+        Menus::show(Menu::new().item(about.icon("info")), event.position, window, cx);
+    })
+}
+
+/// `EqualizerBars`, where the animation stands when nothing moves.
+fn bars(t: &Tokens) -> Div {
+    div().flex_none().w(tw(3.5)).h(tw(3.0)).mr(tw(0.5)).flex().items_end().justify_between().children(
+        [0.91, 0.45, 0.42, 0.93].map(|height| div().w(css(2.0)).h(tw(3.0 * height)).rounded_full().bg(t.echo)),
+    )
+}
+
+impl Render for SongList {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = cx.entity();
+        let rows: Windowed = windowed::rows("songs", self.songs.len(), css(ROW), move |range, window, cx| {
+            list.update(cx, |list, cx| list.rows(range, window, cx))
+        });
+        div().w_full().child(rows.keep(&self.spot))
+    }
+}

@@ -20,6 +20,10 @@ use crate::prompts::{block_songs, delete_songs, rename_version};
 use crate::sound_file::{self, SoundFile};
 use crate::words::Words;
 
+mod row;
+
+pub use row::{Row, of_song};
+
 /// What an item does.
 type Do = Box<dyn Fn(&Parts, &mut Window, &mut App)>;
 

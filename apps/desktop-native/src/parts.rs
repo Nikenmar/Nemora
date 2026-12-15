@@ -14,7 +14,9 @@ use crate::lyrics::Lyrics;
 use crate::navigation::{Navigation, Page};
 use crate::pins::Pins;
 use crate::player::Live;
+use crate::selection::Selection;
 use crate::shapes::Shapes;
+use crate::shelf::Shelf;
 use crate::shell::{SoundPanel, UpNext};
 use crate::visuals::Visuals;
 
@@ -29,6 +31,8 @@ pub struct Parts {
     pub lyrics: Entity<Lyrics>,
     pub visuals: Entity<Visuals>,
     pub pins: Entity<Pins>,
+    pub shelf: Entity<Shelf>,
+    pub selection: Entity<Selection>,
     pub covers: Rc<CoverCache>,
 }
 
@@ -44,6 +48,18 @@ impl Parts {
     /// The player; none in a window that only shows a profile.
     pub fn live<'a>(&self, cx: &'a App) -> Option<&'a Live> {
         self.deck.read(cx).live()
+    }
+
+    /// The order of a list, by the view's names, or `or` until the user chooses one.
+    pub fn sort(&self, list: &str, or: &str, cx: &App) -> String {
+        self.shelf.read(cx).sort(list).unwrap_or(or).to_owned()
+    }
+
+    pub fn set_sort(&self, list: &'static str, order: &str, cx: &mut App) {
+        self.shelf.update(cx, |shelf, _| shelf.set_sort(list, order));
+        if let Some(live) = self.live(cx) {
+            live.keep_sort(list, order.to_owned());
+        }
     }
 
     /// Does `then` with the answer of work on another thread, back on the window's.

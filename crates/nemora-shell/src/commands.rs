@@ -220,7 +220,7 @@ pub async fn library_song_keys(
 }
 
 /// Rows for view ids, in the given order; ids whose song has no file present are left out.
-pub(crate) fn rows_for(db: &Db, ids: &[String]) -> nemora_core::Result<Vec<SongRow>> {
+pub fn rows_for(db: &Db, ids: &[String]) -> nemora_core::Result<Vec<SongRow>> {
     let bare: Vec<String> = ids
         .iter()
         .filter(|&id| matches!(parse_view_id(id), (_, None)) && crate::view::version_of(id).is_none())
@@ -245,7 +245,7 @@ pub fn song_rows(app: &App, ids: &[String]) -> Res<Vec<SongRow>> {
 }
 
 /// Orders rows as a 1.x sort type would.
-fn sort_rows(rows: &mut [SongRow], sort: &SongSort) {
+pub fn sort_rows(rows: &mut [SongRow], sort: &SongSort) {
     use nemora_core::search::fold::normalize;
     let title = |r: &SongRow| normalize(&r.title);
     match sort {

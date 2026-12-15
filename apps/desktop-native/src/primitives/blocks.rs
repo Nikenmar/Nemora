@@ -5,7 +5,9 @@ use gpui_kit::*;
 
 use super::{Button, Dropdown, icon, text, tracked};
 use crate::css::{css, tw};
+use crate::layers::{Menu, Menus};
 use crate::theme::Tokens;
+use crate::words::Words;
 
 /// `EmptyState`: what is missing and how to fill it, centred.
 #[derive(IntoElement)]
@@ -108,12 +110,15 @@ pub fn skeleton_rows(t: &Tokens, count: usize, pulse: Pulse) -> Div {
 #[derive(IntoElement)]
 pub struct TitleContainer {
     title: SharedString,
-    meta: Option<SharedString>,
+    meta: Option<(SharedString, bool)>,
     labelled: Vec<Button>,
     icons: Vec<Button>,
-    overflow: bool,
+    overflow: Option<OnMore>,
     dropdowns: Vec<Dropdown>,
 }
+
+/// Gives the ⋯ menu.
+type OnMore = Box<dyn Fn(&App) -> Menu>;
 
 impl TitleContainer {
     pub fn new(title: impl Into<SharedString>) -> Self {
@@ -122,13 +127,19 @@ impl TitleContainer {
             meta: None,
             labelled: Vec::new(),
             icons: Vec::new(),
-            overflow: false,
+            overflow: None,
             dropdowns: Vec::new(),
         }
     }
 
     pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
-        self.meta = Some(meta.into());
+        self.meta = Some((meta.into(), false));
+        self
+    }
+
+    /// How many are chosen, in place of the meta.
+    pub fn chosen(mut self, words: impl Into<SharedString>) -> Self {
+        self.meta = Some((words.into(), true));
         self
     }
 
@@ -144,9 +155,9 @@ impl TitleContainer {
         self
     }
 
-    /// Some actions live in the ⋯ menu.
-    pub fn overflow(mut self) -> Self {
-        self.overflow = true;
+    /// The rare and the destructive actions live in the ⋯ menu.
+    pub fn overflow(mut self, menu: impl Fn(&App) -> Menu + 'static) -> Self {
+        self.overflow = Some(Box::new(menu));
         self
     }
 
@@ -170,15 +181,20 @@ impl RenderOnce for TitleContainer {
             .items_start()
             .gap(tw(3.0))
             .child(tracked(text(self.title, 30.0, 34.0, 600.0, t.ink), -0.01))
-            .when_some(self.meta, |b, meta| b.child(text(meta, 12.0, 16.0, 400.0, t.ink_dim).mt(px(META_DROP))));
+            .when_some(self.meta, |b, (meta, is_chosen)| {
+                let (weight, ink) = if is_chosen { (500.0, t.echo) } else { (400.0, t.ink_dim) };
+                b.child(text(meta, 12.0, 16.0, weight, ink).mt(px(META_DROP)))
+            });
         let mut left = div().flex().items_center().gap(tw(2.0)).children(self.labelled);
         if !self.icons.is_empty() {
             left = left.child(
                 div().flex().items_center().gap(css(2.0)).when(has_labelled, |b| b.ml(tw(1.0))).children(self.icons),
             );
         }
-        if self.overflow {
-            left = left.child(Button::new("title-more").icon("more_horiz"));
+        if let Some(menu) = self.overflow {
+            let more =
+                Button::new("title-more").icon("more_horiz").tooltip(cx.global::<Words>().t("common.moreOptions"));
+            left = left.child(more.on_open(move |button, window, cx| Menus::show_under(menu(cx), button, window, cx)));
         }
         div().flex().flex_col().gap(tw(3.0)).text_color(t.ink).child(title_row).child(
             div()

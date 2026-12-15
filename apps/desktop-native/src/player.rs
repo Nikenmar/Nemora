@@ -164,6 +164,21 @@ fn local_file(address: &str) -> Option<PathBuf> {
     local_path_from_asset_url(address).map(PathBuf::from)
 }
 
+/// What a queue is made from (`queueType`, `queueId`): the Songs page is `songs` without an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub kind: &'static str,
+    pub id: Option<String>,
+}
+
+impl Source {
+    pub const SONGS: Self = Self { kind: "songs", id: None };
+
+    pub fn of(kind: &'static str, id: impl Into<String>) -> Self {
+        Self { kind, id: Some(id.into()) }
+    }
+}
+
 /// What a control asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Press {
@@ -190,12 +205,19 @@ pub enum Press {
     Song {
         list: Vec<String>,
         song: String,
+        from: Source,
     },
     /// The whole list from its first song, or mixed.
     List {
         list: Vec<String>,
         is_shuffled: bool,
+        from: Source,
     },
+    /// The song alone, with the queue as it is.
+    Play(String),
+    /// Songs right after the one that plays.
+    PlayNext(Vec<String>),
+    AddToQueue(Vec<String>),
 }
 
 /// What the window hears from the player and the core behind it.
@@ -207,6 +229,8 @@ pub enum News {
     Told(Told),
     /// A song cannot be played, and why.
     Unplayable(Option<String>),
+    /// These kinds of the core's data have changed.
+    Changed(Vec<String>),
 }
 
 /// The song after the one that plays, as the window names it.
@@ -258,14 +282,17 @@ impl Live {
         let profile = std::path::absolute(profile).map_err(|e| format!("the profile's path: {e}"))?;
         let app = App::open(&profile).map_err(|e| format!("open the profile: {e}"))?;
         let (hand, news) = async_channel::unbounded();
-        // The lists of the window do not follow the library yet, so nobody hears of its changes.
         let messages = hand.clone();
         let host = Native::new(app, move |name, payload| {
-            if name == "nemora://message"
-                && let Some(code) = payload["code"].as_str()
-            {
-                let data = payload["data"].as_object().cloned();
-                let _ = messages.try_send(News::Message(Message { code: code.to_owned(), data }));
+            let news = match name {
+                "nemora://message" => payload["code"].as_str().map(|code| {
+                    News::Message(Message { code: code.to_owned(), data: payload["data"].as_object().cloned() })
+                }),
+                "nemora://data-updated" => Vec::deserialize(&payload).ok().map(News::Changed),
+                _ => None,
+            };
+            if let Some(news) = news {
+                let _ = messages.try_send(news);
             }
         });
         let bar = Arc::new(Mutex::new(Bar::saved(&Library::empty())));
@@ -518,6 +545,43 @@ impl Live {
         });
     }
 
+    /// Makes songs favourites or not; `None` turns each of them over.
+    pub fn like(&self, songs: Vec<String>, is_liked: Option<bool>) {
+        let liked = nemora_shell::commands::favorites_toggle(self.host.clone(), self.host.app(), songs, is_liked);
+        let changed = match liked {
+            Ok(changed) => changed,
+            Err(error) => return log::warn!("like songs: {error}"),
+        };
+        self.music.act(move |playback, desk| {
+            let playing = nemora_app::sound::song_of(playback.model().song_id()).to_owned();
+            let is_in = |songs: &[String]| songs.iter().any(|song| nemora_app::sound::song_of(song) == playing);
+            if !playing.is_empty() && (is_in(&changed.likes) || is_in(&changed.dislikes)) {
+                playback.like(Some(is_in(&changed.likes)), true, desk);
+            }
+        });
+    }
+
+    /// Reads the song's file again, after a change made outside.
+    pub fn reparse(&self, path: String) {
+        self.host.run("nemora-reparse", |host| async move {
+            if let Err(error) = nemora_shell::tags_cmd::song_reparse(host.clone(), host.app(), path).await {
+                log::warn!("read a song again: {error}");
+            }
+        });
+    }
+
+    /// Keeps the order of a list (`sortingStates`).
+    pub fn keep_sort(&self, list: &'static str, order: String) {
+        self.music.act(move |playback, desk| {
+            playback.with_model(|model| model.save("sortingStates", list, Json::String(order)), desk);
+        });
+    }
+
+    /// The application behind the player, for reading its library.
+    pub fn host(&self) -> &Native {
+        &self.host
+    }
+
     /// The song of this row, to be shown as the next one.
     pub fn next_song(&self, song: &str) -> Option<NextSong> {
         let row = self.rows(&[song.to_owned()]).pop()?;
@@ -723,16 +787,19 @@ fn do_press(playback: &mut Playback, press: Press, out: &mut impl Outside) {
         Press::Sound(change) => playback.set_sound(change, out),
         Press::SoundUnit(unit) => playback.set_sound_unit(unit, out),
         Press::Seek(seconds) => playback.seek(seconds, out),
-        Press::Song { list, song } => {
+        Press::Song { list, song, from } => {
             // A blocked song is not in the list that plays, and cannot be started from it.
             if list.contains(&song) {
-                playback.create_queue(list, "songs", None, Some(false), false, out);
+                playback.create_queue(list, from.kind, from.id, Some(false), false, out);
                 playback.play_song(&song, false, None, out);
             }
         }
-        Press::List { list, is_shuffled } => {
-            playback.create_queue(list, "songs", None, Some(is_shuffled), true, out);
+        Press::List { list, is_shuffled, from } => {
+            playback.create_queue(list, from.kind, from.id, Some(is_shuffled), true, out);
         }
+        Press::Play(song) => playback.play_song(&song, false, None, out),
+        Press::PlayNext(songs) => playback.play_next(&songs, out),
+        Press::AddToQueue(songs) => playback.add_to_queue(&songs, out),
     }
 }
 

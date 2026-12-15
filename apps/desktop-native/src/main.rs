@@ -7,7 +7,7 @@
 //! storage does, and `--set` changes one value by its dotted path
 //! (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar, 40% in, as
 //! the stand's web run does. `--open` goes on from the start page to the one the view calls so
-//! (`--open Songs`). `--prompt` opens a dialog over the shell, as the stand's step
+//! (`--open Songs`, `--open 'GenreInfo:{"genreId":"Rock"}'`). `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>` (only `showcase` so far).
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
@@ -90,7 +90,7 @@ impl Args {
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
                 "--open" => {
                     let title = raw.next().ok_or("--open takes a page")?;
-                    args.open = Some(Page::from_view(&title, None).ok_or(format!("no page named {title}"))?);
+                    args.open = Some(page(&title).ok_or(format!("no page named {title}"))?);
                 }
                 "--prompt" => {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
@@ -116,6 +116,14 @@ impl Args {
             }
         }
         Ok(args)
+    }
+}
+
+/// `Songs`, or a page with its data: `AlbumInfo:{"albumId":"…"}`.
+fn page(named: &str) -> Option<Page> {
+    match named.split_once(':') {
+        Some((title, data)) => Page::from_view(title, Some(&serde_json::from_str(data).ok()?)),
+        None => Page::from_view(named, None),
     }
 }
 
@@ -259,6 +267,9 @@ mod tests {
         assert_eq!(args.prompt, Some(OpenPrompt::Showcase));
         assert!(parse("--prompt nope").is_err());
         assert_eq!(parse("--open Songs").unwrap().open, Some(Page::Songs));
+        let genre = parse(r#"--open GenreInfo:{"genreId":"Rock"}"#).unwrap().open;
+        assert_eq!(genre, Some(Page::Genre { id: "Rock".to_owned() }));
+        assert!(parse("--open GenreInfo").is_err());
         assert!(parse("--open Nowhere").is_err());
         assert_eq!(parse("--shape mini").unwrap().shape, Some(Shape::Mini));
         assert!(parse("--shape round").is_err());

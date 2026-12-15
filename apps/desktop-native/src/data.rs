@@ -1,21 +1,21 @@
-//! What the window shows, read from a Nemora profile: the Songs list in the order the view's saved
-//! state asks for, and the player bar's song and controls, through the core and the application
-//! model (`nemora_app`).
+//! What the window starts with, read from a Nemora profile: the player bar's song and controls and
+//! the saved settings, through the core and the application model (`nemora_app`). The pages read
+//! their lists themselves ([`crate::shelf`]).
 //!
 //! The profile is opened read-only. The stand passes a copy of the reference profile
 //! (docs/gpui/03-parity.md, section 1), never the user's own.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{LyricsSession, LyricsType, SongLyrics, StoredLyrics};
-use nemora_app::songs::{month_start, song_sort};
 use nemora_app::sound::song_of;
 use nemora_app::store;
 use nemora_app::view_state::{Playback, ViewState};
 use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
-use nemora_core::library::{self, SongRow, SongScope};
+use nemora_core::library::{self, SongRow, SongScope, SongSort};
 use nemora_core::shuffle::{self, Explanation};
 use nemora_shell::view::row_view_id;
 
@@ -23,27 +23,12 @@ use crate::geometry::{self, Saved};
 use crate::look::Choice;
 use crate::navigation::Page;
 use crate::pins::Pinned;
+use crate::songs::ROW_THUMB;
 
-/// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
-const ROW_THUMB: u32 = 128;
+/// The thumbnail the player bar uses (`covers.rs`, `THUMB_SIZES`).
 const LARGE_THUMB: u32 = 512;
 /// How hard Smart Shuffle leans to what the user loves, unless its settings say otherwise.
 const INTENSITY: f64 = 0.6;
-
-/// One row of the Songs list, as the web view prints it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SongItem {
-    /// The id the player and its queue know the row by.
-    pub id: String,
-    /// The user asked never to play it: it stays in the list and out of the queue.
-    pub is_blocked: bool,
-    pub title: String,
-    pub artists: String,
-    pub album: String,
-    pub year: String,
-    pub duration: String,
-    pub cover: Option<PathBuf>,
-}
 
 /// What the window asks of the saved settings (`localStorage.preferences`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,6 +54,11 @@ pub struct Preferences {
     pub hides_taste_map: bool,
     /// Smart Shuffle keeps to itself why a song comes.
     pub hides_reasons: bool,
+    /// The acts that steer Smart Shuffle are not offered.
+    pub hides_steering: bool,
+    /// The rows of the songs are numbered: by their place, and by their track on an album.
+    pub numbers_songs: bool,
+    pub numbers_by_track: bool,
     /// Nothing moves that can stand still: always, or while the battery is the only power.
     pub reduces_motion: bool,
     pub reduces_motion_on_battery: bool,
@@ -95,6 +85,9 @@ impl Preferences {
             has_ambient: is_on("isAmbientFullScreen"),
             hides_taste_map: is_on("isTasteMapHidden"),
             hides_reasons: is_on("isShuffleReasonsHidden"),
+            hides_steering: is_on("isShuffleSteeringHidden"),
+            numbers_songs: is_on("isSongIndexingEnabled"),
+            numbers_by_track: is_on("showTrackNumberAsSongIndex"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
         }
@@ -124,13 +117,12 @@ pub struct NowPlaying {
 pub struct Library {
     /// The profile it was read from.
     pub profile: PathBuf,
-    pub songs: Vec<SongItem>,
     pub now_playing: Option<NowPlaying>,
     /// The player bar's controls: shuffles, repeat, mute and volume.
     pub playback: Playback,
     pub preferences: Preferences,
-    /// The Songs page's order, by the view's name (`sortingStates.songsPage`, A to Z if none).
-    pub songs_sort: String,
+    /// The order of each list, both by the view's names (`sortingStates`).
+    pub sorts: HashMap<String, String>,
     /// The page the window opens on (Settings, Default page).
     pub start_page: Page,
     pub look: Choice,
@@ -144,11 +136,10 @@ impl Library {
     pub fn empty() -> Self {
         Self {
             profile: PathBuf::new(),
-            songs: Vec::new(),
             now_playing: None,
             playback: ViewState::default().playback(),
             preferences: Preferences::default(),
-            songs_sort: "aToZ".to_owned(),
+            sorts: HashMap::new(),
             start_page: Page::Home,
             look: Choice::default(),
             places: Saved::default(),
@@ -182,19 +173,6 @@ pub fn clock(ms: i64) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-fn item(row: &SongRow, covers: &CoverStore) -> SongItem {
-    SongItem {
-        id: row_view_id(row),
-        is_blocked: row.is_blacklisted,
-        title: row.title.clone(),
-        artists: row.artists.join(", "),
-        album: row.album.clone().unwrap_or_default(),
-        year: row.year.map(|year| year.to_string()).unwrap_or_default(),
-        duration: clock(row.duration_ms),
-        cover: cover(row, covers, ROW_THUMB),
-    }
-}
-
 fn cover(row: &SongRow, covers: &CoverStore, size: u32) -> Option<PathBuf> {
     let hash = row.cover_hash.as_deref()?;
     let path = covers.thumbnail_path(hash, size);
@@ -221,8 +199,7 @@ fn now_playing(row: &SongRow, covers: &CoverStore, position_ms: i64) -> NowPlayi
     }
 }
 
-/// Reads the view's state, then the whole Songs list in the order it asks for, and the player bar's
-/// song: the one titled `playing` at `progress` (0..1) of its length, as the stand sets it
+/// Reads the view's state and the player bar's song: the one titled `playing` at `progress` (0..1) of its length, as the stand sets it
 /// (`shots.mjs`: 40% in), or else the one the state saved, where it stopped.
 pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress: f64) -> Result<Library, String> {
     let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
@@ -239,20 +216,26 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         view.set(path, value.clone()).map_err(|e| format!("--set {path}: {e}"))?;
     }
     let covers = CoverStore::new(profile.join("covers"));
-    // `SongsPage.tsx`: `sortingStates.songsPage || 'aToZ'`.
-    let songs_sort = view.songs_sort().filter(|order| !order.is_empty()).unwrap_or("aToZ").to_owned();
-    let sort = song_sort(Some(&songs_sort), &month_start(&nemora_shell::clock::local_day()));
-    let page = library::songs(&db, &SongScope::All, &sort, 0, i64::MAX).map_err(|e| format!("read the songs: {e}"))?;
+    let sorts = match view.slice("sortingStates") {
+        Ok(Json::Object(sorts)) => {
+            sorts.iter().filter_map(|(list, order)| Some((list.to_owned(), order.as_str()?.to_owned()))).collect()
+        }
+        _ => HashMap::new(),
+    };
     let playback = view.playback();
     let now_playing = match playing {
-        Some(title) => page.rows.iter().find(|row| row.title == title).map(|row| {
-            now_playing(row, &covers, ((row.duration_ms as f64 / 1000.0 * progress).round() * 1000.0) as i64)
-        }),
-        None => playback
-            .song_id
-            .as_deref()
-            .and_then(|id| page.rows.iter().find(|row| row.song_id == id))
-            .map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64)),
+        Some(title) => {
+            let songs = library::songs(&db, &SongScope::All, &SongSort::TitleAsc, 0, i64::MAX)
+                .map_err(|e| format!("read the songs: {e}"))?;
+            songs.rows.iter().find(|row| row.title == title).map(|row| {
+                now_playing(row, &covers, ((row.duration_ms as f64 / 1000.0 * progress).round() * 1000.0) as i64)
+            })
+        }
+        None => {
+            let saved: Vec<String> = playback.song_id.iter().cloned().collect();
+            let rows = nemora_shell::commands::rows_for(&db, &saved).map_err(|e| format!("read the song: {e}"))?;
+            rows.first().map(|row| now_playing(row, &covers, (playback.stopped_position * 1000.0) as i64))
+        }
     };
     let user_data = nemora_app::user_data::get(&db).map_err(|e| format!("read the settings: {e}"))?;
     // `appReducer.tsx`: `preferences.defaultPageOnStartUp || 'Home'`.
@@ -264,11 +247,10 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         .unwrap_or(Page::Home);
     Ok(Library {
         profile: profile.to_owned(),
-        songs: page.rows.iter().map(|row| item(row, &covers)).collect(),
         now_playing,
         playback,
         preferences: preferences.map(Preferences::of).unwrap_or_default(),
-        songs_sort,
+        sorts,
         start_page,
         look: preferences.map(Choice::of).unwrap_or_default(),
         places: geometry::saved(profile),

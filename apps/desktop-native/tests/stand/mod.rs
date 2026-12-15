@@ -1,0 +1,314 @@
+//! A window over a real player, for the tests: a profile of its own and an engine without a device.
+
+// Every test uses a part of it.
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use gpui_kit::{
+    Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext,
+    VisualTestContext, point, px, size,
+};
+use nemora_app::songs::song_sort;
+use nemora_app::user_data;
+use nemora_app::version_menu::FileFormat;
+use nemora_audio::Player;
+use nemora_core::library::{self, SongScope};
+use nemora_core::playlists;
+use nemora_core::plays::{self, EndReason, Fact, Session};
+use nemora_desktop_native::data::{self, ViewSource};
+use nemora_desktop_native::navigation::Page;
+use nemora_desktop_native::player::{Bar, Live, News};
+use nemora_desktop_native::shell::Shell;
+use nemora_desktop_native::sound_file::SoundFile;
+use nemora_desktop_native::theme::{Appearance, Tokens};
+use nemora_desktop_native::words::Words;
+use nemora_shell::app::App;
+use nemora_shell::music::OpenEngine;
+
+pub const RATE: u32 = 48_000;
+
+/// A square wave, its pitch set by `half_period`.
+pub fn write_wav(path: &Path, seconds: u32, half_period: u32) {
+    let samples = RATE * seconds;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&RATE.to_le_bytes());
+    bytes.extend_from_slice(&(RATE * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(samples * 2).to_le_bytes());
+    for i in 0..samples {
+        let value: i16 = if (i / half_period).is_multiple_of(2) { 8000 } else { -8000 };
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// A profile in a folder of its own with the songs `a`, `b` and `c`, twenty seconds each, and their
+/// lyrics beside them, so none are asked of the network.
+pub struct Place(pub PathBuf);
+
+impl Place {
+    pub fn new() -> Self {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("nemora-native-{}-{number}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        for (name, half_period) in [("a", 70), ("b", 110), ("c", 190)] {
+            write_wav(&music.join(format!("{name}.wav")), 20, half_period);
+            let lyrics = format!("[00:00.00]first of {name}\n[00:06.00]second of {name}\n[00:12.00]third of {name}");
+            std::fs::write(music.join(format!("{name}.lrc")), lyrics).unwrap();
+        }
+        let app = App::open(&dir.join("profile")).unwrap();
+        app.write(|db| nemora_core::scan::scan_folders(db, &app.covers, std::slice::from_ref(&music))).unwrap();
+        // The user has gone back to the same place of `b` twice.
+        app.write(|db| {
+            let songs = library::songs(db, &SongScope::All, &song_sort(None, ""), 0, 10)?;
+            let song_id = songs.rows.into_iter().find(|song| song.title == "b").unwrap().song_id;
+            for started_at in [1_000_000, 2_000_000] {
+                let facts = vec![
+                    Fact::Play { at_ms: 0, position_ms: 0 },
+                    Fact::Seek { at_ms: 17_000, from_ms: 17_000, to_ms: 5_000 },
+                    Fact::End { at_ms: 32_000, position_ms: 20_000, reason: EndReason::Finished },
+                ];
+                let (song_id, duration_ms) = (song_id.clone(), 20_000);
+                let (source_kind, source_id, utc_offset_min) = (None, None, 0);
+                plays::record(
+                    db,
+                    &Session { song_id, started_at, utc_offset_min, duration_ms, source_kind, source_id, facts },
+                )?;
+            }
+            // A tierlist lets Smart Shuffle go on.
+            let tierlist = serde_json::json!({
+                "name": "best", "influencesShuffle": true,
+                "tiers": [{ "tierId": "s", "name": "S", "items": [song_id] }],
+            });
+            playlists::save_tierlist(db, None, &tierlist)?;
+            user_data::toggle_pinned_playlist(db, "Favorites")
+        })
+        .unwrap();
+        Self(dir)
+    }
+
+    pub fn profile(&self) -> PathBuf {
+        self.0.join("profile")
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An engine whose sound is taken away at the pace of a device, until `over`.
+pub fn engine(over: &Arc<AtomicBool>) -> OpenEngine {
+    let over = Arc::clone(over);
+    Box::new(move |report| {
+        let (player, mut output) = Player::start_detached(RATE, 2, report)?;
+        let over = Arc::clone(&over);
+        std::thread::spawn(move || {
+            let (begun, mut taken) = (Instant::now(), 0u64);
+            let mut period = [0.0f32; 960];
+            while !over.load(Ordering::Relaxed) {
+                while taken < (begun.elapsed().as_secs_f64() * f64::from(RATE)) as u64 {
+                    output.fill(&mut period);
+                    taken += 480;
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        });
+        Ok(player)
+    })
+}
+
+pub struct Stand<'a> {
+    pub shell: Entity<Shell>,
+    pub cx: &'a mut VisualTestContext,
+}
+
+impl Stand<'_> {
+    pub fn bar(&mut self) -> Bar {
+        // The scheduler of the tests lets no other thread wake the window, so it asks by itself.
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let bar = deck.update(self.cx, |deck, cx| {
+            deck.follow(cx);
+            deck.bar().clone()
+        });
+        self.hear();
+        self.cx.run_until_parked();
+        bar
+    }
+
+    /// Turns a setting of the settings page on.
+    pub fn prefer(&mut self, key: &'static str) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        deck.read_with(self.cx, |deck, _| deck.live().unwrap().prefer(key, true));
+    }
+
+    pub fn notices(&mut self) -> Vec<String> {
+        let board = self.shell.read_with(self.cx, |shell, _| shell.notices().clone());
+        board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
+    }
+
+    /// Waits for what another thread is asked for to be drawn.
+    #[track_caller]
+    pub fn wait_for(&mut self, id: &'static str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !self.has(id) {
+            self.bar();
+            assert!(Instant::now() < until, "{id} is not drawn");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Hands on what the core says of its changes, as `outside::serve` does.
+    fn hear(&mut self) {
+        let parts = self.shell.read_with(self.cx, |shell, _| shell.parts().clone());
+        let news = parts.deck.read_with(self.cx, |deck, _| deck.live().unwrap().news());
+        while let Ok(news) = news.try_recv() {
+            if let News::Changed(kinds) = news {
+                parts.shelf.update(self.cx, |shelf, cx| shelf.changed(kinds, cx));
+            }
+        }
+    }
+
+    /// Whether the element is drawn.
+    pub fn has(&mut self, id: &'static str) -> bool {
+        self.hear();
+        self.cx.run_until_parked();
+        self.cx.debug_bounds(id).is_some()
+    }
+
+    pub fn page(&mut self) -> Page {
+        self.cx.run_until_parked();
+        self.shell.read_with(self.cx, |shell, cx| shell.navigation().read(cx).page().clone())
+    }
+
+    /// Writes what plays into a file as it sounds. Not through the panel's button: its answer comes
+    /// from another thread, which the scheduler of the tests does not take.
+    #[track_caller]
+    pub fn save_sound(&mut self, to: &Path) {
+        let bar = self.bar();
+        let song = bar.song.as_ref().unwrap();
+        let file = SoundFile {
+            song: song.id.clone(),
+            title: song.title.clone(),
+            name: bar.sound_name().unwrap(),
+            sound: Some(*bar.sound.heard()),
+            format: FileFormat::Float,
+        };
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let written = deck.read_with(self.cx, |deck, _| deck.live().unwrap().write_sound_file(file, to.to_owned()));
+        written.recv_blocking().unwrap().unwrap();
+    }
+
+    /// The window goes: the player writes everything first.
+    pub fn stop(&mut self) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        deck.update(self.cx, |deck, _| deck.stop());
+    }
+
+    /// Waits until the window shows this.
+    #[track_caller]
+    pub fn wait(&mut self, what: &str, is_so: impl Fn(&Bar) -> bool) -> Bar {
+        let until = Instant::now() + Duration::from_secs(15);
+        loop {
+            let bar = self.bar();
+            if is_so(&bar) {
+                return bar;
+            }
+            assert!(Instant::now() < until, "{what}: {bar:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A place in the element, as a share of its width, at half its height.
+    #[track_caller]
+    pub fn place(&mut self, id: &'static str, share: f32) -> Point<Pixels> {
+        self.hear();
+        self.cx.run_until_parked();
+        let bounds = self.cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is not drawn"));
+        point(bounds.left() + bounds.size.width * share, bounds.center().y)
+    }
+
+    #[track_caller]
+    pub fn click(&mut self, id: &'static str) {
+        let at = self.place(id, 0.5);
+        self.cx.simulate_click(at, Modifiers::default());
+    }
+
+    #[track_caller]
+    pub fn right_click(&mut self, id: &'static str) {
+        let (position, button, modifiers) = (self.place(id, 0.5), MouseButton::Right, Modifiers::default());
+        self.cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count: 1, first_mouse: false });
+        self.cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count: 1 });
+    }
+
+    /// Deletes the files of these songs for good. Not through the dialog, as `save_sound`.
+    #[track_caller]
+    pub fn delete(&mut self, songs: &[String]) {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let deleted = deck.read_with(self.cx, |deck, _| {
+            let live = deck.live().unwrap();
+            live.delete(live.files(songs), true)
+        });
+        deleted.recv_blocking().unwrap().unwrap();
+    }
+
+    #[track_caller]
+    pub fn double_click(&mut self, id: &'static str) {
+        let (position, button, modifiers) = (self.place(id, 0.5), MouseButton::Left, Modifiers::default());
+        for click_count in [1, 2] {
+            self.cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count, first_mouse: false });
+            self.cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count });
+        }
+    }
+
+    /// Presses the mouse on the slider, moves it above the bar and lets go there.
+    #[track_caller]
+    pub fn drag(&mut self, id: &'static str, from: f32, to: f32) {
+        let (start, end) = (self.place(id, from), self.place(id, to) - point(px(0.0), px(200.0)));
+        let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+        let held = MouseDownEvent { position: start, button, modifiers, click_count: 1, first_mouse: false };
+        self.cx.simulate_event(held);
+        self.cx.simulate_event(MouseMoveEvent { position: end, pressed_button: Some(button), modifiers });
+        self.cx.simulate_event(MouseUpEvent { position: end, button, modifiers, click_count: 1 });
+    }
+}
+
+pub fn title(bar: &Bar) -> &str {
+    bar.song.as_ref().map_or("", |song| &song.title)
+}
+
+pub fn seconds(bar: &Bar) -> f64 {
+    bar.song.as_ref().map_or(0.0, |song| song.position_ms as f64 / 1000.0)
+}
+
+pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
+    let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
+    library.start_page = Page::Songs;
+    let live = Live::open(&place.profile(), engine(over)).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_global(Tokens::for_appearance(Appearance::Dark));
+        cx.set_global(Words::saved(Some("en")));
+    });
+    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(library, Some(live), window, cx));
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    // The focus is told of only in the window the user is in.
+    cx.update(|window, _| window.activate_window());
+    Stand { shell, cx }
+}

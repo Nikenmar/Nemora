@@ -31,6 +31,10 @@ pub enum Shortcut {
     Home,
     PageBack,
     PageForward,
+    /// Everything in the list of the open page.
+    SelectAll,
+    /// Nothing is chosen any longer.
+    Unselect,
     MiniPlayer,
     /// The mini player over the other windows, or no longer.
     OnTop,
@@ -71,6 +75,7 @@ pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
             "down" => Shortcut::Volume(-5.0),
             "right" => Shortcut::Next,
             "left" => Shortcut::Back,
+            "a" if !focus.is_modal => Shortcut::SelectAll,
             "m" => Shortcut::Mute,
             "s" => Shortcut::Shuffle,
             "t" => Shortcut::Repeat,
@@ -103,6 +108,7 @@ pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
     }
     match (key.as_str(), modifiers.shift) {
         ("space", false) if !focus.is_on_control => Some(Shortcut::PlayPause),
+        ("escape", false) => Some(Shortcut::Unselect),
         ("left", true) => Some(Shortcut::Seek(-10.0)),
         ("right", true) => Some(Shortcut::Seek(10.0)),
         _ => None,
@@ -163,6 +169,8 @@ mod tests {
         assert_eq!(press("alt-left", free), Some(Shortcut::PageBack));
         assert_eq!(press("space", free), Some(Shortcut::PlayPause));
         assert_eq!(press("ctrl-n", free), Some(Shortcut::MiniPlayer));
+        assert_eq!(press("ctrl-a", free), Some(Shortcut::SelectAll));
+        assert_eq!(press("escape", free), Some(Shortcut::Unselect));
         assert_eq!(press("l", free), None);
         assert_eq!(press("ctrl-alt-q", free), None);
         assert_eq!(press("ctrl-shift-s", free), None);
@@ -178,6 +186,8 @@ mod tests {
         assert_eq!(press("ctrl-s", typing), Some(Shortcut::Shuffle));
         let modal = Focus { is_modal: true, ..Focus::default() };
         assert_eq!(press("space", modal), None);
+        assert_eq!(press("escape", modal), None);
+        assert_eq!(press("ctrl-a", modal), None);
         assert_eq!(press("ctrl-m", modal), Some(Shortcut::Mute));
         let control = Focus { is_on_control: true, ..Focus::default() };
         assert_eq!(press("space", control), None);
