@@ -113,6 +113,7 @@ impl PlayerBar {
             .item(MenuItem::new(words.t("player.showCurrentQueue"), self.open_page(Page::Queue)).icon("table_rows"))
             .line()
             .item(MenuItem::new(words.t("player.showMiniPlayer"), self.change_shape(Shape::Mini)).icon("pip"))
+            .item(MenuItem::new(words.t("player.openInFullScreen"), self.change_shape(Shape::Full)).icon("fullscreen"))
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
@@ -361,7 +362,7 @@ impl PlayerBar {
                 };
                 let mini = button("mini-player", "pip", "player.openInMiniPlayer");
                 let full = button("full-screen", "open_in_full", "player.openInFullScreen");
-                d.child(queue).child(shape(mini, Shape::Mini)).child(full)
+                d.child(queue).child(shape(mini, Shape::Mini)).child(shape(full, Shape::Full))
             })
             .child(self.sound(bar, cx))
             .child(

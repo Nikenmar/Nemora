@@ -305,7 +305,7 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
 
     // The bar's menus: the right button on Smart Shuffle steers it, and turns it on.
     stand.click("player-more");
-    stand.cx.simulate_keystrokes("end up enter");
+    stand.cx.simulate_keystrokes("end up up enter");
     assert_eq!(stand.page(), Page::Queue);
     stand.click("title-back");
 
@@ -323,6 +323,20 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("a favourite again", |bar| bar.is_liked);
     stand.cx.simulate_keystrokes("ctrl-n");
     assert!(stand.has("player-more"));
+
+    // The full screen: its own controls and the way back.
+    stand.click("full-screen");
+    assert!(stand.has("full-cover") && stand.has("leave-full-screen") && !stand.has("player-more"));
+    stand.click("like");
+    stand.wait("not a favourite in the full screen", |bar| !bar.is_liked);
+    stand.click("like");
+    stand.wait("a favourite in the full screen", |bar| bar.is_liked);
+    stand.click("leave-full-screen");
+    assert!(stand.has("player-more") && !stand.has("full-cover"));
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("end enter");
+    assert!(stand.has("full-cover"));
+    stand.click("leave-full-screen");
 
     // The sound panel: its own changes are heard and shown, a press outside closes it.
     stand.click("sound");

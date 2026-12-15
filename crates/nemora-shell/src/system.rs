@@ -18,7 +18,7 @@ pub struct PowerState {
 }
 
 #[cfg(windows)]
-fn read_power_state() -> Result<PowerState, String> {
+pub fn read_power_state() -> Result<PowerState, String> {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
     let mut status = SYSTEM_POWER_STATUS::default();
@@ -33,7 +33,7 @@ fn read_power_state() -> Result<PowerState, String> {
 }
 
 #[cfg(not(windows))]
-fn read_power_state() -> Result<PowerState, String> {
+pub fn read_power_state() -> Result<PowerState, String> {
     Ok(PowerState { is_on_battery_power: false })
 }
 

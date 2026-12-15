@@ -1,4 +1,4 @@
-//! `Button.tsx`: a pill with an icon, a label or both, in ten looks and three sizes.
+//! `Button.tsx`: a pill with an icon, a label or both, in eleven looks and three sizes.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -27,8 +27,12 @@ pub enum Variant {
     Plain,
     /// Over a cover, in any theme: white, echo while its state is on.
     OnMedia,
+    /// The same on a pane of glass.
+    Glass,
     /// In the title bar over a cover: white in any state, with a fill while its state is on.
     OnMediaSquare,
+    /// In the title bar of the full screen: quiet until the mouse is on it.
+    TitleSquare,
     /// Over the page itself, with a shadow of its own.
     Floating,
     /// Destructive actions.
@@ -253,13 +257,15 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             hover_fill: transparent_black(),
             hover_ink: t.ink.into(),
         },
-        Variant::OnMedia => {
+        Variant::OnMedia | Variant::Glass => {
             let ink = if active { t.echo } else { t.on_media };
+            let white = |a: f32| Hsla::from(Rgba { a, ..t.on_media });
+            let is_glass = look == Variant::Glass;
             Colors {
-                fill: None,
+                fill: is_glass.then(|| white(0.1)),
                 ink: ink.into(),
                 border: None,
-                hover_fill: Rgba { a: 0.15, ..t.on_media }.into(),
+                hover_fill: white(if is_glass { 0.2 } else { 0.15 }),
                 hover_ink: ink.into(),
             }
         }
@@ -269,6 +275,13 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
             border: None,
             hover_fill: t.glass_hover.into(),
             hover_ink: t.on_media.into(),
+        },
+        Variant::TitleSquare => Colors {
+            fill: None,
+            ink: t.ink_dim.into(),
+            border: None,
+            hover_fill: t.surface_2.into(),
+            hover_ink: t.ink.into(),
         },
         Variant::Floating => Colors {
             fill: Some(t.surface_3.into()),
@@ -360,7 +373,7 @@ impl RenderOnce for Button {
         };
         let corner = match look {
             Variant::Remove => Some(8.0),
-            Variant::OnMediaSquare => Some(6.0),
+            Variant::OnMediaSquare | Variant::TitleSquare => Some(6.0),
             _ => None,
         };
         button = button.when_some(corner, |b, corner| b.rounded(css(corner)));

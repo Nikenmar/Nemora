@@ -33,6 +33,7 @@ use crate::words::Words;
 
 mod backdrop;
 mod controls;
+mod full_screen;
 mod keys;
 mod light;
 mod mini_player;
@@ -44,6 +45,7 @@ mod sound_panel;
 mod title_bar;
 mod up_next;
 
+use full_screen::FullScreen;
 use keys::Shortcut;
 use mini_player::MiniPlayer;
 use player_bar::PlayerBar;
@@ -135,6 +137,7 @@ pub struct Shell {
     sidebar: Entity<Sidebar>,
     player_bar: Entity<PlayerBar>,
     mini_player: Entity<MiniPlayer>,
+    full_screen: Entity<FullScreen>,
     songs: Entity<SongsPage>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
@@ -213,11 +216,12 @@ impl Shell {
             covers: covers.clone(),
         };
         Self {
-            title_bar: cx.new(|cx| TitleBar::new(navigation.clone(), covers.clone(), search.clone(), cx)),
+            title_bar: cx.new(|cx| TitleBar::new(parts.clone(), search.clone(), cx)),
             search,
             sidebar: cx.new(|cx| Sidebar::new(navigation.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
             mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
+            full_screen: cx.new(|cx| FullScreen::new(parts.clone(), cx)),
             songs: cx.new(|_| SongsPage::new(&library, deck.clone(), covers)),
             deck,
             navigation,
@@ -393,23 +397,26 @@ impl Render for Shell {
             // No room for the dialogs and the notices: those wait for the window.
             return window.child(self.mini_player.clone()).child(self.menus.clone()).child(self.tips.clone());
         }
-        window
-            .flex()
-            .flex_col()
-            .bg(t.chrome)
-            .child(self.title_bar.clone())
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(self.sidebar.clone())
-                    .child(self.page(&t, cx))
-                    .child(self.notices.clone()),
-            )
-            .child(self.player_bar.clone())
-            .child(self.prompts.clone())
-            .child(self.menus.clone())
-            .child(self.tips.clone())
+        let window = window.flex().flex_col();
+        let window = match self.shape(cx) {
+            Shape::Full => {
+                let place = div().absolute().inset_0().child(self.full_screen.clone());
+                window.child(place).child(self.title_bar.clone()).child(self.notices.clone())
+            }
+            _ => window
+                .bg(t.chrome)
+                .child(self.title_bar.clone())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .child(self.sidebar.clone())
+                        .child(self.page(&t, cx))
+                        .child(self.notices.clone()),
+                )
+                .child(self.player_bar.clone()),
+        };
+        window.child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
     }
 }

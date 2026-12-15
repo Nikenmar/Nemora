@@ -1,16 +1,16 @@
 //! `TitleBar/TitleBar.tsx`: the mark and the version over the sidebar, back, forward and the search
 //! in the middle, the window's buttons on the right. The window is dragged by it.
 
-use std::rc::Rc;
-
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::search::SearchField;
-use crate::covers::{CoverCache, Stock};
+use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::navigation::Navigation;
-use crate::primitives::{Button, Size, glyph, text};
+use crate::parts::Parts;
+use crate::primitives::{Button, Size, Variant, glyph, text};
+use crate::shapes::Shape;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -21,26 +21,26 @@ fn version() -> String {
 }
 
 pub struct TitleBar {
-    navigation: Entity<Navigation>,
-    covers: Rc<CoverCache>,
+    parts: Parts,
     search: Entity<SearchField>,
 }
 
 impl TitleBar {
-    pub fn new(
-        navigation: Entity<Navigation>,
-        covers: Rc<CoverCache>,
-        search: Entity<SearchField>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
-        Self { navigation, covers, search }
+    pub fn new(parts: Parts, search: Entity<SearchField>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parts.shapes, |_, _, cx| cx.notify()).detach();
+        Self { parts, search }
+    }
+
+    fn leave_full_screen(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let shapes = self.parts.shapes.clone();
+        move |_, window, cx| shapes.update(cx, |shapes, cx| shapes.change(Shape::Normal, window, cx))
     }
 
     /// `NavigationControlsContainer`: each button shows only while it leads somewhere, and keeps its
     /// place while it does not.
     fn steps(&self, cx: &mut Context<Self>) -> Div {
-        let navigation = self.navigation.read(cx);
+        let navigation = self.parts.navigation.read(cx);
         let (can_back, can_forward) = (navigation.can_go_back(), navigation.can_go_forward());
         let step = |id: &'static str, icon: &'static str, words: &str| {
             Button::new(id).icon(icon).size(Size::Medium).square(28.0).tooltip(cx.global::<Words>().t(words))
@@ -49,9 +49,9 @@ impl TitleBar {
         let place =
             |button: Option<Button>| div().size(tw(7.0)).when_some(button, |d, button| d.occlude().child(button));
         let back = step("title-back", "arrow_back", "titleBar.goBack")
-            .on_click(cx.listener(|bar, _, _, cx| bar.navigation.update(cx, Navigation::back)));
+            .on_click(cx.listener(|bar, _, _, cx| bar.parts.navigation.update(cx, Navigation::back)));
         let forward = step("title-forward", "arrow_forward", "titleBar.goForward")
-            .on_click(cx.listener(|bar, _, _, cx| bar.navigation.update(cx, Navigation::forward)));
+            .on_click(cx.listener(|bar, _, _, cx| bar.parts.navigation.update(cx, Navigation::forward)));
         div()
             .flex_none()
             .flex()
@@ -64,9 +64,9 @@ impl TitleBar {
 
 /// `WindowControlsContainer`: 46 px zones as Windows draws its caption buttons. Windows handles them
 /// as its own (`WindowControlArea`), so the maximize zone opens Snap Layouts.
-fn window_button(t: &Tokens, name: &'static str, size: f32, area: WindowControlArea) -> Stateful<Div> {
+fn window_button(t: &Tokens, name: &'static str, size: f32, area: Option<WindowControlArea>) -> Stateful<Div> {
     let (hover_fill, hover_ink) =
-        if area == WindowControlArea::Close { (t.danger, t.on_accent) } else { (t.surface_2, t.ink) };
+        if area == Some(WindowControlArea::Close) { (t.danger, t.on_accent) } else { (t.surface_2, t.ink) };
     div()
         .id(name)
         .flex_none()
@@ -76,7 +76,7 @@ fn window_button(t: &Tokens, name: &'static str, size: f32, area: WindowControlA
         .items_center()
         .justify_center()
         .text_color(t.ink_dim)
-        .window_control_area(area)
+        .when_some(area, |d, area| d.window_control_area(area))
         // Takes the mouse from the title bar's drag area, which GPUI would answer first.
         .occlude()
         .hover(move |s| s.bg(hover_fill).text_color(hover_ink))
@@ -86,7 +86,7 @@ fn window_button(t: &Tokens, name: &'static str, size: f32, area: WindowControlA
 impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let mark = self.covers.stock(Stock::Logo, css(22.0), window);
+        let mark = self.parts.covers.stock(Stock::Logo, css(22.0), window);
         let left = div()
             .flex_none()
             .w(css(216.0))
@@ -105,15 +105,26 @@ impl Render for TitleBar {
                     t.ink_faint,
                 )),
             );
-        div()
-            .id("title-bar")
-            .flex_none()
-            .h(tw(12.0))
-            .w_full()
-            .flex()
-            .bg(t.chrome)
-            .window_control_area(WindowControlArea::Drag)
-            .child(left)
+        // The full screen has no pages to walk, stays where it is and has nothing to grow to: its
+        // middle button gives the window back.
+        let is_full = self.parts.shapes.read(cx).shape() == Shape::Full;
+        let resize = match is_full {
+            true => window_button(&t, "crop_square", 16.0, None).on_click(self.leave_full_screen()),
+            false => window_button(&t, "crop_square", 16.0, Some(WindowControlArea::Max)),
+        };
+        let leave = is_full.then(|| {
+            Button::new("leave-full-screen")
+                .icon("close_fullscreen")
+                .variant(Variant::TitleSquare)
+                .tooltip(cx.global::<Words>().t("player.goToMainPlayer"))
+                .on_click(self.leave_full_screen())
+        });
+        let bar = div().id("title-bar").relative().flex_none().h(tw(12.0)).w_full().flex();
+        let bar = match is_full {
+            true => bar,
+            false => bar.bg(t.chrome).window_control_area(WindowControlArea::Drag),
+        };
+        bar.child(left)
             .child(
                 div()
                     .flex_1()
@@ -123,19 +134,20 @@ impl Render for TitleBar {
                     .items_center()
                     .gap(tw(3.0))
                     .pl(tw(3.0))
-                    .child(self.steps(cx))
-                    .child(self.search.clone()),
+                    .when(!is_full, |d| d.child(self.steps(cx)).child(self.search.clone())),
             )
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .h_full()
+                    .items_center()
                     // The empty indicators: `gap-1` and `mr-1`.
                     .pl(tw(1.0) + tw(1.0))
-                    .child(window_button(&t, "remove", 18.0, WindowControlArea::Min))
-                    .child(window_button(&t, "crop_square", 16.0, WindowControlArea::Max))
-                    .child(window_button(&t, "close", 18.0, WindowControlArea::Close)),
+                    .children(leave.map(|leave| div().mr(tw(1.0)).child(leave)))
+                    .child(window_button(&t, "remove", 18.0, Some(WindowControlArea::Min)))
+                    .child(resize)
+                    .child(window_button(&t, "close", 18.0, Some(WindowControlArea::Close))),
             )
     }
 }
