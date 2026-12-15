@@ -88,15 +88,8 @@ pub enum ReverbSize {
     Vast,
 }
 
-/// What the player needs of its owner. An engine call fails when there is no engine to call.
-pub trait Host {
-    /// Milliseconds from a fixed moment.
-    fn now(&self) -> f64;
-    /// The song after the current one, as it will be chosen when this one ends; the current song
-    /// itself when it repeats.
-    fn next_song(&self) -> Option<String>;
-    fn media(&mut self, player: &mut Player, event: Media);
-
+/// The commands of the audio engine. One fails when there is no engine to take it.
+pub trait Engine {
     fn load(&mut self, token: u64, source: &str, play: bool, at: f64) -> Result<(), String>;
     /// Answers the source the song will be loaded from, so that it is recognised then; `None` when
     /// there is no such song.
@@ -108,6 +101,23 @@ pub trait Host {
     fn set_speed(&mut self, speed: f64) -> Result<(), String>;
     fn set_varispeed(&mut self, factor: f64) -> Result<(), String>;
     fn set_reverb(&mut self, amount: f64, size: ReverbSize) -> Result<(), String>;
+    /// `percent` is the slider's place, 0 to 100; the engine applies the taper.
+    fn set_volume(&mut self, percent: f64, muted: bool) -> Result<(), String>;
+    /// The gain of each band in dB ([`crate::equalizer::BANDS`]).
+    fn set_equalizer(&mut self, gains: [f64; 10]) -> Result<(), String>;
+}
+
+/// What the player needs of its owner.
+pub trait Host {
+    type Engine: Engine;
+
+    fn engine(&mut self) -> &mut Self::Engine;
+    /// Milliseconds from a fixed moment.
+    fn now(&self) -> f64;
+    /// The song after the current one, as it will be chosen when this one ends; the current song
+    /// itself when it repeats.
+    fn next_song(&self) -> Option<String>;
+    fn media(&mut self, player: &mut Player, event: Media);
 }
 
 /// The song the engine is told to continue with, and what it has said about it since.
@@ -375,13 +385,13 @@ impl Player {
         self.queued_for = Some(wanted);
         let Some(song) = song else {
             if self.queued.take().is_some() {
-                let _ = host.queue_next(0, None);
+                let _ = host.engine().queue_next(0, None);
             }
             return;
         };
         self.last_token += 1;
         let token = self.last_token;
-        self.queued = host.queue_next(token, Some(&song)).ok().flatten().map(|source| Queued {
+        self.queued = host.engine().queue_next(token, Some(&song)).ok().flatten().map(|source| Queued {
             token,
             source: without_query(&source).to_owned(),
             started: false,
@@ -451,7 +461,7 @@ impl Player {
         self.paused = true;
         self.set_position(0.0, now);
         if source.is_empty() {
-            let _ = host.stop();
+            let _ = host.engine().stop();
             return;
         }
         self.tell_later(Media::LoadStart, now);
@@ -460,7 +470,7 @@ impl Player {
 
     fn load(&mut self, play: bool, at: f64, host: &mut impl Host) {
         let token = self.token;
-        if let Err(message) = host.load(token, &self.source, play, at) {
+        if let Err(message) = host.engine().load(token, &self.source, play, at) {
             self.later.push(Later { due: None, task: Task::LoadFailed { token, message } });
         }
     }
@@ -484,11 +494,11 @@ impl Player {
             self.reload(0.0, true, host);
             return Ok(());
         }
-        host.play()
+        host.engine().play()
     }
 
     pub fn pause(&mut self, host: &mut impl Host) -> Result<(), String> {
-        host.pause()
+        host.engine().pause()
     }
 
     pub fn seek(&mut self, seconds: f64, host: &mut impl Host) {
@@ -514,7 +524,7 @@ impl Player {
             self.tell_later(Media::Time, now);
             return;
         }
-        let _ = host.seek(target);
+        let _ = host.engine().seek(target);
     }
 
     /// Speed with the pitch kept, 0.25 to 4.
@@ -527,7 +537,7 @@ impl Player {
         // The position runs on at the new speed from here.
         self.set_position(self.position(now), now);
         self.speed = speed;
-        let _ = host.set_speed(speed);
+        let _ = host.engine().set_speed(speed);
         self.tell_later(Media::SpeedChange, now);
     }
 
@@ -540,13 +550,13 @@ impl Player {
         let now = host.now();
         self.set_position(self.position(now), now);
         self.varispeed = factor;
-        let _ = host.set_varispeed(factor);
+        let _ = host.engine().set_varispeed(factor);
         self.tell_later(Media::SpeedChange, now);
     }
 
     /// `amount` from 0 (off) to 1.
     pub fn set_reverb(&self, amount: f64, size: ReverbSize, host: &mut impl Host) {
-        let _ = host.set_reverb(amount.clamp(0.0, 1.0), size);
+        let _ = host.engine().set_reverb(amount.clamp(0.0, 1.0), size);
     }
 
     // ----- later ---------------------------------------------------------------------------------
@@ -584,12 +594,12 @@ impl Player {
                 }
                 Task::PauseUnlessAsked { token } => {
                     if self.token == token && !self.play_requested {
-                        let _ = host.pause();
+                        let _ = host.engine().pause();
                     }
                 }
                 Task::StopUnadopted { token } => {
                     if self.queued.take_if(|queued| queued.token == token).is_some() {
-                        let _ = host.stop();
+                        let _ = host.engine().stop();
                     }
                 }
                 Task::QueueNext => self.queue_next(host),

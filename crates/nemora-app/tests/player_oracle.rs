@@ -2,7 +2,7 @@
 //! (`tools/oracle/player.ts`): 200 random lives of a player, each step's engine commands, media
 //! events and state.
 
-use nemora_app::player::{EngineEvent, Host, Media, Player, ReverbSize};
+use nemora_app::player::{Engine, EngineEvent, Host, Media, Player, ReverbSize};
 use serde_json::{Value, json};
 
 /// The application and the engine of the oracle.
@@ -35,6 +35,12 @@ impl Stand {
 }
 
 impl Host for Stand {
+    type Engine = Self;
+
+    fn engine(&mut self) -> &mut Self {
+        self
+    }
+
     fn now(&self) -> f64 {
         self.now
     }
@@ -64,7 +70,9 @@ impl Host for Stand {
             _ => {}
         }
     }
+}
 
+impl Engine for Stand {
     fn load(&mut self, token: u64, source: &str, play: bool, at: f64) -> Result<(), String> {
         self.calls.push(json!(["load", token, source, play, at]));
         if source.contains("refused") { Err("Error: no engine".to_owned()) } else { Ok(()) }
@@ -105,6 +113,14 @@ impl Host for Stand {
 
     fn set_reverb(&mut self, amount: f64, size: ReverbSize) -> Result<(), String> {
         self.call(json!(["reverb", amount, format!("{size:?}").to_lowercase()]))
+    }
+
+    fn set_volume(&mut self, _percent: f64, _muted: bool) -> Result<(), String> {
+        unreachable!("the player leaves the volume to its owner")
+    }
+
+    fn set_equalizer(&mut self, _gains: [f64; 10]) -> Result<(), String> {
+        unreachable!("the player leaves the equalizer to its owner")
     }
 }
 
