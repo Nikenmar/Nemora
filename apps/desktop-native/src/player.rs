@@ -31,6 +31,7 @@ use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
+use nemora_shell::lyrics_library::{LyricsIndex, refresh_index};
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
@@ -264,6 +265,7 @@ pub struct Live {
     news: Receiver<News>,
     /// Where the news comes from.
     hand: Sender<News>,
+    lyrics_index: Arc<LyricsIndex>,
     is_offline: bool,
 }
 
@@ -309,7 +311,8 @@ impl Live {
             Some(_) => Door::open(host.clone(), music.agents())?,
             None => None,
         };
-        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand, is_offline: false })
+        let lyrics_index = Arc::default();
+        Ok(Self { _door: door, music, host, profile, bar, place, changed, news, hand, lyrics_index, is_offline: false })
     }
 
     /// The same, and nothing is asked of the internet.
@@ -691,6 +694,12 @@ impl Live {
     ) -> Task<Result<T, String>> {
         let host = self.host.clone();
         cx.background_spawn(async move { work(&host).inspect_err(|error| log::warn!("{what}: {error}")) })
+    }
+
+    /// Brings what the search reads of the lyrics up to them, in steps on another thread.
+    pub fn index_lyrics(&self, cx: &gpui_kit::App) {
+        let (host, index) = (self.host.clone(), self.lyrics_index.clone());
+        cx.background_spawn(async move { refresh_index(&host, host.app(), &index) }).detach();
     }
 
     /// Adds music folders and reads the songs in them; answers when that is done.

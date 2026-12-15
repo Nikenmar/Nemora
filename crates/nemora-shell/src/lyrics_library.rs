@@ -134,7 +134,8 @@ pub struct LyricsIndex {
 /// Songs indexed per step: about half a second of work at most.
 const INDEX_STEP: usize = 200;
 
-fn refresh_index(handle: &impl crate::Host, app: &App, index: &LyricsIndex) {
+/// Starts the index anew when the lyrics moved since it was last built.
+pub fn refresh_index(handle: &impl crate::Host, app: &App, index: &LyricsIndex) {
     let Ok(now) = nemora_core::lyrics_index::fingerprint(&app.read()) else { return };
     let mut seen = index.seen.lock().unwrap_or_else(|p| p.into_inner());
     if *seen == Some(now) || index.building.swap(true, Ordering::Relaxed) {

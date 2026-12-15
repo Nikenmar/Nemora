@@ -1,6 +1,7 @@
 //! The player as every part of the window reaches it: what it shows now and what is asked of it.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 use gpui_kit::Context;
@@ -18,7 +19,18 @@ pub struct Deck {
     live: Option<Live>,
     bar: Bar,
     profile: PathBuf,
+    /// Where a song that was asked for is to begin, once it is the one that plays.
+    begins: Option<Begins>,
 }
+
+struct Begins {
+    song: String,
+    seconds: f64,
+    asked: Instant,
+}
+
+/// A song that has not come by then is not waited for.
+const BEGINS_WITHIN: Duration = Duration::from_secs(4);
 
 impl Deck {
     /// Shows this player, or the profile's saved song at rest without one. The player stops, with
@@ -30,7 +42,7 @@ impl Deck {
             async {}
         })
         .detach();
-        Self { live, bar, profile: library.profile.clone() }
+        Self { live, bar, profile: library.profile.clone(), begins: None }
     }
 
     /// Follows the player for as long as both are there.
@@ -102,6 +114,26 @@ impl Deck {
             self.bar = live.bar();
             cx.notify();
         }
+        let is_late = |begins: &mut Begins| begins.asked.elapsed() > BEGINS_WITHIN;
+        self.begins.take_if(is_late);
+        let is_ready = self.bar.is_playing && !self.bar.is_stalled;
+        let song = self.bar.song.as_ref().filter(|_| is_ready).map(|song| song.id.as_str());
+        if let Some(begins) = self.begins.take_if(|begins| song == Some(begins.song.as_str())) {
+            self.seek(begins.seconds, cx);
+        }
+    }
+
+    /// Plays a song from this place in it, the queue as it is.
+    pub fn play_from(&mut self, song: String, seconds: f64, cx: &mut Context<Self>) {
+        if self.bar.song.as_ref().is_some_and(|playing| playing.id == song) {
+            self.seek(seconds, cx);
+            if !self.bar.is_playing {
+                self.press(Press::PlayPause);
+            }
+            return;
+        }
+        self.press(Press::Play(song.clone()));
+        self.begins = Some(Begins { song, seconds, asked: Instant::now() });
     }
 
     pub fn press(&self, press: Press) {
