@@ -69,6 +69,7 @@ const songData = (id: string) => ({
   title: chance(0.9) ? `Song ${id}` : '',
   path: `nemora://songs/${id.replace(':', '-')}.mp3`,
   duration: chance(0.85) ? 200 : 0,
+  isAFavorite: chance(0.4),
   version: versionOf(id)
 });
 const fileData = () => ({
@@ -97,11 +98,21 @@ const life = async () => {
     return new Promise((resolve, reject) => waiting.push({ at: asked++, what, about, resolve, reject }));
   };
   let smart = { hasInfluence: true, data: smartData() };
+  let likes: 'change' | 'same' | 'fail' = 'change';
   let beforeQuit: () => Promise<void> = async () => undefined;
   const listens = new Proxy({}, { get: () => () => undefined });
   const openedWith = chance(0.15) ? fileData() : null;
   const api = {
-    playerControls: { songPlaybackStateChange: (isPlaying: boolean) => ask('playing', isPlaying) },
+    playerControls: {
+      songPlaybackStateChange: (isPlaying: boolean) => ask('playing', isPlaying),
+      // Answered at once: the view gives a late answer to whatever song is in the player by then, the
+      // port to its own song only.
+      toggleLikeSongs: async (songs: string[], isLiked: boolean) => {
+        if (songs[0]) ask('like', songs[0], isLiked);
+        if (likes === 'fail' || !songs[0]) throw new Error('gone');
+        return { likes: likes === 'change' && isLiked ? songs : [], dislikes: likes === 'change' && !isLiked ? songs : [] };
+      }
+    },
     quitEvent: { beforeQuitEvent: (handler: () => Promise<void>) => (beforeQuit = handler) },
     windowControls: listens,
     fullscreen: listens,
@@ -258,7 +269,7 @@ const life = async () => {
     });
     return { ...rest, state: Object.fromEntries(parts) };
   };
-  const start = { now: clock.now, saved, remembered, sound: ownSound, openedWith, smart: structuredClone(smart), after: look() };
+  const start = { now: clock.now, saved, remembered, sound: ownSound, openedWith: structuredClone(openedWith), smart: structuredClone(smart), after: look() };
 
   // ----- the steps -------------------------------------------------------------------------------
   const engineSays = (): unknown[] | null => {
@@ -365,6 +376,13 @@ const life = async () => {
     if (steers < 0.15) {
       document.dispatchEvent(Object.assign(new Event('app/dataUpdates'), { detail: [{ dataType: 'eloDuels' }] }));
       return ['duel'];
+    }
+    // With no song in the player the view marks nothing as a favourite.
+    if (steers >= 0.96 && store.state.currentSongData.songId) {
+      likes = pick(['change', 'change', 'same', 'fail'] as const);
+      const op = ['like', chance(0.4) ? null : chance(0.5), chance(0.3), likes];
+      app.toggleIsFavorite((op[1] as boolean | null) ?? undefined, op[2] as boolean);
+      return op;
     }
     if (steers < 0.18) {
       const songs = someSongs();

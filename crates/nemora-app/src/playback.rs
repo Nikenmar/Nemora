@@ -71,6 +71,8 @@ pub enum Request {
     PlayingChanged(bool),
     /// Another song is in the player, at its beginning.
     SongChanged,
+    /// Save whether the user likes a song; answered by [`Playback::liked`].
+    Like(Like),
     /// The position has jumped: a seek has landed.
     Sought,
     /// The length of the song has become known, or is another one now.
@@ -106,6 +108,15 @@ pub enum Purpose {
     TurnOn,
     /// What has not played yet is ordered again: other steering, other settings.
     Reorder,
+}
+
+/// A song becomes a favourite, or is one no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Like {
+    pub song: String,
+    pub is_liked: bool,
+    /// The user's choice and not a turn of the switch: it shows even when nothing had to change.
+    is_chosen: bool,
 }
 
 /// Why the player is asked to move on.
@@ -968,6 +979,36 @@ impl Playback {
         let (now, then) = (self.core.model.song_id(), text(&song, "songId"));
         if now.is_empty() || then.is_empty() || now == then {
             self.with(out, |stage, player| stage.change(player, ActionKind::CurrentSongDataChange, song));
+        }
+    }
+
+    /// The song in the player becomes a favourite or not; `None` turns it over. `is_saved`: that was
+    /// done where the song is shown too, and only the player has to follow.
+    pub fn like(&mut self, is_liked: Option<bool>, is_saved: bool, out: &mut impl Outside) {
+        let model = &self.core.model;
+        let is_now = model.song().get("isAFavorite").is_some_and(Json::is_truthy);
+        let like = Like {
+            song: model.song_id().to_owned(),
+            is_liked: is_liked.unwrap_or(!is_now),
+            is_chosen: is_liked.is_some(),
+        };
+        if like.song.is_empty() {
+            return;
+        }
+        if like.is_liked != is_now && !is_saved {
+            self.core.requests.push(Request::Like(like));
+        } else {
+            self.liked(like, Ok(false), out);
+        }
+    }
+
+    /// Answers [`Request::Like`]: whether the library had to change.
+    pub fn liked(&mut self, like: Like, changed: Result<bool, String>, out: &mut impl Outside) {
+        let is_shown = changed.is_ok_and(|changed| changed || like.is_chosen);
+        if is_shown && like.song == self.core.model.song_id() {
+            self.with(out, |stage, player| {
+                stage.change(player, ActionKind::ToggleIsFavoriteState, Json::Bool(like.is_liked));
+            });
         }
     }
 

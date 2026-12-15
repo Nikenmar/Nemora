@@ -296,6 +296,8 @@ struct Life {
     asked: Vec<(&'static str, u64)>,
     /// What the library says of Smart Shuffle now.
     smart: Value,
+    /// What becomes of a like: `change`, `same` (it was so already) or `fail`.
+    likes: String,
     /// The oracle's state, kept up as its parts change.
     state: Value,
 }
@@ -342,6 +344,15 @@ impl Life {
                     Request::Explain { question, intensity, options: by } => {
                         let ask = json!(["explain", question.songs, intensity, options(&by)]);
                         self.playback.explained(question, Vec::new());
+                        ask
+                    }
+                    Request::Like(like) => {
+                        let ask = json!(["like", like.song, like.is_liked]);
+                        let changed = match self.likes.as_str() {
+                            "fail" => Err("gone".to_owned()),
+                            likes => Ok(likes == "change"),
+                        };
+                        self.playback.liked(like, changed, &mut self.out);
                         ask
                     }
                     Request::AnalyseEnergy => json!(["energy"]),
@@ -518,6 +529,10 @@ impl Life {
                 playback.with_model(|model| model.save("preferences", text(1), to_json(&op[2])), out);
                 playback.smart_settings_changed(out);
             }
+            "like" => {
+                self.likes = text(3).to_owned();
+                playback.like(op[1].as_bool(), op[2] == true, out);
+            }
             "duel" => playback.duels_changed(out),
             "explain" => {
                 for song in songs(&op[1]) {
@@ -578,6 +593,7 @@ fn the_application_plays_as_the_view() {
             asks: Vec::new(),
             asked: Vec::new(),
             smart: start["smart"].clone(),
+            likes: String::new(),
             state: json!({}),
         };
         life.playback.start(&mut life.out);
@@ -593,7 +609,7 @@ fn the_application_plays_as_the_view() {
             life.check(step, &format!("life {l} step {i}: {op}"));
         }
     }
-    assert!(steps.len() >= 28, "every kind of step is there: {steps:?}");
+    assert!(steps.len() >= 29, "every kind of step is there: {steps:?}");
 }
 
 #[test]

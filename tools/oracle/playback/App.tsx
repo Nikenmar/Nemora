@@ -13,6 +13,7 @@ import { createPlaybackIntent } from './other/playbackIntent';
 import { freshMediaUrl, nextRecoveryAction } from './other/playbackRecovery';
 import { rememberedPosition, rememberPosition } from './other/resumePosition';
 import { loadShuffleData } from './other/smartShuffle';
+import toggleSongIsFavorite from './other/toggleSongIsFavorite';
 import { dispatch, store } from './store';
 import log from './utils/log';
 import storage from './utils/localStorage';
@@ -416,6 +417,29 @@ export const App = (
   // app/useQueueOperations.ts
   const { toggleShuffling, createQueue, toggleTierShuffle, updateQueueData } = useQueueOperations({ t, addNewNotifications, changeQueueCurrentSongIndex, playSong, setStartReason });
 
+  const toggleIsFavorite = useCallback(
+    (isFavorite?: boolean, onlyChangeCurrentSongData = false) => {
+      toggleSongIsFavorite(
+        store.state.currentSongData.songId,
+        store.state.currentSongData.isAFavorite,
+        isFavorite,
+        onlyChangeCurrentSongData
+      )
+        .then((newFavorite) => {
+          if (typeof newFavorite === 'boolean') {
+            store.state.currentSongData.isAFavorite = newFavorite;
+            return dispatch({
+              type: 'TOGGLE_IS_FAVORITE_STATE',
+              data: newFavorite
+            });
+          }
+          return undefined;
+        })
+        .catch((err) => console.error(err));
+    },
+    []
+  );
+
   const updateVolume = useCallback((volume: number) => {
     storage.playback.setVolumeOptions('value', volume);
 
@@ -480,6 +504,7 @@ export const App = (
   return {
     playSong, playSongFromUnknownSource, fetchSongFromUnknownSource, changeQueueCurrentSongIndex, handleSkipBackwardClick,
     handleSkipForwardClick, createQueue, toggleTierShuffle, updateQueueData, toggleSongPlayback, toggleRepeat, updateVolume,
-    updateSongPosition, toggleMutedState, updateCurrentSongData, clearAudioPlayerData, updateEqualizerOptions
+    updateSongPosition, toggleMutedState, updateCurrentSongData, clearAudioPlayerData, updateEqualizerOptions,
+    toggleIsFavorite
   };
 };
