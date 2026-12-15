@@ -184,9 +184,10 @@ impl MiniPlayer {
             let title = cut(text(song.title.clone(), 15.0, 20.0, 600.0, t.on_media))
                 .max_w_full()
                 .child(Tip::of_cut_text("mini-title", song.title.clone()));
-            let below = up_next::line(&self.parts, soft, window, cx).unwrap_or_else(|| {
-                cut(text(artists.clone(), 12.0, 16.0, 400.0, soft)).child(Tip::of_cut_text("mini-artists", artists))
-            });
+            let below =
+                up_next::line(&self.parts, soft, Rgba { a: 0.6, ..t.on_media }, window, cx).unwrap_or_else(|| {
+                    cut(text(artists.clone(), 12.0, 16.0, 400.0, soft)).child(Tip::of_cut_text("mini-artists", artists))
+                });
             div()
                 .w_full()
                 .flex()

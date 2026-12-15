@@ -6,3 +6,4 @@ pub mod delete_songs;
 pub mod rename_version;
 pub mod shortcuts;
 pub mod unplayable;
+pub mod why_song;

@@ -25,6 +25,7 @@ use nemora_app::sound::{Change, SoundBoard, Unit};
 use nemora_app::version_menu::Act;
 use nemora_app::view_state::Repeat;
 use nemora_core::library::SongRow;
+use nemora_core::shuffle::Explanation;
 use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
@@ -32,6 +33,7 @@ use nemora_shell::app::App;
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
 use nemora_shell::view::local_path_from_asset_url;
+use serde::Deserialize;
 
 use crate::data::{Library, NowPlaying, Preferences};
 use crate::sound_file::SoundFile;
@@ -120,6 +122,11 @@ impl Bar {
     /// What a file with the sound heard now is named after; none for the original.
     pub fn sound_name(&self) -> Option<String> {
         self.sound.tag().or_else(|| self.sound.playing().map(|playing| playing.name.clone()))
+    }
+
+    /// Whether the user is told why Smart Shuffle plays a song.
+    pub fn shows_reasons(&self) -> bool {
+        self.is_smart && !self.preferences.hides_reasons
     }
 
     /// Whether the bar would be drawn differently from `shown`; the position counts by steps.
@@ -433,6 +440,27 @@ impl Live {
                 log::warn!("rename a version: {error}");
             }
         });
+    }
+
+    /// Why Smart Shuffle plays a song where it does, as it is steered now; none when the core knows
+    /// nothing of the song.
+    pub fn explain(&self, song: String) -> Receiver<Option<Explanation>> {
+        let (answer, asked) = async_channel::bounded(1);
+        let host = self.host.clone();
+        self.music.act(move |playback, _| {
+            let (steering, model) = (playback.steering(), playback.model());
+            let (intensity, options) = (Some(steering.intensity(model)), Some(steering.options(model)));
+            host.run("nemora-explain", move |host| async move {
+                let songs = vec![song.clone()];
+                let explained = nemora_shell::duels::shuffle_explain(host.app(), songs, intensity, options).await;
+                let explained = explained.unwrap_or_else(|error| {
+                    log::warn!("explain the shuffle: {error}");
+                    serde_json::Value::Null
+                });
+                let _ = answer.try_send(Explanation::deserialize(&explained[song.as_str()]).ok());
+            });
+        });
+        asked
     }
 
     /// Where the user keeps coming back to in this song, in milliseconds, the most visited first.

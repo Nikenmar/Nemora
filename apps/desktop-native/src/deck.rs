@@ -6,6 +6,7 @@ use async_channel::Receiver;
 use gpui_kit::Context;
 use nemora_app::lyrics::SongLyrics;
 use nemora_app::sound::{Change, Unit};
+use nemora_core::shuffle::Explanation;
 use nemora_shell::system::read_power_state;
 
 use crate::data::{self, Library};
@@ -79,6 +80,20 @@ impl Deck {
         });
         let _ = answer.try_send(found);
         Some(asked)
+    }
+
+    /// Why Smart Shuffle plays a song where it does; none when nothing is known of the song.
+    pub fn explain(&self, song: String) -> Receiver<Option<Explanation>> {
+        if let Some(live) = &self.live {
+            return live.explain(song);
+        }
+        let (answer, asked) = async_channel::bounded(1);
+        let found = data::explain(&self.profile, &song).unwrap_or_else(|error| {
+            log::warn!("{error}");
+            None
+        });
+        let _ = answer.try_send(found);
+        asked
     }
 
     /// Takes the player's state as it is now.

@@ -97,6 +97,8 @@ pub enum OpenPrompt {
     Block,
     Delete,
     Rename,
+    /// `why`: why Smart Shuffle plays it (surface `36c-why-this-song`).
+    Why,
 }
 
 impl OpenPrompt {
@@ -108,6 +110,7 @@ impl OpenPrompt {
             "block" => Some(Self::Block),
             "delete" => Some(Self::Delete),
             "rename" => Some(Self::Rename),
+            "why" => Some(Self::Why),
             _ => None,
         }
     }
@@ -131,6 +134,7 @@ impl OpenPrompt {
                 prompts::delete_songs::prompt(vec![file], parts, cx)
             }
             Self::Rename => prompts::rename_version::prompt(0, &format!("{title} - Slowed"), parts, window, cx),
+            Self::Why => prompts::why_song::prompt(id, title, parts, cx),
         }
     }
 }

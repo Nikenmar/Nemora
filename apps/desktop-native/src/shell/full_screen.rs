@@ -124,7 +124,8 @@ impl FullScreen {
         let title = cut(text(song.title.clone(), 28.0, 35.0, 600.0, t.on_media))
             .max_w_full()
             .child(Tip::of_cut_text("full-title", song.title.clone()));
-        let below = up_next::line(&self.parts, Rgba { a: 0.8, ..t.on_media }, window, cx).unwrap_or_else(|| {
+        let [next, reason] = [0.8, 0.6].map(|a| Rgba { a, ..t.on_media });
+        let below = up_next::line(&self.parts, next, reason, window, cx).unwrap_or_else(|| {
             let artists = match song.artists.is_empty() {
                 true => cx.global::<Words>().t("common.unknownArtist"),
                 false => song.artists.join(", ").into(),

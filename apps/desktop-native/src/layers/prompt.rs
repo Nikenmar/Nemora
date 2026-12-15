@@ -24,11 +24,20 @@ type TakeFocus = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Prompt {
     content: Content,
     take_focus: Option<TakeFocus>,
+    /// The widest it gets, in CSS pixels.
+    width: f32,
 }
 
 impl Prompt {
     pub fn new<E: IntoElement>(content: impl Fn(&mut Window, &mut App) -> E + 'static) -> Self {
-        Self { content: Rc::new(move |window, cx| content(window, cx).into_any_element()), take_focus: None }
+        let content: Content = Rc::new(move |window, cx| content(window, cx).into_any_element());
+        Self { content, take_focus: None, width: WIDTH }
+    }
+
+    /// The widest it gets, in CSS pixels.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
     }
 
     /// Gives the keyboard to a control of the content when the dialog appears.
@@ -59,6 +68,8 @@ struct Layer(Entity<Prompts>);
 
 impl Global for Layer {}
 
+/// `max-w-4xl`, unless a dialog asks for less.
+const WIDTH: f32 = 896.0;
 /// `rounded-dialog`.
 const RADIUS: f32 = 14.0;
 
@@ -198,7 +209,7 @@ impl Render for Prompts {
         let Some(open) = self.open.as_ref().filter(|open| open.window == here) else { return place.hidden() };
         let t = cx.global::<Tokens>().clone();
         let viewport = window.viewport_size();
-        let width = css(896.0).min(viewport.width * 0.92);
+        let width = css(open.prompts[open.at].width).min(viewport.width * 0.92);
         let content = (open.prompts[open.at].content)(window, cx);
         // The scrollbar takes its width of a content that does not fit.
         let is_scrolled = self.scroll.max_offset().y >= scrollbar::LEAST;

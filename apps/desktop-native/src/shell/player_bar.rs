@@ -103,12 +103,21 @@ impl PlayerBar {
         let shortcuts = MenuItem::new(words.t("settingsPage.appShortcuts"), |window, cx| {
             Prompts::show(prompts::shortcuts::prompt(), window, cx);
         });
+        let bar = self.parts.deck.read(cx).bar();
+        let why = bar.song.as_ref().filter(|song| bar.shows_reasons() && !song.id.is_empty()).map(|song| {
+            let (id, title, parts) = (song.id.clone(), song.title.clone(), self.parts.clone());
+            let why = MenuItem::new(words.t("smartShuffle.whyThisSong"), move |window, cx| {
+                prompts::why_song::open(id.clone(), title.clone(), &parts, window, cx);
+            });
+            why.icon("auto_fix")
+        });
         Menu::new()
             .item(shortcuts.icon("trail_length_short"))
             .line()
             .item(MenuItem::new(words.t("settingsPage.equalizer"), self.open_page(equalizer)).icon("graphic_eq"))
             .item(sound.icon("speed"))
             .line()
+            .items(why)
             .item(MenuItem::new(words.t("player.showCurrentQueue"), self.open_page(Page::Queue)).icon("table_rows"))
             .line()
             .item(MenuItem::new(words.t("player.showMiniPlayer"), self.change_shape(Shape::Mini)).icon("pip"))
@@ -180,7 +189,7 @@ impl PlayerBar {
                     }),
             )
             .child(
-                up_next::line(&self.parts, t.ink_dim, window, cx)
+                up_next::line(&self.parts, t.ink_dim, t.ink_faint, window, cx)
                     .unwrap_or_else(|| self.artists(&song.artists, bar.is_known, t, window, cx)),
             );
         side.when(!size.is_narrow(), |d| d.child(cover)).child(lines).child(

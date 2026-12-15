@@ -10,11 +10,13 @@ use std::path::{Path, PathBuf};
 use nemora_app::json::{self, Json};
 use nemora_app::lyrics::{LyricsSession, LyricsType, SongLyrics, StoredLyrics};
 use nemora_app::songs::{month_start, song_sort};
+use nemora_app::sound::song_of;
 use nemora_app::store;
 use nemora_app::view_state::{Playback, ViewState};
 use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::library::{self, SongRow, SongScope};
+use nemora_core::shuffle::{self, Explanation};
 use nemora_shell::view::row_view_id;
 
 use crate::geometry::{self, Saved};
@@ -24,6 +26,8 @@ use crate::navigation::Page;
 /// The thumbnail the Songs rows and the player bar use (`covers.rs`, `THUMB_SIZES`).
 const ROW_THUMB: u32 = 128;
 const LARGE_THUMB: u32 = 512;
+/// How hard Smart Shuffle leans to what the user loves, unless its settings say otherwise.
+const INTENSITY: f64 = 0.6;
 
 /// One row of the Songs list, as the web view prints it.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +64,8 @@ pub struct Preferences {
     pub shows_spectrum: bool,
     /// The full screen left alone shows the cover's light instead of its controls.
     pub has_ambient: bool,
+    /// Smart Shuffle keeps to itself why a song comes.
+    pub hides_reasons: bool,
     /// Nothing moves that can stand still: always, or while the battery is the only power.
     pub reduces_motion: bool,
     pub reduces_motion_on_battery: bool,
@@ -84,6 +90,7 @@ impl Preferences {
             romanizes_lyrics: is_on("autoConvertLyrics"),
             shows_spectrum: is_on("isFullScreenSpectrum"),
             has_ambient: is_on("isAmbientFullScreen"),
+            hides_reasons: is_on("isShuffleReasonsHidden"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
         }
@@ -263,6 +270,15 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         places: geometry::saved(profile),
         is_mini_on_top: user_data["preferences"]["isMiniPlayerAlwaysOnTop"].as_bool().unwrap_or(false),
     })
+}
+
+/// Why Smart Shuffle plays a song where it does, with its settings as they ship.
+pub fn explain(profile: &Path, song: &str) -> Result<Option<Explanation>, String> {
+    let explained = || {
+        let db = Db::open_read_only(&profile.join("nemora.db"))?;
+        shuffle::explain(&db, &[song_of(song).to_owned()], INTENSITY, &shuffle::Options::default())
+    };
+    Ok(explained().map_err(|e| format!("explain the shuffle: {e}"))?.pop())
 }
 
 /// The lyrics of the song at `path` that need no network, without keeping them.

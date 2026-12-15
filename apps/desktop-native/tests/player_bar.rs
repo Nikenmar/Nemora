@@ -15,6 +15,7 @@ use nemora_app::version_menu::FileFormat;
 use nemora_app::view_state::Repeat;
 use nemora_audio::Player;
 use nemora_core::library::{self, SongScope};
+use nemora_core::playlists;
 use nemora_core::plays::{self, EndReason, Fact, Session};
 use nemora_desktop_native::data::{self, ViewSource};
 use nemora_desktop_native::navigation::Page;
@@ -85,7 +86,12 @@ impl Place {
                     &Session { song_id, started_at, utc_offset_min, duration_ms, source_kind, source_id, facts },
                 )?;
             }
-            Ok::<_, nemora_core::Error>(())
+            // A tierlist lets Smart Shuffle go on.
+            let tierlist = serde_json::json!({
+                "name": "best", "influencesShuffle": true,
+                "tiers": [{ "tierId": "s", "name": "S", "items": [song_id] }],
+            });
+            playlists::save_tierlist(db, None, &tierlist)
         })
         .unwrap();
         Self(dir)
@@ -345,6 +351,27 @@ fn the_controls_work_and_the_next_window_goes_on(cx: &mut TestAppContext) {
     stand.wait("shuffled", |bar| bar.is_shuffling && title(bar) == "b");
     stand.click("shuffle");
     stand.wait("in order", |bar| !bar.is_shuffling);
+
+    // Smart Shuffle says why a song comes: beside the next one, and in the bar's menu.
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("end up up up enter");
+    assert!(!stand.has("why-song"));
+    stand.cx.simulate_keystrokes("escape");
+    stand.click("smart-shuffle");
+    stand.wait("Smart Shuffle", |bar| bar.is_smart && bar.next.is_some());
+    stand.click("player-more");
+    stand.cx.simulate_keystrokes("end up up up enter");
+    assert!(stand.has("why-song"));
+    stand.cx.simulate_keystrokes("escape ctrl-up ctrl-down");
+    for modifiers in [Modifiers::control(), Modifiers::none(), Modifiers::control(), Modifiers::none()] {
+        stand.cx.simulate_modifiers_change(modifiers);
+    }
+    stand.wait_for("next-reason");
+    stand.click("next-reason");
+    assert!(stand.has("why-song"));
+    stand.cx.simulate_keystrokes("escape");
+    stand.click("smart-shuffle");
+    stand.wait("in order again", |bar| !bar.is_smart);
 
     // The pages: Lyrics leads back to where it was opened from, and so does Back.
     stand.click("lyrics");
