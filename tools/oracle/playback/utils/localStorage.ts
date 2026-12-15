@@ -38,6 +38,10 @@ export default {
     }
   },
   playback: { setPlaybackOptions, setCurrentSongOptions, setVolumeOptions },
+  duels: {
+    setDuelsData: (type: string, data: Any) => setItem('duels', type, data),
+    getDuelsData: (type: string) => getAllItems().duels[type]
+  },
   queue: {
     setQueue: (queue: Any) => setAllItems({ ...getAllItems(), queue }),
     setCurrentSongIndex: (index: number | null) => setItem('queue', 'currentSongIndex', index)

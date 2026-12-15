@@ -5,6 +5,7 @@
     "jsxImportSource": "react",
     "paths": {
       "react": ["./react.ts"],
+      "@renderer/store": ["./store.ts"],
       "react/jsx-runtime": ["./jsx.ts"],
       "@platform/ipc": ["./ipc.ts"],
       "@platform/runtime/flush": ["./other/outside.ts"],
