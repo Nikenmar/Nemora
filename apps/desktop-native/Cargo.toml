@@ -44,6 +44,8 @@ nemora-core = { path = "../../crates/nemora-core" }
 # The player's thread and the application behind it (L2).
 nemora-shell = { path = "../../crates/nemora-shell" }
 async-channel = "2.5"
+# Where a line may break: what GPUI breaks its own by.
+icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
 log = "0.4"
 raw-window-handle = "0.6"
 # What an agent says of a page (`nemora_app::outside::agents::Page`).

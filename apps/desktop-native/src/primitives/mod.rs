@@ -10,6 +10,7 @@ use gpui_kit::*;
 use crate::css::{css, css_line};
 use crate::fonts::{ICONS, ICONS_FILLED};
 
+pub mod balanced;
 pub mod blocks;
 pub mod button;
 pub mod controls;

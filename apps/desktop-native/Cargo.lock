@@ -5339,6 +5339,7 @@ version = "3.0.5-stable"
 dependencies = [
  "async-channel",
  "gpui-kit",
+ "icu_segmenter",
  "image",
  "log",
  "nemora-app",
