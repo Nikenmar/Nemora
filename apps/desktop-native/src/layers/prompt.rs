@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use super::shadow_float;
+use super::{shadow_float, walk_within};
 use crate::css::{css, tw};
 use crate::primitives::{Button, scrollbar};
 use crate::theme::Tokens;
@@ -136,23 +136,7 @@ impl Prompts {
 
     /// To the next control of the dialog, or the one before.
     pub fn walk(&self, is_back: bool, window: &mut Window, cx: &mut App) {
-        let mut first_outside = None;
-        loop {
-            if is_back {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
-            }
-            if self.focus.contains_focused(window, cx) && !self.focus.is_focused(window) {
-                return;
-            }
-            // Round the whole window and nothing in the dialog takes the focus.
-            let now = window.focused(cx);
-            if now.is_none() || now == first_outside {
-                return window.focus(&self.focus, cx);
-            }
-            first_outside = first_outside.or(now);
-        }
+        walk_within(&self.focus, is_back, window, cx);
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {

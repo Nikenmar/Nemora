@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::focus::{Focus, focus, outline};
-use super::{icon, label, text};
+use super::{glyph, icon, label, text};
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::theme::Tokens;
@@ -25,6 +25,9 @@ type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub struct Segmented {
     id: ElementId,
     options: Vec<SharedString>,
+    /// Beside the options, where they have any.
+    icons: Vec<&'static str>,
+    is_small: bool,
     selected: usize,
     on_pick: Option<OnPick>,
 }
@@ -35,7 +38,20 @@ impl Segmented {
         options: impl IntoIterator<Item = impl Into<SharedString>>,
         selected: usize,
     ) -> Self {
-        Self { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, on_pick: None }
+        let options = options.into_iter().map(Into::into).collect();
+        Self { id: id.into(), options, icons: Vec::new(), is_small: false, selected, on_pick: None }
+    }
+
+    /// The icons of the options, in their order; that of the chosen one is filled.
+    pub fn icons(mut self, icons: impl IntoIterator<Item = &'static str>) -> Self {
+        self.icons = icons.into_iter().collect();
+        self
+    }
+
+    /// `size="sm"`.
+    pub fn small(mut self) -> Self {
+        self.is_small = true;
+        self
     }
 
     /// Given the place of the option that was pressed, unless it is the chosen one.
@@ -60,7 +76,7 @@ impl RenderOnce for Segmented {
             .flex_none()
             .flex()
             .items_center()
-            .h(tw(8.0))
+            .h(tw(if self.is_small { 7.0 } else { 8.0 }))
             .p(css(2.0))
             .rounded_full()
             .border(css(1.0))
@@ -78,6 +94,7 @@ impl RenderOnce for Segmented {
                         .h_full()
                         .flex()
                         .items_center()
+                        .gap(tw(1.5))
                         .px(tw(3.0))
                         .rounded_full()
                         .text_color(ink)
@@ -86,6 +103,7 @@ impl RenderOnce for Segmented {
                         .track_focus(&focus.handle)
                         .debug_selector(|| name)
                         .when_some(on_pick, |b, pick| b.on_click(move |_, window, cx| pick(index, window, cx)))
+                        .children(self.icons.get(index).map(|name| glyph(name, 16.0, on)))
                         .child(label(option, 13.0, 19.5, 500.0))
                         .children(ring)
                 },
