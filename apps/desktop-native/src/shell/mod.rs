@@ -11,6 +11,7 @@ use std::time::Duration;
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::*;
 use nemora_app::notices::{Notice, NoticeButton};
+use nemora_core::time::parse_iso_ms;
 use nemora_i18n::{Options, Value};
 
 use crate::covers::CoverCache;
@@ -20,7 +21,8 @@ use crate::deck::Deck;
 use crate::drag::{self, Dragged};
 use crate::fonts::SANS;
 use crate::layers::showcase::Showcase;
-use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips};
+use crate::layers::update::{NewVersion, Stage};
+use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips, UpdateCard};
 use crate::look::Look;
 use crate::lyrics::Lyrics;
 use crate::navigation::{AlreadyOpen, Navigation, Page};
@@ -210,6 +212,7 @@ pub struct Shell {
     pages: Vec<(u64, Page, Opened)>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
+    update: Entity<UpdateCard>,
     menus: Entity<Menus>,
     tips: Entity<Tips>,
     page_light: Option<Arc<RenderImage>>,
@@ -310,6 +313,7 @@ impl Shell {
             }
         })
         .detach();
+        let update = cx.new(|_| UpdateCard::new(parts.covers.clone()));
         let ambient = cx.new(|cx| Ambient::new(parts.clone(), look.clone(), cx));
         cx.observe(&ambient, |_, _, cx| cx.notify()).detach();
         Self {
@@ -327,6 +331,7 @@ impl Shell {
             look,
             prompts: Prompts::of_app(cx),
             notices,
+            update,
             menus: Menus::of_app(cx),
             tips: Tips::of_app(cx),
             page_light,
@@ -337,6 +342,17 @@ impl Shell {
         if let Some(prompt) = prompt {
             let prompt = prompt.prompt(&self.parts, window, cx);
             Prompts::show(prompt, window, cx);
+        }
+        self
+    }
+
+    /// Offers a made-up version, or is at a stage of fetching it, for the stand.
+    pub fn with_update(self, stage: Option<Stage>, cx: &mut Context<Self>) -> Self {
+        if let Some(stage) = stage {
+            self.update.update(cx, |card, cx| {
+                card.offer(sample_version(), cx);
+                card.reach(stage, cx);
+            });
         }
         self
     }
@@ -460,6 +476,10 @@ impl Shell {
         &self.navigation
     }
 
+    pub fn update_card(&self) -> &Entity<UpdateCard> {
+        &self.update
+    }
+
     pub fn notices(&self) -> &Entity<NoticeBoard> {
         &self.notices
     }
@@ -517,6 +537,35 @@ impl Shell {
 }
 
 /// Nothing moves when the user prefers so here, or else as Windows says.
+/// The version of the reference (`other/shots.tsx`).
+fn sample_version() -> NewVersion {
+    let notes = [
+        "## New",
+        "- Folders you can pin to the sidebar",
+        "- Lyrics in the mini player",
+        "- Smart Shuffle learns from the songs you replay",
+        "## Fixed",
+        "- The seek bar no longer jumps after a track change",
+    ];
+    NewVersion {
+        version: "3.1.0".to_owned(),
+        current: "3.0.0".to_owned(),
+        notes: notes.join("\n"),
+        released_at: parse_iso_ms("2026-12-01T12:00:00.000Z"),
+    }
+}
+
+/// The stage of the reference's update card by its name (`update <name>`).
+pub fn update_stage(name: &str) -> Option<Stage> {
+    const MB: f64 = 1024.0 * 1024.0;
+    match name {
+        "offer" => Some(Stage::Offered),
+        "downloading" => Some(Stage::Downloading { done: (19.4 * MB) as u64, total: Some((48.8 * MB) as u64) }),
+        "installing" => Some(Stage::Installing),
+        _ => None,
+    }
+}
+
 fn show_stillness(is_still: bool, cx: &mut App) {
     let preference = if is_still { ReduceMotionPreference::Reduce } else { ReduceMotionPreference::System };
     set_reduce_motion_preference(preference, cx);
@@ -555,7 +604,8 @@ impl Render for Shell {
                         .child(self.page(&t, cx))
                         .child(self.notices.clone()),
                 )
-                .child(self.player_bar.clone()),
+                .child(self.player_bar.clone())
+                .child(self.update.clone()),
         };
         window.child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
     }

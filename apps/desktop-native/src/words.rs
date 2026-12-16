@@ -128,6 +128,11 @@ impl Words {
         self.with(key, &Options::new().with(name, date).date_format(name, DateSet::YearMonthDayLong))
     }
 
+    /// The day of a moment here without its year, the month in words.
+    pub fn day_of_year(&self, at_ms: i64) -> String {
+        format_date(self.language(), DateSet::DayMonthLong, &local(at_ms))
+    }
+
     /// The day a version was released, with its weekday.
     pub fn released_on(&self, at_ms: i64) -> SharedString {
         let options = Options::new().with("val", Value::Date(local(at_ms)));

@@ -10,11 +10,13 @@ pub mod notices;
 pub mod prompt;
 pub mod showcase;
 pub mod tooltip;
+pub mod update;
 
 pub use menu::{Menu, MenuHead, MenuItem, Menus};
 pub use notices::NoticeBoard;
 pub use prompt::{Prompt, Prompts};
 pub use tooltip::{Tip, Tips};
+pub use update::UpdateCard;
 
 /// `--shadow-float`: 0 18px 50px, black at 55% dark and 18% light; CSS blurs by half the radius as a
 /// sigma, GPUI takes the sigma.

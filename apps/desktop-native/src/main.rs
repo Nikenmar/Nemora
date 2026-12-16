@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--update <stage>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -30,11 +30,12 @@ use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
 use nemora_desktop_native::geometry;
+use nemora_desktop_native::layers::update::Stage;
 use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Live, is_installed_profile};
 use nemora_desktop_native::reveal;
 use nemora_desktop_native::shapes::Shape;
-use nemora_desktop_native::shell::{OpenPrompt, Shell};
+use nemora_desktop_native::shell::{OpenPrompt, Shell, update_stage};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 use nemora_desktop_native::words::Words;
 
@@ -51,6 +52,8 @@ struct Args {
     play: bool,
     open: Option<Page>,
     prompt: Option<OpenPrompt>,
+    /// `--update offer|downloading|installing`: the card of a made-up version.
+    update: Option<Stage>,
     input: Vec<capture::Input>,
     view: ViewSource,
     size: Option<(f32, f32)>,
@@ -99,6 +102,10 @@ impl Args {
                 "--less-of" => args.view.less_of.push(raw.next().ok_or("--less-of takes an artist")?),
                 "--fresh-view" => args.view.fresh = true,
                 "--set" => args.view.sets.push(ViewSource::parse_set(&raw.next().ok_or("--set takes <path>=<JSON>")?)?),
+                "--update" => {
+                    let name = raw.next().ok_or("--update takes a stage")?;
+                    args.update = Some(update_stage(&name).ok_or(format!("no stage of an update named {name}"))?);
+                }
                 "--input" => args.input.push(capture::Input::parse(&raw.next().ok_or("--input takes a step")?)?),
                 "--capture" => {
                     let path = raw.next().ok_or("--capture takes a file path")?;
@@ -180,7 +187,7 @@ fn main() {
     }
 
     let snapped_layout = args.snapped_layout;
-    let (open, prompt, shape) = (args.open, args.prompt, args.shape);
+    let (open, prompt, update, shape) = (args.open, args.prompt, args.update, args.shape);
     let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
         Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
@@ -247,7 +254,8 @@ fn main() {
             capture::arm(window, capture.clone(), input.clone());
             let library = library.clone();
             cx.new(|cx| {
-                let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx).serving(window, cx);
+                let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx);
+                let shell = shell.with_update(update, cx).serving(window, cx);
                 let shell = match shape {
                     Some(shape) => shell.with_shape(shape, cx),
                     None => shell,
