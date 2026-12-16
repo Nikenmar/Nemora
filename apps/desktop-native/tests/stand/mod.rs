@@ -15,11 +15,13 @@ use gpui_kit::{
 use nemora_app::songs::song_sort;
 use nemora_app::user_data;
 use nemora_app::version_menu::FileFormat;
-use nemora_audio::Player;
+use nemora_audio::{Player, excerpt};
 use nemora_core::library::{self, SongScope};
 use nemora_core::playlists;
 use nemora_core::plays::{self, EndReason, Fact, Session};
 use nemora_desktop_native::data::{self, ViewSource};
+use nemora_desktop_native::games::Games;
+use nemora_desktop_native::games::voice::OpenVoice;
 use nemora_desktop_native::navigation::Page;
 use nemora_desktop_native::player::{Bar, Live, News};
 use nemora_desktop_native::shell::Shell;
@@ -137,23 +139,38 @@ impl Drop for Place {
     }
 }
 
-/// An engine whose sound is taken away at the pace of a device, until `over`.
+/// Takes the sound away at the pace of a device, until `over`.
+fn device(over: &Arc<AtomicBool>, mut fill: impl FnMut(&mut [f32]) + Send + 'static) {
+    let over = Arc::clone(over);
+    std::thread::spawn(move || {
+        let (begun, mut taken) = (Instant::now(), 0u64);
+        let mut period = [0.0f32; 960];
+        while !over.load(Ordering::Relaxed) {
+            while taken < (begun.elapsed().as_secs_f64() * f64::from(RATE)) as u64 {
+                fill(&mut period);
+                taken += 480;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    });
+}
+
+/// An engine without a device.
 pub fn engine(over: &Arc<AtomicBool>) -> OpenEngine {
     let over = Arc::clone(over);
     Box::new(move |report| {
         let (player, mut output) = Player::start_detached(RATE, 2, report)?;
-        let over = Arc::clone(&over);
-        std::thread::spawn(move || {
-            let (begun, mut taken) = (Instant::now(), 0u64);
-            let mut period = [0.0f32; 960];
-            while !over.load(Ordering::Relaxed) {
-                while taken < (begun.elapsed().as_secs_f64() * f64::from(RATE)) as u64 {
-                    output.fill(&mut period);
-                    taken += 480;
-                }
-                std::thread::sleep(Duration::from_millis(3));
-            }
-        });
+        device(&over, move |period| output.fill(period));
+        Ok(player)
+    })
+}
+
+/// The voice of the games without a device.
+fn games_voice(over: &Arc<AtomicBool>) -> OpenVoice {
+    let over = Arc::clone(over);
+    Arc::new(move |report| {
+        let (player, mut output) = excerpt::Player::open_detached(RATE, 2, report)?;
+        device(&over, move |period| output.fill(period));
         Ok(player)
     })
 }
@@ -218,6 +235,23 @@ impl Stand<'_> {
                 parts.shelf.update(self.cx, |shelf, cx| shelf.changed(kinds, cx));
             }
         }
+        self.games().update(self.cx, |games, cx| games.follow(cx));
+    }
+
+    pub fn games(&self) -> Entity<Games> {
+        self.shell.read_with(self.cx, |shell, _| shell.games().clone())
+    }
+
+    /// Presses a key by its GPUI name.
+    pub fn key(&mut self, name: &str) {
+        self.cx.simulate_keystrokes(name);
+        self.cx.run_until_parked();
+    }
+
+    /// Lets the timers of the window go on by this much.
+    pub fn pass(&mut self, time: Duration) {
+        self.cx.executor().advance_clock(time);
+        self.cx.run_until_parked();
     }
 
     /// Whether the element is drawn.
@@ -359,7 +393,7 @@ pub fn seconds(bar: &Bar) -> f64 {
 pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
     let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
     library.start_page = Page::Songs;
-    let live = Live::open(&place.profile(), engine(over)).unwrap().offline();
+    let live = Live::open(&place.profile(), engine(over)).unwrap().offline().with_games_voice(games_voice(over));
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Tokens::for_appearance(Appearance::Dark));

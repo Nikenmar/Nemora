@@ -19,7 +19,9 @@ use crate::css::css;
 use crate::data::Library;
 use crate::deck::Deck;
 use crate::drag::{self, Dragged};
+use crate::duels;
 use crate::fonts::SANS;
+use crate::games::Games;
 use crate::layers::showcase::Showcase;
 use crate::layers::update::{NewVersion, Stage};
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips, UpdateCard};
@@ -210,6 +212,7 @@ pub struct Shell {
     ambient: Entity<Ambient>,
     /// The pages by the number of their stop on the way, the one shown last at the end.
     pages: Vec<(u64, Page, Opened)>,
+    games: Entity<Games>,
     prompts: Entity<Prompts>,
     notices: Entity<NoticeBoard>,
     update: Entity<UpdateCard>,
@@ -250,7 +253,11 @@ impl Shell {
         .detach();
         cx.on_focus_lost(window, |shell, window, cx| {
             let prompts = shell.prompts.clone();
-            prompts.update(cx, |prompts, cx| prompts.hold_keyboard(window, cx));
+            if prompts.read(cx).is_open() {
+                return prompts.update(cx, |prompts, cx| prompts.hold_keyboard(window, cx));
+            }
+            let games = shell.games.clone();
+            games.update(cx, |games, cx| games.hold_keyboard(window, cx));
         })
         .detach();
         cx.observe_keystrokes(|shell, event, window, cx| {
@@ -260,19 +267,24 @@ impl Shell {
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
             {
                 let is_back = event.keystroke.modifiers.shift;
-                let prompts = shell.prompts.clone();
-                return match prompts.read(cx).is_open() {
-                    true => prompts.update(cx, |prompts, cx| prompts.walk(is_back, window, cx)),
-                    false if is_back => window.focus_prev(cx),
-                    false => window.focus_next(cx),
+                let (prompts, games) = (shell.prompts.clone(), shell.games.clone());
+                return if prompts.read(cx).is_open() {
+                    prompts.update(cx, |prompts, cx| prompts.walk(is_back, window, cx));
+                } else if games.read(cx).is_open() {
+                    games.update(cx, |games, cx| games.walk(is_back, window, cx));
+                } else if is_back {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
                 };
             }
             // The context of the kit's text inputs.
             let is_typing = event.context_stack.iter().any(|context| context.contains("Input"));
+            let has_dialog = shell.prompts.read(cx).is_open() || shell.games.read(cx).is_open();
             let focus = keys::Focus {
                 is_typing,
                 // The mini player shows no dialogs.
-                is_modal: shell.prompts.read(cx).is_open() && shell.shape(cx) != Shape::Mini,
+                is_modal: has_dialog && shell.shape(cx) != Shape::Mini,
                 // A page may have the focus itself; it is no stop of Tab's.
                 is_on_control: window.focused(cx).is_some_and(|focus| focus.tab_stop),
             };
@@ -320,11 +332,12 @@ impl Shell {
         .detach();
         let update = cx.new(|_| UpdateCard::new(parts.covers.clone()));
         let ambient = cx.new(|cx| Ambient::new(parts.clone(), look.clone(), cx));
+        let games = cx.new(|cx| Games::new(parts.clone(), cx));
         cx.observe(&ambient, |_, _, cx| cx.notify()).detach();
         Self {
             title_bar: cx.new(|cx| TitleBar::new(parts.clone(), search.clone(), cx)),
             search,
-            sidebar: cx.new(|cx| Sidebar::new(parts.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(parts.clone(), games.clone(), cx)),
             player_bar: cx.new(|cx| PlayerBar::new(parts.clone(), cx)),
             mini_player: cx.new(|cx| MiniPlayer::new(parts.clone(), cx)),
             full_screen: cx.new(|cx| FullScreen::new(parts.clone(), ambient.clone(), cx)),
@@ -334,6 +347,7 @@ impl Shell {
             navigation,
             parts,
             look,
+            games,
             prompts: Prompts::of_app(cx),
             notices,
             update,
@@ -362,6 +376,18 @@ impl Shell {
         self
     }
 
+    /// Opens the duel of the songs with these titles, for the stand.
+    pub fn with_duel(self, songs: Option<[String; 2]>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Some([left, right]) = &songs else { return self };
+        let store = self.parts.shelf.read(cx).store().clone();
+        match store.read(|reader| duels::of_titles(reader, [left, right])) {
+            Ok(Some(pair)) => self.games.update(cx, |games, cx| games.open_duel_of(pair, window, cx)),
+            Ok(None) => log::warn!("the songs of the duel are not in the library"),
+            Err(error) => log::warn!("{error}"),
+        }
+        self
+    }
+
     /// Draws another shape of the window in it as it is, for the stand.
     pub fn with_shape(self, shape: Shape, cx: &mut Context<Self>) -> Self {
         self.parts.shapes.update(cx, |shapes, cx| shapes.show(shape, cx));
@@ -371,6 +397,7 @@ impl Shell {
     /// Follows the player and does what other programs need of the window.
     pub fn serving(self, window: &mut Window, cx: &mut Context<Self>) -> Self {
         self.deck.update(cx, |deck, cx| deck.keep_up(cx));
+        self.games.update(cx, |games, _| games.keep_up());
         self.parts.shapes.update(cx, |shapes, cx| shapes.serve(window, cx));
         outside::serve(&self.parts, window, cx);
         cx.observe_window_activation(window, |shell, window, cx| {
@@ -467,6 +494,10 @@ impl Shell {
 
     pub fn parts(&self) -> &Parts {
         &self.parts
+    }
+
+    pub fn games(&self) -> &Entity<Games> {
+        &self.games
     }
 
     pub fn shapes(&self) -> &Entity<Shapes> {
@@ -612,6 +643,6 @@ impl Render for Shell {
                 .child(self.player_bar.clone())
                 .child(self.update.clone()),
         };
-        window.child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
+        window.child(self.games.clone()).child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
     }
 }

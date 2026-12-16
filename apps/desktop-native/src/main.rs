@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--update <stage>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--update <stage>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -8,7 +8,7 @@
 //! (`--set playback.volume.isMuted=true`). `--playing` puts that song in the player bar, 40% in, as
 //! the stand's web run does. `--open` goes on from the start page to the one the view calls so
 //! (`--open Songs`, `--open 'GenreInfo:{"genreId":"Rock"}'`). `--prompt` opens a dialog over the shell, as the stand's step
-//! `prompt <name>` (only `showcase` so far).
+//! `prompt <name>`, and `--duel` the duel of the two songs with these titles.
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
 //! the player bar works, and what is heard is recorded there. It is refused for the profile of the
@@ -52,6 +52,8 @@ struct Args {
     play: bool,
     open: Option<Page>,
     prompt: Option<OpenPrompt>,
+    /// `--duel <title> <title>`: the duel of these two songs.
+    duel: Option<[String; 2]>,
     /// `--update offer|downloading|installing`: the card of a made-up version.
     update: Option<Stage>,
     input: Vec<capture::Input>,
@@ -98,6 +100,10 @@ impl Args {
                 "--prompt" => {
                     let name = raw.next().ok_or("--prompt takes a dialog name")?;
                     args.prompt = Some(OpenPrompt::from_name(&name).ok_or(format!("no dialog named {name}"))?);
+                }
+                "--duel" => {
+                    let mut title = || raw.next().ok_or("--duel takes the titles of two songs");
+                    args.duel = Some([title()?, title()?]);
                 }
                 "--less-of" => args.view.less_of.push(raw.next().ok_or("--less-of takes an artist")?),
                 "--fresh-view" => args.view.fresh = true,
@@ -187,7 +193,7 @@ fn main() {
     }
 
     let snapped_layout = args.snapped_layout;
-    let (open, prompt, update, shape) = (args.open, args.prompt, args.update, args.shape);
+    let (open, prompt, update, shape, duel) = (args.open, args.prompt, args.update, args.shape, args.duel);
     let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
         Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
@@ -255,7 +261,7 @@ fn main() {
             let library = library.clone();
             cx.new(|cx| {
                 let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx);
-                let shell = shell.with_update(update, cx).serving(window, cx);
+                let shell = shell.with_update(update, cx).serving(window, cx).with_duel(duel, window, cx);
                 let shell = match shape {
                     Some(shape) => shell.with_shape(shape, cx),
                     None => shell,

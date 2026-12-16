@@ -8,6 +8,7 @@ use super::Size;
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::drag::Dragged;
+use crate::games::Games;
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
@@ -51,23 +52,31 @@ const GROUPS: [(Option<&str>, &[Link]); 3] =
 
 pub struct Sidebar {
     parts: Parts,
+    games: Entity<Games>,
+    /// How many duels the user has earned.
+    waiting_duels: usize,
     hides_taste_map: bool,
     scroll: ScrollHandle,
 }
 
 impl Sidebar {
-    pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
+    pub fn new(parts: Parts, games: Entity<Games>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&games, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.navigation, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.pins, |_, _, cx| cx.notify()).detach();
         let hides_taste_map = |deck: &Entity<Deck>, cx: &App| deck.read(cx).bar().preferences.hides_taste_map;
         cx.observe(&parts.deck, move |sidebar, deck, cx| {
             let hides = hides_taste_map(&deck, cx);
-            if std::mem::replace(&mut sidebar.hides_taste_map, hides) != hides {
+            let waiting = deck.read(cx).bar().settings.waiting_duels;
+            if (sidebar.hides_taste_map, sidebar.waiting_duels) != (hides, waiting) {
+                (sidebar.hides_taste_map, sidebar.waiting_duels) = (hides, waiting);
                 cx.notify();
             }
         })
         .detach();
-        Self { hides_taste_map: hides_taste_map(&parts.deck, cx), parts, scroll: ScrollHandle::new() }
+        let waiting_duels = parts.deck.read(cx).bar().settings.waiting_duels;
+        let hides_taste_map = hides_taste_map(&parts.deck, cx);
+        Self { parts, games, waiting_duels, hides_taste_map, scroll: ScrollHandle::new() }
     }
 
     /// A playlist of the user's, with the way to take it out of here in its menu.
@@ -119,6 +128,51 @@ impl Sidebar {
                     .child(Tip::of_cut_text(format!("pinned-name-{}", playlist.id), playlist.name.clone())),
             )
             .children(ring)
+    }
+
+    /// `EloDuelDock.tsx`: the button of the duels, with how many are earned, or a dot for one put
+    /// away. It is not there while a duel is open.
+    fn duel_dock(&self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let games = self.games.read(cx);
+        let (has_duel, is_finding, waiting) = (games.duel().is_some(), games.is_finding(), self.waiting_duels);
+        if has_duel && games.is_open() {
+            return None;
+        }
+        let words = cx.global::<Words>();
+        let name = match (has_duel, waiting) {
+            (true, _) => words.t("eloDuels.resumeDuel"),
+            (false, 0) => words.t("eloDuels.startDuel"),
+            (false, waiting) => words.count("eloDuels.maximize", waiting),
+        };
+        let button = Button::new("dock-duel")
+            .icon(if is_finding { "progress_activity" } else { "swords" })
+            .size(ButtonSize::Large)
+            .square(36.0)
+            .tooltip(name)
+            .on_click(cx.listener(|sidebar, _, window, cx| {
+                sidebar.games.update(cx, |games, cx| games.open_duel(window, cx));
+            }));
+        let count = (waiting > 0).then(|| {
+            let count = if waiting > 99 { "99+".to_owned() } else { waiting.to_string() };
+            text(count, 10.0, 10.0, 600.0, t.on_accent)
+                .debug_selector(|| "dock-duel-count".into())
+                .absolute()
+                .right(tw(-0.5))
+                .top(tw(-0.5))
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(tw(4.0))
+                .min_w(tw(4.0))
+                .px(tw(1.0))
+                .rounded_full()
+                .bg(t.accent)
+        });
+        let dot = (has_duel && waiting == 0).then(|| {
+            let dot = div().debug_selector(|| "dock-duel-dot".into()).absolute().right(tw(1.5)).top(tw(1.5));
+            dot.size(tw(1.5)).rounded_full().bg(t.echo)
+        });
+        Some(div().relative().child(button).children(count).children(dot).into_any_element())
     }
 
     fn link(&self, link: &'static Link, is_narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -215,13 +269,10 @@ impl Render for Sidebar {
                     .navigation
                     .update(cx, |navigation, cx| navigation.open(Page::Settings { section: None }, cx));
             }));
-        // SongGuessr and the duels open with their games (docs/gpui/05-ui-port.md, U5).
-        let docks = [
-            dock("dock-songguessr", "graphic_eq", "songGuessr.dockName"),
-            dock("dock-duel", "swords", "eloDuels.startDuel"),
-            settings,
-        ];
-        let cell = |button: Button| div().flex_1().flex().justify_center().child(button);
+        // SongGuessr opens with its game (docs/gpui/05-ui-port.md, U5).
+        let guessr = dock("dock-songguessr", "graphic_eq", "songGuessr.dockName").into_any_element();
+        let cell = |button: Option<AnyElement>| div().flex_1().flex().justify_center().children(button);
+        let docks = [Some(guessr), self.duel_dock(&t, cx), Some(settings.into_any_element())];
 
         div().flex_none().w(Size::of(window).sidebar()).h_full().flex().flex_col().bg(t.chrome).child(list).child(
             div()

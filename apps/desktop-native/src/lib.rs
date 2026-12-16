@@ -10,11 +10,13 @@ pub mod css;
 pub mod data;
 pub mod deck;
 pub mod drag;
+pub mod duels;
 pub mod filter;
 pub mod folders;
 pub mod fonts;
 #[cfg(windows)]
 pub mod frame;
+pub mod games;
 pub mod geometry;
 pub mod gradient;
 pub mod layers;
