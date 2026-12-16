@@ -227,7 +227,7 @@ pub async fn run(handle: &impl crate::Host, method: &str, params: &Value, level:
             let preview = crate::spotify_import::spotify_playlist_preview(app, string(params, "link")?).await?;
             serde_json::to_value(preview).map_err(fail)
         }
-        "library.duel_pair" => crate::duels::duel_pair(app, None, None).await,
+        "library.duel_pair" => crate::duels::duel_pair(app, None, None),
         "library.duel_submit" => crate::duels::duel_submit(
             handle.clone(),
             app,

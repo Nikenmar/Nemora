@@ -64,7 +64,7 @@ fn result(r: &elo::DuelResult) -> Value {
 
 /// The next duel. With `teach` (PLAN/15 T1), one duel in three is built around a song Smart Shuffle
 /// plays often but knows little about.
-pub async fn duel_pair(app: &App, pinned_song_id: Option<String>, teach: Option<bool>) -> Res<Value> {
+pub fn duel_pair(app: &App, pinned_song_id: Option<String>, teach: Option<bool>) -> Res<Value> {
     let db = app.read();
     let mut random = random_source();
     let mut pinned = pinned_song_id.as_deref().map(|p| parse_view_id(p).0.to_owned());
@@ -113,11 +113,11 @@ pub struct ListeningNow {
 }
 
 /// Songs whose duels put them a tier away from where the user placed them (PLAN/15 T2).
-pub async fn tier_suggestions(app: &App) -> Res<Vec<nemora_core::suggest::TierSuggestion>> {
+pub fn tier_suggestions(app: &App) -> Res<Vec<nemora_core::suggest::TierSuggestion>> {
     nemora_core::suggest::tier_suggestions(&app.read()).map_err(fail)
 }
 
-pub async fn tier_suggestion_apply(
+pub fn tier_suggestion_apply(
     handle: impl crate::Events,
     app: &App,
     tierlist_id: String,
@@ -132,7 +132,7 @@ pub async fn tier_suggestion_apply(
     Ok(moved)
 }
 
-pub async fn tier_suggestion_dismiss(app: &App, tierlist_id: String, song_id: String, to: usize) -> Res<()> {
+pub fn tier_suggestion_dismiss(app: &App, tierlist_id: String, song_id: String, to: usize) -> Res<()> {
     app.write(|db| nemora_core::suggest::dismiss_tier_suggestion(db, &tierlist_id, &song_id, to)).map_err(fail)
 }
 
@@ -248,13 +248,15 @@ fn without_pending(mut doc: Value) -> Value {
     doc
 }
 
-pub async fn tierlists_list(app: &App, ids: Option<Vec<String>>, sort_type: Option<String>) -> Res<Vec<Value>> {
-    let db = app.read();
-    let wanted = ids.unwrap_or_default();
-    let mut docs: Vec<Value> = playlists::tierlists(&db)
-        .map_err(fail)?
+pub fn tierlists_list(app: &App, ids: Option<Vec<String>>, sort_type: Option<String>) -> Res<Vec<Value>> {
+    tierlist_docs(&app.read(), &ids.unwrap_or_default(), sort_type.as_deref()).map_err(fail)
+}
+
+/// The tierlists with these ids, or all of them for none, as the view knows them.
+pub fn tierlist_docs(db: &Db, ids: &[String], sort: Option<&str>) -> nemora_core::Result<Vec<Value>> {
+    let mut docs: Vec<Value> = playlists::tierlists(db)?
         .into_iter()
-        .filter(|(id, _)| wanted.is_empty() || wanted.contains(id))
+        .filter(|(id, _)| ids.is_empty() || ids.contains(id))
         .map(|(id, mut doc)| {
             doc["tierlistId"] = json!(id);
             without_pending(doc)
@@ -262,7 +264,7 @@ pub async fn tierlists_list(app: &App, ids: Option<Vec<String>>, sort_type: Opti
         .collect();
     let name = |d: &Value| d["name"].as_str().unwrap_or("").to_lowercase();
     let created = |d: &Value| d["createdDate"].as_str().unwrap_or("").to_owned();
-    match sort_type.as_deref() {
+    match sort {
         Some("aToZ") => docs.sort_by_key(name),
         Some("zToA") => {
             docs.sort_by_key(name);

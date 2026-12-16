@@ -10,7 +10,7 @@ use tauri::{AppHandle, State};
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn duel_pair(app: State<'_, App>, pinned_song_id: Option<String>, teach: Option<bool>) -> Res<Value> {
-    nemora_shell::duels::duel_pair(app.inner(), pinned_song_id, teach).await
+    nemora_shell::duels::duel_pair(app.inner(), pinned_song_id, teach)
 }
 
 #[tauri::command]
@@ -22,7 +22,7 @@ pub async fn skip_context(app: State<'_, App>) -> Res<SkipContext> {
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn tier_suggestions(app: State<'_, App>) -> Res<Vec<nemora_core::suggest::TierSuggestion>> {
-    nemora_shell::duels::tier_suggestions(app.inner()).await
+    nemora_shell::duels::tier_suggestions(app.inner())
 }
 
 #[tauri::command]
@@ -34,13 +34,13 @@ pub async fn tier_suggestion_apply(
     song_id: String,
     to: usize,
 ) -> Res<bool> {
-    nemora_shell::duels::tier_suggestion_apply(crate::Desktop(handle), app.inner(), tierlist_id, song_id, to).await
+    nemora_shell::duels::tier_suggestion_apply(crate::Desktop(handle), app.inner(), tierlist_id, song_id, to)
 }
 
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn tier_suggestion_dismiss(app: State<'_, App>, tierlist_id: String, song_id: String, to: usize) -> Res<()> {
-    nemora_shell::duels::tier_suggestion_dismiss(app.inner(), tierlist_id, song_id, to).await
+    nemora_shell::duels::tier_suggestion_dismiss(app.inner(), tierlist_id, song_id, to)
 }
 
 #[tauri::command]
@@ -113,7 +113,7 @@ pub async fn tierlists_list(
     ids: Option<Vec<String>>,
     sort_type: Option<String>,
 ) -> Res<Vec<Value>> {
-    nemora_shell::duels::tierlists_list(app.inner(), ids, sort_type).await
+    nemora_shell::duels::tierlists_list(app.inner(), ids, sort_type)
 }
 
 #[tauri::command]
