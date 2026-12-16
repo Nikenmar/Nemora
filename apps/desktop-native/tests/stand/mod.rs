@@ -394,6 +394,10 @@ pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContex
     let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
     library.start_page = Page::Songs;
     let live = Live::open(&place.profile(), engine(over)).unwrap().offline().with_games_voice(games_voice(over));
+    // The core answers from threads of its own, which the scheduler takes for a mistake in the test
+    // unless it was allowed to wait once.
+    cx.executor().allow_parking();
+    cx.executor().forbid_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Tokens::for_appearance(Appearance::Dark));
