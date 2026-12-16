@@ -103,6 +103,7 @@ impl Page {
             "MusicFolderInfo" => Page::Folder { path: text("folderPath")? },
             "SmartList" => Page::SmartList { id: text("list").unwrap_or_else(|| "mix".to_owned()) },
             "SongTagsEditor" => Page::SongTags { id: text("songId")? },
+            "TierlistEditor" => Page::Tierlist { id: text("tierlistId")? },
             "LyricsEditor" => Page::LyricsEditor { id: text("songId")?, lyrics: None },
             _ => return None,
         })

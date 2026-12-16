@@ -31,6 +31,7 @@ mod song;
 mod songs;
 mod suggestions;
 mod tags;
+mod tierlist;
 mod tierlists;
 
 use artist::ArtistPage;
@@ -49,6 +50,7 @@ use smart_list::SmartListPage;
 use song::SongPage;
 use songs::SongsPage;
 use tags::TagsPage;
+use tierlist::TierlistPage;
 use tierlists::TierlistsPage;
 
 /// What the window asks of any page.
@@ -91,6 +93,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         Page::LyricsEditor { id, lyrics } => {
             return Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)));
         }
+        Page::Tierlist { id } => return Opened::new(cx.new(|cx| TierlistPage::new(id, parts, cx))),
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
         Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),
