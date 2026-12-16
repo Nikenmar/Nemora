@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use nemora_core::db::Db;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -108,18 +109,18 @@ pub fn is_reever(agent: &str) -> bool {
     agent.trim().eq_ignore_ascii_case("reever")
 }
 
-fn level_at(app: &App, key: &str) -> Option<Level> {
-    nemora_core::settings::device(&app.read(), key).ok().flatten().and_then(|v| v.as_str().and_then(Level::parse))
+fn level_at(db: &Db, key: &str) -> Option<Level> {
+    nemora_core::settings::device(db, key).ok().flatten().and_then(|v| v.as_str().and_then(Level::parse))
 }
 
 /// What the user lets agents do.
 pub fn access(app: &App) -> Level {
-    level_at(app, ACCESS_KEY).unwrap_or(Level::Control)
+    level_at(&app.read(), ACCESS_KEY).unwrap_or(Level::Control)
 }
 
 /// What the user lets this agent do: Reever's own level, or the one for every agent.
 pub fn access_for(app: &App, agent: &str) -> Level {
-    if is_reever(agent) { level_at(app, REEVER_ACCESS_KEY).unwrap_or(Level::Control) } else { access(app) }
+    if is_reever(agent) { level_at(&app.read(), REEVER_ACCESS_KEY).unwrap_or(Level::Control) } else { access(app) }
 }
 
 fn mark_reever_seen(app: &App) {
@@ -130,11 +131,9 @@ fn mark_reever_seen(app: &App) {
 
 /// Reever's level for Settings, once Reever has knocked or the user has set one; `None` keeps its
 /// row hidden from everyone who does not use it.
-fn reever_setting(app: &App) -> Option<Level> {
-    let read = app.read();
-    let seen = nemora_core::settings::device(&read, REEVER_SEEN_KEY).ok().flatten().is_some();
-    drop(read);
-    let set = level_at(app, REEVER_ACCESS_KEY);
+fn reever_setting(db: &Db) -> Option<Level> {
+    let seen = nemora_core::settings::device(db, REEVER_SEEN_KEY).ok().flatten().is_some();
+    let set = level_at(db, REEVER_ACCESS_KEY);
     if seen || set.is_some() { Some(set.unwrap_or(Level::Control)) } else { None }
 }
 
@@ -449,14 +448,19 @@ pub fn mcp_path() -> Option<std::path::PathBuf> {
 }
 
 pub fn agent_settings(app: &App) -> Res<AgentSettings> {
-    let mut log: Vec<LogEntry> = nemora_core::settings::device(&app.read(), LOG_KEY)
+    settings_of(&app.read())
+}
+
+/// The same of any profile that can be read.
+pub fn settings_of(db: &Db) -> Res<AgentSettings> {
+    let mut log: Vec<LogEntry> = nemora_core::settings::device(db, LOG_KEY)
         .map_err(fail)?
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
     log.reverse();
     Ok(AgentSettings {
-        access: access(app).name().to_owned(),
-        reever: reever_setting(app).map(|level| level.name().to_owned()),
+        access: level_at(db, ACCESS_KEY).unwrap_or(Level::Control).name().to_owned(),
+        reever: reever_setting(db).map(|level| level.name().to_owned()),
         mcp_path: mcp_path().map(|p| p.display().to_string()),
         pipe: pipe_name(),
         log,
@@ -516,7 +520,7 @@ mod tests {
 
         assert_eq!(access_for(&app, "Claude Code"), Level::Control);
         assert_eq!(access_for(&app, "Reever"), Level::Control);
-        assert_eq!(reever_setting(&app), None, "no row for Reever until it knocks");
+        assert_eq!(reever_setting(&app.read()), None, "no row for Reever until it knocks");
 
         // Agents held back: Reever keeps its default.
         set(ACCESS_KEY, "read");
@@ -527,7 +531,7 @@ mod tests {
 
         mark_reever_seen(&app);
         mark_reever_seen(&app);
-        assert_eq!(reever_setting(&app), Some(Level::Control));
+        assert_eq!(reever_setting(&app.read()), Some(Level::Control));
 
         // And the other way round: Reever turned off, agents untouched.
         set(ACCESS_KEY, "full");
@@ -535,7 +539,7 @@ mod tests {
         assert_eq!(access_for(&app, "Reever"), Level::Off);
         assert_eq!(access_for(&app, "Claude Code"), Level::Full);
         assert_eq!(access(&app), Level::Full);
-        assert_eq!(reever_setting(&app), Some(Level::Off));
+        assert_eq!(reever_setting(&app.read()), Some(Level::Off));
 
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
