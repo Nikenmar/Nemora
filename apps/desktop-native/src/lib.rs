@@ -48,6 +48,7 @@ pub mod sound_file;
 pub mod tags;
 pub mod theme;
 pub mod things;
+pub mod tierlists;
 pub mod timing;
 pub mod visuals;
 pub mod welcome;

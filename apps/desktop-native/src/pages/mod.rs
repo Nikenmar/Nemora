@@ -31,6 +31,7 @@ mod song;
 mod songs;
 mod suggestions;
 mod tags;
+mod tierlists;
 
 use artist::ArtistPage;
 use catalog::CatalogPage;
@@ -48,6 +49,7 @@ use smart_list::SmartListPage;
 use song::SongPage;
 use songs::SongsPage;
 use tags::TagsPage;
+use tierlists::TierlistsPage;
 
 /// What the window asks of any page.
 trait PageView: Render {
@@ -100,6 +102,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         Page::Queue => Opened::new(cx.new(|cx| QueuePage::new(parts, cx))),
         Page::Lyrics => Opened::new(cx.new(|cx| LyricsPage::new(parts, cx))),
         Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
+        Page::Tierlists => Opened::new(cx.new(|cx| TierlistsPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
         Page::Artists => catalog(Kind::Artists),
         Page::Albums => catalog(Kind::Albums),
