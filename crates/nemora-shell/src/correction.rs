@@ -1,6 +1,8 @@
 //! Headphone correction (PLAN/18 D5): the AutoEQ index and profiles, fetched only on the user's
 //! request, a profile's curve for Settings, and the engine stage on or off.
 
+use std::path::Path;
+
 use nemora_audio::parametric::{self, Profile};
 use nemora_core::autoeq::{self, Headphone};
 
@@ -10,20 +12,25 @@ use crate::engine::{Engine, with_player};
 
 const INDEX_FILE: &str = "autoeq-index.md";
 
-/// The headphones AutoEQ has profiles for. Read from the cached index unless `refresh` (or there is
-/// none yet), in which case INDEX.md is fetched and cached in the profile folder.
+/// The headphones AutoEQ has profiles for, by the index kept in the profile folder, if it is there.
+pub fn kept_index(profile: &Path) -> Option<Vec<Headphone>> {
+    std::fs::read_to_string(profile.join(INDEX_FILE)).ok().map(|text| autoeq::parse_index(&text))
+}
+
+/// Fetches INDEX.md, keeps it in the profile folder and reads it. Blocks until it is here.
+pub fn fetch_index(profile: &Path) -> Result<Vec<Headphone>, String> {
+    let text = autoeq::fetch_index()?;
+    std::fs::write(profile.join(INDEX_FILE), &text).map_err(|e| e.to_string())?;
+    Ok(autoeq::parse_index(&text))
+}
+
+/// The headphones AutoEQ has profiles for: those of the kept index, unless `refresh` or there is
+/// none yet.
 pub async fn autoeq_index(app: &App, refresh: bool) -> Res<Vec<Headphone>> {
-    let cache = app.profile.join(INDEX_FILE);
-    tokio::task::spawn_blocking(move || {
-        let text = match std::fs::read_to_string(&cache) {
-            Ok(text) if !refresh => text,
-            _ => {
-                let text = autoeq::fetch_index()?;
-                std::fs::write(&cache, &text).map_err(|e| e.to_string())?;
-                text
-            }
-        };
-        Ok::<_, String>(autoeq::parse_index(&text))
+    let profile = app.profile.clone();
+    tokio::task::spawn_blocking(move || match kept_index(&profile) {
+        Some(index) if !refresh => Ok(index),
+        _ => fetch_index(&profile),
     })
     .await
     .map_err(fail)?
