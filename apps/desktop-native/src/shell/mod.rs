@@ -249,7 +249,8 @@ impl Shell {
                 is_typing,
                 // The mini player shows no dialogs.
                 is_modal: shell.prompts.read(cx).is_open() && shell.shape(cx) != Shape::Mini,
-                is_on_control: window.focused(cx).is_some(),
+                // A page may have the focus itself; it is no stop of Tab's.
+                is_on_control: window.focused(cx).is_some_and(|focus| focus.tab_stop),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
                 shell.act(shortcut, window, cx);
