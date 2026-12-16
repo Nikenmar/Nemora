@@ -29,6 +29,7 @@ mod smart_list;
 mod song;
 mod songs;
 mod suggestions;
+mod tags;
 
 use artist::ArtistPage;
 use catalog::CatalogPage;
@@ -44,6 +45,7 @@ use search::SearchPage;
 use smart_list::SmartListPage;
 use song::SongPage;
 use songs::SongsPage;
+use tags::TagsPage;
 
 /// What the window asks of any page.
 trait PageView: Render {
@@ -77,6 +79,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
             return Opened::new(cx.new(|cx| ResultsPage::new(keyword, filter, parts, cx)));
         }
         Page::Song { id } => return Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
+        Page::SongTags { id } => return Opened::new(cx.new(|cx| TagsPage::new(id, parts, cx))),
         Page::SmartList { id } => return Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
         Page::LyricsEditor { id, lyrics } => {
             return Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)));

@@ -13,6 +13,8 @@ pub mod name_playlist;
 pub mod open_link;
 pub mod refresh_rediscover;
 pub mod rename_version;
+pub mod reset_tags;
 pub mod shortcuts;
+pub mod song_metadata;
 pub mod unplayable;
 pub mod why_song;

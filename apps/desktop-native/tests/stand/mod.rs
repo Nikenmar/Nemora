@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext,
-    VisualTestContext, point, px, size,
+    Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use nemora_app::songs::song_sort;
 use nemora_app::user_data;
@@ -296,6 +296,13 @@ impl Stand<'_> {
         let (position, button, modifiers) = (self.place(id, 0.5), MouseButton::Right, Modifiers::default());
         self.cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count: 1, first_mouse: false });
         self.cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count: 1 });
+    }
+
+    /// Scrolls what is under the middle of the element, down by this many pixels.
+    #[track_caller]
+    pub fn wheel(&mut self, id: &'static str, down: f32) {
+        let (position, delta) = (self.place(id, 0.5), ScrollDelta::Pixels(point(px(0.0), px(-down))));
+        self.cx.simulate_event(ScrollEvent { position, delta, ..Default::default() });
     }
 
     /// Deletes the files of these songs for good. Not through the dialog, as `save_sound`.
