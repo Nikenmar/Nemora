@@ -594,6 +594,12 @@ impl WindowsWindow {
             }
             unsafe { SetWindowPlacement(hwnd, &placement)? };
         } else {
+            // Nemora (F21): hidden, it is as large as it was asked for already.
+            let hidden = WINDOWPLACEMENT {
+                showCmd: SW_HIDE.0 as u32,
+                ..placement
+            };
+            unsafe { SetWindowPlacement(hwnd, &hidden)? };
             this.state.initial_placement.set(Some(WindowOpenStatus {
                 placement,
                 state: WindowOpenState::Windowed,
