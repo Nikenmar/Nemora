@@ -80,7 +80,7 @@ impl Pulse {
 }
 
 /// `Skeleton`: a placeholder block, surface-2 with a 6 px radius.
-fn skeleton(t: &Tokens, pulse: Pulse) -> Div {
+pub fn skeleton(t: &Tokens, pulse: Pulse) -> Div {
     div().rounded(css(6.0)).bg(t.surface_2).opacity(pulse.0)
 }
 

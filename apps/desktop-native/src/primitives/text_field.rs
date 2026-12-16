@@ -25,6 +25,8 @@ enum Look {
     Form,
     /// The same, lower and less round, for what a form looks for.
     Search,
+    /// What something new is called: larger and rounder, its words in the middle.
+    Name,
     /// Of a page: as of a dialog, in larger words, with a ring while the keyboard is in it.
     Page,
 }
@@ -52,6 +54,12 @@ impl TextField {
         self
     }
 
+    /// `rounded-2xl bg-surface-2 px-6 py-3 text-center text-lg`.
+    pub fn of_name(mut self) -> Self {
+        self.look = Look::Name;
+        self
+    }
+
     /// `rounded-lg bg-surface-2 px-3 py-1.5`.
     pub fn of_page(mut self) -> Self {
         self.look = Look::Page;
@@ -73,10 +81,10 @@ pub fn colors(t: &Tokens) -> InputEditorStyle {
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let is_inset = self.look == Look::Inset;
+        let is_centred = matches!(self.look, Look::Inset | Look::Name);
         self.input.update(cx, |input, cx| {
             input.set_editor_style(colors(&t));
-            input.set_text_align(if is_inset { TextAlign::Center } else { TextAlign::Left }, cx);
+            input.set_text_align(if is_centred { TextAlign::Center } else { TextAlign::Left }, cx);
         });
         let name = self.id.to_string();
         let is_focused = self.input.read(cx).focus_handle(cx).is_focused(window);
@@ -85,6 +93,7 @@ impl RenderOnce for TextField {
         let (height, radius, side, fill, size, line, border) = match self.look {
             Look::Plain => (css(36.0), 8.0, 3.0, t.surface_2, 13.5, px(16.0), 0.0),
             Look::Page => (css(36.0), 8.0, 3.0, t.surface_2, 16.0, css_line(24.0), 0.0),
+            Look::Name => (tw(3.0) * 2.0 + css_line(28.0), 16.0, 6.0, t.surface_2, 18.0, css_line(28.0), 0.0),
             Look::Inset => (css(62.0), 12.0, 3.0, t.canvas, 16.0, px(16.0), 0.0),
             Look::Form => (tw(3.0) * 2.0 + css_line(24.0) + px(4.0), 24.0, 4.0, t.surface_2, 16.0, css_line(24.0), 2.0),
             Look::Search => {

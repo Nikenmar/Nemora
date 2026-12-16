@@ -135,6 +135,16 @@ impl Scroller {
         true
     }
 
+    /// Scrolls as little as it takes to see this box of the window whole, with some room around it.
+    pub fn reveal(&self, thing: Bounds<Pixels>, room: Pixels) {
+        let view = self.handle.bounds();
+        let over = (view.top() + room - thing.top()).max(px(0.0));
+        let under = (thing.bottom() + room - view.bottom()).max(px(0.0));
+        let offset = self.handle.offset();
+        let y = if over > px(0.0) { offset.y + over } else { offset.y - under };
+        self.handle.set_offset(point(offset.x, y.clamp(-self.handle.max_offset().y.max(px(0.0)), px(0.0))));
+    }
+
     /// Scrolls on while the mouse holds something near the top or the bottom of the box, the faster the
     /// nearer. Called while the view that shows this is drawn, and draws it again as long as it moves.
     pub fn pull(&self, window: &mut Window) {
