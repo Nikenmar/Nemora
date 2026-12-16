@@ -4,15 +4,17 @@ use std::sync::Arc;
 
 use gpui_kit::{BorrowAppContext, Context, Task};
 use nemora_app::json::Json;
+use nemora_core::library::{self, SummaryCounts};
 use nemora_core::time::now_ms;
 use nemora_core::{features, listening, lyrics_job};
 use serde_json::Value;
 
 use super::jobs::{Job, Progress};
+use super::storage::Measure;
 use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::settings::Settings;
-use crate::shelf::{self, Reader};
+use crate::shelf::{self, Changed, Reader};
 use crate::words::Words;
 
 /// Where a setting that is on or off is kept, by the view's name of it.
@@ -51,6 +53,11 @@ struct Read {
     lyrics: (i64, i64),
 }
 
+fn count(reader: &Reader) -> Result<SummaryCounts, String> {
+    let albums = reader.albums()?.rows.len();
+    reader.db(|db| library::summary_counts(db, Some(albums)))
+}
+
 fn read(reader: &Reader) -> Result<Read, String> {
     reader.db(|db| {
         Ok(Read {
@@ -74,7 +81,11 @@ pub struct Saved {
     /// How far each [`Job`] got, as it was last asked.
     pub jobs: [Option<Progress>; 2],
     pub follows: [Task<()>; 2],
+    pub measure: Measure,
+    /// How much there is in the library.
+    pub counts: Option<SummaryCounts>,
     _reading: Task<()>,
+    _counting: Task<()>,
 }
 
 impl Saved {
@@ -98,8 +109,19 @@ impl Saved {
             skips: None,
             jobs: [None, None],
             follows: [Task::ready(()), Task::ready(())],
+            measure: Measure::Still,
+            counts: None,
             _reading: Task::ready(()),
+            _counting: Task::ready(()),
         };
+        saved.count(cx);
+        cx.subscribe(&parts.shelf, |saved, _, Changed(batch), cx| {
+            let is_other = batch.songs_structural || batch.artists || batch.albums || batch.genres;
+            if is_other || batch.playlists_catalog || batch.playlists_general || batch.music_folders {
+                saved.count(cx);
+            }
+        })
+        .detach();
         saved._reading = shelf::ask(&mut saved, &parts.shelf, cx, read, |saved, read, cx| {
             match read {
                 Ok(read) => {
@@ -114,6 +136,17 @@ impl Saved {
             cx.notify();
         });
         saved
+    }
+
+    fn count(&mut self, cx: &mut Context<Self>) {
+        let shelf = self.parts.shelf.clone();
+        self._counting = shelf::ask(self, &shelf, cx, count, |saved, counts, cx| {
+            match counts {
+                Ok(counts) => saved.counts = Some(counts),
+                Err(error) => log::warn!("how much there is in the library: {error}"),
+            }
+            cx.notify();
+        });
     }
 
     pub fn job(&self, job: Job) -> Option<&Progress> {
@@ -165,6 +198,16 @@ impl Saved {
         if let Some(live) = self.parts.live(cx) {
             live.set("duels", "frequency", Json::String(often.to_owned()));
         }
+    }
+
+    /// What the user data has under this name; null until it is read.
+    pub fn user(&self, key: &str) -> &Value {
+        &self.user[key]
+    }
+
+    /// Shows what the shell has written into the user data.
+    pub fn set_user(&mut self, key: &str, value: Value) {
+        self.user[key] = value;
     }
 
     /// The language the user chose: `system` or the code of one.

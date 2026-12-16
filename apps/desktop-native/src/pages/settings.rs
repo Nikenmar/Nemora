@@ -2,11 +2,14 @@
 //! sections that keep a state of their own are views; the others are drawn from what is saved.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+mod about;
+mod agents;
 mod appearance;
 mod equalizer;
 mod headphones;
@@ -14,6 +17,7 @@ mod jobs;
 mod playback;
 mod saved;
 mod simple;
+mod storage;
 mod theme_preview;
 
 use super::PageView;
@@ -42,7 +46,7 @@ struct Section {
     body: Draw,
 }
 
-const SECTIONS: [Section; 12] = [
+const SECTIONS: [Section; 15] = [
     Section { id: "appearance", icon: "dark_mode", title: "settingsPage.appearance", body: appearance::body },
     Section { id: "language", icon: "translate", title: "settingsPage.language", body: simple::language },
     Section { id: "playback", icon: "slow_motion_video", title: "settingsPage.audioPlayback", body: playback::body },
@@ -64,7 +68,10 @@ const SECTIONS: [Section; 12] = [
         title: "settingsPage.startupAndWindowCustomization",
         body: simple::startup,
     },
+    Section { id: "storage", icon: "hard_drive", title: "settingsPage.storage", body: storage::body },
+    Section { id: "agents", icon: "smart_toy", title: "agentsSettings.title", body: agents::body },
     Section { id: "advanced", icon: "handyman", title: "settingsPage.advanced", body: simple::advanced },
+    Section { id: "about", icon: "info", title: "settingsPage.about", body: about::body },
 ];
 
 /// Where a section lies in what is scrolled: its top and its bottom.
@@ -74,8 +81,9 @@ pub struct SettingsPage {
     saved: Entity<Saved>,
     /// Of every section as it was last drawn.
     places: Places,
-    /// The section the page is opened at, until it is there.
-    goes_to: Option<usize>,
+    /// The section the page is opened at and where that has put the page. It is kept there while the
+    /// sections above it are still read and grow, until the user scrolls.
+    goes_to: Option<(usize, Option<Pixels>)>,
     scroll: Scroller,
 }
 
@@ -86,7 +94,7 @@ impl SettingsPage {
         Self {
             saved,
             places: Rc::new(RefCell::new(vec![Default::default(); SECTIONS.len()])),
-            goes_to: section.and_then(|id| SECTIONS.iter().position(|section| section.id == id)),
+            goes_to: section.and_then(|id| Some((SECTIONS.iter().position(|section| section.id == id)?, None))),
             scroll: Scroller::steady(),
         }
     }
@@ -96,6 +104,24 @@ impl SettingsPage {
         let handle = self.scroll.handle();
         let y = (top - css(SECTION_ROOM)).clamp(px(0.0), handle.max_offset().y.max(px(0.0)));
         handle.set_offset(point(px(0.0), -y));
+    }
+
+    /// Puts the page at the section it is opened at, and again when the sections above have grown.
+    fn hold(&mut self, window: &mut Window) {
+        let Some((section, put_at)) = self.goes_to else { return };
+        let handle = self.scroll.handle().clone();
+        if put_at.is_some_and(|put_at| (handle.offset().y - put_at).abs() > px(1.0)) {
+            self.goes_to = None;
+            return;
+        }
+        let is_laid_out = self.places.borrow()[section].1 > px(0.0) && handle.max_offset().y > px(0.0);
+        if is_laid_out {
+            self.go_to(section);
+            self.goes_to = Some((section, Some(handle.offset().y)));
+        }
+        if put_at.is_none() {
+            window.request_animation_frame();
+        }
     }
 
     /// The first section that is seen in the upper part of the window.
@@ -117,9 +143,14 @@ impl SettingsPage {
             .child(text(cx.global::<Words>().t(section.title), 15.0, 20.0, 600.0, t.ink));
         let (places, handle) = (self.places.clone(), self.scroll.handle().clone());
         let place = canvas(
-            move |bounds, _, _| {
+            move |bounds, window, _| {
                 let top = bounds.top() - handle.bounds().top() - handle.offset().y;
-                places.borrow_mut()[index] = (top, top + bounds.size.height);
+                let end = top + bounds.size.height;
+                let before = std::mem::replace(&mut places.borrow_mut()[index], (top, end));
+                // What is shown of the list of sections goes by these places.
+                if (before.0 - top).abs() > px(0.5) || (before.1 - end).abs() > px(0.5) {
+                    window.request_animation_frame();
+                }
             },
             |_, _, _, _| (),
         );
@@ -165,6 +196,7 @@ impl SettingsPage {
                     .hover(move |s| s.bg(hover))
                     .track_focus(&focus.handle)
                     .on_click(cx.listener(move |page, _, _, cx| {
+                        page.goes_to = None;
                         page.go_to(index);
                         cx.notify();
                     }))
@@ -190,15 +222,7 @@ impl PageView for SettingsPage {}
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(section) = self.goes_to {
-            let is_laid_out =
-                self.places.borrow()[section].1 > px(0.0) && self.scroll.handle().max_offset().y > px(0.0);
-            if is_laid_out {
-                self.go_to(section);
-                self.goes_to = None;
-            }
-            window.request_animation_frame();
-        }
+        self.hold(window);
         let t = cx.global::<Tokens>().clone();
         let is_narrow = Size::of(window).is_narrow();
         let sections: Vec<_> = (0..SECTIONS.len()).map(|index| self.section(index, &t, window, cx)).collect();
@@ -226,6 +250,12 @@ fn rows(t: &Tokens, rows: impl IntoIterator<Item = Div>) -> Div {
             .enumerate()
             .map(|(index, row)| row.py(tw(4.0)).when(index > 0, |row| row.border_t(px(1.0)).border_color(t.line))),
     )
+}
+
+/// Where the build with the web view keeps its log; this one keeps none of its own yet.
+fn web_logs() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join("com.cmrdevs.nemora").join("logs"))
 }
 
 /// What a setting does, in the section's grey words.

@@ -187,3 +187,85 @@ fn what_the_shell_goes_by_is_kept_in_the_user_data(cx: &mut TestAppContext) {
     assert_eq!((is_on("enableDiscordRPC"), is_on("enableObsWidget")), (false, true));
     assert_eq!((is_on("openWindowAsHiddenOnSystemStart"), is_on("hideWindowOnClose")), (false, true));
 }
+
+#[gpui_kit::test]
+fn the_storage_is_measured_when_asked(cx: &mut TestAppContext) {
+    let (place, over) = (Place::new(), Arc::new(AtomicBool::new(false)));
+    {
+        let mut stand = stand::open(&place, &over, cx);
+        stand.open(settings(Some("storage")));
+        stand.wait_for("measure-storage");
+        assert!(!stand.has("storage-bar"));
+        stand.click("measure-storage");
+        stand.wait_for("storage-bar");
+        // It can be measured again from there.
+        stand.wait_for("measure-again");
+        stand.stop();
+    }
+    over.store(true, Ordering::Relaxed);
+    let app = nemora_shell::app::App::open(&place.profile()).unwrap();
+    let user = nemora_shell::commands::user_data_get(&app).unwrap();
+    assert!(user["storageMetrics"]["appDataSizes"]["librarySize"].as_f64().unwrap() > 0.0);
+}
+
+#[gpui_kit::test]
+fn what_agents_may_do_is_chosen_and_their_log_cleared(cx: &mut TestAppContext) {
+    let (place, over) = (Place::new(), Arc::new(AtomicBool::new(false)));
+    {
+        let app = nemora_shell::app::App::open(&place.profile()).unwrap();
+        let entry = r#"[{"at":1765000000000,"agent":"codex","method":"view.pause","detail":"view.pause"}]"#;
+        let log = serde_json::from_str(entry).unwrap();
+        app.write(|db| nemora_core::settings::set_device(db, "agent.log", &log)).unwrap();
+    }
+    {
+        let mut stand = stand::open(&place, &over, cx);
+        stand.open(settings(Some("agents")));
+        stand.wait_for("agent-level: Read");
+        // Nobody who has no Reever sees its row.
+        assert!(!stand.has("reever-level: Read"));
+        stand.click("agent-level: Read");
+        stand.click("clear-agent-log");
+        stand.wait_until("the log is empty", |stand| !stand.has("clear-agent-log"));
+        stand.stop();
+    }
+    over.store(true, Ordering::Relaxed);
+    let app = nemora_shell::app::App::open(&place.profile()).unwrap();
+    let kept = nemora_shell::agent::agent_settings(&app).unwrap();
+    assert_eq!((kept.access.as_str(), kept.log.len()), ("read", 0));
+}
+
+#[gpui_kit::test]
+fn about_opens_its_dialogs_and_leaves_word_for_the_next_start(cx: &mut TestAppContext) {
+    let (place, over) = (Place::new(), Arc::new(AtomicBool::new(false)));
+    {
+        let mut stand = stand::open(&place, &over, cx);
+        stand.prefer("isReducedMotion");
+        stand.open(settings(Some("about")));
+        stand.wait_for("about-notes");
+        for dialog in ["about-notes", "about-privacy", "about-licences", "about-shortcuts"] {
+            stand.click(dialog);
+            stand.wait_for("prompt-menu");
+            stand.cx.simulate_keystrokes("escape");
+            stand.wait_until("the dialog is closed", |stand| !stand.has("prompt-menu"));
+        }
+        stand.click("about-history");
+        stand.wait_for("confirm");
+        stand.click("confirm");
+        stand.wait_until("the history is cleared", |stand| !stand.notices().is_empty());
+
+        stand.click("about-clear");
+        stand.click("confirm-clear");
+        let staged = place.profile().join("nemora.view.reset");
+        stand.wait_until("the next start knows", |_| staged.exists());
+        assert!(!place.profile().join("nemora.db.reset").exists());
+        stand.stop();
+    }
+    over.store(true, Ordering::Relaxed);
+
+    let songs = |place: &Place| data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
+    assert!(songs(&place).settings.is_on("isReducedMotion"));
+    nemora_shell::appdata::apply_staged(&place.profile()).unwrap();
+    assert!(!songs(&place).settings.is_on("isReducedMotion"));
+    let app = nemora_shell::app::App::open(&place.profile()).unwrap();
+    assert!(app.read().meta("import:nemora-1.x").unwrap().as_deref() != Some("reset"), "the library stays");
+}
