@@ -66,19 +66,32 @@ fn result(r: &elo::DuelResult) -> Value {
 /// plays often but knows little about.
 pub fn duel_pair(app: &App, pinned_song_id: Option<String>, teach: Option<bool>) -> Res<Value> {
     let db = app.read();
-    let mut random = random_source();
-    let mut pinned = pinned_song_id.as_deref().map(|p| parse_view_id(p).0.to_owned());
-    if pinned.is_none() && teach == Some(true) && random() < 1.0 / 3.0 {
-        pinned = nemora_core::suggest::teaching_anchor(&db, &mut random).map_err(fail)?;
-    }
-    let Some((a, b)) = elo::next_pair(&db, pinned.as_deref(), &mut random).map_err(fail)? else {
-        return Ok(Value::Null);
-    };
-    let mut found = pair(&db, &view(app), &a, &b).map_err(fail)?.unwrap_or(Value::Null);
-    if let Some(p) = &pinned {
+    let pinned = pinned_song_id.as_deref().map(|p| parse_view_id(p).0);
+    let Some(drawn) = draw_pair(&db, pinned, teach == Some(true)).map_err(fail)? else { return Ok(Value::Null) };
+    let mut found = pair(&db, &view(app), &drawn.left, &drawn.right).map_err(fail)?.unwrap_or(Value::Null);
+    if let Some(p) = &drawn.around {
         found["ticketAnchorSongId"] = json!(p);
     }
     Ok(found)
+}
+
+/// The songs of a duel, by their ids.
+pub struct Drawn {
+    pub left: String,
+    pub right: String,
+    /// The one the duel was made for: the song asked for, or one Smart Shuffle is to learn about.
+    pub around: Option<String>,
+}
+
+/// Draws the next duel as [`duel_pair`] does.
+pub fn draw_pair(db: &Db, pinned: Option<&str>, teach: bool) -> nemora_core::Result<Option<Drawn>> {
+    let mut random = random_source();
+    let mut around = pinned.map(str::to_owned);
+    if around.is_none() && teach && random() < 1.0 / 3.0 {
+        around = nemora_core::suggest::teaching_anchor(db, &mut random)?;
+    }
+    let drawn = elo::next_pair(db, around.as_deref(), &mut random)?;
+    Ok(drawn.map(|(left, right)| Drawn { left, right, around }))
 }
 
 /// Skips in context (PLAN/16 D7): the last week's skips counted and ignored, and whether the session
@@ -144,18 +157,21 @@ pub fn duel_pair_by_ids(app: &App, song_a_id: String, song_b_id: String) -> Res<
 
 /// The song to build an earned duel around, from songs the user just listened to.
 pub fn duel_select_anchor(app: &App, candidates: Vec<Value>, excluded: Option<Vec<String>>) -> Res<Option<String>> {
-    let db = app.read();
-    let ratings = elo::ratings(&db).map_err(fail)?;
-    let eligible: HashSet<String> = elo::match_songs(&db, &ratings).map_err(fail)?.into_iter().map(|s| s.id).collect();
     let candidates: Vec<(String, i64)> = candidates
         .iter()
         .filter_map(|c| Some((parse_view_id(c["songId"].as_str()?).0.to_owned(), c["listenedAt"].as_i64()?)))
         .collect();
-    let excluded: HashSet<String> =
-        excluded.unwrap_or_default().iter().map(|e| parse_view_id(e).0.to_owned()).collect();
+    let excluded = excluded.unwrap_or_default().iter().map(|e| parse_view_id(e).0.to_owned()).collect();
+    pick_anchor(app, &candidates, &excluded)
+}
+
+/// The same of songs with the times they were heard at, by their own ids.
+pub fn pick_anchor(app: &App, candidates: &[(String, i64)], excluded: &HashSet<String>) -> Res<Option<String>> {
+    let db = app.read();
+    let ratings = elo::ratings(&db).map_err(fail)?;
+    let eligible: HashSet<String> = elo::match_songs(&db, &ratings).map_err(fail)?.into_iter().map(|s| s.id).collect();
     let now = nemora_core::time::now_ms();
-    let mut random = random_source();
-    Ok(elo::select_anchor(&candidates, &eligible, &excluded, &ratings, now, &mut random))
+    Ok(elo::select_anchor(candidates, &eligible, excluded, &ratings, now, &mut random_source()))
 }
 
 pub fn duel_submit(

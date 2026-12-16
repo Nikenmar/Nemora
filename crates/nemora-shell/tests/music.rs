@@ -242,6 +242,43 @@ fn what_played_is_recorded_and_comes_back_at_the_next_start() {
 }
 
 #[test]
+fn songs_heard_to_their_ends_earn_a_duel() {
+    let place = Place::new("duels");
+    let host = place.open();
+    let songs = place.songs(&host);
+    let stand = Stand::start(&host);
+    stand.music().act(|playback, desk| {
+        playback.with_model(|model| model.save("duels", "frequency", Json::String("frequent".to_owned())), desk);
+        playback.set_volume(0.0, desk);
+    });
+    let queue = songs.clone();
+    stand.music().act(move |playback, desk| playback.create_queue(queue, "songs", None, Some(false), true, desk));
+    stand.wait("the third song", |seen| seen.song == songs[2] && seen.is_playing);
+    let tickets = || {
+        let (told, heard) = std::sync::mpsc::channel();
+        stand.music().act(move |playback, _| drop(told.send(nemora_app::duels::tickets(playback.model()))));
+        heard.recv().unwrap()
+    };
+    let until = Instant::now() + Duration::from_secs(15);
+    while tickets().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let earned = tickets();
+    assert_eq!(earned.len(), 1, "two songs heard out earn one duel");
+    assert!(songs[..2].contains(&earned[0].song));
+    let shown = {
+        let (told, heard) = std::sync::mpsc::channel();
+        stand.music().act(move |playback, _| {
+            let duels = playback.model().local_storage().get("duels").cloned();
+            told.send(duels.and_then(|duels| duels.get("pendingDuels").and_then(Json::as_f64))).unwrap();
+        });
+        heard.recv().unwrap()
+    };
+    assert_eq!(shown, Some(1.0));
+    stand.quit();
+}
+
+#[test]
 fn what_cannot_be_done_is_told() {
     let place = Place::new("told");
     let host = place.open();

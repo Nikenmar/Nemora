@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use nemora_app::duels::{Candidate, Invites};
 use nemora_app::json::{self, Json};
 use nemora_app::model::{Action, ActionKind, Model};
 use nemora_app::persister::{Outcome, Persister};
@@ -35,7 +36,7 @@ use crate::app::App;
 use crate::commands::{self, Res, fail, rows_for};
 use crate::energy::EnergyJob;
 use crate::tastemap::TasteMapCache;
-use crate::view::{asset_url, local_path_from_asset_url};
+use crate::view::{asset_url, local_path_from_asset_url, parse_view_id};
 use crate::{Events, Host};
 
 mod outlets;
@@ -144,6 +145,7 @@ impl<H: Host> Music<H> {
             files: FileWrites::new(),
             opens: engine,
             player: None,
+            invites: Invites::default(),
             since: Instant::now(),
         };
         let outlets = Outlets::new(&playback)?;
@@ -245,6 +247,7 @@ impl<H: Host> Room<H> {
     fn begin(&mut self, correction: &Correction, file: Option<String>, remembered: Option<&str>) {
         let Self { playback, desk, .. } = self;
         playback.start(desk);
+        desk.invite(playback, Invites::start);
         if correction.heard().is_some()
             && let Err(error) = desk.correct(correction)
         {
@@ -342,6 +345,8 @@ pub struct Desk<H: Host> {
     files: FileWrites,
     opens: OpenEngine,
     player: Option<Player>,
+    /// Earns the duels that wait for the user.
+    invites: Invites,
     since: Instant,
 }
 
@@ -435,12 +440,20 @@ impl<H: Host> Desk<H> {
                     }
                 });
             }
-            Request::RecordSession(session, start) => self.write(move |host, runtime| {
-                let work = commands::record_session(host.clone(), host.app(), session, start);
-                if let Err(error) = runtime.block_on(work) {
-                    log::error!("the listening session was not recorded: {error}");
-                }
-            }),
+            Request::RecordSession(session, start) => {
+                let (song, inbox) = (parse_view_id(&session.song_id).0.to_owned(), self.inbox.clone());
+                self.write(move |host, runtime| {
+                    let work = commands::record_session(host.clone(), host.app(), session, start);
+                    match runtime.block_on(work) {
+                        Ok(play) if play.is_full => {
+                            let act: Act<H> = Box::new(move |playback, desk| desk.heard_out(playback, &song));
+                            let _ = inbox.send(Message::Act(act));
+                        }
+                        Ok(_) => {}
+                        Err(error) => log::error!("the listening session was not recorded: {error}"),
+                    }
+                });
+            }
             Request::Save { key, text } => self.save(key, text),
             Request::Like(like) => {
                 let inbox = self.inbox.clone();
@@ -455,6 +468,33 @@ impl<H: Host> Desk<H> {
             request => return Some(request),
         }
         None
+    }
+
+    fn invite<T>(&mut self, playback: &mut Playback, f: impl FnOnce(&mut Invites, &mut Model) -> T) -> T {
+        let mut invites = std::mem::take(&mut self.invites);
+        let done = playback.with_model(|model| f(&mut invites, model), self);
+        self.invites = invites;
+        done
+    }
+
+    /// A song was heard to its end, which may earn a duel. 3.0.5 waits for an event of 1.x that its
+    /// core does not send, so no duel was earned there.
+    fn heard_out(&mut self, playback: &mut Playback, song: &str) {
+        let now = self.wall_clock();
+        let Some(pick) = self.invite(playback, |invites, model| invites.full_listen(song, now, model)) else { return };
+        self.read(move |host, _| {
+            let heard = |one: Candidate| (parse_view_id(&one.song).0.to_owned(), one.listened_at as i64);
+            let candidates: Vec<_> = pick.candidates.into_iter().map(heard).collect();
+            let song = crate::duels::pick_anchor(host.app(), &candidates, &pick.taken.into_iter().collect());
+            let song = song.unwrap_or_else(|error| {
+                log::warn!("no duel is earned: {error}");
+                None
+            });
+            Box::new(move |playback, desk| {
+                let now = desk.wall_clock();
+                desk.invite(playback, |invites, model| invites.picked(song.as_deref(), now, model));
+            })
+        });
     }
 
     /// Keeps a text of its own key in the profile.
