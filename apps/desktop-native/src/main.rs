@@ -156,6 +156,13 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // What the last run left for this one to do before the profile is opened.
+    if let Some(profile) = args.profile.as_deref().filter(|_| args.play)
+        && let Err(error) = nemora_shell::appdata::apply_staged(profile)
+    {
+        eprintln!("what was left for this start: {error}");
+        std::process::exit(1);
+    }
     // `--theme`, else the profile's stored theme, else dark (the view's default).
     let appearance = args.appearance.unwrap_or_else(|| {
         let dark = args.profile.as_deref().map_or(Ok(true), data::is_dark).unwrap_or_else(|message| {
@@ -199,6 +206,7 @@ fn main() {
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
+        cx.set_restart_arguments(std::env::args_os().skip(1).collect());
         // Lay out in fractions of a pixel, as Chromium does (third_party/gpui/NEMORA.md, F1).
         gpui_kit::set_fractional_layout(!snapped_layout);
         // WebView2 draws text with grayscale anti-aliasing, not ClearType's coloured fringes.

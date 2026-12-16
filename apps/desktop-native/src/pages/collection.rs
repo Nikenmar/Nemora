@@ -20,7 +20,7 @@ use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::scrollbar::Scroller;
 use crate::primitives::{Button, EmptyState, Hero, TitleContainer, Variant, text};
-use crate::prompts::{confirm, refresh_rediscover};
+use crate::prompts::{refresh_rediscover, start_over};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::song_list::{Plays, SongList, artist_of};
@@ -214,27 +214,6 @@ impl CollectionPage {
         cards::menu::queue(songs, &self.parts, cx);
     }
 
-    fn clear_history(&self, window: &mut Window, cx: &mut App) {
-        let (words, parts) = (cx.global::<Words>(), self.parts.clone());
-        let say = |key: &str| words.t(&format!("settingsPage.{key}"));
-        let prompt = confirm::prompt(
-            say("confirmSongHistoryDeletion"),
-            say("songHistoryDeletionDisclaimer"),
-            say("clearHistory"),
-            move |_, cx| {
-                let clear =
-                    |host: &Native| commands::history_clear(host.clone(), host.app(), nemora_core::time::now_ms());
-                parts.work("clear the history", cx, clear, |done, parts, cx| {
-                    if done.is_ok() {
-                        let said = cx.global::<Words>().t("settingsPage.songHistoryDeletionSuccess");
-                        parts.tell(notice("queueCleared", said), cx);
-                    }
-                });
-            },
-        );
-        Prompts::show(prompt, window, cx);
-    }
-
     fn header(&self, cx: &mut Context<Self>) -> TitleContainer {
         let words = cx.global::<Words>();
         // A filter may leave nothing of a list that has songs.
@@ -248,7 +227,7 @@ impl CollectionPage {
                     .label(words.t("settingsPage.clearHistory"))
                     .icon("clear")
                     .disabled(has_none)
-                    .on_click(cx.listener(|page, _, window, cx| page.clear_history(window, cx))),
+                    .on_click(cx.listener(|page, _, window, cx| start_over::clear_history(&page.parts, window, cx))),
             );
         }
         if is_playlist && self.id == "Rediscover" {

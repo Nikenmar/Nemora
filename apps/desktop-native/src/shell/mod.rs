@@ -129,6 +129,12 @@ pub enum OpenPrompt {
     BlockFolder,
     /// `link`: a page is to open in the browser (surface `05-dialog-link`).
     Link,
+    /// `privacy`, `release-notes`, `licences`, `reset` and `clear-settings`: those of Settings, About.
+    Privacy,
+    ReleaseNotes,
+    Licences,
+    Reset,
+    ClearSettings,
 }
 
 impl OpenPrompt {
@@ -144,6 +150,11 @@ impl OpenPrompt {
             "link" => Some(Self::Link),
             "add-folders" => Some(Self::AddFolders),
             "block-folder" => Some(Self::BlockFolder),
+            "privacy" => Some(Self::Privacy),
+            "release-notes" => Some(Self::ReleaseNotes),
+            "licences" => Some(Self::Licences),
+            "reset" => Some(Self::Reset),
+            "clear-settings" => Some(Self::ClearSettings),
             _ => None,
         }
     }
@@ -167,6 +178,11 @@ impl OpenPrompt {
                 prompts::add_folders::prompt(paths.into(), parts, cx)
             }
             Self::BlockFolder => prompts::block_folders::prompt(vec![r"E:\Music\Live".to_owned()], parts),
+            Self::Privacy => prompts::privacy::prompt(),
+            Self::ReleaseNotes => prompts::release_notes::prompt(),
+            Self::Licences => prompts::licences::open_source(cx),
+            Self::Reset => prompts::start_over::reset(parts),
+            Self::ClearSettings => prompts::start_over::clear_settings(parts),
             Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
             Self::Delete => {
                 let file = SongFile { song: id, title, path: path.unwrap_or_default() };
