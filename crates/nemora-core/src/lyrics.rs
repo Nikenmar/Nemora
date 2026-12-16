@@ -414,6 +414,11 @@ pub fn save(db: &crate::db::Db, song_id: &str, text: &str, source: &str) -> crat
     Ok(true)
 }
 
+/// Forgets the stored lyrics of a song, whoever wrote them. Answers whether there were any.
+pub fn remove(db: &crate::db::Db, song_id: &str) -> crate::Result<bool> {
+    Ok(db.conn().execute("DELETE FROM lyrics WHERE song_id = ?1", [song_id])? > 0)
+}
+
 // ----- where lyrics come from -------------------------------------------------------------------
 
 /// `[mm:ss.cc]` for a time in milliseconds.

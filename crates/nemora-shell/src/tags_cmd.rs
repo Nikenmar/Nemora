@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use nemora_core::library::{self, SongRow};
-use nemora_core::tags::{TagEdit, read_details, read_tags, write_tags};
+use nemora_core::tags::{TagEdit, read_details, read_tags, remove_pictures, write_tags};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -214,9 +214,7 @@ pub async fn tags_update(
             }
         }
     }
-    let report = app.scan().map_err(fail)?;
-    crate::commands::report_partial_scan(&handle, app, &report, false);
-    notify(&handle, &["songs/updatedSong", "songs", "artists", "albums", "genres", "songs/lyrics"]);
+    settle(&handle, app)?;
     let updated = match &row {
         Some(r) => {
             let fresh = rows_for(&app.read(), std::slice::from_ref(&r.song_id)).map_err(fail)?.into_iter().next();
@@ -225,6 +223,49 @@ pub async fn tags_update(
         None => None,
     };
     Ok(json!({ "success": true, "updatedData": updated }))
+}
+
+/// The library after the tags of a song were written.
+fn settle(handle: &impl crate::Events, app: &App) -> Res<()> {
+    let report = app.scan().map_err(fail)?;
+    crate::commands::report_partial_scan(handle, app, &report, false);
+    notify(handle, &["songs/updatedSong", "songs", "artists", "albums", "genres", "songs/lyrics"]);
+    Ok(())
+}
+
+/// What becomes of the lyrics the library keeps for a song as its tags are saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LyricsEdit {
+    Keep,
+    Save(String),
+    Remove,
+}
+
+/// A song as the native window's tag editor saves it. Beside what the web view's one could do, the
+/// pictures of the file can be taken out of it and the lyrics of the song forgotten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongEdit {
+    pub tags: TagEdit,
+    pub removes_pictures: bool,
+    pub lyrics: LyricsEdit,
+}
+
+/// Writes the edit into the file at `path`, keeps the lyrics of its song in the library and rescans.
+pub fn tags_save(handle: &impl crate::Events, app: &App, path: &Path, song_id: &str, edit: &SongEdit) -> Res<()> {
+    write_tags(path, &edit.tags).map_err(fail)?;
+    if edit.removes_pictures {
+        remove_pictures(path).map_err(fail)?;
+    }
+    match &edit.lyrics {
+        LyricsEdit::Keep => {}
+        LyricsEdit::Save(text) => {
+            app.write(|db| nemora_core::lyrics::save(db, song_id, text, "user")).map_err(fail)?;
+        }
+        LyricsEdit::Remove => {
+            app.write(|db| nemora_core::lyrics::remove(db, song_id)).map_err(fail)?;
+        }
+    }
+    settle(handle, app)
 }
 
 /// Reads a file's tags again (after an outside edit) by rescanning; answers with the song.

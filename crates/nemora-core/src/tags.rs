@@ -137,6 +137,10 @@ pub fn read_tags(path: &Path) -> Result<TrackTags> {
     })
 }
 
+/// The formats whose tags and pictures are written without a change to the audio (`tests/tags.rs`
+/// writes each of them).
+pub const EDITABLE: &[&str] = &["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac"];
+
 /// A tag edit from the tag editor. Lists are written joined with ", ", as 1.x wrote them; `None`
 /// and empty values remove the field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -198,6 +202,23 @@ pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<()> {
         };
         tag.remove_picture_type(PictureType::CoverFront);
         tag.push_picture(Picture::unchecked(data.clone()).pic_type(PictureType::CoverFront).mime_type(mime).build());
+    }
+    file.save_to_path(path, WriteOptions::default()).map_err(|e| fail(&e))?;
+    Ok(())
+}
+
+/// Takes every picture out of the file. With the front cover alone gone, the next picture would be
+/// shown in its place.
+pub fn remove_pictures(path: &Path) -> Result<()> {
+    use lofty::config::WriteOptions;
+
+    let fail = |e: &dyn std::fmt::Display| Error::Tags(format!("{}: {e}", path.display()));
+    let mut file = Probe::open(path)
+        .and_then(|p| p.options(ParseOptions::new().parsing_mode(ParsingMode::Relaxed)).read())
+        .map_err(|e| fail(&e))?;
+    let Some(tag) = file.primary_tag_mut().filter(|tag| tag.picture_count() > 0) else { return Ok(()) };
+    while tag.picture_count() > 0 {
+        tag.remove_picture(0);
     }
     file.save_to_path(path, WriteOptions::default()).map_err(|e| fail(&e))?;
     Ok(())

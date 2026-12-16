@@ -1,7 +1,7 @@
 mod common;
 
 use nemora_core::identity::identify_path;
-use nemora_core::tags::{TagEdit, read_details, read_tags, write_tags};
+use nemora_core::tags::{EDITABLE, TagEdit, read_details, read_tags, remove_pictures, write_tags};
 
 #[test]
 fn an_edit_changes_the_tags_and_never_the_song() {
@@ -38,8 +38,58 @@ fn an_edit_changes_the_tags_and_never_the_song() {
     assert_eq!((tags.year, tags.track_no), (Some(2024), Some(7)));
     assert_eq!(tags.composer.as_deref(), Some("C"));
     assert_eq!(tags.cover.map(|c| c.data), Some(cover), "the new front cover replaces the old one");
+    remove_pictures(&path).unwrap();
+    let bare = read_tags(&path).unwrap();
+    assert_eq!((bare.cover, bare.title.as_str()), (None, "New title"), "only the pictures are gone");
     assert_eq!(identify_path(&path).unwrap(), before, "the audio and so the song id are untouched");
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn every_editable_format_takes_tags_and_keeps_its_audio() {
+    if !common::ffmpeg_available() {
+        eprintln!("SKIPPED: ffmpeg is not on PATH");
+        return;
+    }
+    let root = common::temp_dir("tags-formats");
+    let source = root.join("source.flac");
+    common::flac(&source, 21, 2);
+    for format in EDITABLE {
+        let path = root.join(format!("song.{format}"));
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(&source)
+            .args(["-map_metadata", "-1"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{format}");
+        let before = identify_path(&path).unwrap();
+        let cover = common::png(9);
+        let edit = TagEdit {
+            title: "Название".into(),
+            artists: vec!["A".into(), "B".into()],
+            album_artists: vec!["A".into()],
+            album: Some("Album".into()),
+            genres: vec!["Jazz".into()],
+            year: Some(2024),
+            track_no: Some(7),
+            composer: Some("C".into()),
+            cover: Some(cover.clone()),
+        };
+        write_tags(&path, &edit).unwrap_or_else(|error| panic!("{format}: {error}"));
+        let tags = read_tags(&path).unwrap();
+        assert_eq!((tags.title.as_str(), tags.artists.len()), ("Название", 2), "{format}");
+        assert_eq!((tags.album.as_deref(), tags.album_artists.len()), (Some("Album"), 1), "{format}");
+        assert_eq!((tags.year, tags.track_no), (Some(2024), Some(7)), "{format}");
+        assert_eq!((tags.genres.len(), tags.composer.as_deref()), (1, Some("C")), "{format}");
+        assert_eq!(tags.cover.map(|c| c.data), Some(cover), "{format}");
+        assert_eq!(identify_path(&path).unwrap(), before, "{format}: the song is the same");
+        remove_pictures(&path).unwrap_or_else(|error| panic!("{format}: {error}"));
+        assert_eq!(read_tags(&path).unwrap().cover, None, "{format}");
+        assert_eq!(identify_path(&path).unwrap(), before, "{format}: the song is the same");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
