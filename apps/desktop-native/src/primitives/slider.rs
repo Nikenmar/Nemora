@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::focus::{focus, outline};
@@ -13,6 +14,10 @@ use crate::theme::Tokens;
 /// The thumb's side, in CSS pixels. Its centre stays inside the track, so the mouse is read between
 /// its halves, as Chromium reads it.
 const THUMB: f32 = 12.0;
+/// The same of a slider that stands (`.vertical`).
+const UPRIGHT_THUMB: f32 = 14.0;
+/// How wide the place is where one that stands hears the mouse.
+const UPRIGHT_WIDTH: f32 = 40.0;
 
 /// What a place on the slider, 0 to 1, is given to.
 type Handler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
@@ -27,10 +32,13 @@ struct Held {
 }
 
 impl Held {
-    /// The place under the mouse, 0 to 1.
-    fn place(&self, x: Pixels) -> f32 {
-        let thumb = css(THUMB);
-        ((x - self.bounds.left() - thumb / 2.0) / (self.bounds.size.width - thumb).max(px(1.0))).clamp(0.0, 1.0)
+    /// The place under the mouse, 0 to 1, on a slider that lies or stands.
+    fn place(&self, at: Point<Pixels>, is_upright: bool) -> f32 {
+        let (passed, length, thumb) = match is_upright {
+            true => (self.bounds.bottom() - at.y, self.bounds.size.height, css(UPRIGHT_THUMB)),
+            false => (at.x - self.bounds.left(), self.bounds.size.width, css(THUMB)),
+        };
+        ((passed - thumb / 2.0) / (length - thumb).max(px(1.0))).clamp(0.0, 1.0)
     }
 }
 
@@ -47,6 +55,8 @@ pub struct Slider {
     thickness: Option<f32>,
     is_from_middle: bool,
     is_thumb_shown: bool,
+    /// The length of one that stands.
+    upright: Option<f32>,
     on_reset: Option<Reset>,
     on_input: Option<Handler>,
     on_commit: Option<Handler>,
@@ -67,6 +77,7 @@ impl Slider {
             thickness: None,
             is_from_middle: false,
             is_thumb_shown: false,
+            upright: None,
             on_reset: None,
             on_input: None,
             on_commit: None,
@@ -125,6 +136,12 @@ impl Slider {
         self
     }
 
+    /// It stands, this long, and grows upwards (`.vertical`, a range turned by a quarter).
+    pub fn upright(mut self, length: f32) -> Self {
+        self.upright = Some(length);
+        self
+    }
+
     /// A double click: the value as it was made.
     pub fn on_reset(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_reset = Some(Rc::new(handler));
@@ -156,6 +173,33 @@ fn call(handler: &Option<Handler>, place: f32, window: &mut Window, cx: &mut App
     }
 }
 
+/// The track and the thumb of a slider that stands; the thumb a little to the left of the middle,
+/// where the view's margin puts it once the range is turned.
+fn standing(value: f32, length: f32, thumb: Option<bool>, ink: Rgba, t: &Tokens) -> (Div, Option<Div>) {
+    const TRACK: f32 = 4.0;
+    const ASIDE: f32 = 1.5;
+    let track = div()
+        .absolute()
+        .left(css((UPRIGHT_WIDTH - TRACK) / 2.0))
+        .top_0()
+        .bottom_0()
+        .w(css(TRACK))
+        .rounded_full()
+        .bg(t.line)
+        .child(div().absolute().left_0().bottom_0().w_full().h(relative(value)).rounded_full().bg(ink));
+    let thumb = thumb.map(|is_held| {
+        let side = if is_held { UPRIGHT_THUMB } else { UPRIGHT_THUMB * 0.85 };
+        div()
+            .absolute()
+            .left(css((UPRIGHT_WIDTH - side) / 2.0 - ASIDE))
+            .bottom(css(value * (length - UPRIGHT_THUMB) + (UPRIGHT_THUMB - side) / 2.0))
+            .size(css(side))
+            .rounded_full()
+            .bg(t.ink)
+    });
+    (track, thumb)
+}
+
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
@@ -163,6 +207,7 @@ impl RenderOnce for Slider {
         let held = window.with_id(self.id.clone(), |window| window.use_keyed_state("held", cx, |_, _| Held::default()));
         let (is_dragged, is_hovered) = (held.read(cx).is_dragged, held.read(cx).is_hovered);
         let is_held = is_hovered || is_dragged || focus.visible;
+        let is_upright = self.upright.is_some();
         let thumb = css(if is_held { THUMB } else { THUMB * 0.85 });
         let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
         let name = self.id.to_string();
@@ -188,7 +233,7 @@ impl RenderOnce for Slider {
                             if phase != DispatchPhase::Capture {
                                 return;
                             }
-                            let place = held.read(cx).place(event.position.x);
+                            let place = held.read(cx).place(event.position, is_upright);
                             if event.dragging() {
                                 call(&input, place, window, cx);
                             } else {
@@ -203,7 +248,7 @@ impl RenderOnce for Slider {
                         if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                             let place = held.update(cx, |held, _| {
                                 held.is_dragged = false;
-                                held.place(event.position.x)
+                                held.place(event.position, is_upright)
                             });
                             call(&commit, place, window, cx);
                             window.refresh();
@@ -254,15 +299,19 @@ impl RenderOnce for Slider {
             )
         });
 
+        let (track, thumb) = match self.upright {
+            Some(length) => standing(value, length, thumb.map(|_| is_held), ink, &t),
+            None => (track, thumb),
+        };
+
         div()
             .id(self.id)
             .debug_selector(|| name)
             .relative()
-            .w_full()
-            .h(css(24.0))
-            .flex()
-            .items_center()
-            .cursor_pointer()
+            .map(|slider| match self.upright {
+                Some(length) => slider.w(css(UPRIGHT_WIDTH)).h(css(length)).cursor(CursorStyle::ResizeUpDown),
+                None => slider.w_full().h(css(24.0)).flex().items_center().cursor_pointer(),
+            })
             .track_focus(&focus.handle)
             .on_hover({
                 let held = held.clone();
@@ -281,7 +330,7 @@ impl RenderOnce for Slider {
                     }
                     let place = held.update(cx, |held, _| {
                         held.is_dragged = true;
-                        held.place(event.position.x)
+                        held.place(event.position, is_upright)
                     });
                     call(&input, place, window, cx);
                     window.refresh();

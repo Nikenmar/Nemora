@@ -2,6 +2,7 @@
 //! owner keeps the [`InputState`] and hears of its changes.
 
 use gpui_kit::base::input::{Input, InputEditorStyle, InputState};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::css::{css, css_line, tw};
@@ -24,6 +25,8 @@ enum Look {
     Form,
     /// The same, lower and less round, for what a form looks for.
     Search,
+    /// Of a page: as of a dialog, in larger words, with a ring while the keyboard is in it.
+    Page,
 }
 
 impl TextField {
@@ -46,6 +49,12 @@ impl TextField {
     /// `rounded-xl border-2 border-transparent bg-surface-2 p-2 focus:border-echo`.
     pub fn search(mut self) -> Self {
         self.look = Look::Search;
+        self
+    }
+
+    /// `rounded-lg bg-surface-2 px-3 py-1.5`.
+    pub fn of_page(mut self) -> Self {
+        self.look = Look::Page;
         self
     }
 }
@@ -75,6 +84,7 @@ impl RenderOnce for TextField {
         // Height, radius, inner space at the sides, fill, text, its line and the edge.
         let (height, radius, side, fill, size, line, border) = match self.look {
             Look::Plain => (css(36.0), 8.0, 3.0, t.surface_2, 13.5, px(16.0), 0.0),
+            Look::Page => (css(36.0), 8.0, 3.0, t.surface_2, 16.0, css_line(24.0), 0.0),
             Look::Inset => (css(62.0), 12.0, 3.0, t.canvas, 16.0, px(16.0), 0.0),
             Look::Form => (tw(3.0) * 2.0 + css_line(24.0) + px(4.0), 24.0, 4.0, t.surface_2, 16.0, css_line(24.0), 2.0),
             Look::Search => {
@@ -97,6 +107,10 @@ impl RenderOnce for TextField {
             .text_size(css(size))
             .line_height(line)
             .text_color(t.ink)
+            .when(is_focused && self.look == Look::Page, |field| {
+                let ring = div().absolute().inset(css(-2.0)).rounded(css(radius + 2.0)).border(css(2.0));
+                field.relative().child(ring.border_color(t.echo))
+            })
             .child(Input::new(&self.input))
     }
 }

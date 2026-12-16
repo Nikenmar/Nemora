@@ -25,7 +25,7 @@ pub fn notice(id: &str, words: impl Into<String>) -> Notice {
 }
 
 /// The file the user chooses, if any.
-fn ask_file(kinds: &[(&'static str, &'static str)], cx: &App) -> impl Future<Output = Option<PathBuf>> + use<> {
+pub fn ask_file(kinds: &[(&'static str, &'static str)], cx: &App) -> impl Future<Output = Option<PathBuf>> + use<> {
     let asked = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,

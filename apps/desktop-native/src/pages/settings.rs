@@ -8,6 +8,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 mod appearance;
+mod equalizer;
+mod headphones;
 mod jobs;
 mod playback;
 mod saved;
@@ -40,12 +42,13 @@ struct Section {
     body: Draw,
 }
 
-const SECTIONS: [Section; 11] = [
+const SECTIONS: [Section; 12] = [
     Section { id: "appearance", icon: "dark_mode", title: "settingsPage.appearance", body: appearance::body },
     Section { id: "language", icon: "translate", title: "settingsPage.language", body: simple::language },
     Section { id: "playback", icon: "slow_motion_video", title: "settingsPage.audioPlayback", body: playback::body },
     Section { id: "accounts", icon: "account_circle", title: "settingsPage.accounts", body: simple::accounts },
     Section { id: "lyrics", icon: "notes", title: "settingsPage.lyrics", body: simple::lyrics },
+    Section { id: "equalizer", icon: "graphic_eq", title: "settingsPage.equalizer", body: equalizer::body },
     Section { id: "defaultPage", icon: "home", title: "settingsPage.defaultPage", body: simple::default_page },
     Section { id: "preferences", icon: "tune", title: "settingsPage.preferences", body: simple::preferences },
     Section {

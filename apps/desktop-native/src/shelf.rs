@@ -63,6 +63,14 @@ impl Reader<'_> {
         .map_err(|error| error.to_string())
     }
 
+    /// The folder of the profile.
+    pub fn profile(&self) -> &Path {
+        match &self.from {
+            From::Profile { profile, .. } => profile,
+            From::Live(app) => &app.profile,
+        }
+    }
+
     /// Every album with its songs, as the application keeps them between the questions.
     pub fn albums(&self) -> Result<Arc<AlbumsIndex>, String> {
         match &self.from {
