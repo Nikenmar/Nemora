@@ -224,7 +224,7 @@ impl FullScreen {
             .gap(tw(2.0))
             .when(!is_shown, |d| d.opacity(0.0))
             .child(mute)
-            .child(div().w(tw(32.0)).child(volume_slider(&self.parts.deck, cx).ink(t.on_media)))
+            .child(div().w(tw(32.0)).child(volume_slider("volume-bar", &self.parts.deck, cx).ink(t.on_media)))
     }
 }
 

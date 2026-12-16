@@ -380,7 +380,7 @@ impl PlayerBar {
     /// `OtherSongControlsContainer`.
     fn other(&self, bar: &Bar, size: Size, cx: &mut Context<Self>) -> Div {
         let is_queue = *self.parts.navigation.read(cx).page() == Page::Queue;
-        let slider = volume_slider(&self.parts.deck, cx).coverage(&[0.918, 1.0, 1.0, 1.0, 0.104]);
+        let slider = volume_slider("volume-bar", &self.parts.deck, cx).coverage(&[0.918, 1.0, 1.0, 1.0, 0.104]);
         let words = cx.global::<Words>();
         let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));
         let queue = button("queue", "queue_music", "player.currentQueue")

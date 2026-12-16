@@ -25,7 +25,7 @@ use crate::online::{Downloads, Online};
 mod painting;
 
 pub use painting::{FAN, MosaicSize};
-use painting::{Fan, Mosaic, backdrop, laid, middle, reflection, scaled};
+use painting::{Fan, Mosaic, backdrop, glow, laid, middle, reflection, scaled};
 
 /// The application's own pictures (`assets/images/webp/` of the view).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,6 +75,8 @@ enum Source {
     Backdrop(Option<PathBuf>, Stock, u32),
     /// The light of a song's cover behind its card on Home, blurred by this much.
     Reflection(Option<PathBuf>, u32),
+    /// What is left of a cover behind the answer of Song Guessr, blurred by this much.
+    Glow(Option<PathBuf>, u32),
     /// The covers of the mix.
     Fan(Fan),
 }
@@ -343,6 +345,12 @@ impl CoverCache {
         self.made(Stock::Song, move |_, window| Source::Reflection(file, device(css(34.0), window)))
     }
 
+    /// The cover as a glow behind the answer of Song Guessr.
+    pub fn glow(self: &Rc<Self>, file: Option<&Path>) -> Canvas<Option<Arc<RenderImage>>> {
+        let file = file.map(Path::to_owned);
+        self.made(Stock::Song, move |_, window| Source::Glow(file, device(css(64.0), window)))
+    }
+
     /// The covers of the mix as a fan, in the middle of a square [`FAN`] times larger than a sleeve.
     ///
     /// The picture of it is a little larger, for it starts at a whole device pixel where the turned
@@ -492,6 +500,9 @@ fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
         }
         Source::Reflection(file, blur) => {
             reflection(&CoverCache::whole(file.as_deref(), Stock::Song)?.into_rgba8(), *width, *height, *blur)
+        }
+        Source::Glow(file, blur) => {
+            glow(&CoverCache::whole(file.as_deref(), Stock::Song)?.into_rgba8(), *width, *height, *blur)
         }
         Source::Fan(fan) => fan.painted(*width),
         _ => scaled(middle(source.open()?), *width, *height),

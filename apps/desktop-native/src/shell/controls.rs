@@ -54,7 +54,7 @@ impl PlayButton {
 }
 
 /// `VolumeSlider.tsx`: the volume is heard while the slider is dragged.
-pub fn volume_slider(deck: &Entity<Deck>, cx: &App) -> Slider {
+pub fn volume_slider(id: &'static str, deck: &Entity<Deck>, cx: &App) -> Slider {
     let volume = deck.read(cx).bar().volume;
     let volume = if volume.is_finite() { (volume / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let set = || {
@@ -64,7 +64,7 @@ pub fn volume_slider(deck: &Entity<Deck>, cx: &App) -> Slider {
         }
     };
     let deck = deck.clone();
-    Slider::new("volume-bar", volume)
+    Slider::new(id, volume)
         .on_input(set())
         .on_commit(set())
         .on_wheel(move |turn, _, cx| deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx)))

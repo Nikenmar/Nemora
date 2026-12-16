@@ -249,6 +249,7 @@ pub struct Dropdown {
     icon: &'static str,
     value: SharedString,
     disabled: bool,
+    is_wide: bool,
     tooltip: Option<SharedString>,
     menu: Option<OnList>,
 }
@@ -259,7 +260,8 @@ type OnList = Box<dyn Fn() -> Menu>;
 impl Dropdown {
     /// `icon`: `swap_vert` for a sort, `filter_list` for a filter, `tune` otherwise (`guessIcon`).
     pub fn new(id: impl Into<ElementId>, icon: &'static str, value: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), icon, value: value.into(), disabled: false, tooltip: None, menu: None }
+        let value = value.into();
+        Self { id: id.into(), icon, value, disabled: false, is_wide: false, tooltip: None, menu: None }
     }
 
     /// What the choice is about.
@@ -270,18 +272,29 @@ impl Dropdown {
 
     /// What there is to choose from: words and an id of each. `on_pick` hears the id.
     pub fn choices(
-        mut self,
+        self,
         choices: Vec<(SharedString, &'static str)>,
         chosen: &str,
         on_pick: impl Fn(&'static str, &mut Window, &mut App) + 'static,
     ) -> Self {
         let (chosen, on_pick) = (chosen.to_owned(), Rc::new(on_pick));
-        self.menu = Some(Box::new(move || {
+        self.menu(move || {
             Menu::new().items(choices.iter().map(|(words, id)| {
                 let (id, on_pick) = (*id, on_pick.clone());
                 MenuItem::new(words.clone(), move |window, cx| on_pick(id, window, cx)).checked(id == chosen)
             }))
-        }));
+        })
+    }
+
+    /// The menu it opens, for choices that are known only then.
+    pub fn menu(mut self, menu: impl Fn() -> Menu + 'static) -> Self {
+        self.menu = Some(Box::new(menu));
+        self
+    }
+
+    /// `h-9 w-full max-w-none`, for a field of a form.
+    pub fn wide(mut self) -> Self {
+        self.is_wide = true;
         self
     }
 
@@ -313,8 +326,7 @@ impl RenderOnce for Dropdown {
             .flex()
             .items_center()
             .gap(css(6.0))
-            .h(tw(8.0))
-            .max_w(css(224.0))
+            .map(|b| if self.is_wide { b.h(tw(9.0)).w_full() } else { b.h(tw(8.0)).max_w(css(224.0)) })
             .pl(tw(3.0))
             .pr(tw(2.0))
             .rounded_full()
@@ -325,7 +337,12 @@ impl RenderOnce for Dropdown {
             .when_some(focus, |b, focus| b.track_focus(&focus.handle))
             .children(ring)
             .child(icon(self.icon, 16.0, false, t.ink_dim))
-            .child(label(self.value, 13.0, 18.0, 500.0).overflow_hidden().text_ellipsis())
+            .child(
+                label(self.value, 13.0, 18.0, 500.0)
+                    .when(self.is_wide, |d| d.flex_1().min_w_0())
+                    .overflow_hidden()
+                    .text_ellipsis(),
+            )
             .child(icon("expand_more", 18.0, false, t.ink_dim))
     }
 }

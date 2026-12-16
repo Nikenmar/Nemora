@@ -99,6 +99,7 @@ pub struct Button {
     icon_size: Option<f32>,
     label_size: Option<f32>,
     wide: Option<f32>,
+    is_filling: bool,
     gap: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
@@ -123,6 +124,7 @@ impl Button {
             icon_size: None,
             label_size: None,
             wide: None,
+            is_filling: false,
             gap: None,
             tooltip: None,
             on_click: None,
@@ -202,6 +204,12 @@ impl Button {
     /// The width of a labelled button that is not its label's own, in CSS pixels.
     pub fn wide(mut self, width: f32) -> Self {
         self.wide = Some(width);
+        self
+    }
+
+    /// It takes what room the others in its row leave (`flex-1`).
+    pub fn filling(mut self) -> Self {
+        self.is_filling = true;
         self
     }
 
@@ -428,7 +436,7 @@ impl RenderOnce for Button {
             button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
             let button = button.gap(css(self.gap.unwrap_or(sizing.gap))).px(css(sizing.padding));
-            button.when_some(self.wide, |b, width| b.w(css(width)))
+            button.when_some(self.wide, |b, width| b.w(css(width))).when(self.is_filling, |b| b.flex_1().min_w_0())
         };
         let corner = match look {
             Variant::Remove => Some(8.0),

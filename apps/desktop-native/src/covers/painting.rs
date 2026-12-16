@@ -90,6 +90,11 @@ pub(super) fn reflection(picture: &RgbaImage, width: u32, height: u32, blur: u32
     })
 }
 
+/// The cover behind the answer of Song Guessr (`scale-150 object-cover blur-3xl`).
+pub(super) fn glow(picture: &RgbaImage, width: u32, height: u32, blur: u32) -> RgbaImage {
+    behind(picture, (width, height), Filter { blur: blur as f32, ..Filter::default() }, 1.5, |_, _| 1.0)
+}
+
 /// The picture filling a box, filtered and then enlarged `zoom` times about the middle of the box;
 /// `seen` says how much of it stays at a place.
 fn behind(

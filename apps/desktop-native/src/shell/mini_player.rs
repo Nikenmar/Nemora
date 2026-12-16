@@ -203,7 +203,7 @@ impl MiniPlayer {
             .active(bar.is_muted)
             .tooltip(words.t("player.muteUnmute"))
             .on_click(self.press(Press::Mute));
-        let slider = volume_slider(&self.parts.deck, cx).ink(Rgba { a: 0.5, ..t.ink }).echo_on_hover();
+        let slider = volume_slider("volume-bar", &self.parts.deck, cx).ink(Rgba { a: 0.5, ..t.ink }).echo_on_hover();
         let volume = div()
             .track_focus(&self.volume_focus)
             .absolute()
