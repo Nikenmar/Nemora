@@ -116,6 +116,10 @@ fn behind(
 /// How much larger than its box a mosaic is (`scale-150`).
 const LARGER: f32 = 1.5;
 
+/// How far down the shadows of a cover in a mosaic fall, the deviation of their blur and how much they
+/// are drawn in, in CSS pixels (`shadow-xl`), each a tenth as strong as black.
+const FALLING: [(f32, f32, f32); 2] = [(20.0, 12.5, 5.0), (8.0, 5.0, 6.0)];
+
 pub(super) fn laid(mosaic: &Mosaic, width: u32, height: u32) -> RgbaImage {
     let Mosaic { files, size, unit } = mosaic;
     // The covers lie straight at the size they are drawn at, then the whole is turned.
@@ -126,23 +130,34 @@ pub(super) fn laid(mosaic: &Mosaic, width: u32, height: u32) -> RgbaImage {
     let places = size.places();
     let rows = places.iter().map(|(_, row, span)| row + span).max().unwrap_or(0);
     let tall = side * rows as f32 + gap * (rows + 1) as f32;
-    let mut sheet = RgbaImage::new(wide.ceil() as u32 + 1, tall.ceil() as u32 + 1);
+    let (sheet_width, sheet_height) = (wide.ceil() as u32 + 1, tall.ceil() as u32 + 1);
+    // Multiplied by its alpha until the end.
+    let mut sheet = vec![[0.0f32; 4]; (sheet_width * sheet_height) as usize];
     for ((column, row, span), file) in places.iter().zip(files.iter().cycle()) {
         let whole = side * *span as f32 + gap * (span - 1) as f32;
         let Some(picture) = CoverCache::whole(file.as_deref(), Stock::Song) else { continue };
         let edge = whole.round().max(1.0) as u32;
         let cover = scaled(middle(picture), edge, edge);
         let corner = css(if *span > 1 { size.corners().1 } else { size.corners().0 });
-        let at = |place: u32| (gap + (side + gap) * place as f32).round() as u32;
-        for (x, y, pixel) in cover.enumerate_pixels() {
-            let (x_there, y_there) = (at(*column) + x, at(*row) + y);
-            if x_there < sheet.width() && y_there < sheet.height() {
-                let mut pixel = *pixel;
-                pixel[3] = (f32::from(pixel[3]) * within(x, y, edge, corner)).round() as u8;
-                sheet.put_pixel(x_there, y_there, pixel);
+        let at = |place: u32| (gap + (side + gap) * place as f32).round();
+        let (left, top, half) = (at(*column), at(*row), edge as f32 / 2.0);
+        // It lies over the covers before it, and so does its shadow.
+        for (number, under) in sheet.iter_mut().enumerate() {
+            let (x, y) = ((number as u32 % sheet_width) as f32 - left, (number as u32 / sheet_width) as f32 - top);
+            let (across, down) = (x + 0.5 - half, y + 0.5 - half);
+            for (fall, blur, less) in FALLING {
+                let half = half - css(less);
+                let shadow = 0.1 * lit(across, half, css(blur)) * lit(down - css(fall), half, css(blur));
+                put(under, [0.0; 3], shadow);
+            }
+            if x >= 0.0 && y >= 0.0 && x < edge as f32 && y < edge as f32 {
+                let (x, y) = (x as u32, y as u32);
+                let [r, g, b, a] = cover.get_pixel(x, y).0.map(f32::from);
+                put(under, [r, g, b], a / 255.0 * within(x, y, edge, corner));
             }
         }
     }
+    let sheet = unmultiplied(&sheet, sheet_width, sheet_height);
     let (across, down) = (wide / 2.0, tall / 2.0);
     let turn = std::f32::consts::FRAC_1_SQRT_2;
     RgbaImage::from_fn(width, height, |x, y| {
@@ -232,12 +247,17 @@ impl Fan {
                 }
             }
         }
-        RgbaImage::from_fn(side, side, |x, y| {
-            let [r, g, b, a] = sheet[(y * side + x) as usize];
-            let whole = a.max(f32::EPSILON);
-            Rgba([r / whole, g / whole, b / whole, a * 255.0].map(|channel| channel.round() as u8))
-        })
+        unmultiplied(&sheet, side, side)
     }
+}
+
+/// The picture of pixels multiplied by their alpha.
+fn unmultiplied(sheet: &[[f32; 4]], width: u32, height: u32) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| {
+        let [r, g, b, a] = sheet[(y * width + x) as usize];
+        let whole = a.max(f32::EPSILON);
+        Rgba([r / whole, g / whole, b / whole, a * 255.0].map(|channel| channel.round() as u8))
+    })
 }
 
 /// Lays a colour of this strength over a pixel multiplied by its alpha.

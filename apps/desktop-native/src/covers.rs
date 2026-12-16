@@ -254,7 +254,17 @@ impl CoverCache {
         or: Stock,
         corner: Pixels,
     ) -> Canvas<Option<Arc<RenderImage>>> {
-        self.online_picture(None, file, or, corner)
+        self.drawn(None, file, or, corner, false)
+    }
+
+    /// The [`picture`](Self::picture) without its colours.
+    pub fn grey_picture(
+        self: &Rc<Self>,
+        file: Option<&Path>,
+        or: Stock,
+        corner: Pixels,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        self.drawn(None, file, or, corner, true)
     }
 
     /// The [`picture`](Self::picture) from the internet; the cover until it comes, or if it does not.
@@ -264,6 +274,17 @@ impl CoverCache {
         file: Option<&Path>,
         or: Stock,
         corner: Pixels,
+    ) -> Canvas<Option<Arc<RenderImage>>> {
+        self.drawn(online, file, or, corner, false)
+    }
+
+    fn drawn(
+        self: &Rc<Self>,
+        online: Option<&Online>,
+        file: Option<&Path>,
+        or: Stock,
+        corner: Pixels,
+        is_grey: bool,
     ) -> Canvas<Option<Arc<RenderImage>>> {
         let (covers, online, file) = (self.clone(), online.cloned(), file.map(Path::to_owned));
         canvas(
@@ -276,7 +297,7 @@ impl CoverCache {
             },
             move |bounds, image, window, _| {
                 if let Some(image) = image
-                    && let Err(error) = window.paint_image(bounds, bounds, Corners::all(corner), image, 0, false)
+                    && let Err(error) = window.paint_image(bounds, bounds, Corners::all(corner), image, 0, is_grey)
                 {
                     log::warn!("a cover: {error}");
                 }
@@ -406,6 +427,13 @@ impl CoverCache {
         drop(keys);
         let _ = waiting.came.try_send(());
         near
+    }
+
+    /// The cover in `file`, or the application's picture in its place, with sides of this many pixels.
+    /// It is not kept, and takes a while: for another thread.
+    pub fn shrunk(file: Option<&Path>, or: Stock, side: u32) -> Option<Arc<RenderImage>> {
+        let file = file.and_then(|file| shrunk(&(Source::File(file.to_owned()), side, side)));
+        file.or_else(|| shrunk(&(Source::Stock(or), side, side)))
     }
 
     /// The cover in `file` as it is, or the application's picture in its place.
