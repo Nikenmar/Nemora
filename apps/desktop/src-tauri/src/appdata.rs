@@ -8,7 +8,7 @@ use tauri::{AppHandle, State};
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn storage_usage(handle: AppHandle, app: State<'_, App>) -> Res<Value> {
-    nemora_shell::appdata::storage_usage(handle.path().app_log_dir().ok(), app.inner()).await
+    nemora_shell::appdata::storage_usage(handle.path().app_log_dir().ok(), app.inner())
 }
 
 #[tauri::command]

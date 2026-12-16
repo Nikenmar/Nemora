@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::json::{self, Json};
 use crate::songs::parse_view_id;
-use crate::view_state::{SLICES, ViewState, ViewStateError};
+use crate::view_state::{SLICES, ViewState, ViewStateError, defaults};
 
 const PREFIX: &str = "view.";
 /// When the view last wrote, in milliseconds since the epoch.
@@ -291,6 +291,17 @@ pub fn write(db: &mut Db, slices: &HashMap<String, String>, stamp: Stamp<'_>) ->
         }
         Ok(None)
     })
+}
+
+/// Puts every slice back to the defaults and forgets the view's own keys, as the web view's
+/// `resetLocalStorage` does.
+pub fn reset(db: &mut Db, stamp: Stamp<'_>) -> nemora_core::Result<()> {
+    let fresh = |name: &&str| ((*name).to_owned(), defaults().get(name).map(Json::stringify).unwrap_or_default());
+    write(db, &SLICES.iter().map(fresh).collect(), stamp)?;
+    for key in LOCAL_KEYS {
+        nemora_core::settings::set_device(db, &format!("{LOCAL_PREFIX}{key}"), &Value::Null)?;
+    }
+    Ok(())
 }
 
 /// Writes a position checkpoint in one transaction, stamped, when it belongs to the stored queue:

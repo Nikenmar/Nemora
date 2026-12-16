@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use nemora_app::store::{NATIVE, Stamp};
 use nemora_core::library;
 use nemora_core::tags::read_tags;
 use serde_json::{Value, json};
@@ -20,6 +21,8 @@ const DB: &str = "nemora.db";
 const STAGED_RESTORE: &str = "nemora.db.restore";
 /// Present when the next start should begin with an empty library.
 const STAGED_RESET: &str = "nemora.db.reset";
+/// Present when the next start should begin with the view's settings and queue as they are at first.
+const STAGED_FORGET: &str = "nemora.view.reset";
 const BACKUP_DB: &str = "nemora-backup.db";
 const BACKUP_LOCAL_STORAGE: &str = "local-storage.json";
 
@@ -48,6 +51,12 @@ pub fn apply_staged(profile: &Path) -> std::io::Result<()> {
         // The app opens on an empty library; a 1.x profile in the same folder is not imported again.
         let fresh = nemora_core::db::Db::open(&db).map_err(std::io::Error::other)?;
         fresh.set_meta("import:nemora-1.x", "reset").map_err(std::io::Error::other)?;
+    }
+    if profile.join(STAGED_FORGET).exists() {
+        let mut db = nemora_core::db::Db::open(&db).map_err(std::io::Error::other)?;
+        let stamp = Stamp { now: nemora_core::time::now_ms() as f64, lib_rev: 0, by: NATIVE };
+        nemora_app::store::reset(&mut db, stamp).map_err(std::io::Error::other)?;
+        std::fs::remove_file(profile.join(STAGED_FORGET))?;
     }
     Ok(())
 }
@@ -79,7 +88,7 @@ fn disk(_path: &Path) -> (u64, u64) {
 }
 
 /// 1.x `StorageMetrics`, from the 2.0 profile: the database, the cover thumbnails and the logs.
-pub async fn storage_usage(logs: Option<PathBuf>, app: &App) -> Res<Value> {
+pub fn storage_usage(logs: Option<PathBuf>, app: &App) -> Res<Value> {
     let profile = app.profile.clone();
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let library = size_of(&profile.join(DB)) + size_of(&profile.join(format!("{DB}-wal")));
@@ -141,6 +150,12 @@ pub fn appdata_import(app: &App, folder: String) -> Res<Option<String>> {
 /// Stages a reset: the next start opens an empty library. The current database is kept aside.
 pub fn appdata_reset(app: &App) -> Res<()> {
     std::fs::write(app.profile.join(STAGED_RESET), b"").map_err(fail)
+}
+
+/// Stages a reset of what the view keeps beside the library: its settings, sorts and queue. The
+/// library, the playlists and the user data stay.
+pub fn forget_view(app: &App) -> Res<()> {
+    std::fs::write(app.profile.join(STAGED_FORGET), b"").map_err(fail)
 }
 
 /// A song from a file path: the library's own if the file is in it, else read from the file for
@@ -235,6 +250,28 @@ mod tests {
         assert_eq!(fresh.meta("import:nemora-1.x").unwrap().as_deref(), Some("reset"));
         assert!(!dir.join(STAGED_RESET).exists());
         drop(fresh);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_staged_reset_of_the_view_keeps_the_library() {
+        use nemora_app::store;
+        let dir = profile("forget");
+        let mut current = nemora_core::db::Db::open(&dir.join(DB)).unwrap();
+        current.set_meta("which", "current").unwrap();
+        let texts = [("preferences", r#"{"isReducedMotion":true}"#), ("nemora.sound", r#"{"reverb":1}"#)];
+        let texts = texts.map(|(name, text)| (name.to_owned(), text.to_owned())).into();
+        store::write(&mut current, &texts, Stamp { now: 1.0, lib_rev: 0, by: NATIVE }).unwrap();
+        drop(current);
+        std::fs::write(dir.join(STAGED_FORGET), b"").unwrap();
+
+        apply_staged(&dir).unwrap();
+        let kept = nemora_core::db::Db::open(&dir.join(DB)).unwrap();
+        assert_eq!(kept.meta("which").unwrap().as_deref(), Some("current"));
+        assert_eq!(store::read(&kept).unwrap().state, nemora_app::view_state::ViewState::default());
+        assert!(store::read_texts(&kept).unwrap().local.is_empty());
+        assert!(!dir.join(STAGED_FORGET).exists());
+        drop(kept);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
