@@ -4,9 +4,12 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use nemora_app::guessr::State;
+use nemora_audio::analysis::OffsetCache;
 
 use crate::css::{css, tw};
 use crate::duels::Pair;
+use crate::guessr::{Source, Track, saved};
 use crate::layers::shadow_float;
 use crate::parts::Parts;
 use crate::player::Dealt;
@@ -17,10 +20,12 @@ use crate::theme::Tokens;
 use crate::words::Words;
 
 mod duel;
+mod guessr;
 mod sampler;
 pub mod voice;
 
 pub use duel::Duel;
+pub use guessr::{Guessr, Phase, Tried};
 
 /// `rounded-dialog`.
 const RADIUS: f32 = 14.0;
@@ -34,25 +39,37 @@ pub enum Leave {
     Close,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Game {
+    Duel,
+    Guessr,
+}
+
 pub struct Games {
     parts: Parts,
     duel: Option<Entity<Duel>>,
+    guessr: Option<Entity<Guessr>>,
     /// The first duel is being found.
     is_finding: bool,
-    is_shown: bool,
+    /// The game in the window, while it is open.
+    shown: Option<Game>,
+    /// Where the songs to guess were from last. An artist or an album is kept no longer than this.
+    source: Option<Source>,
+    offsets: OffsetCache,
     /// What had the keyboard's focus before.
     before: Option<FocusHandle>,
     focus: FocusHandle,
     /// The songs of the games tell how far they are.
     is_kept_up: bool,
     _finding: Task<()>,
+    _reading: Task<()>,
 }
 
 impl Games {
     pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
         // The mini player and the full screen have no room for a game.
         cx.observe(&parts.shapes, |games, shapes, cx| {
-            if games.is_shown && shapes.read(cx).shape() != Shape::Normal {
+            if games.is_open() && shapes.read(cx).shape() != Shape::Normal {
                 games.put_away(cx);
             }
         })
@@ -60,12 +77,16 @@ impl Games {
         Self {
             parts,
             duel: None,
+            guessr: None,
             is_finding: false,
-            is_shown: false,
+            shown: None,
+            source: None,
+            offsets: OffsetCache::default(),
             before: None,
             focus: cx.focus_handle(),
             is_kept_up: false,
             _finding: Task::ready(()),
+            _reading: Task::ready(()),
         }
     }
 
@@ -76,18 +97,30 @@ impl Games {
 
     /// Takes what the voices have told of so far.
     pub fn follow(&self, cx: &mut Context<Self>) {
-        if let Some(duel) = &self.duel {
-            duel.read(cx).sampler().clone().update(cx, |sampler, cx| sampler.follow(cx));
+        let duel = self.duel.as_ref().map(|duel| duel.read(cx).sampler().clone());
+        let guessr = self.guessr.as_ref().map(|guessr| guessr.read(cx).sampler().clone());
+        for sampler in duel.into_iter().chain(guessr) {
+            sampler.update(cx, |sampler, cx| sampler.follow(cx));
         }
     }
 
     pub fn is_open(&self) -> bool {
-        self.is_shown
+        self.shown.is_some()
+    }
+
+    /// The game in the window, while it is open.
+    pub fn shown(&self) -> Option<Game> {
+        self.shown
     }
 
     /// The duel begun, shown or put away.
     pub fn duel(&self) -> Option<&Entity<Duel>> {
         self.duel.as_ref()
+    }
+
+    /// Song Guessr as it was left, shown or put away.
+    pub fn guessr(&self) -> Option<&Entity<Guessr>> {
+        self.guessr.as_ref()
     }
 
     pub fn is_finding(&self) -> bool {
@@ -97,7 +130,7 @@ impl Games {
     /// Opens the duel put away, or a new one once its songs are found.
     pub fn open_duel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.duel.is_some() {
-            return self.show(window, cx);
+            return self.show(Game::Duel, window, cx);
         }
         if std::mem::replace(&mut self.is_finding, true) {
             return;
@@ -128,9 +161,7 @@ impl Games {
             Err(error) => return log::warn!("a duel: {error}"),
         };
         let duel = cx.new(|cx| Duel::new(dealt, self.parts.clone(), duel::cover_side(window), cx));
-        if self.is_kept_up {
-            duel.read(cx).sampler().clone().update(cx, |sampler, cx| sampler.keep_up(cx));
-        }
+        self.keep_up_with(duel.read(cx).sampler().clone(), cx);
         cx.subscribe_in(&duel, window, |games, _, leave, window, cx| {
             if *leave == Leave::Close {
                 games.duel = None;
@@ -139,13 +170,64 @@ impl Games {
         })
         .detach();
         self.duel = Some(duel);
-        self.show(window, cx);
+        self.show(Game::Duel, window, cx);
     }
 
-    fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.before = window.focused(cx);
-        self.is_shown = true;
-        window.focus(&self.focus, cx);
+    /// Opens Song Guessr as it was put away, or a new round of it.
+    pub fn open_guessr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.guessr.is_some() {
+            return self.show(Game::Guessr, window, cx);
+        }
+        let store = self.parts.shelf.read(cx).store().clone();
+        let state = cx.background_spawn(async move { store.read(saved) });
+        self._reading = cx.spawn_in(window, async move |games, cx| {
+            let state = state.await;
+            let _ = games.update_in(cx, |games, window, cx| match state {
+                Ok(state) => games.begin_guessr(state, None, window, cx),
+                Err(error) => log::warn!("Song Guessr: {error}"),
+            });
+        });
+    }
+
+    /// Opens Song Guessr with this song to guess, for the stand.
+    pub fn open_guessr_of(&mut self, answer: Track, window: &mut Window, cx: &mut Context<Self>) {
+        match self.parts.shelf.read(cx).store().read(saved) {
+            Ok(state) => self.begin_guessr(state, Some(answer), window, cx),
+            Err(error) => log::warn!("Song Guessr: {error}"),
+        }
+    }
+
+    fn begin_guessr(&mut self, state: State, answer: Option<Track>, window: &mut Window, cx: &mut Context<Self>) {
+        let begun = guessr::Begun { state, source: self.source.clone(), answer, offsets: self.offsets.clone() };
+        let guessr = cx.new(|cx| Guessr::new(begun, self.parts.clone(), window, cx));
+        self.keep_up_with(guessr.read(cx).sampler().clone(), cx);
+        cx.subscribe_in(&guessr, window, |games, guessr, leave, window, cx| {
+            if *leave == Leave::Close {
+                games.source = Some(guessr.read(cx).source().clone());
+                games.guessr = None;
+            }
+            games.leave(window, cx);
+        })
+        .detach();
+        // The songs a guess may mean are drawn here.
+        cx.observe(&guessr, |_, _, cx| cx.notify()).detach();
+        self.guessr = Some(guessr);
+        self.show(Game::Guessr, window, cx);
+    }
+
+    fn keep_up_with(&self, sampler: Entity<sampler::Sampler>, cx: &mut Context<Self>) {
+        if self.is_kept_up {
+            sampler.update(cx, |sampler, cx| sampler.keep_up(cx));
+        }
+    }
+
+    fn show(&mut self, game: Game, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown != Some(game) {
+            self.put_away(cx);
+            self.before = window.focused(cx);
+        }
+        self.shown = Some(game);
+        self.hold_keyboard(window, cx);
         cx.notify();
     }
 
@@ -159,16 +241,24 @@ impl Games {
     }
 
     fn put_away(&mut self, cx: &mut Context<Self>) {
-        self.is_shown = false;
+        self.shown = None;
         if let Some(duel) = &self.duel {
             duel.update(cx, |duel, cx| duel.hush(cx));
+        }
+        if let Some(guessr) = &self.guessr {
+            guessr.update(cx, |guessr, cx| guessr.hush(cx));
         }
         cx.notify();
     }
 
-    /// What had the keyboard is gone: the window of the game has it.
+    /// What had the keyboard is gone: the field of a guess has it, or the window of the game.
     pub fn hold_keyboard(&self, window: &mut Window, cx: &mut App) {
-        if self.is_shown {
+        let has_field = match (self.shown, &self.guessr) {
+            (None, _) => return,
+            (Some(Game::Guessr), Some(guessr)) => guessr.update(cx, |guessr, cx| guessr.take_keyboard(window, cx)),
+            _ => false,
+        };
+        if !has_field {
             window.focus(&self.focus, cx);
         }
     }
@@ -184,27 +274,40 @@ impl Games {
         if held.alt || held.control || held.platform {
             return;
         }
-        let is_taken = match (event.keystroke.key.as_str(), &self.duel) {
-            ("escape", _) => {
-                self.leave(window, cx);
-                true
-            }
-            (key, Some(duel)) => duel.update(cx, |duel, cx| duel.on_key(key, window, cx)),
+        let key = event.keystroke.key.as_str();
+        let is_taken = match (self.shown, &self.duel, &self.guessr) {
+            (Some(Game::Duel), Some(duel), _) => duel.update(cx, |duel, cx| duel.on_key(key, window, cx)),
+            (Some(Game::Guessr), _, Some(guessr)) => guessr.update(cx, |guessr, cx| guessr.on_key(key, window, cx)),
             _ => false,
         };
-        if is_taken {
-            window.prevent_default();
-            cx.stop_propagation();
+        if !is_taken && key != "escape" {
+            return;
         }
+        if !is_taken {
+            self.leave(window, cx);
+        }
+        window.prevent_default();
+        cx.stop_propagation();
     }
 }
 
 impl Render for Games {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let place = div().absolute().top_0().left_0().size_full();
-        let Some(duel) = self.duel.clone().filter(|_| self.is_shown) else { return place.hidden() };
         let t = cx.global::<Tokens>().clone();
-        let dialog = div()
+        let mut over = None;
+        let dialog = match (self.shown, self.duel.clone(), self.guessr.clone()) {
+            (Some(Game::Duel), Some(duel), _) => {
+                div().w(duel::width(window)).max_h(window.viewport_size().height - css(48.0)).child(duel)
+            }
+            (Some(Game::Guessr), _, Some(guessr)) => {
+                over = guessr.update(cx, |guessr, cx| guessr.over(window, cx));
+                let (width, height) = guessr::measures(window);
+                div().w(width).h(height).child(guessr)
+            }
+            _ => return place.hidden(),
+        };
+        let dialog = dialog
             .id("game")
             .debug_selector(|| "game".into())
             .track_focus(&self.focus)
@@ -212,28 +315,24 @@ impl Render for Games {
             .occlude()
             .flex()
             .flex_col()
-            .w(duel::width(window))
-            .max_h(window.viewport_size().height - css(48.0))
             .overflow_hidden()
             .rounded(css(RADIUS))
             .border(css(1.0))
             .border_color(t.glass_border)
             .bg(t.surface_1)
             .text_color(t.ink)
-            .shadow(vec![shadow_float(&t)])
-            .child(duel);
-        place.child(
-            div()
-                .id("game-scrim")
-                .size_full()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim)
-                .backdrop_blur(css(2.0))
-                .child(dialog),
-        )
+            .shadow(vec![shadow_float(&t)]);
+        let scrim = div()
+            .id("game-scrim")
+            .size_full()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.scrim)
+            .backdrop_blur(css(2.0))
+            .child(dialog);
+        place.child(scrim).children(over)
     }
 }
 

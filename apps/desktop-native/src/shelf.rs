@@ -12,8 +12,8 @@ use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::library::{self, AlbumsIndex};
 use nemora_core::search::Corpus;
-use nemora_shell::Host;
 use nemora_shell::native::Native;
+use nemora_shell::{Host, guessr};
 
 use crate::online::Online;
 
@@ -87,6 +87,14 @@ impl Reader<'_> {
             From::Live(app) => app.corpus(),
         }
         .map_err(|error| error.to_string())
+    }
+
+    /// The songs of Song Guessr.
+    pub fn guessr(&self) -> Result<Arc<guessr::Index>, String> {
+        match &self.from {
+            From::Profile { db, .. } => guessr::build(db).map(Arc::new).map_err(|error| error.to_string()),
+            From::Live(app) => guessr::index(app),
+        }
     }
 
     /// The picture with this hash, shrunk to a thumbnail size of the store.

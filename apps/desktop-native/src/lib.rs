@@ -19,6 +19,7 @@ pub mod frame;
 pub mod games;
 pub mod geometry;
 pub mod gradient;
+pub mod guessr;
 pub mod layers;
 pub mod look;
 pub mod lyrics;

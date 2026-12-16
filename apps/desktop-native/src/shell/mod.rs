@@ -22,6 +22,7 @@ use crate::drag::{self, Dragged};
 use crate::duels;
 use crate::fonts::SANS;
 use crate::games::Games;
+use crate::guessr;
 use crate::layers::showcase::Showcase;
 use crate::layers::update::{NewVersion, Stage};
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips, UpdateCard};
@@ -63,6 +64,7 @@ mod title_bar;
 mod up_next;
 
 use ambient::Ambient;
+pub use controls::volume_slider;
 pub use faces::Faces;
 use full_screen::FullScreen;
 use keys::Shortcut;
@@ -383,6 +385,18 @@ impl Shell {
         match store.read(|reader| duels::of_titles(reader, [left, right])) {
             Ok(Some(pair)) => self.games.update(cx, |games, cx| games.open_duel_of(pair, window, cx)),
             Ok(None) => log::warn!("the songs of the duel are not in the library"),
+            Err(error) => log::warn!("{error}"),
+        }
+        self
+    }
+
+    /// Opens Song Guessr with the song of this title to guess, for the stand.
+    pub fn with_guessr(self, title: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Some(title) = title else { return self };
+        let store = self.parts.shelf.read(cx).store().clone();
+        match store.read(|reader| guessr::of_title(reader, &title)) {
+            Ok(Some(answer)) => self.games.update(cx, |games, cx| games.open_guessr_of(answer, window, cx)),
+            Ok(None) => log::warn!("the song to guess is not in the game"),
             Err(error) => log::warn!("{error}"),
         }
         self

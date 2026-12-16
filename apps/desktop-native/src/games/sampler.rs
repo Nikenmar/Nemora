@@ -78,6 +78,39 @@ impl Sampler {
         self.act(effect, cx);
     }
 
+    /// A round of Song Guessr with this song. Its plays wait for [`measured`](Self::measured), which is
+    /// given the number of the round back.
+    pub fn begin(&mut self, song: &str, file: Option<PathBuf>, cx: &mut Context<Self>) -> u64 {
+        (self.song, self.file) = (song.to_owned(), file);
+        let (round, effect) = self.audition.begin_round(song);
+        self.act(effect, cx);
+        round
+    }
+
+    /// The seconds of silence the song begins with, and the moment of it to begin at, if it has one.
+    pub fn measured(&mut self, round: u64, silence: f64, moment_ms: Option<i64>, cx: &mut Context<Self>) {
+        let effect = self.audition.analysed(round, silence, moment_ms);
+        self.act(effect, cx);
+    }
+
+    /// As much of the round's song as is open, from its beginning.
+    pub fn play(&mut self, cx: &mut Context<Self>) {
+        let effect = self.audition.play();
+        self.act(effect, cx);
+    }
+
+    /// After so many attempts more of the song is open.
+    pub fn attempted(&mut self, count: usize, cx: &mut Context<Self>) {
+        let effect = self.audition.attempts(count);
+        self.act(effect, cx);
+    }
+
+    /// The round is over.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        let effect = self.audition.dismiss();
+        self.act(effect, cx);
+    }
+
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         let effect = self.audition.stop();
         self.act(effect, cx);

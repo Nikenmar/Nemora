@@ -8,7 +8,7 @@ use super::Size;
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::drag::Dragged;
-use crate::games::Games;
+use crate::games::{Game, Games};
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::navigation::Page;
 use crate::parts::Parts;
@@ -135,7 +135,7 @@ impl Sidebar {
     fn duel_dock(&self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
         let games = self.games.read(cx);
         let (has_duel, is_finding, waiting) = (games.duel().is_some(), games.is_finding(), self.waiting_duels);
-        if has_duel && games.is_open() {
+        if games.shown() == Some(Game::Duel) {
             return None;
         }
         let words = cx.global::<Words>();
@@ -168,11 +168,27 @@ impl Sidebar {
                 .rounded_full()
                 .bg(t.accent)
         });
-        let dot = (has_duel && waiting == 0).then(|| {
-            let dot = div().debug_selector(|| "dock-duel-dot".into()).absolute().right(tw(1.5)).top(tw(1.5));
-            dot.size(tw(1.5)).rounded_full().bg(t.echo)
-        });
+        let dot = (has_duel && waiting == 0).then(|| put_away_dot("dock-duel-dot", t));
         Some(div().relative().child(button).children(count).children(dot).into_any_element())
+    }
+
+    /// `SongGuessrDock.tsx`: the button of Song Guessr, with a dot for a game put away. It is not
+    /// there while the game is open.
+    fn guessr_dock(&self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let games = self.games.read(cx);
+        if games.shown() == Some(Game::Guessr) {
+            return None;
+        }
+        let dot = games.guessr().is_some().then(|| put_away_dot("dock-songguessr-dot", t));
+        let button = Button::new("dock-songguessr")
+            .icon("graphic_eq")
+            .size(ButtonSize::Large)
+            .square(36.0)
+            .tooltip(cx.global::<Words>().t("songGuessr.dockName"))
+            .on_click(cx.listener(|sidebar, _, window, cx| {
+                sidebar.games.update(cx, |games, cx| games.open_guessr(window, cx));
+            }));
+        Some(div().relative().child(button).children(dot).into_any_element())
     }
 
     fn link(&self, link: &'static Link, is_narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -258,10 +274,11 @@ impl Render for Sidebar {
             );
         }
 
-        let dock = |id: &'static str, icon: &'static str, words: &str| {
-            Button::new(id).icon(icon).size(ButtonSize::Large).square(36.0).tooltip(cx.global::<Words>().t(words))
-        };
-        let settings = dock("dock-settings", "settings", "settingsPage.settings")
+        let settings = Button::new("dock-settings")
+            .icon("settings")
+            .size(ButtonSize::Large)
+            .square(36.0)
+            .tooltip(cx.global::<Words>().t("settingsPage.settings"))
             .when(is_settings, |b| b.variant(Variant::Primary))
             .on_click(cx.listener(|sidebar, _, _, cx| {
                 sidebar
@@ -269,10 +286,8 @@ impl Render for Sidebar {
                     .navigation
                     .update(cx, |navigation, cx| navigation.open(Page::Settings { section: None }, cx));
             }));
-        // SongGuessr opens with its game (docs/gpui/05-ui-port.md, U5).
-        let guessr = dock("dock-songguessr", "graphic_eq", "songGuessr.dockName").into_any_element();
         let cell = |button: Option<AnyElement>| div().flex_1().flex().justify_center().children(button);
-        let docks = [Some(guessr), self.duel_dock(&t, cx), Some(settings.into_any_element())];
+        let docks = [self.guessr_dock(&t, cx), self.duel_dock(&t, cx), Some(settings.into_any_element())];
 
         div().flex_none().w(Size::of(window).sidebar()).h_full().flex().flex_col().bg(t.chrome).child(list).child(
             div()
@@ -287,4 +302,10 @@ impl Render for Sidebar {
                 .children(docks.map(cell)),
         )
     }
+}
+
+/// A game waits where it was left.
+fn put_away_dot(name: &'static str, t: &Tokens) -> Div {
+    let dot = div().debug_selector(|| name.into()).absolute().right(tw(1.5)).top(tw(1.5));
+    dot.size(tw(1.5)).rounded_full().bg(t.echo)
 }
