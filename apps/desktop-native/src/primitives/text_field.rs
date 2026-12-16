@@ -4,25 +4,48 @@
 use gpui_kit::base::input::{Input, InputEditorStyle, InputState};
 use gpui_kit::*;
 
-use crate::css::{css, tw};
+use crate::css::{css, css_line, tw};
 use crate::theme::Tokens;
 
 #[derive(IntoElement)]
 pub struct TextField {
     id: ElementId,
     input: Entity<InputState>,
+    look: Look,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// Of a dialog.
+    Plain,
     /// On the page's own colour, taller, its text in the middle.
-    is_inset: bool,
+    Inset,
+    /// Of a form: a tall pill whose edge lights up with the keyboard in it.
+    Form,
+    /// The same, lower and less round, for what a form looks for.
+    Search,
 }
 
 impl TextField {
     pub fn new(id: impl Into<ElementId>, input: &Entity<InputState>) -> Self {
-        Self { id: id.into(), input: input.clone(), is_inset: false }
+        Self { id: id.into(), input: input.clone(), look: Look::Plain }
     }
 
     /// `rounded-xl bg-canvas py-4 text-center`, for a field on a panel.
     pub fn inset(mut self) -> Self {
-        self.is_inset = true;
+        self.look = Look::Inset;
+        self
+    }
+
+    /// `rounded-3xl border-[.15rem] border-surface-2 bg-surface-2 px-4 py-3 focus:border-echo`.
+    pub fn form(mut self) -> Self {
+        self.look = Look::Form;
+        self
+    }
+
+    /// `rounded-xl border-2 border-transparent bg-surface-2 p-2 focus:border-echo`.
+    pub fn search(mut self) -> Self {
+        self.look = Look::Search;
         self
     }
 }
@@ -39,29 +62,40 @@ pub fn colors(t: &Tokens) -> InputEditorStyle {
 }
 
 impl RenderOnce for TextField {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        let is_inset = self.is_inset;
+        let is_inset = self.look == Look::Inset;
         self.input.update(cx, |input, cx| {
             input.set_editor_style(colors(&t));
             input.set_text_align(if is_inset { TextAlign::Center } else { TextAlign::Left }, cx);
         });
         let name = self.id.to_string();
-        let (height, radius, fill, size) =
-            if is_inset { (62.0, 12.0, t.canvas, 16.0) } else { (36.0, 8.0, t.surface_2, 13.5) };
+        let is_focused = self.input.read(cx).focus_handle(cx).is_focused(window);
+        let edge = if is_focused { t.echo } else { t.surface_2 };
+        // Height, radius, inner space at the sides, fill, text, its line and the edge.
+        let (height, radius, side, fill, size, line, border) = match self.look {
+            Look::Plain => (css(36.0), 8.0, 3.0, t.surface_2, 13.5, px(16.0), 0.0),
+            Look::Inset => (css(62.0), 12.0, 3.0, t.canvas, 16.0, px(16.0), 0.0),
+            Look::Form => (tw(3.0) * 2.0 + css_line(24.0) + px(4.0), 24.0, 4.0, t.surface_2, 16.0, css_line(24.0), 2.0),
+            Look::Search => {
+                (tw(2.0) * 2.0 + css_line(24.0) + px(2.0), 12.0, 2.0, t.surface_2, 16.0, css_line(24.0), 1.0)
+            }
+        };
         div()
             .id(self.id)
             .debug_selector(|| name)
             .w_full()
-            .h(css(height))
+            .h(height)
             .flex()
             .items_center()
-            .px(tw(3.0))
+            .px(tw(side))
+            .border(px(border))
+            .border_color(edge)
             .rounded(css(radius))
             .bg(fill)
             .cursor(CursorStyle::IBeam)
             .text_size(css(size))
-            .line_height(px(16.0))
+            .line_height(line)
             .text_color(t.ink)
             .child(Input::new(&self.input))
     }

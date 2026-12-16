@@ -123,6 +123,12 @@ impl Thing {
         }
     }
 
+    /// One the library has nothing of but a name.
+    pub fn unknown(kind: Kind, name: impl Into<SharedString>) -> Self {
+        let name = name.into();
+        Self::new(kind, name.clone(), name, 0)
+    }
+
     fn playlist(raw: RawPlaylist, reader: &Reader) -> Self {
         let stock = match raw.id.as_str() {
             "Favorites" => Stock::Favorites,

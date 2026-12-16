@@ -99,6 +99,7 @@ pub struct Button {
     icon_size: Option<f32>,
     label_size: Option<f32>,
     wide: Option<f32>,
+    gap: Option<f32>,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
     on_menu: Option<OnMenu>,
@@ -122,6 +123,7 @@ impl Button {
             icon_size: None,
             label_size: None,
             wide: None,
+            gap: None,
             tooltip: None,
             on_click: None,
             on_menu: None,
@@ -200,6 +202,12 @@ impl Button {
     /// The width of a labelled button that is not its label's own, in CSS pixels.
     pub fn wide(mut self, width: f32) -> Self {
         self.wide = Some(width);
+        self
+    }
+
+    /// The space between its icon and its label where it is not that of its size, in CSS pixels.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
         self
     }
 
@@ -419,7 +427,7 @@ impl RenderOnce for Button {
         button = if icon_only {
             button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
-            let button = button.gap(css(sizing.gap)).px(css(sizing.padding));
+            let button = button.gap(css(self.gap.unwrap_or(sizing.gap))).px(css(sizing.padding));
             button.when_some(self.wide, |b, width| b.w(css(width)))
         };
         let corner = match look {
