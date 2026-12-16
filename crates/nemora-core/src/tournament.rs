@@ -314,6 +314,17 @@ pub fn start(db: &crate::db::Db, size: u32) -> crate::Result<std::result::Result
 /// The stored bracket, reconciled with the library (forfeits for tracks that left), and its
 /// current match.
 pub fn resume(db: &crate::db::Db) -> crate::Result<Option<(State, Option<Match>)>> {
+    let Some((state, is_changed)) = read(db)? else { return Ok(None) };
+    if is_changed {
+        save(db, &state)?;
+    }
+    let current = current_match(&state).cloned();
+    Ok(Some((state, current)))
+}
+
+/// The same without writing it: the tournament as the songs that are left make it, and whether that
+/// is not how it was saved.
+pub fn read(db: &crate::db::Db) -> crate::Result<Option<(State, bool)>> {
     let stored: Option<String> = rusqlite::OptionalExtension::optional(db.conn().query_row(
         "SELECT value FROM settings_shared WHERE key = ?1",
         [KEY],
@@ -322,11 +333,8 @@ pub fn resume(db: &crate::db::Db) -> crate::Result<Option<(State, Option<Match>)
     let Some(state) = stored.and_then(|s| serde_json::from_str::<State>(&s).ok()) else { return Ok(None) };
     let available: HashSet<String> = eligible(db)?.into_iter().collect();
     let reconciled = reconcile(&state, &available);
-    if reconciled != state {
-        save(db, &reconciled)?;
-    }
-    let current = current_match(&reconciled).cloned();
-    Ok(Some((reconciled, current)))
+    let is_changed = reconciled != state;
+    Ok(Some((reconciled, is_changed)))
 }
 
 /// Plays the current match: an ordinary duel for ELO, then the bracket advances.
