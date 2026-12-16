@@ -8,6 +8,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 mod appearance;
+mod jobs;
+mod playback;
 mod saved;
 mod simple;
 mod theme_preview;
@@ -38,9 +40,10 @@ struct Section {
     body: Draw,
 }
 
-const SECTIONS: [Section; 10] = [
+const SECTIONS: [Section; 11] = [
     Section { id: "appearance", icon: "dark_mode", title: "settingsPage.appearance", body: appearance::body },
     Section { id: "language", icon: "translate", title: "settingsPage.language", body: simple::language },
+    Section { id: "playback", icon: "slow_motion_video", title: "settingsPage.audioPlayback", body: playback::body },
     Section { id: "accounts", icon: "account_circle", title: "settingsPage.accounts", body: simple::accounts },
     Section { id: "lyrics", icon: "notes", title: "settingsPage.lyrics", body: simple::lyrics },
     Section { id: "defaultPage", icon: "home", title: "settingsPage.defaultPage", body: simple::default_page },
@@ -234,12 +237,36 @@ fn check(saved: &Entity<Saved>, setting: Setting, words: &str, cx: &App) -> Div 
 
 /// [`check`], which answers only while `is_open`.
 fn check_if(saved: &Entity<Saved>, setting: Setting, words: &str, is_open: bool, cx: &App) -> Div {
-    let words = cx.global::<Words>().t(words);
-    let is_on = saved.read(cx).is_on(setting);
+    let turn = move |saved: &mut Saved, is_on, cx: &mut Context<Saved>| saved.turn(setting, is_on, cx);
+    placed(checkbox(saved, setting, words, cx, turn).disabled(!is_open))
+}
+
+/// [`check`], of which more comes than the setting kept.
+fn check_with(
+    saved: &Entity<Saved>,
+    setting: Setting,
+    words: &str,
+    cx: &App,
+    turn: impl Fn(&mut Saved, bool, &mut Context<Saved>) + 'static,
+) -> Div {
+    placed(checkbox(saved, setting, words, cx, turn))
+}
+
+fn checkbox(
+    saved: &Entity<Saved>,
+    setting: Setting,
+    words: &str,
+    cx: &App,
+    turn: impl Fn(&mut Saved, bool, &mut Context<Saved>) + 'static,
+) -> Checkbox {
+    let (words, is_on) = (cx.global::<Words>().t(words), saved.read(cx).is_on(setting));
     let saved = saved.clone();
-    let check = Checkbox::new(setting.key(), is_on)
+    Checkbox::new(setting.key(), is_on)
         .label(words)
-        .disabled(!is_open)
-        .on_change(move |is_on, _, cx| saved.update(cx, |saved, cx| saved.turn(setting, *is_on, cx)));
+        .on_change(move |is_on, _, cx| saved.update(cx, |saved, cx| turn(saved, *is_on, cx)))
+}
+
+/// Where the box of a setting stands under its description.
+fn placed(check: Checkbox) -> Div {
     div().flex().ml(tw(2.0)).mt(tw(4.0)).child(check)
 }

@@ -3,9 +3,11 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::json::Json;
+use nemora_i18n::Options;
 
+use super::jobs::{Job, aside};
 use super::saved::Setting::{Own, User};
-use super::{Saved, check, check_if, description, rows};
+use super::{Saved, check, check_if, check_with, description, rows};
 use crate::css::tw;
 use crate::layers::Tip;
 use crate::primitives::{Dropdown, text};
@@ -79,7 +81,7 @@ pub fn language(saved: &Entity<Saved>, _: &mut Window, cx: &mut App) -> Div {
 }
 
 /// A setting that is on or off: what it does, and the box.
-fn one(setting: super::Setting, about: &str, words: &str, saved: &Entity<Saved>, cx: &App) -> Div {
+pub fn one(setting: super::Setting, about: &str, words: &str, saved: &Entity<Saved>, cx: &App) -> Div {
     let t = cx.global::<Tokens>();
     div().child(description(cx.global::<Words>().t(about), t)).child(check(saved, setting, words, cx))
 }
@@ -105,9 +107,35 @@ pub fn lyrics(saved: &Entity<Saved>, _: &mut Window, cx: &mut App) -> Div {
         &t,
         [
             one(Own("autoTranslateLyrics"), translate.0, translate.1, saved, cx),
+            library(saved, &t, cx),
             one(Own("autoConvertLyrics"), convert.0, convert.1, saved, cx),
         ],
     )
+}
+
+/// Lyrics for the whole library, found one after another in the background; it is off until the user
+/// turns it on, as the names of the songs go to LRCLIB.
+fn library(saved: &Entity<Saved>, t: &Tokens, cx: &App) -> Div {
+    const SETTING: super::Setting = Own("isLyricsLibraryEnabled");
+    let words = cx.global::<Words>();
+    let check = check_with(saved, SETTING, "lyricsLibrary.label", cx, |saved, is_on, cx| {
+        saved.turn(SETTING, is_on, cx);
+        saved.run_job(Job::Lyrics, is_on, cx);
+    });
+    let status = saved.read(cx).job(Job::Lyrics).map(|progress| {
+        let options = Options::new().text("done", progress.done.to_string()).text("total", progress.total.to_string());
+        let mut told = words.with("lyricsLibrary.progress", &options).to_string();
+        if progress.is_running {
+            told = format!("{told} · {}", words.t("lyricsLibrary.running"));
+        }
+        let is_stopped = !progress.is_running && saved.read(cx).is_on(SETTING);
+        let stopped = progress.error.as_ref().filter(|_| is_stopped).map(|error| {
+            let why = words.with("lyricsLibrary.stopped", &Options::new().text("error", error.as_str()));
+            div().text_color(t.danger).child(format!(" · {why}"))
+        });
+        aside(t).flex().flex_wrap().child(told).children(stopped)
+    });
+    div().child(description(words.t("lyricsLibrary.description"), t)).child(check).children(status)
 }
 
 pub fn default_page(saved: &Entity<Saved>, _: &mut Window, cx: &mut App) -> Div {

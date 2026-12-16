@@ -4,12 +4,15 @@ use std::sync::Arc;
 
 use gpui_kit::{BorrowAppContext, Context, Task};
 use nemora_app::json::Json;
+use nemora_core::time::now_ms;
+use nemora_core::{features, listening, lyrics_job};
 use serde_json::Value;
 
+use super::jobs::{Job, Progress};
 use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::settings::Settings;
-use crate::shelf;
+use crate::shelf::{self, Reader};
 use crate::words::Words;
 
 /// Where a setting that is on or off is kept, by the view's name of it.
@@ -28,13 +31,49 @@ impl Setting {
         let (Self::Own(key) | Self::Not(key) | Self::User(key)) = self;
         key
     }
+
+    /// What is kept in `localStorage.preferences` for it to be on or off; nothing for what is kept in
+    /// the user data.
+    pub fn kept(self, is_on: bool) -> Option<(&'static str, bool)> {
+        match self {
+            Self::Own(key) => Some((key, is_on)),
+            Self::Not(key) => Some((key, !is_on)),
+            Self::User(_) => None,
+        }
+    }
+}
+
+/// What the page reads of the profile once.
+struct Read {
+    user: Value,
+    skips: (usize, usize),
+    energy: (i64, i64),
+    lyrics: (i64, i64),
+}
+
+fn read(reader: &Reader) -> Result<Read, String> {
+    reader.db(|db| {
+        Ok(Read {
+            user: nemora_app::user_data::get(db)?,
+            skips: listening::summary(db, now_ms())?,
+            energy: features::progress(db)?,
+            lyrics: lyrics_job::progress(db)?,
+        })
+    })
 }
 
 pub struct Saved {
     parts: Parts,
     settings: Arc<Settings>,
+    /// The speed of everything that plays.
+    rate: f64,
     /// The user data; null until it is read.
     user: Value,
+    /// The skips of the last week: those that counted and those taken for browsing.
+    pub skips: Option<(usize, usize)>,
+    /// How far each [`Job`] got, as it was last asked.
+    pub jobs: [Option<Progress>; 2],
+    pub follows: [Task<()>; 2],
     _reading: Task<()>,
 }
 
@@ -42,29 +81,43 @@ impl Saved {
     pub fn new(parts: &Parts, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.deck, |saved, deck, cx| {
             let bar = deck.read(cx).bar();
-            if !Arc::ptr_eq(&saved.settings, &bar.settings) {
-                saved.settings = bar.settings.clone();
+            if !Arc::ptr_eq(&saved.settings, &bar.settings) || saved.rate != bar.rate {
+                (saved.settings, saved.rate) = (bar.settings.clone(), bar.rate);
                 cx.notify();
             }
         })
         .detach();
         cx.observe(&parts.look, |_, _, cx| cx.notify()).detach();
-        let settings = parts.deck.read(cx).bar().settings.clone();
-        let mut saved = Self { parts: parts.clone(), settings, user: Value::Null, _reading: Task::ready(()) };
-        saved._reading = shelf::ask(
-            &mut saved,
-            &parts.shelf,
-            cx,
-            |reader| reader.db(nemora_app::user_data::get),
-            |saved, user, cx| {
-                match user {
-                    Ok(user) => saved.user = user,
-                    Err(error) => log::warn!("the user data: {error}"),
+        let bar = parts.deck.read(cx).bar();
+        let (settings, rate) = (bar.settings.clone(), bar.rate);
+        let mut saved = Self {
+            parts: parts.clone(),
+            settings,
+            rate,
+            user: Value::Null,
+            skips: None,
+            jobs: [None, None],
+            follows: [Task::ready(()), Task::ready(())],
+            _reading: Task::ready(()),
+        };
+        saved._reading = shelf::ask(&mut saved, &parts.shelf, cx, read, |saved, read, cx| {
+            match read {
+                Ok(read) => {
+                    (saved.user, saved.skips) = (read.user, Some(read.skips));
+                    saved.jobs = [read.energy, read.lyrics].map(|job| Some(Progress::of(job)));
                 }
-                cx.notify();
-            },
-        );
+                Err(error) => log::warn!("what the settings show: {error}"),
+            }
+            for job in [Job::Energy, Job::Lyrics] {
+                saved.follow_job(job, cx);
+            }
+            cx.notify();
+        });
         saved
+    }
+
+    pub fn job(&self, job: Job) -> Option<&Progress> {
+        self.jobs[job as usize].as_ref()
     }
 
     pub fn parts(&self) -> &Parts {
@@ -73,6 +126,10 @@ impl Saved {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    pub fn rate(&self) -> f64 {
+        self.rate
     }
 
     pub fn is_on(&self, setting: Setting) -> bool {
