@@ -30,6 +30,18 @@ pub struct Component<'a> {
     pub own: Own,
 }
 
+impl Piece {
+    /// All the words in it.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Text(words) => words.clone(),
+            Self::Component { children, .. } | Self::Element { children, .. } => {
+                children.iter().flatten().map(Self::words).collect()
+            }
+        }
+    }
+}
+
 /// A piece of a laid-out translation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Piece {
