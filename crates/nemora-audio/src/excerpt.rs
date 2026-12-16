@@ -300,15 +300,15 @@ pub struct Player {
     commands: mpsc::Sender<Option<Command>>,
     buffer: Arc<Mutex<Buffer>>,
     thread: Option<JoinHandle<()>>,
-    _stream: cpal::Stream,
+    /// None where a test takes the sound away.
+    _stream: Option<cpal::Stream>,
 }
 
 impl Player {
     /// Opens an independent output at the device mix format. Notifications run on the decode thread.
     pub fn open(notify: impl Fn(Event) + Send + 'static) -> Result<Self, String> {
         let (device, config) = crate::output::default_device()?;
-        let (mut voice, mut renderer) = Voice::detached(config.sample_rate, config.channels as usize, notify);
-        let buffer = voice.buffer.clone();
+        let (voice, mut renderer) = Voice::detached(config.sample_rate, config.channels as usize, notify);
         let (errors, failed) = mpsc::channel();
         let stream = device
             .build_output_stream(
@@ -321,6 +321,24 @@ impl Player {
             )
             .map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
+        Self::run(voice, failed, Some(stream))
+    }
+
+    /// The same without a device: what is heard is taken from the renderer.
+    #[doc(hidden)]
+    pub fn open_detached(
+        rate: u32,
+        channels: usize,
+        notify: impl Fn(Event) + Send + 'static,
+    ) -> Result<(Self, Renderer), String> {
+        let (voice, renderer) = Voice::detached(rate, channels, notify);
+        let (_, never) = mpsc::channel();
+        Ok((Self::run(voice, never, None)?, renderer))
+    }
+
+    /// The thread of the voice; `failed` tells of a device that is gone.
+    fn run(mut voice: Voice, failed: mpsc::Receiver<String>, stream: Option<cpal::Stream>) -> Result<Self, String> {
+        let buffer = voice.buffer.clone();
         let (commands, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("nemora-excerpt".into())

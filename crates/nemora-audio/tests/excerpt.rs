@@ -31,6 +31,32 @@ fn the_paused_main_song_and_its_counters_stay_untouched() {
 }
 
 #[test]
+fn the_thread_of_a_voice_plays_stops_and_ends() {
+    use std::time::Duration;
+    let wav = Wav::new("thread", 48000, 1, &vec![0.5; 24000]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (player, mut renderer) = nemora_audio::excerpt::Player::open_detached(48000, 2, move |e| {
+        let _ = tx.send(e);
+    })
+    .unwrap();
+    let next = || rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    player.send(start(&wav, 1, 0.1, None)).unwrap();
+    assert!(matches!(next(), Event::Started { token: 1, position } if (position - 0.1).abs() < 0.01));
+    player.send(start(&wav, 2, 0.25, None)).unwrap();
+    assert_eq!(next(), Event::Stopped { token: 1 });
+    assert!(matches!(next(), Event::Started { token: 2, .. }));
+    let mut out = [0.0; 960];
+    loop {
+        renderer.fill(&mut out);
+        match rx.recv_timeout(Duration::from_millis(2)) {
+            Ok(Event::Ended { token: 2 }) => break,
+            Ok(Event::Position { token: 2, .. }) | Err(_) => {}
+            Ok(other) => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
 #[ignore = "opens the default audio device, for a manual WASAPI check"]
 fn device_drains_a_silent_snippet() {
     use std::time::Duration;
