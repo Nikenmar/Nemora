@@ -23,7 +23,12 @@ const UNIT: f32 = 64.0;
 
 /// A length in CSS pixels as GPUI logical pixels, truncated to Chromium's layout unit.
 pub fn css(length: f32) -> Pixels {
-    px((length * ZOOM * UNIT).trunc() / UNIT)
+    scaled(length, ZOOM)
+}
+
+/// The same at another zoom: of a picture that is drawn larger than it is on the page.
+pub fn scaled(length: f32, zoom: f32) -> Pixels {
+    px((length * zoom * UNIT).trunc() / UNIT)
 }
 
 /// A line height in CSS pixels as GPUI logical pixels, rounded to Chromium's layout unit.

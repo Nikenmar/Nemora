@@ -13,11 +13,11 @@ use nemora_app::sound::without_refused;
 use nemora_i18n::Options;
 
 use crate::covers::{CoverCache, Stock};
-use crate::css::{ZOOM, tw};
+use crate::css::{ZOOM, scaled, tw};
 use crate::fonts::SANS;
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
-use crate::picture;
+use crate::picture::{self, Screen};
 use crate::primitives::balanced::{Balanced, balanced};
 use crate::primitives::{Button, Variant, text, tracked};
 use crate::sound_file::with_extension;
@@ -57,8 +57,7 @@ impl Moment {
     /// The card with `scale` logical pixels for each of its CSS pixels.
     fn card(&self, scale: f32, window: &Window, cx: &App) -> Div {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
-        // Chromium's layout unit, as in `css`.
-        let at = |length: f32| px((length * scale * 64.0).trunc() / 64.0);
+        let at = |length: f32| scaled(length, scale);
         let said = |words: SharedString, size: f32, line: f32, weight: f32, ink: Rgba| {
             div()
                 .text_size(at(size))
@@ -125,7 +124,7 @@ impl Moment {
         let (height, screen) = cx.update(|window, cx| {
             let lines = self.lines(1.0, window).lines.len() as f32;
             let height = 2.0 * (PADDING + BORDER + GAP) + COVER + lines * LINE.1 + FOOT;
-            (height, (window.display(cx).map(|display| display.id()), window.scale_factor()))
+            (height, Screen::of(window, cx))
         })?;
         let card = move |scale: f32, window: &mut Window, cx: &mut App| self.card(scale, window, cx).into_any_element();
         let picture = picture::draw(size(WIDTH, height), RATIO, screen, card, cx).await?;

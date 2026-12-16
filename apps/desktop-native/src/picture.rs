@@ -4,30 +4,77 @@
 //! The content is drawn anew at the size the picture asks for, so its letters are as sharp as the
 //! picture is large. It takes a window of its own, which is never shown and gone right after.
 
-use anyhow::{Context as _, Result};
+use std::rc::Rc;
+
+use anyhow::{Context as _, Result, ensure};
 use gpui_kit::*;
 use image::RgbaImage;
-use image::imageops::crop_imm;
+use image::imageops::{crop_imm, replace};
 
 /// Draws the content with this many logical pixels for each of its own.
-type Content = Box<dyn Fn(f32, &mut Window, &mut App) -> AnyElement>;
+type Content = Rc<dyn Fn(f32, &mut Window, &mut App) -> AnyElement>;
 
-/// Draws `content`, `size` pixels large, with `ratio` pixels of the picture for each of them.
-/// `display` is the screen whose scale the window takes.
-///
-/// The window draws its first frame while it opens, and that is the picture.
+/// The screen whose scale a picture is drawn at. No window is larger than it.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    id: Option<DisplayId>,
+    scale: f32,
+    /// In device pixels.
+    size: Size<u32>,
+}
+
+impl Screen {
+    /// The one this window is on.
+    pub fn of(window: &Window, cx: &App) -> Self {
+        let (display, scale) = (window.display(cx), window.scale_factor());
+        let room = display.as_ref().map_or_else(|| window.viewport_size(), |display| display.bounds().size);
+        let size = room.map(|side| ((f32::from(side) * scale) as u32).max(1));
+        Self { id: display.map(|display| display.id()), scale, size }
+    }
+}
+
+/// Draws `content`, `size` pixels large, with `ratio` pixels of the picture for each of them. One
+/// larger than the screen is drawn in pieces that are put together.
 pub async fn draw(
     size: Size<f32>,
     ratio: f32,
-    (display_id, scale_factor): (Option<DisplayId>, f32),
+    screen: Screen,
     content: impl Fn(f32, &mut Window, &mut App) -> AnyElement + 'static,
     cx: &mut AsyncApp,
 ) -> Result<RgbaImage> {
-    let side = |length: f32| px((length * ratio / scale_factor).ceil());
-    let bounds = Bounds::new(Point::default(), gpui_kit::size(side(size.width), side(size.height)));
+    let whole = size.map(|length| (length * ratio).round() as u32);
+    let content: Content = Rc::new(content);
+    let mut picture = RgbaImage::new(whole.width, whole.height);
+    for y in (0..whole.height).step_by(screen.size.height as usize) {
+        for x in (0..whole.width).step_by(screen.size.width as usize) {
+            let piece = Bounds {
+                origin: point(x, y),
+                size: gpui_kit::size(
+                    (whole.width - x).min(screen.size.width),
+                    (whole.height - y).min(screen.size.height),
+                ),
+            };
+            let drawn = draw_piece(piece, ratio, screen, content.clone(), cx).await?;
+            replace(&mut picture, &drawn, x.into(), y.into());
+        }
+    }
+    picture.pixels_mut().for_each(straighten);
+    Ok(picture)
+}
+
+/// Draws the part of the content with these device pixels. The window draws its first frame while it
+/// opens, and that is the picture.
+async fn draw_piece(
+    piece: Bounds<u32>,
+    ratio: f32,
+    screen: Screen,
+    content: Content,
+    cx: &mut AsyncApp,
+) -> Result<RgbaImage> {
+    let logical = |length: u32| px(length as f32 / screen.scale);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        display_id,
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), piece.size.map(logical)))),
+        display_id: screen.id,
         titlebar: None,
         kind: WindowKind::PopUp,
         show: false,
@@ -35,16 +82,19 @@ pub async fn draw(
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    let canvas = Canvas { size, ratio, content: Box::new(content) };
+    let canvas = Canvas { origin: piece.origin.map(logical), scale: ratio / screen.scale, content };
     let window = cx.update(|cx| cx.open_window(options, |_, cx| cx.new(|_| canvas))).await?;
-    window.update(cx, |canvas, window, _| {
+    window.update(cx, |_, window, _| {
         let frame = window.render_to_image().context("read the picture back");
-        let scale = canvas.scale(window) * window.scale_factor();
         window.remove_window();
-        let side = |length: f32| (length * scale).round() as u32;
-        let mut picture = crop_imm(&frame?, 0, 0, side(size.width), side(size.height)).to_image();
-        picture.pixels_mut().for_each(straighten);
-        Ok(picture)
+        let (frame, Size { width, height }) = (frame?, piece.size);
+        ensure!(
+            frame.width() >= width && frame.height() >= height,
+            "the picture's window is {}x{} for {width}x{height}",
+            frame.width(),
+            frame.height()
+        );
+        Ok(crop_imm(&frame, 0, 0, width, height).to_image())
     })?
 }
 
@@ -60,24 +110,17 @@ fn straighten(pixel: &mut image::Rgba<u8>) {
 }
 
 struct Canvas {
-    size: Size<f32>,
-    ratio: f32,
+    /// The place of the content its window begins at.
+    origin: Point<Pixels>,
+    scale: f32,
     content: Content,
-}
-
-impl Canvas {
-    /// Windows makes no window larger than its screens: a picture that does not fit is smaller.
-    fn scale(&self, window: &Window) -> f32 {
-        let room = window.viewport_size();
-        (self.ratio / window.scale_factor())
-            .min(f32::from(room.width) / self.size.width)
-            .min(f32::from(room.height) / self.size.height)
-    }
 }
 
 impl Render for Canvas {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().items_start().child((self.content)(self.scale(window), window, cx))
+        let content = (self.content)(self.scale, window, cx);
+        let content = div().absolute().left(-self.origin.x).top(-self.origin.y).flex().items_start().child(content);
+        div().relative().size_full().overflow_hidden().child(content)
     }
 }
 
