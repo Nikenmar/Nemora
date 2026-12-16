@@ -125,6 +125,15 @@ impl Prompts {
         cx.notify();
     }
 
+    /// What had the keyboard is gone, such as the button of a line it has taken away: the open dialog
+    /// has it, so Escape still closes it.
+    pub fn hold_keyboard(&self, window: &mut Window, cx: &mut App) {
+        let here = window.window_handle().window_id();
+        if self.open.as_ref().is_some_and(|open| open.window == here) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
     /// To the next control of the dialog, or the one before.
     pub fn walk(&self, is_back: bool, window: &mut Window, cx: &mut App) {
         let mut first_outside = None;

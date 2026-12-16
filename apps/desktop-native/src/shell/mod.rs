@@ -248,6 +248,11 @@ impl Shell {
             }
         })
         .detach();
+        cx.on_focus_lost(window, |shell, window, cx| {
+            let prompts = shell.prompts.clone();
+            prompts.update(cx, |prompts, cx| prompts.hold_keyboard(window, cx));
+        })
+        .detach();
         cx.observe_keystrokes(|shell, event, window, cx| {
             shell.ambient.update(cx, Ambient::wake);
             shell.parts.up_next.update(cx, |next, cx| next.on_key(&event.keystroke, cx));
