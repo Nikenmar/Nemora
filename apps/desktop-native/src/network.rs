@@ -10,7 +10,8 @@ pub struct Network {
 }
 
 impl Network {
-    /// A window that only shows a profile asks nothing of the network, which counts as there.
+    /// A window that only shows a profile, or is not to ask the internet anything, does not watch the
+    /// network, which counts as there.
     pub fn new(is_asked: bool, cx: &mut Context<Self>) -> Self {
         if !is_asked {
             return Self { is_online: true, _watch: None };

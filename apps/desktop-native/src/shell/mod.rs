@@ -302,7 +302,7 @@ impl Shell {
             look: look.clone(),
             selection: cx.new(|_| Selection::default()),
             picks,
-            network: cx.new(|cx| Network::new(deck.read(cx).live().is_some(), cx)),
+            network: cx.new(|cx| Network::new(deck.read(cx).live().is_some_and(|live| !live.is_offline()), cx)),
             covers,
         };
         let mut is_still = deck.read(cx).is_still();

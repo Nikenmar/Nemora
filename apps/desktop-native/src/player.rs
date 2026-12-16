@@ -374,6 +374,11 @@ impl Live {
         self
     }
 
+    /// Whether anything is asked of the internet.
+    pub fn is_offline(&self) -> bool {
+        self.is_offline
+    }
+
     /// [`work`](Self::work) that asks the internet, or nothing where that is not done.
     pub fn ask_internet<T: Send + 'static>(
         &self,
