@@ -15,7 +15,7 @@ pub struct RoundResult {
 }
 
 impl RoundResult {
-    pub(super) fn winning_index(&self) -> Option<usize> {
+    fn winning_index(&self) -> Option<usize> {
         let i = self.attempt_index;
         (self.won && i.fract() == 0.0 && (0.0..MAX_ATTEMPTS as f64).contains(&i)).then_some(i as usize)
     }
@@ -153,6 +153,25 @@ impl Stats {
         out.insert("firstPlayedAt", Json::Number(if first > 0.0 { first } else { result.at }));
         out.insert("recentRounds", Json::Array(rounds));
         self.0 = Json::Object(out);
+    }
+
+    pub fn games_played(&self) -> u64 {
+        self.number("gamesPlayed") as u64
+    }
+
+    /// Rounds won one after another, up to the last one.
+    pub fn current_streak(&self) -> u64 {
+        self.number("currentStreak") as u64
+    }
+
+    pub fn max_streak(&self) -> u64 {
+        self.number("maxStreak") as u64
+    }
+
+    /// Rounds won at each attempt.
+    pub fn distribution(&self) -> [u64; MAX_ATTEMPTS] {
+        let won = self.array("distribution");
+        std::array::from_fn(|at| won[at].as_f64().unwrap() as u64)
     }
 
     /// Percentage rounded to the nearest integer as in the stats panel.

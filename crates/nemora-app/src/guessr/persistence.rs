@@ -87,13 +87,11 @@ impl State {
         self.recent_song_ids.truncate(limit);
     }
 
-    /// Updates the local history first, so a failed Smart Shuffle write cannot erase a win.
-    pub fn finish_round(&mut self, db: &nemora_core::db::Db, result: &RoundResult) -> nemora_core::Result<()> {
+    /// Counts a finished round: in the stats, and its song among those asked lately.
+    pub fn count_round(&mut self, result: &RoundResult) {
         self.stats.apply(result);
-        let Some(answer) = &result.answer else { return Ok(()) };
-        self.push_recent_song_id(&answer.song_id, None);
-        let song = crate::songs::parse_view_id(&answer.song_id).0;
-        let attempts = result.winning_index().map(|i| i as u8 + 1);
-        nemora_core::guessr::record_round(db, song, attempts, false, Some(self.pool_type.key()))
+        if let Some(answer) = &result.answer {
+            self.push_recent_song_id(&answer.song_id, None);
+        }
     }
 }
