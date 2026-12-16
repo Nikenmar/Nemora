@@ -25,12 +25,26 @@ pub struct Rich {
     looks: Vec<(Range<usize>, Look)>,
     links: Vec<(Range<usize>, Open)>,
     size: (f32, f32),
+    is_dim: bool,
 }
 
 impl Rich {
     /// Text of this size and line height.
     pub fn new(id: impl Into<ElementId>, size: f32, line: f32) -> Self {
-        Self { id: id.into(), text: String::new(), looks: Vec::new(), links: Vec::new(), size: (size, line) }
+        Self {
+            id: id.into(),
+            text: String::new(),
+            looks: Vec::new(),
+            links: Vec::new(),
+            size: (size, line),
+            is_dim: false,
+        }
+    }
+
+    /// In the grey ink, all but the strong words.
+    pub fn dim(mut self) -> Self {
+        self.is_dim = true;
+        self
     }
 
     fn add(&mut self, words: &str) -> Range<usize> {
@@ -68,9 +82,12 @@ impl RenderOnce for Rich {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>();
         let echo = Some(t.echo.into());
+        let strong = Some(t.ink.into());
         let looks = self.looks.into_iter().map(|(range, look)| {
             let look = match look {
-                Look::Strong => HighlightStyle { font_weight: Some(FontWeight(600.0)), ..Default::default() },
+                Look::Strong => {
+                    HighlightStyle { color: strong, font_weight: Some(FontWeight(600.0)), ..Default::default() }
+                }
                 Look::Echo => HighlightStyle { color: echo, ..Default::default() },
                 Look::Link => HighlightStyle {
                     color: echo,
@@ -86,7 +103,7 @@ impl RenderOnce for Rich {
         div()
             .text_size(css(self.size.0))
             .line_height(css_line(self.size.1))
-            .text_color(t.ink)
+            .text_color(if self.is_dim { t.ink_dim } else { t.ink })
             .whitespace_normal()
             .child(InteractiveText::new(self.id, text).on_click(ranges, move |at, window, cx| opens[at](window, cx)))
     }

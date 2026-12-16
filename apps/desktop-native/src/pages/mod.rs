@@ -25,6 +25,7 @@ mod order;
 mod queue;
 mod results;
 mod search;
+mod settings;
 mod smart_list;
 mod song;
 mod songs;
@@ -42,6 +43,7 @@ use lyrics_editor::LyricsEditorPage;
 use queue::QueuePage;
 use results::ResultsPage;
 use search::SearchPage;
+use settings::SettingsPage;
 use smart_list::SmartListPage;
 use song::SongPage;
 use songs::SongsPage;
@@ -80,6 +82,9 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         }
         Page::Song { id } => return Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
         Page::SongTags { id } => return Opened::new(cx.new(|cx| TagsPage::new(id, parts, cx))),
+        Page::Settings { section } => {
+            return Opened::new(cx.new(|cx| SettingsPage::new(section.as_deref(), parts, cx)));
+        }
         Page::SmartList { id } => return Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
         Page::LyricsEditor { id, lyrics } => {
             return Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)));

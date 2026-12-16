@@ -1,0 +1,245 @@
+//! `SettingsPage.tsx`: every setting in one long page, and the list of its sections beside it. The
+//! sections that keep a state of their own are views; the others are drawn from what is saved.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+mod appearance;
+mod saved;
+mod simple;
+mod theme_preview;
+
+use super::PageView;
+use crate::css::{css, css_line, tw};
+use crate::parts::Parts;
+use crate::primitives::focus::{focus, outline};
+use crate::primitives::link::cut;
+use crate::primitives::scrollbar::Scroller;
+use crate::primitives::{Checkbox, glyph, icon, label, text, tracked};
+use crate::shell::Size;
+use crate::theme::Tokens;
+use crate::words::Words;
+use saved::{Saved, Setting};
+
+/// The room between the top of the page and the section it was scrolled to (`scroll-mt-2`).
+const SECTION_ROOM: f32 = 8.0;
+
+/// Draws what stands under a section's title.
+type Draw = fn(&Entity<Saved>, &mut Window, &mut App) -> Div;
+
+struct Section {
+    /// What opens the page at it.
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    body: Draw,
+}
+
+const SECTIONS: [Section; 10] = [
+    Section { id: "appearance", icon: "dark_mode", title: "settingsPage.appearance", body: appearance::body },
+    Section { id: "language", icon: "translate", title: "settingsPage.language", body: simple::language },
+    Section { id: "accounts", icon: "account_circle", title: "settingsPage.accounts", body: simple::accounts },
+    Section { id: "lyrics", icon: "notes", title: "settingsPage.lyrics", body: simple::lyrics },
+    Section { id: "defaultPage", icon: "home", title: "settingsPage.defaultPage", body: simple::default_page },
+    Section { id: "preferences", icon: "tune", title: "settingsPage.preferences", body: simple::preferences },
+    Section {
+        id: "accessibility",
+        icon: "settings_accessibility",
+        title: "settingsPage.accessibility",
+        body: simple::accessibility,
+    },
+    Section { id: "performance", icon: "offline_bolt", title: "settingsPage.performance", body: simple::performance },
+    Section {
+        id: "startup",
+        icon: "restart_alt",
+        title: "settingsPage.startupAndWindowCustomization",
+        body: simple::startup,
+    },
+    Section { id: "advanced", icon: "handyman", title: "settingsPage.advanced", body: simple::advanced },
+];
+
+/// Where a section lies in what is scrolled: its top and its bottom.
+type Places = Rc<RefCell<Vec<(Pixels, Pixels)>>>;
+
+pub struct SettingsPage {
+    saved: Entity<Saved>,
+    /// Of every section as it was last drawn.
+    places: Places,
+    /// The section the page is opened at, until it is there.
+    goes_to: Option<usize>,
+    scroll: Scroller,
+}
+
+impl SettingsPage {
+    pub fn new(section: Option<&str>, parts: &Parts, cx: &mut Context<Self>) -> Self {
+        let saved = cx.new(|cx| Saved::new(parts, cx));
+        cx.observe(&saved, |_, _, cx| cx.notify()).detach();
+        Self {
+            saved,
+            places: Rc::new(RefCell::new(vec![Default::default(); SECTIONS.len()])),
+            goes_to: section.and_then(|id| SECTIONS.iter().position(|section| section.id == id)),
+            scroll: Scroller::steady(),
+        }
+    }
+
+    fn go_to(&self, section: usize) {
+        let (top, _) = self.places.borrow()[section];
+        let handle = self.scroll.handle();
+        let y = (top - css(SECTION_ROOM)).clamp(px(0.0), handle.max_offset().y.max(px(0.0)));
+        handle.set_offset(point(px(0.0), -y));
+    }
+
+    /// The first section that is seen in the upper part of the window.
+    fn shown(&self, window: &Window) -> usize {
+        let handle = self.scroll.handle();
+        let top = -handle.offset().y;
+        let end = top + window.viewport_size().height * 0.3 - handle.bounds().top();
+        let places = self.places.borrow();
+        places.iter().position(|(from, to)| *to > top && *from < end).unwrap_or(0)
+    }
+
+    fn section(&self, index: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let section = &SECTIONS[index];
+        let title = div()
+            .flex()
+            .items_center()
+            .mb(css(8.0))
+            .child(icon(section.icon, 18.0, false, t.ink_dim).mr(css(8.0)))
+            .child(text(cx.global::<Words>().t(section.title), 15.0, 20.0, 600.0, t.ink));
+        let (places, handle) = (self.places.clone(), self.scroll.handle().clone());
+        let place = canvas(
+            move |bounds, _, _| {
+                let top = bounds.top() - handle.bounds().top() - handle.offset().y;
+                places.borrow_mut()[index] = (top, top + bounds.size.height);
+            },
+            |_, _, _, _| (),
+        );
+        div()
+            .relative()
+            .rounded(css(12.0))
+            .bg(t.surface_1)
+            .px(css(24.0))
+            .pt(css(20.0))
+            .pb(css(12.0))
+            .child(place.absolute().inset_0())
+            .child(title)
+            .child((section.body)(&self.saved, window, cx))
+    }
+
+    fn contents(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let words = cx.global::<Words>().clone();
+        let shown = self.shown(window);
+        let links: Vec<_> = SECTIONS
+            .iter()
+            .enumerate()
+            .map(|(index, section)| {
+                let is_shown = index == shown;
+                let id = ElementId::from(SharedString::from(format!("to-{}", section.id)));
+                let focus = focus(&id, window, cx);
+                let ring = focus.visible.then(|| outline(2.0, None, 0.0, window, cx));
+                let name = id.to_string();
+                let hover = t.surface_2;
+                let words = label(words.t(section.title), 13.5, 18.0, if is_shown { 500.0 } else { 400.0 });
+                div()
+                    .id(id)
+                    .debug_selector(|| name)
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(css(10.0))
+                    .h(css(32.0))
+                    .px(css(12.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_color(if is_shown { t.ink } else { t.ink_dim })
+                    .when(is_shown, |d| d.bg(t.surface_2))
+                    .hover(move |s| s.bg(hover))
+                    .track_focus(&focus.handle)
+                    .on_click(cx.listener(move |page, _, _, cx| {
+                        page.go_to(index);
+                        cx.notify();
+                    }))
+                    .child(glyph(section.icon, 18.0, false))
+                    .child(cut(words))
+                    .children(ring)
+            })
+            .collect();
+        div()
+            .absolute()
+            .left(css(26.0))
+            .top(css(20.0))
+            .w(css(208.0))
+            .flex()
+            .flex_col()
+            .gap(css(2.0))
+            .child(tracked(text(words.t("settingsPage.settings"), 30.0, 34.0, 600.0, t.ink), -0.01).mb(css(16.0)))
+            .children(links)
+    }
+}
+
+impl PageView for SettingsPage {}
+
+impl Render for SettingsPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(section) = self.goes_to {
+            let is_laid_out =
+                self.places.borrow()[section].1 > px(0.0) && self.scroll.handle().max_offset().y > px(0.0);
+            if is_laid_out {
+                self.go_to(section);
+                self.goes_to = None;
+            }
+            window.request_animation_frame();
+        }
+        let t = cx.global::<Tokens>().clone();
+        let is_narrow = Size::of(window).is_narrow();
+        let sections: Vec<_> = (0..SECTIONS.len()).map(|index| self.section(index, &t, window, cx)).collect();
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(css(20.0))
+            .pl(css(if is_narrow { 26.0 } else { 26.0 + 208.0 + 32.0 }))
+            .pr(tw(8.0))
+            .pt(css(20.0))
+            .pb(css(40.0))
+            .children(sections);
+        div()
+            .relative()
+            .size_full()
+            .child(self.scroll.show("settings", content, cx))
+            .when(!is_narrow, |d| d.child(self.contents(&t, window, cx)))
+    }
+}
+
+/// The settings of a section one under another, with a line between them.
+fn rows(t: &Tokens, rows: impl IntoIterator<Item = Div>) -> Div {
+    div().flex().flex_col().children(
+        rows.into_iter()
+            .enumerate()
+            .map(|(index, row)| row.py(tw(4.0)).when(index > 0, |row| row.border_t(px(1.0)).border_color(t.line))),
+    )
+}
+
+/// What a setting does, in the section's grey words.
+fn description(words: impl Into<SharedString>, t: &Tokens) -> Div {
+    div().text_size(css(13.5)).line_height(css_line(18.0)).text_color(t.ink_dim).child(words.into())
+}
+
+/// The box that turns a setting on and off.
+fn check(saved: &Entity<Saved>, setting: Setting, words: &str, cx: &App) -> Div {
+    check_if(saved, setting, words, true, cx)
+}
+
+/// [`check`], which answers only while `is_open`.
+fn check_if(saved: &Entity<Saved>, setting: Setting, words: &str, is_open: bool, cx: &App) -> Div {
+    let words = cx.global::<Words>().t(words);
+    let is_on = saved.read(cx).is_on(setting);
+    let saved = saved.clone();
+    let check = Checkbox::new(setting.key(), is_on)
+        .label(words)
+        .disabled(!is_open)
+        .on_change(move |is_on, _, cx| saved.update(cx, |saved, cx| saved.turn(setting, *is_on, cx)));
+    div().flex().ml(tw(2.0)).mt(tw(4.0)).child(check)
+}
