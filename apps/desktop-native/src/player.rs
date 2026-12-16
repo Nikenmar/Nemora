@@ -29,8 +29,9 @@ use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
 use nemora_shell::app::App;
+use nemora_shell::energy::EnergyJob;
 use nemora_shell::foryou;
-use nemora_shell::lyrics_library::{LyricsIndex, refresh_index};
+use nemora_shell::lyrics_library::{LyricsIndex, LyricsJob, refresh_index};
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
 use nemora_shell::tastemap::TasteMapCache;
@@ -39,9 +40,11 @@ use serde::Deserialize;
 
 use crate::data::{self, Library, LyricsTiming, NowPlaying, Preferences};
 use crate::pins::Pinned;
+use crate::settings::Settings;
 use crate::sound_file::SoundFile;
 
 mod lyrics;
+mod settings;
 
 pub use lyrics::{Change as LyricsChange, Look as LyricsLook};
 
@@ -78,6 +81,8 @@ pub struct Bar {
     pub sound: SoundBoard,
     pub preferences: Preferences,
     pub lyrics_timing: LyricsTiming,
+    /// All of the saved settings, for the page that changes them.
+    pub settings: Arc<Settings>,
 }
 
 impl Bar {
@@ -103,11 +108,12 @@ impl Bar {
             sound: SoundBoard::default(),
             preferences: library.preferences,
             lyrics_timing: library.lyrics_timing,
+            settings: library.settings.clone(),
         }
     }
 
-    /// `queue` is the player's, made out already.
-    fn of(playback: &Playback, queue: Arc<PlayQueue>, now: f64) -> Self {
+    /// `queue` and `settings` are the player's, made out already.
+    fn of(playback: &Playback, queue: Arc<PlayQueue>, settings: Arc<Settings>, now: f64) -> Self {
         let model = playback.model();
         let saved = |slice| model.local_storage().get(slice);
         let is_on = |object: &Json, key| object.get(key).is_some_and(Json::is_truthy);
@@ -132,6 +138,7 @@ impl Bar {
             sound: playback.sound().clone(),
             preferences: saved("preferences").map(Preferences::of).unwrap_or_default(),
             lyrics_timing: saved(LyricsTiming::SLICE).map(LyricsTiming::of).unwrap_or_default(),
+            settings,
         }
     }
 
@@ -292,6 +299,8 @@ pub struct Live {
     /// Where the news comes from.
     hand: Sender<News>,
     lyrics_index: Arc<LyricsIndex>,
+    lyrics_job: Arc<LyricsJob>,
+    energy: Arc<EnergyJob>,
     taste_map: Arc<TasteMapCache>,
     is_offline: bool,
 }
@@ -332,7 +341,7 @@ impl Live {
         let place = Arc::new(Mutex::new(Place { at: Instant::now(), position: 0.0, pace: 0.0 }));
         let watch = watch(Arc::clone(&bar), Arc::clone(&place), wake, hand.clone());
         let shared = Shared::default();
-        let taste_map = Arc::clone(&shared.taste_map);
+        let (taste_map, energy) = (Arc::clone(&shared.taste_map), Arc::clone(&shared.energy));
         let music = Music::start(host.clone(), shared, engine, None, Box::new(watch))?;
         // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
         // a copy of the profile. So this build answers them only under a name given to it.
@@ -352,6 +361,8 @@ impl Live {
             news,
             hand,
             lyrics_index,
+            lyrics_job: Arc::default(),
+            energy,
             taste_map,
             is_offline: false,
         })
@@ -407,9 +418,10 @@ impl Live {
         &self.profile
     }
 
-    /// Keeps the theme the user chose, for the next window and the buttons over the taskbar.
-    pub fn choose_theme(&self, is_dark: bool) {
-        let theme = serde_json::json!({ "isDarkMode": is_dark, "useSystemTheme": false });
+    /// Keeps the theme the user chose, for the next window and the buttons over the taskbar; one that
+    /// `follows_windows` is dark as Windows is now.
+    pub fn choose_theme(&self, is_dark: bool, follows_windows: bool) {
+        let theme = serde_json::json!({ "isDarkMode": is_dark, "useSystemTheme": follows_windows });
         let app = self.host.app();
         if let Err(error) = nemora_shell::commands::user_data_set(app, "theme".to_owned(), theme.clone()) {
             log::warn!("keep the theme: {error}");
@@ -780,6 +792,7 @@ fn watch(
     // The queue as the player keeps it, and made out of that: a step seldom changes it.
     let mut kept = Json::Undefined;
     let mut queue = Arc::default();
+    let mut settings = Arc::default();
     move |step| {
         let player = step.playback.player();
         let position = player.position(step.now);
@@ -803,7 +816,8 @@ fn watch(
             kept = now.clone();
             queue = Arc::new(model.queue());
         }
-        let is_new = Bar::of(step.playback, Arc::clone(&queue), step.now);
+        Settings::follow(&mut settings, model.local_storage());
+        let is_new = Bar::of(step.playback, Arc::clone(&queue), Arc::clone(&settings), step.now);
         let mut shown = bar.lock().unwrap_or_else(PoisonError::into_inner);
         if is_new.differs(&shown) {
             *shown = is_new;

@@ -24,9 +24,9 @@ use nemora_core::smartlists::{Mix, SmartList};
 use nemora_shell::view::row_view_id;
 
 use crate::geometry::{self, Saved};
-use crate::look::Choice;
 use crate::navigation::Page;
 use crate::pins::Pinned;
+use crate::settings::Settings;
 use crate::songs::ROW_THUMB;
 
 /// The thumbnail the player bar uses (`covers.rs`, `THUMB_SIZES`).
@@ -188,7 +188,9 @@ pub struct Library {
     pub sorts: HashMap<String, String>,
     /// The page the window opens on (Settings, Default page).
     pub start_page: Page,
-    pub look: Choice,
+    pub settings: Arc<Settings>,
+    /// The theme goes with Windows'.
+    pub follows_windows: bool,
     /// Where its windows were left, and whether the mini player stays over the others.
     pub places: Saved,
     pub is_mini_on_top: bool,
@@ -207,7 +209,8 @@ impl Library {
             lyrics_timing: LyricsTiming::default(),
             sorts: HashMap::new(),
             start_page: Page::Home,
-            look: Choice::default(),
+            settings: Arc::default(),
+            follows_windows: false,
             places: Saved::default(),
             is_mini_on_top: false,
         }
@@ -323,7 +326,8 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         lyrics_timing: view.slice(LyricsTiming::SLICE).map(LyricsTiming::of).unwrap_or_default(),
         sorts,
         start_page,
-        look: preferences.map(Choice::of).unwrap_or_default(),
+        settings: Arc::new(Settings::of_view(&view)),
+        follows_windows: user_data["theme"]["useSystemTheme"].as_bool().unwrap_or(false),
         places: geometry::saved(profile),
         is_mini_on_top: user_data["preferences"]["isMiniPlayerAlwaysOnTop"].as_bool().unwrap_or(false),
     })

@@ -83,7 +83,7 @@ impl Choice {
     }
 }
 
-fn opaque([r, g, b]: Rgb) -> Rgba {
+pub fn opaque([r, g, b]: Rgb) -> Rgba {
     let channel = |value: u8| f32::from(value) / 255.0;
     Rgba { r: channel(r), g: channel(g), b: channel(b), a: 1.0 }
 }
@@ -92,6 +92,8 @@ fn opaque([r, g, b]: Rgb) -> Rgba {
 pub struct Look {
     choice: Choice,
     appearance: Appearance,
+    /// The theme goes with Windows'.
+    follows_windows: bool,
     cover: Option<PathBuf>,
     tone: Option<CoverTone>,
     /// The mini player and the full screen are dark in any theme (`MiniPlayer.tsx`,
@@ -103,12 +105,13 @@ pub struct Look {
 
 impl Look {
     /// All the colours are there before the first frame, the cover's among them.
-    pub fn new(choice: Choice, deck: &Entity<Deck>, cx: &mut Context<Self>) -> Self {
+    pub fn new(follows_windows: bool, deck: &Entity<Deck>, cx: &mut Context<Self>) -> Self {
         cx.observe(deck, |look, deck, cx| look.follow(&deck, cx)).detach();
         let cover = playing_cover(deck, cx);
         let look = Self {
-            choice,
+            choice: deck.read(cx).bar().settings.look(),
             appearance: cx.global::<Tokens>().appearance,
+            follows_windows,
             tone: cover.as_deref().and_then(read_tone),
             cover,
             is_over_cover: false,
@@ -122,11 +125,6 @@ impl Look {
         self.choice
     }
 
-    pub fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        self.choice = choice;
-        self.show(cx);
-    }
-
     /// The playing cover's two tones, whatever it may light.
     pub fn tones(&self) -> Option<[Rgba; 2]> {
         self.tone.map(|tone| [tone.primary, tone.secondary].map(opaque))
@@ -136,9 +134,15 @@ impl Look {
         self.appearance
     }
 
-    pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
-        self.appearance = appearance;
+    pub fn follows_windows(&self) -> bool {
+        self.follows_windows
+    }
+
+    /// The theme the user chose; one that `follows_windows` is as Windows is now.
+    pub fn set_appearance(&mut self, appearance: Appearance, follows_windows: bool, cx: &mut Context<Self>) {
+        (self.appearance, self.follows_windows) = (appearance, follows_windows);
         self.show(cx);
+        cx.notify();
     }
 
     /// Whether what is drawn lies over the cover, not on the theme's own ground.
@@ -158,6 +162,11 @@ impl Look {
 
     /// The old colours stay until the new cover is read, so a song change never flashes the preset.
     fn follow(&mut self, deck: &Entity<Deck>, cx: &mut Context<Self>) {
+        let choice = deck.read(cx).bar().settings.look();
+        if choice != self.choice {
+            self.choice = choice;
+            self.show(cx);
+        }
         let cover = playing_cover(deck, cx);
         if cover == self.cover {
             return;

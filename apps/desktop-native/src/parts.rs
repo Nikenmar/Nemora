@@ -11,6 +11,7 @@ use nemora_shell::native::Native;
 use crate::covers::CoverCache;
 use crate::deck::Deck;
 use crate::layers::NoticeBoard;
+use crate::look::Look;
 use crate::lyrics::Lyrics;
 use crate::navigation::{Navigation, Page};
 use crate::network::Network;
@@ -21,6 +22,7 @@ use crate::selection::Selection;
 use crate::shapes::Shapes;
 use crate::shelf::Shelf;
 use crate::shell::{Faces, SoundPanel, UpNext};
+use crate::theme::Appearance;
 use crate::visuals::Visuals;
 
 #[derive(Clone)]
@@ -40,6 +42,7 @@ pub struct Parts {
     pub picks: Entity<Picks>,
     pub network: Entity<Network>,
     pub covers: Rc<CoverCache>,
+    pub look: Entity<Look>,
 }
 
 impl Parts {
@@ -54,6 +57,14 @@ impl Parts {
     /// The player; none in a window that only shows a profile.
     pub fn live<'a>(&self, cx: &'a App) -> Option<&'a Live> {
         self.deck.read(cx).live()
+    }
+
+    /// Shows the theme the user chose and keeps it; one that `follows_windows` is as Windows is now.
+    pub fn choose_theme(&self, appearance: Appearance, follows_windows: bool, cx: &mut App) {
+        self.look.update(cx, |look, cx| look.set_appearance(appearance, follows_windows, cx));
+        if let Some(live) = self.live(cx) {
+            live.choose_theme(appearance == Appearance::Dark, follows_windows);
+        }
     }
 
     /// The order of a list, by the view's names, or `or` until the user chooses one.

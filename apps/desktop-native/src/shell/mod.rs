@@ -257,7 +257,7 @@ impl Shell {
             }
         })
         .detach();
-        let look = cx.new(|cx| Look::new(library.look, &deck, cx));
+        let look = cx.new(|cx| Look::new(library.follows_windows, &deck, cx));
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
         let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));
@@ -280,6 +280,7 @@ impl Shell {
             visuals: cx.new(|_| Visuals::new(deck.clone())),
             pins: cx.new(|cx| Pins::new(deck.clone(), &shelf, cx)),
             shelf,
+            look: look.clone(),
             selection: cx.new(|_| Selection::default()),
             picks,
             network: cx.new(|cx| Network::new(deck.read(cx).live().is_some(), cx)),
@@ -420,10 +421,7 @@ impl Shell {
             Appearance::Light => Appearance::Dark,
             Appearance::Dark => Appearance::Light,
         };
-        self.look.update(cx, |look, cx| look.set_appearance(appearance, cx));
-        if let Some(live) = self.deck.read(cx).live() {
-            live.choose_theme(appearance == Appearance::Dark);
-        }
+        self.parts.choose_theme(appearance, false, cx);
     }
 
     fn shape(&self, cx: &App) -> Shape {

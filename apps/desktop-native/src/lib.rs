@@ -37,6 +37,7 @@ pub mod prompts;
 pub mod reveal;
 pub mod search;
 pub mod selection;
+pub mod settings;
 pub mod shapes;
 pub mod shelf;
 pub mod shell;

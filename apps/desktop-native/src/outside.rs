@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Window, WindowAppearance};
+use gpui_kit::{App, Context, Window, WindowAppearance};
 use nemora_app::notices::Notice;
 use nemora_app::outside::taskbar;
 use nemora_shell::music::Errand;
@@ -15,6 +15,7 @@ use crate::parts::Parts;
 use crate::player::News;
 use crate::prompts::unplayable;
 use crate::shell::Shell;
+use crate::theme::Appearance;
 use crate::words::Words;
 
 /// Does what is asked and shows what is told, on the window's thread, for as long as the window and
@@ -22,13 +23,16 @@ use crate::words::Words;
 pub fn serve(parts: &Parts, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(live) = parts.live(cx) else { return };
     live.system_dark(is_dark(window));
+    live.go_on_with_jobs(cx);
 
     let (news, keys, profile) = (live.news(), live.keys(), live.profile().to_owned());
     let (board, shelf) = (parts.notices.downgrade(), parts.shelf.downgrade());
+    follow_windows(parts, window, cx);
     cx.observe_window_appearance(window, |shell, window, cx| {
         if let Some(live) = shell.deck().read(cx).live() {
             live.system_dark(is_dark(window));
         }
+        follow_windows(shell.parts(), window, cx);
     })
     .detach();
     #[cfg(windows)]
@@ -106,6 +110,15 @@ pub fn serve(parts: &Parts, window: &mut Window, cx: &mut Context<Shell>) {
         }
     })
     .detach();
+}
+
+/// A theme that goes with Windows' is as Windows is now.
+fn follow_windows(parts: &Parts, window: &Window, cx: &mut App) {
+    let look = parts.look.read(cx);
+    let appearance = if is_dark(window) { Appearance::Dark } else { Appearance::Light };
+    if look.follows_windows() && look.appearance() != appearance {
+        parts.choose_theme(appearance, true, cx);
+    }
 }
 
 /// Whether Windows shows applications dark.
