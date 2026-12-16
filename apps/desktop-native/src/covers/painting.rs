@@ -304,15 +304,27 @@ impl Halves {
 /// A square picture at another size, as Chromium draws it: from its [`Halves`], each read between
 /// its pixels. Measured on covers of 512 px drawn at 84, 129 and 175: no pixel further than 8 from
 /// the reference's, where an even shrinking left up to a fifth of them.
-pub(super) fn scaled(picture: RgbaImage, width: u32, height: u32) -> RgbaImage {
+pub(super) fn scaled(mut picture: RgbaImage, width: u32, height: u32) -> RgbaImage {
     if picture.dimensions() == (width, height) {
         return picture;
+    }
+    // What is seen through has no colour to give to its neighbours.
+    let is_whole = picture.pixels().all(|pixel| pixel.0[3] == 255);
+    if !is_whole {
+        picture.pixels_mut().for_each(|Rgba([r, g, b, a])| {
+            [r, g, b].into_iter().for_each(|channel| *channel = (u32::from(*channel) * u32::from(*a) / 255) as u8);
+        });
     }
     let Halves { sharp, soft, part } = Halves::of(picture, width as f32);
     let (sharp, soft) = (Between::new(&sharp, width, height), Between::new(&soft, width, height));
     RgbaImage::from_fn(width, height, |x, y| {
         let (near, far) = (sharp.at(x, y), soft.at(x, y));
-        Rgba(std::array::from_fn(|channel| (near[channel] + (far[channel] - near[channel]) * part).round() as u8))
+        let mut color: [f32; 4] = std::array::from_fn(|channel| near[channel] + (far[channel] - near[channel]) * part);
+        if !is_whole && color[3] > 0.0 {
+            let alpha = color[3] / 255.0;
+            color[..3].iter_mut().for_each(|channel| *channel /= alpha);
+        }
+        Rgba(color.map(|channel| channel.round() as u8))
     })
 }
 
@@ -378,5 +390,11 @@ mod tests {
         let split = RgbaImage::from_fn(128, 128, |x, _| Rgba(if x < 64 { [0, 0, 0, 255] } else { [255; 4] }));
         let made = scaled(split, 38, 38);
         assert_eq!((made.get_pixel(17, 5).0[0], made.get_pixel(20, 5).0[0]), (0, 255));
+
+        // White beside nothing stays white where it thins out.
+        let half = RgbaImage::from_fn(100, 100, |x, _| if x < 33 { Rgba([0; 4]) } else { Rgba([255; 4]) });
+        let made = scaled(half, 38, 38);
+        assert!(made.pixels().any(|pixel| (1..255).contains(&pixel.0[3])));
+        assert!(made.pixels().all(|pixel| pixel.0[3] == 0 || pixel.0[0] > 250));
     }
 }
