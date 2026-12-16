@@ -47,6 +47,8 @@ gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The application model: the view's saved state, read as the web view reads it (L1).
 nemora-app = { path = "../../crates/nemora-app" }
+# The games' own voice; the tests run the player without a device.
+nemora-audio = { path = "../../crates/nemora-audio" }
 # The view's strings from its own translation files (L8).
 nemora-i18n = { path = "../../crates/nemora-i18n" }
 # The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
@@ -66,10 +68,6 @@ serde_json = "1"
 # Windows platform uses.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-# The player without a device (`tests/player_bar.rs`).
-[dev-dependencies]
-nemora-audio = { path = "../../crates/nemora-audio" }
 
 # The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui 0.3.0 in third_party/ with our
 # changes; each of them is listed in third_party/gpui/NEMORA.md.

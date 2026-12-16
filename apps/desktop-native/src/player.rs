@@ -39,13 +39,16 @@ use nemora_shell::view::local_path_from_asset_url;
 use serde::Deserialize;
 
 use crate::data::{self, Library, LyricsTiming, NowPlaying, Preferences};
+use crate::games::voice::{self, OpenVoice};
 use crate::pins::Pinned;
 use crate::settings::Settings;
 use crate::sound_file::SoundFile;
 
+mod games;
 mod lyrics;
 mod settings;
 
+pub use games::Dealt;
 pub use lyrics::{Change as LyricsChange, Look as LyricsLook};
 
 /// The bar is drawn again when the song has moved on by this much, as the view's slider reads the
@@ -303,6 +306,7 @@ pub struct Live {
     energy: Arc<EnergyJob>,
     taste_map: Arc<TasteMapCache>,
     is_offline: bool,
+    games_voice: OpenVoice,
 }
 
 /// Where the song was at a moment, and how fast it went on.
@@ -365,6 +369,7 @@ impl Live {
             energy,
             taste_map,
             is_offline: false,
+            games_voice: voice::device(),
         })
     }
 

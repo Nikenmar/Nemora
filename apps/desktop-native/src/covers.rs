@@ -429,6 +429,11 @@ impl CoverCache {
         near
     }
 
+    /// Keeps the picture of `file` made by [`Self::shrunk`], so it is there at once where it is drawn.
+    pub fn keep(&self, file: &Path, side: u32, image: Arc<RenderImage>) {
+        self.kept.borrow_mut().put((Source::File(file.to_owned()), side, side), Some(image));
+    }
+
     /// The cover in `file`, or the application's picture in its place, with sides of this many pixels.
     /// It is not kept, and takes a while: for another thread.
     pub fn shrunk(file: Option<&Path>, or: Stock, side: u32) -> Option<Arc<RenderImage>> {

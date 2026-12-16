@@ -20,11 +20,18 @@ pub struct Settings {
     pub equalizer: [f64; 10],
     /// How often duels are offered (`duels.frequency`).
     pub duels: String,
+    /// How many duels the user has earned and not played (`duels.pendingDuels`).
+    pub waiting_duels: usize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { preferences: Json::Object(Object::new()), equalizer: [0.0; 10], duels: DUELS_AT_FIRST.to_owned() }
+        Self {
+            preferences: Json::Object(Object::new()),
+            equalizer: [0.0; 10],
+            duels: DUELS_AT_FIRST.to_owned(),
+            waiting_duels: 0,
+        }
     }
 }
 
@@ -32,10 +39,12 @@ impl Settings {
     /// The settings among the slices of the saved state.
     fn of<'a>(slice: impl Fn(&str) -> Option<&'a Json>) -> Self {
         let duels = slice("duels").and_then(|duels| duels.get("frequency")).and_then(Json::as_str);
+        let waiting = slice("duels").and_then(|duels| duels.get("pendingDuels")).and_then(Json::as_f64);
         Self {
             preferences: slice("preferences").cloned().unwrap_or(Json::Object(Object::new())),
             equalizer: slice("equalizerPreset").map(equalizer::gains_of).unwrap_or_default(),
             duels: duels.unwrap_or(DUELS_AT_FIRST).to_owned(),
+            waiting_duels: waiting.unwrap_or(0.0) as usize,
         }
     }
 
