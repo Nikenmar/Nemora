@@ -7,9 +7,9 @@ use std::sync::Arc;
 use gpui_kit::{Global, SharedString};
 use nemora_app::smart_shuffle::Mode;
 use nemora_core::db::Db;
-use nemora_core::time::local_day;
+use nemora_core::time::civil_from_days;
 use nemora_i18n::bundled::pick_language;
-use nemora_i18n::intl::{DateSet, LocalDateTime};
+use nemora_i18n::intl::{DateSet, LocalDateTime, format_date};
 use nemora_i18n::{Catalog, Component, Options, Own, Piece, Value};
 
 /// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
@@ -97,6 +97,20 @@ impl Words {
         words.join(" ").into()
     }
 
+    /// How long ago it was, by the greatest unit there is of it (`calculateElapsedTime`).
+    pub fn elapsed(&self, at_ms: i64, now_ms: i64) -> SharedString {
+        const UNITS: [(&str, i64); 6] =
+            [("second", 1), ("minute", 60), ("hour", 60), ("day", 24), ("month", 30), ("year", 12)];
+        let (mut passed, mut unit) = ((now_ms - at_ms).abs() / 1000, "second");
+        for (next, length) in UNITS {
+            if passed < length {
+                break;
+            }
+            (passed, unit) = (passed / length, next);
+        }
+        self.count(&format!("elapsedTime.{unit}"), passed as usize)
+    }
+
     /// What Smart Shuffle leans to; `None` is its usual way.
     pub fn shuffle_mode(&self, mode: Option<Mode>) -> SharedString {
         self.t(match mode {
@@ -110,12 +124,24 @@ impl Words {
 
     /// The string `key` with the day of a moment here as its `name`, the month in words.
     pub fn day(&self, key: &str, name: &str, at_ms: i64) -> SharedString {
-        let day = local_day(at_ms, nemora_shell::clock::utc_offset_min());
-        let mut fields = day.splitn(3, '-').map(|field| field.parse::<i32>().unwrap_or(1));
-        let mut field = || fields.next().unwrap_or(1);
-        let (year, month, day) = (field(), field() as u8, field() as u8);
-        let date = Value::Date(LocalDateTime::new(year, month, day, 0, 0, 0));
+        let date = Value::Date(local(at_ms));
         self.with(key, &Options::new().with(name, date).date_format(name, DateSet::YearMonthDayLong))
+    }
+
+    /// The day a version was released, with its weekday.
+    pub fn released_on(&self, at_ms: i64) -> SharedString {
+        let options = Options::new().with("val", Value::Date(local(at_ms)));
+        self.with("settingsPage.releasedOn", &options.date_format("val", DateSet::WeekdayYearMonthDayLong))
+    }
+
+    /// The day of a moment here, all in figures (`Date.toLocaleDateString`).
+    pub fn date(&self, at_ms: i64) -> SharedString {
+        format_date(self.language(), DateSet::Date, &local(at_ms)).into()
+    }
+
+    /// The day and the time of a moment here, all in figures (`Date.toLocaleString`).
+    pub fn moment(&self, at_ms: i64) -> SharedString {
+        format_date(self.language(), DateSet::DateTime, &local(at_ms)).into()
     }
 
     /// What the Songs page's sort dropdown shows for an order (`Dropdown.tsx`): the option's label,
@@ -155,6 +181,25 @@ pub const SONG_SORT_OPTIONS: [&str; 14] = [
     "albumNameDescending",
 ];
 
+/// A moment as the clock and the calendar here show it.
+fn local(at_ms: i64) -> LocalDateTime {
+    let at_ms = at_ms + nemora_shell::clock::utc_offset_min() * 60_000;
+    let (days, ms) = (at_ms.div_euclid(86_400_000), at_ms.rem_euclid(86_400_000));
+    let ((year, month, day), seconds) = (civil_from_days(days), ms / 1000);
+    let [hour, minute, second] = [seconds / 3600, seconds / 60 % 60, seconds % 60].map(|part| part as u8);
+    LocalDateTime::new(year as i32, month as u8, day as u8, hour, minute, second)
+}
+
+/// A count in few signs (`valueRounder.ts`): "1.25 K".
+pub fn short_count(count: i64) -> String {
+    for (unit, sign) in [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")] {
+        if count as f64 >= unit {
+            return format!("{}\u{202f}{sign}", (count as f64 / unit * 100.0).round() / 100.0);
+        }
+    }
+    count.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +218,25 @@ mod tests {
         assert_eq!(words.length(0), "0 seconds");
         assert_eq!(words.length(4_131_900), "1 hour 8 minutes 51 seconds");
         assert_eq!(words.length(86_400_000), "1 day 0 seconds");
+    }
+
+    #[test]
+    fn large_counts_are_shortened() {
+        assert_eq!(short_count(999), "999");
+        assert_eq!(short_count(1234), "1.23\u{202f}K");
+        assert_eq!(short_count(2_000_000), "2\u{202f}M");
+    }
+
+    #[test]
+    fn how_long_ago_is_told_by_the_greatest_unit() {
+        let words = Words::saved(Some("en"));
+        let ago = |minutes: i64| words.elapsed(0, minutes * 60_000);
+        assert_eq!(ago(0), "0 seconds ago");
+        assert_eq!(ago(59), "59 minutes ago");
+        assert_eq!(ago(60), "1 hour ago");
+        assert_eq!(ago(29 * 24 * 60), "29 days ago");
+        assert_eq!(ago(70 * 24 * 60), "2 months ago");
+        assert_eq!(ago(730 * 24 * 60), "2 years ago");
     }
 
     #[test]

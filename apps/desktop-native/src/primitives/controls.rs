@@ -17,6 +17,8 @@ fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
     Rgba { a: color.a * alpha, ..color }.into()
 }
 
+type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 /// `Segmented`: two to four options side by side in a bordered pill; the chosen one sits on a
 /// surface-2 thumb.
 #[derive(IntoElement)]
@@ -24,6 +26,7 @@ pub struct Segmented {
     id: ElementId,
     options: Vec<SharedString>,
     selected: usize,
+    on_pick: Option<OnPick>,
 }
 
 impl Segmented {
@@ -32,7 +35,13 @@ impl Segmented {
         options: impl IntoIterator<Item = impl Into<SharedString>>,
         selected: usize,
     ) -> Self {
-        Self { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected }
+        Self { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, on_pick: None }
+    }
+
+    /// Given the place of the option that was pressed, unless it is the chosen one.
+    pub fn on_pick(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_pick = Some(Rc::new(handler));
+        self
     }
 }
 
@@ -45,6 +54,7 @@ impl RenderOnce for Segmented {
         });
         let rings: Vec<Option<Canvas<()>>> =
             focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, window, cx))).collect();
+        let group = self.id.to_string();
         div()
             .id(self.id)
             .flex_none()
@@ -60,6 +70,8 @@ impl RenderOnce for Segmented {
                     let on = index == self.selected;
                     let ink: Hsla = if on { t.ink.into() } else { t.ink_dim.into() };
                     let hover_ink: Hsla = t.ink.into();
+                    let on_pick = self.on_pick.clone().filter(|_| !on);
+                    let name = format!("{group}: {option}");
                     // Ids nest under the group's: the option's own text is enough.
                     div()
                         .id(option.clone())
@@ -72,7 +84,9 @@ impl RenderOnce for Segmented {
                         .when(on, |b| b.bg(t.surface_2))
                         .when(!on, |b| b.cursor_pointer().hover(move |s| s.text_color(hover_ink)))
                         .track_focus(&focus.handle)
-                        .child(label(option, 13.0, 18.0, 500.0))
+                        .debug_selector(|| name)
+                        .when_some(on_pick, |b, pick| b.on_click(move |_, window, cx| pick(index, window, cx)))
+                        .child(label(option, 13.0, 19.5, 500.0))
                         .children(ring)
                 },
             ))

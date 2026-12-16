@@ -11,7 +11,7 @@ use crate::css::{css, tw};
 use crate::layers::Tip;
 use crate::primitives::{glyph, tabular, text};
 use crate::theme::Tokens;
-use crate::words::Words;
+use crate::words::{Words, short_count};
 
 /// The narrowest a month may be, in CSS pixels.
 const MONTH: f32 = 70.0;
@@ -100,7 +100,7 @@ pub(super) fn numbers(song: &Song, today: i64, is_over: bool, cx: &App) -> Div {
     let since =
         |days: i64| song.days.iter().filter(|(day, _)| today - day <= days).map(|(_, plays)| plays).sum::<i64>();
     let number = |key: &str, count: i64| {
-        let count = text(short(count), 36.0, 36.0, 600.0, cx.global::<Tokens>().ink);
+        let count = text(short_count(count), 36.0, 36.0, 600.0, cx.global::<Tokens>().ink);
         stat(words.t(&format!("songInfoPage.{key}")), tabular(count), cx)
     };
     let loved = if song.item.is_liked { "songInfoPage.lovedSong" } else { "songInfoPage.unlovedSong" };
@@ -139,21 +139,11 @@ fn stat(title: SharedString, value: impl IntoElement, cx: &App) -> Div {
         .child(text(title, 13.5, 18.0, 500.0, t.ink_dim).max_w_full().whitespace_normal().text_center())
 }
 
-/// A count in few signs (`valueRounder.ts`): "1.25 K".
-fn short(count: i64) -> String {
-    for (unit, sign) in [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")] {
-        if count as f64 >= unit {
-            return format!("{}\u{202f}{sign}", (count as f64 / unit * 100.0).round() / 100.0);
-        }
-    }
-    count.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use nemora_core::time::days_from_civil;
 
-    use super::{months, short};
+    use super::months;
 
     #[test]
     fn a_month_holds_its_own_plays_only() {
@@ -166,12 +156,5 @@ mod tests {
         let today = days_from_civil(2026, 12, 16);
         assert_eq!(months(&days, today, 3), [(9, 0), (10, 2), (11, 7)]);
         assert_eq!(months(&days, days_from_civil(2026, 1, 5), 2), [(11, 7), (0, 0)]);
-    }
-
-    #[test]
-    fn large_counts_are_shortened() {
-        assert_eq!(short(999), "999");
-        assert_eq!(short(1234), "1.23\u{202f}K");
-        assert_eq!(short(2_000_000), "2\u{202f}M");
     }
 }
