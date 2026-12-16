@@ -1,6 +1,6 @@
 use crate::{
     App, Bounds, DevicePixels, Half, Hsla, LineLayout, Pixels, Point, RenderGlyphParams, Result,
-    SharedString, StrikethroughStyle, TextAlign, UnderlineStyle, Window, WrapBoundary,
+    ShapedGlyph, SharedString, StrikethroughStyle, TextAlign, UnderlineStyle, Window, WrapBoundary,
     WrappedLineLayout, black, fill, point, px, size, underline_y_offset,
 };
 use derive_more::{Deref, DerefMut};
@@ -143,6 +143,7 @@ impl ShapedLine {
     ) -> Result<()> {
         paint_line(
             origin,
+            &self.text,
             &self.layout,
             line_height,
             align,
@@ -169,6 +170,7 @@ impl ShapedLine {
         }
         paint_line_background(
             origin,
+            &self.text,
             &self.layout,
             line_height,
             align,
@@ -397,6 +399,7 @@ impl LineLayout {
     ) -> Result<()> {
         paint_line(
             origin,
+            "",
             self,
             line_height,
             align,
@@ -428,6 +431,7 @@ impl LineLayout {
         }
         paint_line_background(
             origin,
+            "",
             self,
             line_height,
             align,
@@ -473,6 +477,7 @@ impl WrappedLine {
 
         paint_line(
             origin,
+            &self.text,
             &self.layout.unwrapped_layout,
             line_height,
             align,
@@ -506,6 +511,7 @@ impl WrappedLine {
         }
         paint_line_background(
             origin,
+            &self.text,
             &self.layout.unwrapped_layout,
             line_height,
             align,
@@ -521,6 +527,7 @@ impl WrappedLine {
 
 fn paint_line(
     origin: Point<Pixels>,
+    text: &str,
     layout: &LineLayout,
     line_height: Pixels,
     align: TextAlign,
@@ -553,6 +560,7 @@ fn paint_line(
                 align_width.unwrap_or(layout.width),
                 px(0.0),
                 &align,
+                text,
                 layout,
                 wraps.peek(),
             ),
@@ -619,6 +627,7 @@ fn paint_line(
                         align_width.unwrap_or(layout.width),
                         glyph.position.x,
                         &align,
+                        text,
                         layout,
                         wraps.peek(),
                     );
@@ -794,6 +803,7 @@ fn has_background(decoration_runs: &[DecorationRun]) -> bool {
 
 fn paint_line_background(
     origin: Point<Pixels>,
+    text: &str,
     layout: &LineLayout,
     line_height: Pixels,
     align: TextAlign,
@@ -814,6 +824,7 @@ fn paint_line_background(
                 align_width.unwrap_or(layout.width),
                 px(0.0),
                 &align,
+                text,
                 layout,
                 wraps.peek(),
             ),
@@ -857,6 +868,7 @@ fn paint_line_background(
                         align_width.unwrap_or(layout.width),
                         glyph.position.x,
                         &align,
+                        text,
                         layout,
                         wraps.peek(),
                     );
@@ -942,11 +954,12 @@ fn aligned_origin_x(
     align_width: Pixels,
     last_glyph_x: Pixels,
     align: &TextAlign,
+    text: &str,
     layout: &LineLayout,
     wrap_boundary: Option<&&WrapBoundary>,
 ) -> Pixels {
-    let end_of_line = if let Some(WrapBoundary { run_ix, glyph_ix }) = wrap_boundary {
-        layout.runs[*run_ix].glyphs[*glyph_ix].position.x
+    let end_of_line = if let Some(boundary) = wrap_boundary {
+        end_of_wrapped_line(text, layout, boundary)
     } else {
         layout.width
     };
@@ -960,11 +973,29 @@ fn aligned_origin_x(
     }
 }
 
+/// Where the words of a line before a wrap end. The spaces after them hang past the edge (F19), so
+/// as in CSS they have no part in where the line stands.
+fn end_of_wrapped_line(text: &str, layout: &LineLayout, boundary: &WrapBoundary) -> Pixels {
+    let WrapBoundary { run_ix, glyph_ix } = *boundary;
+    let before = layout.runs[..run_ix]
+        .iter()
+        .flat_map(|run| run.glyphs.iter())
+        .chain(layout.runs[run_ix].glyphs[..glyph_ix].iter());
+    let is_space = |glyph: &ShapedGlyph| text.as_bytes().get(glyph.index) == Some(&b' ');
+    before
+        .rev()
+        .take_while(|glyph| is_space(glyph))
+        .last()
+        .unwrap_or(&layout.runs[run_ix].glyphs[glyph_ix])
+        .position
+        .x
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        AppContext as _, Context, FontId, GlyphId, IntoElement, Render, ShapedGlyph, ShapedGlyphs,
+        AppContext as _, Context, FontId, GlyphId, IntoElement, Render, ShapedGlyphs,
         ShapedRun, Styled, TestAppContext, TextRun, Underline, canvas, font, hsla,
     };
     use std::rc::Rc;
@@ -1002,6 +1033,29 @@ mod tests {
             text: SharedString::new(text),
             decoration_runs: SmallVec::from(decorations.to_vec()),
         }
+    }
+
+    #[test]
+    fn spaces_before_a_wrap_do_not_move_an_aligned_line() {
+        let glyphs = [(0, 0.0), (1, 10.0), (2, 20.0), (3, 24.0), (4, 28.0)];
+        let line = make_shaped_line("ab  c", &glyphs, 38.0, &[]);
+        let at_c = WrapBoundary {
+            run_ix: 0,
+            glyph_ix: 4,
+        };
+        let origin = |align: TextAlign| {
+            let line = &line.layout;
+            let start = point(px(5.0), px(0.0));
+            aligned_origin_x(start, px(100.0), px(0.0), &align, "ab  c", line, Some(&&at_c))
+        };
+        assert_eq!(origin(TextAlign::Left), px(5.0));
+        assert_eq!(origin(TextAlign::Center), px(45.0));
+        assert_eq!(origin(TextAlign::Right), px(85.0));
+        let at_b = WrapBoundary {
+            run_ix: 0,
+            glyph_ix: 1,
+        };
+        assert_eq!(end_of_wrapped_line("ab  c", &line.layout, &at_b), px(10.0));
     }
 
     #[gpui::test]
@@ -1282,6 +1336,7 @@ mod tests {
                 let mut strokes = Vec::new();
                 paint_line(
                     origin,
+                    &wrapped.text,
                     &wrapped.unwrapped_layout,
                     line_height,
                     TextAlign::Left,
