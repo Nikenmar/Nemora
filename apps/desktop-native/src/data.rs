@@ -73,6 +73,8 @@ pub struct Preferences {
     pub hides_reasons: bool,
     /// The acts that steer Smart Shuffle are not offered.
     pub hides_steering: bool,
+    /// The lyrics editor does not begin with how it is used.
+    pub skips_editor_help: bool,
     /// What Smart Shuffle takes can be narrowed for the session.
     pub filters_session: bool,
     /// The rows of the songs are numbered: by their place, and by their track on an album.
@@ -111,12 +113,42 @@ impl Preferences {
             hides_taste_map: is_on("isTasteMapHidden"),
             hides_reasons: is_on("isShuffleReasonsHidden"),
             hides_steering: is_on("isShuffleSteeringHidden"),
+            skips_editor_help: is_on("doNotShowHelpPageOnLyricsEditorStartUp"),
             filters_session: is_on("isSessionFiltersEnabled"),
             numbers_songs: is_on("isSongIndexingEnabled"),
             numbers_by_track: is_on("showTrackNumberAsSongIndex"),
             has_cover_light: !is_on("isCoverLightDisabled"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
+        }
+    }
+}
+
+/// How the lyrics editor writes times (`localStorage.lyricsEditorSettings`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LyricsTiming {
+    /// Added to the place in the song a line is timed at, in seconds.
+    pub offset: f64,
+    /// A line timed by hand moves the end of the one before and the start of the next.
+    pub moves_neighbours: bool,
+}
+
+impl Default for LyricsTiming {
+    fn default() -> Self {
+        Self { offset: 0.0, moves_neighbours: true }
+    }
+}
+
+impl LyricsTiming {
+    /// The slice they are saved in, and their names there.
+    pub const SLICE: &str = "lyricsEditorSettings";
+    pub const OFFSET: &str = "offset";
+    pub const MOVES_NEIGHBOURS: &str = "editNextAndCurrentStartAndEndTagsAutomatically";
+
+    pub fn of(saved: &Json) -> Self {
+        Self {
+            offset: saved.get(Self::OFFSET).and_then(Json::as_f64).filter(|offset| offset.is_finite()).unwrap_or(0.0),
+            moves_neighbours: saved.get(Self::MOVES_NEIGHBOURS).is_some_and(Json::is_truthy),
         }
     }
 }
@@ -151,6 +183,7 @@ pub struct Library {
     /// What Smart Shuffle is steered by: nothing, unless the stand asks.
     pub steering: Steering,
     pub preferences: Preferences,
+    pub lyrics_timing: LyricsTiming,
     /// The order of each list, both by the view's names (`sortingStates`).
     pub sorts: HashMap<String, String>,
     /// The page the window opens on (Settings, Default page).
@@ -171,6 +204,7 @@ impl Library {
             queue: Arc::default(),
             steering: Steering::default(),
             preferences: Preferences::default(),
+            lyrics_timing: LyricsTiming::default(),
             sorts: HashMap::new(),
             start_page: Page::Home,
             look: Choice::default(),
@@ -286,6 +320,7 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
         queue: Arc::new(view.slice("queue").map(PlayQueue::from_json).unwrap_or_default()),
         steering: Steering { less_artists: source.less_of.clone(), ..Steering::default() },
         preferences: preferences.map(Preferences::of).unwrap_or_default(),
+        lyrics_timing: view.slice(LyricsTiming::SLICE).map(LyricsTiming::of).unwrap_or_default(),
         sorts,
         start_page,
         look: preferences.map(Choice::of).unwrap_or_default(),

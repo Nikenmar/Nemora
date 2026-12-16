@@ -4,9 +4,7 @@ use std::path::Path;
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{App, AppContext};
-use nemora_app::lyrics::{
-    LyricsMessage, LyricsRepository, LyricsSession, LyricsType, SongLyrics, StoredLyrics, to_lrc,
-};
+use nemora_app::lyrics::{LyricsMessage, LyricsRepository, LyricsSession, LyricsType, SongLyrics, StoredLyrics};
 use nemora_app::net::{NetClient, OnlineCheck, SystemOnlineCheck, translate_text};
 use nemora_app::notices::Message;
 use nemora_shell::Host;
@@ -98,10 +96,11 @@ impl Live {
         asked
     }
 
-    /// Keeps `lyrics` as the user's own; answers whether they are kept.
-    pub fn save_lyrics(&self, lyrics: &SongLyrics, path: &Path, cx: &App) -> Receiver<bool> {
+    /// Keeps `text`, an `.lrc`, as the user's own lyrics of the song in this file; answers whether it
+    /// is kept.
+    pub fn save_lyrics(&self, text: String, path: &Path, cx: &App) -> Receiver<bool> {
         let (answer, asked) = async_channel::bounded(1);
-        let (text, path) = (to_lrc(lyrics), path.to_string_lossy().into_owned());
+        let path = path.to_string_lossy().into_owned();
         let host = self.host.clone();
         let work = async move {
             let saved = lyrics_save(host.clone(), host.app(), path, text);

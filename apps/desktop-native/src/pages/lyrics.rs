@@ -1,5 +1,7 @@
 //! `LyricsPage.tsx`: the lyrics of the song in the player, with what can be made of them.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use nemora_i18n::Options;
 
@@ -48,7 +50,11 @@ impl LyricsPage {
         let parts = self.parts.clone();
         let id = parts.deck.read(cx).bar().song.as_ref()?.id.clone();
         let button = Button::new("lyrics-edit").icon("edit").tooltip(cx.global::<Words>().t("lyricsPage.editLyrics"));
-        Some(button.on_click(move |_, _, cx| parts.open(Page::LyricsEditor { id: id.clone() }, cx)))
+        Some(button.on_click(move |_, _, cx| {
+            // What is shown, which the library may not keep.
+            let lyrics = parts.lyrics.read(cx).song().cloned().map(Arc::new);
+            parts.open(Page::LyricsEditor { id: id.clone(), lyrics }, cx);
+        }))
     }
 
     /// The line sung now as a card, or the last one that was.

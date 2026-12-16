@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{Context, Entity, SharedString, Task};
-use nemora_app::lyrics::{LyricLine, LyricsLineText, SongLyrics};
+use nemora_app::lyrics::{LyricLine, LyricsLineText, SongLyrics, to_lrc};
 
 use crate::deck::Deck;
 use crate::navigation::{Navigation, Page};
@@ -350,7 +350,7 @@ impl Lyrics {
         let shown = this.song.clone();
         if act == Act::Save {
             let Some(shown) = shown else { return };
-            let saved = live.save_lyrics(&shown, &file, cx);
+            let saved = live.save_lyrics(to_lrc(&shown), &file, cx);
             parts.lyrics.update(cx, |lyrics, cx| lyrics.wait(act, cx));
             return parts.after(saved, cx, move |is_saved, parts, cx| {
                 let kept = is_saved.then(|| SongLyrics { source: OWN.to_owned(), ..shown });

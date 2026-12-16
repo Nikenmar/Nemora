@@ -20,6 +20,7 @@ mod folder;
 mod folders;
 pub mod home;
 mod lyrics;
+mod lyrics_editor;
 mod order;
 mod queue;
 mod results;
@@ -36,6 +37,7 @@ use folder::FolderPage;
 use folders::FoldersPage;
 use home::HomePage;
 use lyrics::LyricsPage;
+use lyrics_editor::LyricsEditorPage;
 use queue::QueuePage;
 use results::ResultsPage;
 use search::SearchPage;
@@ -76,6 +78,9 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         }
         Page::Song { id } => return Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
         Page::SmartList { id } => return Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
+        Page::LyricsEditor { id, lyrics } => {
+            return Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)));
+        }
         Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
         Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
         Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),

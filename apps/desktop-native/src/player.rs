@@ -37,7 +37,7 @@ use nemora_shell::tastemap::TasteMapCache;
 use nemora_shell::view::local_path_from_asset_url;
 use serde::Deserialize;
 
-use crate::data::{self, Library, NowPlaying, Preferences};
+use crate::data::{self, Library, LyricsTiming, NowPlaying, Preferences};
 use crate::pins::Pinned;
 use crate::sound_file::SoundFile;
 
@@ -77,6 +77,7 @@ pub struct Bar {
     /// Every sound there is: what is heard now, and the songs' own.
     pub sound: SoundBoard,
     pub preferences: Preferences,
+    pub lyrics_timing: LyricsTiming,
 }
 
 impl Bar {
@@ -101,12 +102,14 @@ impl Bar {
             rate: playback.rate,
             sound: SoundBoard::default(),
             preferences: library.preferences,
+            lyrics_timing: library.lyrics_timing,
         }
     }
 
     /// `queue` is the player's, made out already.
     fn of(playback: &Playback, queue: Arc<PlayQueue>, now: f64) -> Self {
         let model = playback.model();
+        let saved = |slice| model.local_storage().get(slice);
         let is_on = |object: &Json, key| object.get(key).is_some_and(Json::is_truthy);
         let mode = model.shuffle_mode();
         let (volume, is_muted) = model.volume();
@@ -127,7 +130,8 @@ impl Bar {
             volume,
             rate: model.playback_rate(),
             sound: playback.sound().clone(),
-            preferences: model.local_storage().get("preferences").map(Preferences::of).unwrap_or_default(),
+            preferences: saved("preferences").map(Preferences::of).unwrap_or_default(),
+            lyrics_timing: saved(LyricsTiming::SLICE).map(LyricsTiming::of).unwrap_or_default(),
         }
     }
 
@@ -640,9 +644,12 @@ impl Live {
 
     /// Keeps a setting of `localStorage.preferences`.
     pub fn prefer(&self, key: &'static str, is_on: bool) {
-        self.music.act(move |playback, desk| {
-            playback.with_model(|model| model.save("preferences", key, Json::Bool(is_on)), desk);
-        });
+        self.set("preferences", key, Json::Bool(is_on));
+    }
+
+    /// Keeps a value of the saved state.
+    pub fn set(&self, slice: &'static str, key: &'static str, value: Json) {
+        self.music.act(move |playback, desk| playback.with_model(|model| model.save(slice, key, value), desk));
     }
 
     /// The files of these rows; a song without one on this device is left out.

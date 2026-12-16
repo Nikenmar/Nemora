@@ -11,11 +11,19 @@ use crate::theme::Tokens;
 pub struct TextField {
     id: ElementId,
     input: Entity<InputState>,
+    /// On the page's own colour, taller, its text in the middle.
+    is_inset: bool,
 }
 
 impl TextField {
     pub fn new(id: impl Into<ElementId>, input: &Entity<InputState>) -> Self {
-        Self { id: id.into(), input: input.clone() }
+        Self { id: id.into(), input: input.clone(), is_inset: false }
+    }
+
+    /// `rounded-xl bg-canvas py-4 text-center`, for a field on a panel.
+    pub fn inset(mut self) -> Self {
+        self.is_inset = true;
+        self
     }
 }
 
@@ -33,20 +41,26 @@ pub fn colors(t: &Tokens) -> InputEditorStyle {
 impl RenderOnce for TextField {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
-        self.input.update(cx, |input, _| input.set_editor_style(colors(&t)));
+        let is_inset = self.is_inset;
+        self.input.update(cx, |input, cx| {
+            input.set_editor_style(colors(&t));
+            input.set_text_align(if is_inset { TextAlign::Center } else { TextAlign::Left }, cx);
+        });
         let name = self.id.to_string();
+        let (height, radius, fill, size) =
+            if is_inset { (62.0, 12.0, t.canvas, 16.0) } else { (36.0, 8.0, t.surface_2, 13.5) };
         div()
             .id(self.id)
             .debug_selector(|| name)
             .w_full()
-            .h(tw(9.0))
+            .h(css(height))
             .flex()
             .items_center()
             .px(tw(3.0))
-            .rounded(css(8.0))
-            .bg(t.surface_2)
+            .rounded(css(radius))
+            .bg(fill)
             .cursor(CursorStyle::IBeam)
-            .text_size(css(13.5))
+            .text_size(css(size))
             .line_height(px(16.0))
             .text_color(t.ink)
             .child(Input::new(&self.input))

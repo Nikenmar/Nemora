@@ -12,7 +12,7 @@ use nemora_core::shuffle::Explanation;
 use nemora_shell::system::read_power_state;
 
 use crate::data::{self, Library};
-use crate::player::{Bar, Live, Press};
+use crate::player::{Bar, Live, LyricsLook, Press};
 
 /// Whoever draws the player observes this entity; it changes with the player.
 pub struct Deck {
@@ -83,16 +83,28 @@ impl Deck {
     pub fn lyrics(&self, language: String, cx: &App) -> Option<Receiver<Option<SongLyrics>>> {
         let song = self.bar.song.as_ref()?;
         let path = song.path.as_deref()?;
-        if let Some(live) = &self.live {
-            return Some(live.lyrics(song.title.clone(), path, self.bar.preferences, language, cx));
+        Some(match &self.live {
+            Some(live) => live.lyrics(song.title.clone(), path, self.bar.preferences, language, cx),
+            None => self.read_lyrics(&song.title, path),
+        })
+    }
+
+    /// The lyrics the library keeps for a song, or those beside its file.
+    pub fn saved_lyrics(&self, title: &str, path: &Path, cx: &App) -> Receiver<Option<SongLyrics>> {
+        match &self.live {
+            Some(live) => live.find_lyrics(title.to_owned(), path, LyricsLook::Saved, cx),
+            None => self.read_lyrics(title, path),
         }
+    }
+
+    fn read_lyrics(&self, title: &str, path: &Path) -> Receiver<Option<SongLyrics>> {
         let (answer, asked) = async_channel::bounded(1);
-        let found = data::lyrics(&self.profile, &song.title, path).unwrap_or_else(|error| {
+        let found = data::lyrics(&self.profile, title, path).unwrap_or_else(|error| {
             log::warn!("{error}");
             None
         });
         let _ = answer.try_send(found);
-        Some(asked)
+        asked
     }
 
     /// Why Smart Shuffle plays these songs where it does; one nothing is known of is left out.

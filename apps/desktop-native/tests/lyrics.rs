@@ -1,5 +1,5 @@
-//! The page of the lyrics over a real player: what is made of the lines, whose they are and the card
-//! of one of them.
+//! The page of the lyrics over a real player: what is made of the lines, whose they are, the card of
+//! one of them, and the editor that writes their times.
 
 mod stand;
 
@@ -79,5 +79,71 @@ fn the_playing_line_is_followed_and_told_of(cx: &mut TestAppContext) {
 
     // The song's own lyrics are the user's already, so there is nothing to keep or to look for again.
     assert!(!stand.has("lyrics-save") && !stand.has("lyrics-refresh"));
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn lines_are_timed_written_and_kept(cx: &mut TestAppContext) {
+    let place = Place::new();
+    std::fs::write(place.0.join("music/a.lrc"), "First line\nSecond line").unwrap();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-0");
+    stand.double_click("song-0");
+    let id = stand.wait("the song", |bar| bar.song.is_some()).song.unwrap().id;
+    stand.open(Page::LyricsEditor { id, lyrics: None });
+
+    // It tells how it is used, and the page has the keys after that.
+    stand.wait_for("editor-help-shortcuts");
+    stand.cx.simulate_keystrokes("escape");
+    assert!(!stand.has("editor-help-shortcuts") && !stand.has("editor-no-focus"));
+    stand.wait_for("line-edit-1");
+    stand.cx.simulate_keystrokes("enter");
+    assert!(stand.has("line-instrumental-0"));
+    stand.wait("a second", |bar| seconds(bar) >= 1.0);
+    stand.cx.simulate_keystrokes("enter");
+    assert!(stand.has("line-instrumental-1") && !stand.has("line-instrumental-0"));
+    stand.cx.simulate_keystrokes("space");
+    stand.wait("the pause", |bar| !bar.is_playing);
+
+    stand.click("line-edit-1");
+    stand.cx.simulate_keystrokes("ctrl-a");
+    stand.cx.simulate_input("Another line");
+    stand.cx.simulate_keystrokes("enter");
+    assert!(stand.has("line-edit-1") && !stand.has("line-done-1"));
+
+    stand.click("editor-save");
+    stand.click("lyrics-keep");
+    stand.wait_until("the lyrics are not kept", |stand| !stand.has("lyrics-keep"));
+    stand.open(Page::Lyrics);
+    // The wait before the first line is a line of its own.
+    stand.wait_until("the new lines are not shown", |stand| {
+        lines(stand).ends_with(&["First line", "Another line"].map(str::to_owned))
+    });
+    let start = lyrics(&stand).read_with(stand.cx, |lyrics, _| match lyrics.found() {
+        Found::Synced { lines, .. } => lines.last().unwrap().start,
+        _ => panic!("no times"),
+    });
+    assert!(start >= 1.0, "{start}");
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn the_editor_waits_for_its_own_song(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.prefer("doNotShowHelpPageOnLyricsEditorStartUp");
+    stand.wait_for("song-0");
+    stand.double_click("song-0");
+    let id = stand.wait("the song", |bar| bar.song.is_some()).song.unwrap().id;
+    stand.double_click("song-1");
+    stand.wait("another song", |bar| bar.song.as_ref().is_some_and(|song| song.id != id));
+    stand.open(Page::LyricsEditor { id: id.clone(), lyrics: None });
+    stand.wait_for("editor-play-song");
+    assert!(!stand.has("editor-help-shortcuts"));
+    stand.click("editor-play-song");
+    stand.wait("its song", |bar| bar.song.as_ref().is_some_and(|song| song.id == id));
+    assert!(!stand.has("editor-play-song"));
     stand.stop();
 }

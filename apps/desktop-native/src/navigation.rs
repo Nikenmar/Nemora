@@ -1,7 +1,10 @@
 //! The pages and the way through them: what `App.tsx` keeps as `navigationHistory`
 //! (`changeCurrentActivePage`, `updatePageHistoryIndex`, `updateCurrentlyActivePageData`).
 
+use std::sync::Arc;
+
 use gpui_kit::{Context, EventEmitter};
+use nemora_app::lyrics::SongLyrics;
 use serde_json::Value;
 
 /// A page with what it shows (`PageTitles` and its `PageData`).
@@ -56,7 +59,10 @@ pub enum Page {
         id: String,
     },
     LyricsEditor {
+        /// The song they are for.
         id: String,
+        /// The lyrics to begin with; none for those the library keeps.
+        lyrics: Option<Arc<SongLyrics>>,
     },
     Tierlist {
         id: String,
@@ -96,6 +102,7 @@ impl Page {
             "PlaylistInfo" => Page::Playlist { id: text("playlistId")? },
             "MusicFolderInfo" => Page::Folder { path: text("folderPath")? },
             "SmartList" => Page::SmartList { id: text("list").unwrap_or_else(|| "mix".to_owned()) },
+            "LyricsEditor" => Page::LyricsEditor { id: text("songId")?, lyrics: None },
             _ => return None,
         })
     }

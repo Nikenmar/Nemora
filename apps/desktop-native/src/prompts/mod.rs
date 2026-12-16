@@ -7,6 +7,7 @@ pub mod block_songs;
 pub mod confirm;
 pub mod delete_playlists;
 pub mod delete_songs;
+pub mod lyrics_editor;
 pub mod moment_card;
 pub mod name_playlist;
 pub mod open_link;
