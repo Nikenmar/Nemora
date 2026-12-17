@@ -214,6 +214,7 @@ impl FoldersPage {
             .child(Tip::of_cut_text(("folder-name", at), folder.name.clone()));
         let place = (!folder.place.is_empty()).then(|| {
             cut(label(format!("· {}", folder.place), 12.0, 16.0, 400.0))
+                .id(("folder-place", at))
                 .opacity(0.0)
                 .group_hover(ROW_GROUP, |place| place.opacity(1.0))
         });

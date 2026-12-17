@@ -169,6 +169,7 @@ impl Pattern {
             let group = SharedString::from(format!("{name}-{at}"));
             let echo = t.echo;
             let bar = div()
+                .id(SharedString::from(format!("{group}-bar")))
                 .w_full()
                 .h(css(tall))
                 .rounded(css(8.0))

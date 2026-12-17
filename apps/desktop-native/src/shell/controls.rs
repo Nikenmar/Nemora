@@ -1,13 +1,16 @@
 //! The controls that the player bar, the mini player and the full screen have in common.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::css::css;
 use crate::deck::Deck;
 use crate::layers::Tip;
+use crate::motion::{CLEAR, Curve, Passage, SHORT, Timing, passing, scaled};
 use crate::player::{Bar, Press};
 use crate::primitives::focus::{focus, outline};
-use crate::primitives::{Slider, icon};
+use crate::primitives::touch::{Touched, sunk, touch};
+use crate::primitives::{Slider, icon, spinner};
 use crate::words::Words;
 
 /// What a turn of the wheel moves the volume by, of 100.
@@ -22,13 +25,22 @@ pub struct PlayButton {
 }
 
 impl PlayButton {
-    pub fn draw(self, deck: &Entity<Deck>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let is_playing = deck.read(cx).bar().is_playing;
+    pub fn draw(self, deck: &Entity<Deck>, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+        let Bar { is_playing, is_stalled, .. } = *deck.read(cx).bar();
+        let id = ElementId::from("play-pause");
+        let touch = touch(&id, window, cx);
+        let scale = sunk(&id, *touch.read(cx), (1.05, 0.95), Timing::new(SHORT, Curve::Spring), window, cx);
+        // The one sign takes the place of the other with a quarter of a turn.
+        let sign = if is_playing { "pause" } else { "play_arrow" };
+        let from = GroupEffect { turn: radians(-std::f32::consts::FRAC_PI_2), ..scaled(CLEAR, 0.6) };
+        let swap = Passage { from, comes: Timing::new(SHORT, Curve::Spring), to: CLEAR, goes: Timing::AT_ONCE };
+        let sign = passing("play-sign", Some((sign, icon(sign, self.icon, true, self.ink))), swap);
         let focus = focus(&"play-pause".into(), window, cx);
         let ring = focus.visible.then(|| outline(2.0, None, 0.0, window, cx));
         let deck = deck.clone();
-        div()
+        let button = div()
             .id("play-pause")
+            .touched(&touch)
             .debug_selector(|| "play-pause".into())
             .relative()
             .flex_none()
@@ -40,7 +52,10 @@ impl PlayButton {
             .justify_center()
             .cursor_pointer()
             .track_focus(&focus.handle)
-            .child(icon(if is_playing { "pause" } else { "play_arrow" }, self.icon, true, self.ink))
+            .map(|button| match is_stalled {
+                true => button.child(spinner("play-stalled", self.ink)),
+                false => button.child(sign),
+            })
             .children(ring)
             .child(Tip::new("play-pause", cx.global::<Words>().t("player.playPause")).focused(focus.visible))
             .on_click(move |_, window, cx| {
@@ -49,7 +64,8 @@ impl PlayButton {
                 if !deck.bar().is_stalled {
                     deck.press(Press::PlayPause);
                 }
-            })
+            });
+        group(button).scale(scale)
     }
 }
 

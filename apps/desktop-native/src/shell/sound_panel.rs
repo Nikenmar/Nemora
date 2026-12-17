@@ -16,9 +16,9 @@ use nemora_i18n::Options;
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::layers::{NoticeBoard, Tip, shadow_float};
-use crate::motion::{self, CLEAR, Curve, Passage, Timing, ms, passing, scaled, shifted};
+use crate::motion::{self, CLEAR, Curve, NOTHING, Passage, Timing, ms, passing, scaled, shifted};
 use crate::primitives::focus::{focus, outline};
-use crate::primitives::{Slider, icon, tabular, text, tracked};
+use crate::primitives::{Slider, icon, tabular, tagged, text, tracked};
 use crate::sound_file::{self, SoundFile};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -130,10 +130,15 @@ impl SoundPanel {
         let sound = &self.deck.read(cx).bar().sound;
         let is_changed = !sound.heard().is_original() || sound.heard().keep_pitch;
         let is_lit = self.lit_until.is_some();
-        let name = match sound.tag() {
-            Some(tag) => text(tag, 12.0, 16.0, 500.0, t.echo),
-            None => text(words.t("sound.originalSound"), 12.0, 16.0, 400.0, t.ink_dim),
+        let (name, comes) = match sound.tag() {
+            Some(tag) => ((tag.clone(), text(tag, 12.0, 16.0, 500.0, t.echo)), tagged()),
+            None => {
+                let words = text(words.t("sound.originalSound"), 12.0, 16.0, 400.0, t.ink_dim);
+                ((String::new(), words), NOTHING)
+            }
         };
+        let (key, name) = (SharedString::from(name.0), name.1.mt(tw(1.0)).overflow_hidden().text_ellipsis());
+        let name = passing("sound-name", Some((key, name)), comes);
         let reset = Change { semitones: Some(0.0), reverb: Some(0.0), keep_pitch: Some(false), size: None };
         let reset = tap("sound-reset", 6.0, !is_changed, Some(self.set(reset)), window, cx)
             .size(tw(8.0))
@@ -153,12 +158,7 @@ impl SoundPanel {
             .px(tw(4.0))
             .pt(tw(4.0))
             .pb(tw(3.0))
-            .child(
-                div()
-                    .min_w_0()
-                    .child(text(words.t("sound.title"), 13.5, 18.0, 600.0, t.ink))
-                    .child(name.mt(tw(1.0)).overflow_hidden().text_ellipsis()),
-            )
+            .child(div().min_w_0().child(text(words.t("sound.title"), 13.5, 18.0, 600.0, t.ink)).child(name))
             .child(
                 div()
                     .flex_none()

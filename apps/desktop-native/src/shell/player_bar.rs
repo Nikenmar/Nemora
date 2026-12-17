@@ -22,7 +22,7 @@ use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Live, Press};
 use crate::primitives::link::{cut, link, piece};
-use crate::primitives::{Button, Size as ButtonSize, Variant, icon, tabular, text};
+use crate::primitives::{Button, Size as ButtonSize, Variant, icon, sound_tag, tabular, text};
 use crate::prompts;
 use crate::shapes::Shape;
 use crate::song_menu;
@@ -211,8 +211,8 @@ impl PlayerBar {
                     .items_center()
                     .child(title.on_mouse_down(MouseButton::Right, show_menu))
                     // How it sounds now, beside the title and not a part of it.
-                    .children(bar.sound.tag().map(|tag| {
-                        text(format!("- {tag}"), 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
+                    .child(sound_tag("playing-tag", bar.sound.tag(), |tag| {
+                        text(tag, 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
                     }))
                     // A file opened from outside the library.
                     .when(!bar.is_known, |d| {

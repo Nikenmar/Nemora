@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use crate::css::{css, css_line};
 use crate::fonts::{ICONS, ICONS_FILLED};
+use crate::motion::{CLEAR, Curve, Passage, Passing, Spinning, Timing, ms, passing, shifted, spinning};
 
 pub mod balanced;
 pub mod blocks;
@@ -23,10 +24,11 @@ pub mod scrollbar;
 pub mod sleeve;
 pub mod slider;
 pub mod text_field;
+pub mod touch;
 pub mod windowed;
 
 pub use blocks::{EmptyState, Pulse, SectionTitle, TitleContainer, fold_head, skeleton_rows, skeleton_tiles};
-pub use button::{Button, Size, Variant};
+pub use button::{Button, Size, Variant, spinner};
 pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
 pub use headline::Headline;
 pub use hero::Hero;
@@ -37,6 +39,24 @@ pub use text_field::TextField;
 /// A Material Symbols glyph in a square box of its font size (`ui/Icon.tsx`).
 pub fn icon(name: &'static str, size: f32, filled: bool, color: impl Into<Hsla>) -> Div {
     glyph(name, size, filled).text_color(color)
+}
+
+/// `SoundTag.tsx`: how a song sounds, after its title. Another one slides in a little. Draw it every
+/// frame, without a tag too.
+pub fn sound_tag(id: impl Into<ElementId>, tag: Option<String>, draw: impl FnOnce(String) -> Div) -> Passing {
+    let tag = tag.map(|tag| (ElementId::from(SharedString::from(tag.clone())), draw(format!("- {tag}"))));
+    passing(id, tag, tagged())
+}
+
+/// How a name of a sound comes.
+pub fn tagged() -> Passage {
+    let from = shifted(CLEAR, css(-4.0), Pixels::ZERO);
+    Passage { from, comes: Timing::new(ms(200), Curve::Out), to: CLEAR, goes: Timing::AT_ONCE }
+}
+
+/// The sign of something under way, turning round once a second (`animate-spin`).
+pub fn busy(id: &'static str, size: f32, color: impl Into<Hsla>) -> Spinning {
+    spinning(id, ms(1000), Curve::Linear, icon("progress_activity", size, false, color))
 }
 
 /// [`icon`] in the colour of its parent, as an icon inside a button that changes colour on hover.

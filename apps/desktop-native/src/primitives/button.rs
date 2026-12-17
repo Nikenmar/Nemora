@@ -7,9 +7,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::focus::{focus, outline};
+use super::touch::{Touched, popped, sunk, touch};
 use super::{glyph, label};
 use crate::css::{css, tw};
 use crate::layers::{Tip, shadow_float};
+use crate::motion::{Curve, Spinning, Timing, ms, spinning};
 use crate::theme::Tokens;
 
 /// `ButtonVariant`: what the button weighs on the page.
@@ -95,6 +97,7 @@ pub struct Button {
     filled: bool,
     disabled: bool,
     pending: bool,
+    turning: Option<Curve>,
     square: Option<f32>,
     icon_size: Option<f32>,
     label_size: Option<f32>,
@@ -120,6 +123,7 @@ impl Button {
             filled: false,
             disabled: false,
             pending: false,
+            turning: None,
             square: None,
             icon_size: None,
             label_size: None,
@@ -180,6 +184,12 @@ impl Button {
     /// `pendingAnimationOnDisabled`: while disabled, a turning ring stands in for the icon.
     pub fn pending(mut self, pending: bool) -> Self {
         self.pending = pending;
+        self
+    }
+
+    /// While it is at work its icon turns round once a second, with this curve.
+    pub fn turning(mut self, is_at_work: bool, curve: Curve) -> Self {
+        self.turning = is_at_work.then_some(curve);
         self
     }
 
@@ -373,10 +383,14 @@ fn colors(look: Variant, active: bool, t: &Tokens) -> Colors {
     }
 }
 
-/// The pending ring: 16 px, a 2 px border in the text colour with its top side clear, so three
-/// quarters of a ring between the box's diagonals (`animate-spin-ease`; drawn at rest until motion
-/// arrives in U6).
-fn pending_ring(color: Hsla) -> impl IntoElement {
+/// `animate-spin-ease`: what is waited for, a ring that turns round once a second.
+pub fn spinner(id: impl Into<ElementId>, color: impl Into<Hsla>) -> Spinning {
+    spinning(id, ms(1000), Curve::EaseInOut, ring(color.into()))
+}
+
+/// 16 px, a 2 px border in this colour with its top side clear, so three quarters of a ring between
+/// the box's diagonals.
+fn ring(color: Hsla) -> impl IntoElement {
     let size = tw(4.0);
     let width = css(2.0);
     canvas(
@@ -418,8 +432,12 @@ impl RenderOnce for Button {
         });
 
         let name = self.id.to_string();
+        let id = self.id.clone();
+        let touch = touch(&id, window, cx);
+        let heart = self.icons.contains(&"favorite").then(|| popped((id.clone(), "pop"), self.active, window, cx));
         let mut button = div()
             .id(self.id)
+            .touched(&touch)
             .debug_selector(|| name)
             .flex_none()
             .flex()
@@ -496,10 +514,17 @@ impl RenderOnce for Button {
             }
         }
         if pending_now {
-            button = button.child(pending_ring(colors.ink));
+            button = button.child(spinner((id.clone(), "pending"), colors.ink));
         } else {
             for name in &self.icons {
-                button = button.child(glyph(name, self.icon_size.unwrap_or(sizing.glyph), filled));
+                let sign = glyph(name, self.icon_size.unwrap_or(sizing.glyph), filled);
+                button = match (heart.filter(|_| *name == "favorite"), self.turning) {
+                    (Some(heart), _) => {
+                        button.relative().child(group(sign).scale(heart.scale)).children(heart.ring(cx))
+                    }
+                    (None, Some(curve)) => button.child(spinning((id.clone(), "turns"), ms(1000), curve, sign)),
+                    (None, None) => button.child(sign),
+                };
             }
         }
         if let Some(text) = self.label {
@@ -507,6 +532,8 @@ impl RenderOnce for Button {
             let size = self.label_size.unwrap_or(sizing.label);
             button = button.child(label(text, size, size, 500.0));
         }
-        button.children(tip)
+        let pressed = if self.disabled { 1.0 } else { 0.97 };
+        let scale = sunk(&id, *touch.read(cx), (1.0, pressed), Timing::new(ms(150), Curve::Out), window, cx);
+        group(button.children(tip)).scale(scale)
     }
 }

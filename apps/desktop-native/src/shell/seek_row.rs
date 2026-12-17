@@ -8,6 +8,7 @@ use crate::css::{css, tw};
 use crate::data::clock;
 use crate::deck::Deck;
 use crate::layers::shadow_float;
+use crate::motion::{CLEAR, Curve, Timing, appear, ms};
 use crate::primitives::{tabular, text};
 use crate::theme::Tokens;
 
@@ -81,7 +82,7 @@ impl SeekRow {
             .child(tabular(text(time, 11.5, 14.0, 400.0, t.ink)));
         // Of no width, so the time is centred on the mouse.
         let over = div().absolute().left(relative(place)).bottom_full().mb(tw(1.5)).w_0().flex().justify_center();
-        Some(over.child(words))
+        Some(over.child(appear("seek-time", CLEAR, Timing::new(ms(120), Curve::Out), words)))
     }
 
     fn marks(&self, t: &Tokens, duration_ms: i64) -> impl Iterator<Item = Div> {

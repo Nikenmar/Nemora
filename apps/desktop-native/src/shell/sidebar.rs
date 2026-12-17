@@ -162,6 +162,7 @@ impl Sidebar {
         };
         let button = Button::new("dock-duel")
             .icon(if is_finding { "progress_activity" } else { "swords" })
+            .turning(is_finding, Curve::Linear)
             .size(ButtonSize::Large)
             .square(36.0)
             .tooltip(name)

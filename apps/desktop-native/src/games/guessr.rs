@@ -20,7 +20,7 @@ use crate::guessr::{self, Source, Track};
 use crate::layers::Tip;
 use crate::parts::Parts;
 use crate::player::Press;
-use crate::primitives::{Button, Checkbox, glyph, icon, tabular, text};
+use crate::primitives::{Button, Checkbox, busy, glyph, icon, tabular, text};
 use crate::shelf;
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -433,7 +433,7 @@ impl Guessr {
     fn round(&mut self, t: &Tokens, words: &Words, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.phase {
             Phase::Drawing => still()
-                .child(icon("progress_activity", 30.0, false, t.echo).mb(tw(3.0)))
+                .child(div().mb(tw(3.0)).child(busy("guessr-drawing", 30.0, t.echo)))
                 .child(text(words.t("songGuessr.loading"), 12.0, 16.0, 400.0, t.ink_dim))
                 .into_any_element(),
             Phase::Empty => self.nothing(t, words, cx).into_any_element(),

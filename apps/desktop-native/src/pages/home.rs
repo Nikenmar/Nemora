@@ -283,7 +283,8 @@ impl Render for HomePage {
         self.read(cx);
         let page = div().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0));
         if !self.is_read {
-            let tiles = skeleton_tiles(cx.global::<Tokens>(), 6, Pulse::REST);
+            let pulse = Pulse::skeleton(window, cx);
+            let tiles = skeleton_tiles(cx.global::<Tokens>(), 6, pulse);
             return div().size_full().child(page.child(div().pr(tw(4.0)).pt(tw(2.0)).child(tiles)));
         }
         if self.newest.read(cx).songs().is_empty() {

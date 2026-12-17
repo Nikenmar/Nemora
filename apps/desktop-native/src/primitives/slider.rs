@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use super::focus::{focus, outline};
 use crate::css::css;
+use crate::motion::{Curve, Timing, glide, ms};
 use crate::theme::Tokens;
 
 /// The thumb's side, in CSS pixels. Its centre stays inside the track, so the mouse is read between
@@ -175,7 +176,7 @@ fn call(handler: &Option<Handler>, place: f32, window: &mut Window, cx: &mut App
 
 /// The track and the thumb of a slider that stands; the thumb a little to the left of the middle,
 /// where the view's margin puts it once the range is turned.
-fn standing(value: f32, length: f32, thumb: Option<bool>, ink: Rgba, t: &Tokens) -> (Div, Option<Div>) {
+fn standing(value: f32, length: f32, thumb: Option<(f32, f32)>, ink: Rgba, t: &Tokens) -> (Div, Option<Div>) {
     const TRACK: f32 = 4.0;
     const ASIDE: f32 = 1.5;
     let track = div()
@@ -187,14 +188,15 @@ fn standing(value: f32, length: f32, thumb: Option<bool>, ink: Rgba, t: &Tokens)
         .rounded_full()
         .bg(t.line)
         .child(div().absolute().left_0().bottom_0().w_full().h(relative(value)).rounded_full().bg(ink));
-    let thumb = thumb.map(|is_held| {
-        let side = if is_held { UPRIGHT_THUMB } else { UPRIGHT_THUMB * 0.85 };
+    let thumb = thumb.map(|(scale, opacity)| {
+        let side = UPRIGHT_THUMB * scale;
         div()
             .absolute()
             .left(css((UPRIGHT_WIDTH - side) / 2.0 - ASIDE))
             .bottom(css(value * (length - UPRIGHT_THUMB) + (UPRIGHT_THUMB - side) / 2.0))
             .size(css(side))
             .rounded_full()
+            .opacity(opacity)
             .bg(t.ink)
     });
     (track, thumb)
@@ -208,7 +210,16 @@ impl RenderOnce for Slider {
         let (is_dragged, is_hovered) = (held.read(cx).is_dragged, held.read(cx).is_hovered);
         let is_held = is_hovered || is_dragged || focus.visible;
         let is_upright = self.upright.is_some();
-        let thumb = css(if is_held { THUMB } else { THUMB * 0.85 });
+        // The thumb comes out of a smaller one and grows a little more while it is dragged.
+        let (scale, is_seen) = match (is_dragged, is_held) {
+            (true, _) => (1.15, true),
+            (_, true) => (1.0, true),
+            _ => (if self.is_thumb_shown { 0.85 } else { 0.6 }, self.is_thumb_shown),
+        };
+        let (came, seen) = (Timing::new(ms(140), Curve::Out), Timing::new(ms(140), Curve::Ease));
+        let scale = glide((self.id.clone(), "thumb"), scale, came, window, cx);
+        let opacity = glide((self.id.clone(), "thumb-seen"), if is_seen { 1.0 } else { 0.0 }, seen, window, cx);
+        let thumb = css(THUMB * scale);
         let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
         let name = self.id.to_string();
 
@@ -284,7 +295,7 @@ impl RenderOnce for Slider {
             .child(played)
             .children(middle);
         // The thumb's left edge runs from 0 to the track's width less the thumb.
-        let thumb = (is_held || self.is_thumb_shown).then(|| {
+        let thumb = (opacity > 0.0).then(|| {
             div().absolute().inset_0().pr(css(THUMB)).flex().items_center().child(
                 div().relative().w_full().h(css(THUMB)).child(
                     div()
@@ -294,13 +305,14 @@ impl RenderOnce for Slider {
                         .ml((css(THUMB) - thumb) / 2.0)
                         .size(thumb)
                         .rounded_full()
+                        .opacity(opacity)
                         .bg(t.ink),
                 ),
             )
         });
 
         let (track, thumb) = match self.upright {
-            Some(length) => standing(value, length, thumb.map(|_| is_held), ink, &t),
+            Some(length) => standing(value, length, thumb.map(|_| (scale, opacity)), ink, &t),
             None => (track, thumb),
         };
 

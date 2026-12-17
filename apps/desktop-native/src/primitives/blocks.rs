@@ -8,6 +8,7 @@ use gpui_kit::*;
 use super::{Button, Dropdown, icon, label, text, tracked};
 use crate::css::{css, tw};
 use crate::layers::{Menu, Menus};
+use crate::motion::{self, Curve, ms};
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -70,13 +71,20 @@ impl RenderOnce for EmptyState {
     }
 }
 
-/// `animate-skeleton`: a pulse between full and 55% opacity over 1.4 s.
+/// How much of a placeholder is seen now.
 #[derive(Clone, Copy, Debug)]
-pub struct Pulse(pub f32);
+pub struct Pulse(f32);
 
 impl Pulse {
-    /// At rest, before motion arrives in U6.
-    pub const REST: Pulse = Pulse(1.0);
+    /// `animate-skeleton`: between all and 55% of it, over 1.4 s.
+    pub fn skeleton(window: &mut Window, cx: &mut App) -> Self {
+        Self(1.0 - 0.45 * motion::pulse("skeleton", ms(1400), Curve::EaseInOut, window, cx))
+    }
+
+    /// `animate-pulse`: between all and a half of it, over 2 s.
+    pub fn slow(window: &mut Window, cx: &mut App) -> Self {
+        Self(1.0 - 0.5 * motion::pulse("pulse", ms(2000), Curve::Pulse, window, cx))
+    }
 }
 
 /// `Skeleton`: a placeholder block, surface-2 with a 6 px radius.

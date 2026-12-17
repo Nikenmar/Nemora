@@ -10,6 +10,7 @@ use nemora_i18n::{Options, Value};
 use super::{Guessr, Tried};
 use crate::css::{css, tw};
 use crate::layers::{Tip, shadow_float};
+use crate::motion::{Curve, Timing, glide, ms, spinning};
 use crate::player::Press;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
@@ -54,18 +55,20 @@ impl Guessr {
             .flex()
             .flex_col()
             .items_center()
-            .child(self.disc(t))
+            .child(self.disc(t, window, cx))
             .child(self.ladder(t, words))
             .child(self.play_button(t, words, window, cx))
             .child(self.volume(t, words, cx))
     }
 
-    fn disc(&self, t: &Tokens) -> Div {
+    fn disc(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let (phase, position) = self.heard;
         let is_heard = phase == excerpt::Phase::Playing;
         // `-inset-3 bg-echo/20 blur-2xl`, as the light of the disc itself.
+        let timing = Timing::new(ms(500), Curve::Colour);
+        let lit = glide("guessr-light", if is_heard { 1.0 } else { 0.0 }, timing, window, cx);
         let light = BoxShadow {
-            color: Hsla::from(t.echo).opacity(0.2),
+            color: Hsla::from(t.echo).opacity(0.2 * lit),
             offset: Point::default(),
             blur_radius: css(80.0),
             spread_radius: css(12.0),
@@ -88,7 +91,7 @@ impl Guessr {
             .border(css(1.0))
             .border_color(t.line)
             .bg(t.surface_2)
-            .shadow(if is_heard { vec![shadow_float(t), light] } else { vec![shadow_float(t)] })
+            .shadow(if lit > 0.0 { vec![shadow_float(t), light] } else { vec![shadow_float(t)] })
             .children([(12.0, 1.0), (24.0, 0.7), (36.0, 0.5)].map(|(inset, strength)| ring(inset, strength)))
             .child(middle().child(div().size(tw(3.0)).rounded_full().bg(t.surface_3)))
             .child(middle().child(div().flex().items_end().gap(tw(1.0)).h(tw(10.0)).children(bars)))
@@ -126,6 +129,7 @@ impl Guessr {
     }
 
     fn play_button(&self, t: &Tokens, words: &Words, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let is_preparing = self.heard.0 == excerpt::Phase::Preparing;
         let (sign, says) = match self.heard.0 {
             excerpt::Phase::Preparing => ("progress_activity", "songGuessr.preparing"),
             excerpt::Phase::Playing => ("graphic_eq", "songGuessr.playing"),
@@ -152,7 +156,10 @@ impl Guessr {
             .hover(move |s| s.bg(hover))
             .track_focus(&focus.handle)
             .on_click(cx.listener(|game, _, _, cx| game.play(cx)))
-            .child(glyph(sign, 30.0, true))
+            .map(|button| match is_preparing {
+                true => button.child(spinning("guessr-waits", ms(1000), Curve::Linear, glyph(sign, 30.0, true))),
+                false => button.child(glyph(sign, 30.0, true)),
+            })
             .child(Tip::new("guessr-play", words.t(says)).focused(focus.visible))
             .children(focus.visible.then(|| outline(2.0, None, 0.0, window, cx)))
     }

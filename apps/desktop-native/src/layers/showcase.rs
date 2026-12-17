@@ -13,27 +13,7 @@ use crate::theme::Tokens;
 
 /// The showcase's content, for a [`Prompt`](super::Prompt).
 #[derive(IntoElement)]
-pub struct Showcase {
-    pulse: Pulse,
-}
-
-impl Showcase {
-    pub fn new() -> Self {
-        Self { pulse: Pulse::REST }
-    }
-
-    /// The skeletons' opacity, for a frame taken mid-pulse.
-    pub fn pulse(mut self, pulse: Pulse) -> Self {
-        self.pulse = pulse;
-        self
-    }
-}
-
-impl Default for Showcase {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+pub struct Showcase;
 
 fn section() -> Div {
     div().flex().flex_wrap().items_center()
@@ -49,8 +29,9 @@ fn two_columns(left: impl IntoElement, right: impl IntoElement) -> Div {
 }
 
 impl RenderOnce for Showcase {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        let pulse = Pulse::skeleton(window, cx);
         let header = TitleContainer::new("Summer 2026")
             .meta("42 ranked, 36 in pool")
             .button(Button::new("title-play").label("Play").icon("play_arrow").variant(Variant::Primary))
@@ -94,8 +75,7 @@ impl RenderOnce for Showcase {
                     Button::new("add-folder").label("Add folder").icon("create_new_folder").variant(Variant::Primary),
                 ),
         );
-        let skeletons =
-            div().w_full().rounded(css(12.0)).bg(t.surface_1).p(tw(2.0)).child(skeleton_rows(&t, 5, self.pulse));
+        let skeletons = div().w_full().rounded(css(12.0)).bg(t.surface_1).p(tw(2.0)).child(skeleton_rows(&t, 5, pulse));
         div()
             .w(css(1024.0))
             .max_w_full()

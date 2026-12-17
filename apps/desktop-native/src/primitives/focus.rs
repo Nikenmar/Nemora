@@ -5,9 +5,12 @@
 //! Tab order. The outline shows while it has the focus and the last input came from the keyboard,
 //! as `:focus-visible` does after Tab.
 
+use std::time::Instant;
+
 use gpui_kit::*;
 
 use crate::css::{ZOOM, css};
+use crate::motion::{Curve, TOUCH, Timing, share};
 use crate::theme::Tokens;
 
 /// The `outline-2` width, in CSS pixels.
@@ -28,8 +31,20 @@ pub fn focus(id: &ElementId, window: &mut Window, cx: &mut App) -> Focus {
         window.use_keyed_state("focus", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone()
     });
     let focused = handle.is_focused(window);
-    Focus { visible: focused && window.last_input_was_keyboard(), focused, handle }
+    let visible = focused && window.last_input_was_keyboard();
+    if visible && cx.try_global::<Landed>().is_none_or(|landed| landed.on != handle) {
+        cx.set_global(Landed { on: handle.clone(), since: cx.background_executor().now() });
+    }
+    Focus { visible, focused, handle }
 }
+
+/// What the keyboard has landed on last, and when.
+struct Landed {
+    on: FocusHandle,
+    since: Instant,
+}
+
+impl Global for Landed {}
 
 /// The outline around a box: `offset` CSS pixels outside its border box, following its corners
 /// (`radius`: the box's own corner radius; `None` for a pill). Chromium draws the outline's inner
@@ -44,7 +59,11 @@ pub fn focus(id: &ElementId, window: &mut Window, cx: &mut App) -> Focus {
 /// grown by that amount, so its edges snap like the box's (`snapping_layer`); an absolute child
 /// with negative insets lands a pixel out on the right.
 pub fn outline(offset: f32, radius: Option<f32>, border: f32, window: &Window, cx: &App) -> Canvas<()> {
-    let color = cx.global::<Tokens>().echo;
+    let echo = cx.global::<Tokens>().echo;
+    // `focusIn`: it comes out of the box's edge.
+    let timing = Timing::new(TOUCH, Curve::Out);
+    let come = cx.try_global::<Landed>().and_then(|landed| share(landed.since, timing, window, cx)).unwrap_or(1.0);
+    let (color, offset) = (Rgba { a: echo.a * come, ..echo }, offset * come);
     let scale = window.scale_factor();
     let device = |length: f32| px((length * ZOOM * scale).floor().max(1.0) / scale);
     let width = device(OUTLINE);

@@ -43,6 +43,8 @@ pub enum Curve {
     Leave,
     Glide,
     Flight,
+    /// Tailwind's `animate-pulse`.
+    Pulse,
 }
 
 impl Curve {
@@ -70,6 +72,7 @@ impl Curve {
             Self::Leave => bezier(0.4, 0.0, 1.0, 1.0),
             Self::Glide => bezier(0.33, 0.0, 0.2, 1.0),
             Self::Flight => bezier(0.5, 0.0, 0.75, 0.5),
+            Self::Pulse => bezier(0.4, 0.0, 0.6, 1.0),
         };
         easing.sample(share)
     }
@@ -142,6 +145,50 @@ pub fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
         _ if is_still(cx) => None,
         Clock::Held { from, at } => (since >= from).then_some(at),
         _ => Some(cx.background_executor().now().saturating_duration_since(since)),
+    }
+}
+
+/// What is under the mouse changes its colours in this time (`transition-colors`). Once, before the
+/// first window.
+pub fn init(cx: &mut App) {
+    cx.set_global(HoverMotion(|since, window, cx| share(since, Timing::new(ms(150), Curve::Colour), window, cx)));
+}
+
+/// How much of its turn is over for something that goes on without end, each turn this long; none
+/// when nothing moves. It begins when it is first drawn under this id.
+fn turn(id: impl Into<ElementId>, lasts: Duration, window: &mut Window, cx: &mut App) -> Option<f32> {
+    let began = window.use_keyed_state(id, cx, |_, cx| cx.background_executor().now());
+    let elapsed = elapsed(*began.read(cx), cx)?;
+    window.request_animation_frame();
+    Some((elapsed.as_secs_f32() / lasts.as_secs_f32()).fract())
+}
+
+/// From 0 to 1 and back without end, each way with the curve: what pulses. 0 when nothing moves.
+pub fn pulse(id: impl Into<ElementId>, lasts: Duration, curve: Curve, window: &mut Window, cx: &mut App) -> f32 {
+    turn(id, lasts, window, cx).map_or(0.0, |part| match part * 2.0 {
+        there if there < 1.0 => curve.at(there),
+        back => 1.0 - curve.at(back - 1.0),
+    })
+}
+
+/// `spin`: the child turns round without end, once in this time.
+pub fn spinning(id: impl Into<ElementId>, lasts: Duration, curve: Curve, child: impl IntoElement) -> Spinning {
+    Spinning { id: id.into(), lasts, curve, child: child.into_any_element() }
+}
+
+/// See [`spinning`].
+#[derive(IntoElement)]
+pub struct Spinning {
+    id: ElementId,
+    lasts: Duration,
+    curve: Curve,
+    child: AnyElement,
+}
+
+impl RenderOnce for Spinning {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let part = turn(self.id, self.lasts, window, cx).map_or(0.0, |part| self.curve.at(part));
+        group(self.child).turn(radians(part * std::f32::consts::TAU))
     }
 }
 

@@ -206,6 +206,7 @@ impl RenderOnce for Checkbox {
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let hover_border: Hsla = t.ink.into();
         let mark = div()
+            .id((self.id.clone(), "mark"))
             .flex_none()
             .flex()
             .items_center()

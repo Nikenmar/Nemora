@@ -175,7 +175,7 @@ impl OpenPrompt {
         let song = parts.deck.read(cx).bar().song.clone();
         let (id, title, path) = song.map(|song| (song.id, song.title, song.path)).unwrap_or_default();
         match self {
-            Self::Showcase => Prompt::new(|_, _| Showcase::new()),
+            Self::Showcase => Prompt::new(|_, _| Showcase),
             Self::Shortcuts => prompts::shortcuts::prompt(),
             // The words of the reference (`other/shots.tsx`).
             Self::Confirm => prompts::confirm::prompt(
@@ -302,6 +302,7 @@ impl Shell {
         })
         .detach();
         let look = cx.new(|cx| Look::new(library.follows_windows, &deck, cx));
+        motion::init(cx);
         let page_light = light::page_light(cx.global::<Tokens>());
         cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
         let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));

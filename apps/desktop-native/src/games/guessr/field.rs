@@ -18,7 +18,7 @@ use crate::layers::{Tip, shadow_float};
 use crate::parts::Parts;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
-use crate::primitives::{glyph, icon, tabular, text, text_field, windowed};
+use crate::primitives::{busy, glyph, icon, tabular, text, text_field, windowed};
 use crate::shelf;
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -412,7 +412,7 @@ impl Render for GuessField {
                     .child(Input::new(&self.input)),
             )
             .children(count)
-            .when(is_busy, |d| d.child(icon("progress_activity", 16.0, false, t.ink_faint)))
+            .when(is_busy, |d| d.child(busy("guessr-busy", 16.0, t.ink_faint)))
             .children(clear)
     }
 }

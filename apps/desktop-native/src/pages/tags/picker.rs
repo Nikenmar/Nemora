@@ -204,7 +204,8 @@ impl Picker {
         let picture = (is_pictured && !focus.visible).then(|| {
             let (online, cover) = (thing.online.as_ref(), thing.cover.as_deref());
             let picture = self.parts.covers.online_picture(online, cover, thing.stock, css(12.0));
-            div().absolute().left(tw(3.0)).size(tw(6.0)).group_hover(group.clone(), |s| s.opacity(0.0)).child(picture)
+            let place = div().id(SharedString::from(format!("{group}-picture"))).absolute().left(tw(3.0)).size(tw(6.0));
+            place.group_hover(group.clone(), |s| s.opacity(0.0)).child(picture)
         });
         div()
             .group(group)

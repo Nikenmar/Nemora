@@ -189,6 +189,7 @@ impl MiniPlayer {
                     cut(text(artists.clone(), 12.0, 16.0, 400.0, soft)).child(Tip::of_cut_text("mini-artists", artists))
                 });
             div()
+                .id("mini-words")
                 .w_full()
                 .flex()
                 .flex_col()
@@ -205,6 +206,7 @@ impl MiniPlayer {
             .on_click(self.press(Press::Mute));
         let slider = volume_slider("volume-bar", &self.parts.deck, cx).ink(Rgba { a: 0.5, ..t.ink }).echo_on_hover();
         let volume = div()
+            .id("mini-volume")
             .track_focus(&self.volume_focus)
             .absolute()
             .inset_0()

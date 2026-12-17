@@ -178,6 +178,7 @@ impl Relevant {
         let line = |said: SharedString, size: f32, line: f32| cut(text(said, size, line, 400.0, t.ink));
         let (canvas, ink) = (t.canvas, t.ink);
         let mark = div()
+            .id("relevant-kind")
             .flex_none()
             .ml(tw(-1.0))
             .mt(tw(3.0))

@@ -151,10 +151,11 @@ impl SongsPage {
             }))
     }
 
-    fn body(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn body(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let pulse = Pulse::slow(window, cx);
         let words = cx.global::<Words>();
         match self.state {
-            State::Reading => skeleton_rows(cx.global::<Tokens>(), 10, Pulse::REST).into_any_element(),
+            State::Reading => skeleton_rows(cx.global::<Tokens>(), 10, pulse).into_any_element(),
             State::Failed => EmptyState::new("error_outline", words.t("songsPage.pageLoadFailed"))
                 .action(Button::new("songs-retry").label(words.t("common.retry")).icon("refresh").on_click(
                     cx.listener(|page, _, _, cx| {
@@ -178,7 +179,7 @@ impl PageView for SongsPage {
 }
 
 impl Render for SongsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.is_stale {
             self.read(cx);
         }
@@ -186,7 +187,7 @@ impl Render for SongsPage {
         let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0));
         if self.filter == EVERYTHING && is_empty && self.state != State::Failed {
             return match self.state {
-                State::Reading => page.child(self.body(cx)),
+                State::Reading => page.child(self.body(window, cx)),
                 _ => div().size_full().child(crate::welcome::Welcome::new(&self.parts)),
             };
         }
@@ -198,7 +199,7 @@ impl Render for SongsPage {
                 .flex()
                 .flex_col()
                 .when(is_empty, |d| d.justify_center())
-                .child(self.body(cx)),
+                .child(self.body(window, cx)),
         )
     }
 }

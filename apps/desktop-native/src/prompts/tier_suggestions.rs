@@ -138,7 +138,7 @@ impl Render for TierSuggestions {
         let content =
             div().w_full().child(title(words.t("tierSuggestions.title"), &t).mb(tw(2.0))).child(about.mb(tw(5.0)));
         let Some(rows) = self.rows.take() else {
-            return content.child(skeleton(&t, Pulse(0.0)).h(tw(24.0)).w_full().rounded(css(12.0)));
+            return content.child(skeleton(&t, Pulse::slow(window, cx)).h(tw(24.0)).w_full().rounded(css(12.0)));
         };
         if rows.is_empty() {
             self.rows = Some(rows);
