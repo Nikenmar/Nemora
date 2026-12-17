@@ -18,9 +18,11 @@ use crate::navigation::Step;
 mod count;
 mod flight;
 mod queue;
+mod scrolled;
 pub use count::{Counting, counting};
 pub use flight::{HERO_COVER, Landing, depart, flights, landing, name_cover, named_cover, turn_page};
 pub use queue::{fly_to_queue, menu_opened_on, queue_button, queue_flight};
+pub use scrolled::{Spot, gone, place_in, settled};
 
 pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
