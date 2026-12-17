@@ -95,3 +95,5 @@ python tools/gpui-parity/films.py E:/tmp/nemora-gpui/films/films/film E:/tmp/nem
 ```
 
 The stand's native window has no player; a film of the player bar tells it what the player would answer (`--input player:play`, `player:like`, `player:<title>`). Its windows are drawn on a hidden desktop (`hidden.py`). A moving frame has no layout dump, so it is held to the frame at rest of the same film, not to the 99.0 % of a still surface.
+
+What follows the scrolling or the mouse rather than time is a film with `still: true`: `shots.mjs` runs its `go`, waits `at` ms and photographs the page as it stands, with no animation to stop. Its hover comes from `input` (`[{ hover: '.album-sleeve' }]`). The web view is shot at a zoom of 0.95 (`css::ZOOM`), so a page scrolled by 60 CSS pixels there is the native window's `wheel:57`.
