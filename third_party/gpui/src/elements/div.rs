@@ -41,7 +41,7 @@ use std::{
     time::Duration,
 };
 
-use super::ImageCacheProvider;
+use super::{Hovering, ImageCacheProvider, Look, Over};
 
 #[cfg(feature = "stacker")]
 type StackSafe<T> = stacksafe::StackSafe<T>;
@@ -3583,6 +3583,9 @@ impl Interactivity {
             }
         }
 
+        let plain = (self.hover_style.is_some() || self.group_hover_style.is_some())
+            .then(|| Look::of(&style));
+        let mut over = (false, false);
         if !cx.has_active_drag() {
             if let Some(group_hover) = self.group_hover_style.as_ref() {
                 let is_group_hovered =
@@ -3600,6 +3603,7 @@ impl Interactivity {
                     };
 
                 if is_group_hovered {
+                    over.0 = true;
                     style.refine(&group_hover.style);
                 }
             }
@@ -3619,9 +3623,32 @@ impl Interactivity {
                 };
 
                 if is_hovered {
+                    over.1 = true;
                     style.refine(hover_style);
                 }
             }
+        }
+        let mut element_state = element_state;
+        // Nemora (F24): the look under the mouse comes in its time.
+        if let Some(plain) = plain
+            && let Some(element_state) = element_state.as_mut()
+        {
+            let look = |over: Over| {
+                let mut look = plain.clone();
+                if over.0
+                    && let Some(group_hover) = self.group_hover_style.as_ref()
+                {
+                    look.refine(&group_hover.style);
+                }
+                if over.1
+                    && let Some(hover_style) = self.hover_style.as_ref()
+                {
+                    look.refine(hover_style);
+                }
+                look
+            };
+            let over = hitbox.map(|_| over);
+            Hovering::dress(&mut element_state.hovering, over, look, &mut style, window, cx);
         }
 
         if let Some(hitbox) = hitbox {
@@ -3776,6 +3803,7 @@ pub struct InteractiveElementState {
     /// or visible tooltip is still hovered after the element has moved.
     tooltip_source_bounds: Option<Rc<Cell<Bounds<Pixels>>>>,
     long_press_tooltip_active: Option<Rc<Cell<bool>>>,
+    hovering: Option<Hovering>,
 }
 
 /// Whether or not the element or a group that contains it is clicked by the mouse.
@@ -4698,6 +4726,64 @@ mod tests {
         assert_eq!(render_count.get(), initial_render_count + 2);
         assert_eq!(anonymous_paint_count.get(), 1);
         assert_eq!(stateful_width.get(), px(10.));
+    }
+
+    /// Nemora (F24).
+    #[gpui::test]
+    fn the_look_under_the_mouse_comes_in_its_time(cx: &mut TestAppContext) {
+        use crate::{HoverMotion, Hsla, Window, black, white};
+        use std::time::Duration;
+
+        fn share(since: std::time::Instant, window: &Window, cx: &App) -> Option<f32> {
+            let share = (cx.background_executor().now() - since).as_secs_f32() / 0.1;
+            (share < 1.0).then(|| {
+                window.request_animation_frame();
+                share
+            })
+        }
+
+        struct View(Rc<Cell<Option<Hsla>>>);
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let seen = self.0.clone();
+                let ink = canvas(|_, window, _| window.text_style().color, move |_, ink, _, _| seen.set(Some(ink)));
+                let target = div().id("target").ml(px(30.)).size(px(20.)).text_color(black());
+                div().size_full().child(target.hover(|style| style.text_color(white())).child(ink))
+            }
+        }
+
+        cx.update(|cx| cx.set_global(HoverMotion(share)));
+        let seen = Rc::new(Cell::new(None));
+        let window = cx.add_window({
+            let seen = seen.clone();
+            move |_, _| View(seen)
+        });
+        let window = AnyWindowHandle::from(window);
+        // What the text is drawn with after this long.
+        let mut pass = |cx: &mut TestAppContext, time: u64| {
+            cx.executor().advance_clock(Duration::from_millis(time));
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            })
+            .unwrap();
+            let rgba = crate::Rgba::from(seen.get().unwrap());
+            (rgba.r * 100.0).round() / 100.0
+        };
+        let move_mouse = |cx: &mut TestAppContext, to: f32| {
+            cx.update_window(window, |_, window, cx| window.simulate_mouse_move(point(px(to), px(5.)), cx)).unwrap();
+        };
+        assert_eq!(pass(cx, 0), 0.0);
+        move_mouse(cx, 35.0);
+        assert_eq!(pass(cx, 0), 0.0, "it has only begun");
+        assert_eq!(pass(cx, 40), 0.4);
+        move_mouse(cx, 0.0);
+        assert_eq!(pass(cx, 0), 0.4, "it goes back from where it is");
+        assert_eq!(pass(cx, 50), 0.2);
+        assert_eq!(pass(cx, 50), 0.0);
+        move_mouse(cx, 35.0);
+        pass(cx, 0);
+        assert_eq!(pass(cx, 100), 1.0);
     }
 
     struct HoverListenerLayoutTestView {
