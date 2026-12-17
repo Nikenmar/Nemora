@@ -40,6 +40,8 @@ export default [
     go: `document.querySelector('.like-btn').click();`,
     at: share(520)
   },
+  // Another song comes: the bar hands over, its light and the page's change with it.
+  { id: 'track-change', setup: songs, go: `S.playSong('eslh6p7lmp4pbvef65ar5wg654', false);`, at: share(560) },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];

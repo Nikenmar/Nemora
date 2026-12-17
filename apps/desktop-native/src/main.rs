@@ -65,7 +65,7 @@ struct Args {
     size: Option<(f32, f32)>,
     /// `--shape mini|full`, as the stand asks for it (`player mini`).
     shape: Option<Shape>,
-    /// `--motion <ms>`: what the last `--input` sets going stands this far on its way.
+    /// `--motion <ms>`: what the last `--input` that is not a wait sets going stands this far on its way.
     motion: Option<Duration>,
     /// `--now <ms since 1970>`: the clock stands still there, as the reference's did.
     now: Option<i64>,

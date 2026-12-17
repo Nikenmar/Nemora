@@ -160,7 +160,10 @@ fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, shot: Shot) {
             wait(window, SETTLE_FRAMES, shot.path);
             return;
         };
-        if let Some(at) = shot.motion.filter(|_| steps.len() == 0) {
+        // The last step that is not a wait sets the motion going; waits after it let work in the
+        // background (a cover's tone) come in before the shot.
+        let is_last = steps.as_slice().iter().all(|step| matches!(step, Input::Wait(_)));
+        if let Some(at) = shot.motion.filter(|_| is_last && !matches!(step, Input::Wait(_))) {
             cx.set_global(Clock::Held { from: cx.background_executor().now(), at });
         }
         if let Input::Wait(ms) = step {

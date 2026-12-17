@@ -39,6 +39,8 @@ FILMS = {
     # The stand's window has no player: the bar is told what it would answer.
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
+    # The cover's tone is read in the background: it comes in while the clock stands.
+    "track-change": ["player:A Bitter End", "wait:600"],
 }
 
 
