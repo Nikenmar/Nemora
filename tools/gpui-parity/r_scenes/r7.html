@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- R7: compositing groups: a part of the page moved, scaled, turned, blurred or let through as one
+     picture. The same scene as `r7` in apps/desktop-native/examples/r_scenes.rs. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="text-boxes" content="">
+<style>
+  html, body { margin: 0; width: 800px; height: 600px; overflow: hidden; background: #181c24; }
+  div, img { position: absolute; box-sizing: border-box; display: block; }
+  .stripes { left: 0; top: 260px; width: 800px; height: 180px;
+             background: repeating-linear-gradient(90deg, #2a3350 0 40px, #39456b 40px 80px); }
+</style>
+</head>
+<body>
+  <div class="stripes"></div>
+  <!-- Boxes over one another, let through together: no box shows through the next -->
+  <div style="left:40px; top:40px; width:200px; height:160px; opacity:0.5">
+    <div style="left:0; top:0; width:140px; height:120px; background:#e0405a; border-radius:16px"></div>
+    <div style="left:60px; top:40px; width:140px; height:120px; background:#40a0e0; border-radius:16px"></div>
+  </div>
+  <!-- albumSleeve.css: a sleeve under rotate and translate -->
+  <div style="left:310px; top:50px; width:160px; height:160px;" data-transform="translate(12px, -6px) rotate(-12deg) scale(1.05)">
+    <img src="a.png" style="left:0; top:0; width:160px; height:160px; object-fit:fill; border-radius:8px">
+  </div>
+  <!-- A part of a rounded clip, scaled around its corner -->
+  <div style="left:560px; top:30px; width:200px; height:200px; overflow:hidden; border-radius:32px; background:#2a3140">
+    <div style="left:20px; top:20px; width:200px; height:200px; transform-origin:0 0; background:#f0c040" data-transform="scale(1.2)">
+      <div style="left:20px; top:20px; width:80px; height:80px; background:#303040; border-radius:50%"></div>
+    </div>
+  </div>
+  <!-- LyricLine: live text under a blur -->
+  <div style="left:40px; top:300px; width:220px; height:60px; filter:blur(2px); opacity:0.6">
+    <div style="left:0; top:0; width:220px; height:60px; background:#90e0c0; border-radius:12px"></div>
+    <div style="left:20px; top:20px; width:180px; height:20px; background:#101014"></div>
+  </div>
+  <!-- A group in a group -->
+  <div style="left:330px; top:300px; width:180px; height:110px; background:#722c4c; border-radius:12px" data-transform="rotate(8deg)">
+    <div style="left:20px; top:20px; width:80px; height:70px; opacity:0.6;" data-transform="scale(0.8, 1.1)">
+      <div style="left:0; top:0; width:60px; height:50px; background:#ffffff"></div>
+      <div style="left:20px; top:20px; width:60px; height:50px; background:#7aaaff"></div>
+    </div>
+  </div>
+  <!-- A popover coming in: a blur behind a box that is scaled and let through -->
+  <div style="left:580px; top:290px; width:180px; height:140px; opacity:0.7; background:rgb(20 20 28 / 0.55); border-radius:12px; backdrop-filter:blur(26px) saturate(1.7)" data-transform="scale(0.96)"></div>
+  <!-- A shadow and a fade to nothing, squeezed along one axis -->
+  <div style="left:60px; top:480px; width:200px; height:80px; background:#50c878; border-radius:20px; box-shadow:0 8px 24px rgb(0 0 0 / 0.5)" data-transform="scale(0.5, 1)"></div>
+  <!-- Half a pixel aside -->
+  <div style="left:330px; top:480px; width:160px; height:80px; background:#d0508a" data-transform="translate(0.5px, 0.25px)"></div>
+  <!-- A picture blurred as it leaves -->
+  <div style="left:560px; top:470px; width:160px; height:100px; filter:blur(8px); opacity:0.8">
+    <img src="b.png" style="left:0; top:0; width:160px; height:100px; object-fit:fill">
+  </div>
+  <!-- As in an animation: the page is drawn first, then its layers are moved -->
+  <script>
+    const moved = document.querySelectorAll("[data-transform]");
+    for (const el of moved) el.style.willChange = "transform, opacity";
+    const move = () => { for (const el of moved) el.style.transform = el.dataset.transform; };
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(move)));
+  </script>
+</body>
+</html>

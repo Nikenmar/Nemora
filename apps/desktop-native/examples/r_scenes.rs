@@ -451,11 +451,127 @@ impl Filters {
     }
 }
 
+/// R7: compositing groups: a part of the window moved, scaled, turned, blurred or let through as one
+/// picture.
+struct Groups {
+    a: Arc<RenderImage>,
+    b: Arc<RenderImage>,
+}
+
+impl Groups {
+    fn view(&self) -> Div {
+        let at = |left: f32, top: f32, width: f32, height: f32| {
+            div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
+        };
+        let mut stripes = at(0.0, 260.0, 800.0, 180.0).flex();
+        for i in 0..20 {
+            stripes = stripes.child(div().flex_none().w(px(40.0)).h_full().bg(rgb([0x2a3350, 0x39456b][i % 2])));
+        }
+        let degrees = |value: f32| radians(value.to_radians());
+        div()
+            .size_full()
+            .relative()
+            .bg(rgb(0x181c24))
+            .child(stripes)
+            // Boxes over one another, let through together: no box shows through the next.
+            .child(
+                group(
+                    at(40.0, 40.0, 200.0, 160.0)
+                        .child(at(0.0, 0.0, 140.0, 120.0).bg(rgb(0xe0405a)).rounded(px(16.0)))
+                        .child(at(60.0, 40.0, 140.0, 120.0).bg(rgb(0x40a0e0)).rounded(px(16.0))),
+                )
+                .opacity(0.5),
+            )
+            // albumSleeve.css: a sleeve under rotate and translate.
+            .child(
+                group(
+                    at(310.0, 50.0, 160.0, 160.0)
+                        .child(img(self.a.clone()).size(px(160.0)).object_fit(ObjectFit::Fill).rounded(px(8.0))),
+                )
+                .shift(point(px(12.0), px(-6.0)))
+                .turn(degrees(-12.0))
+                .scale(1.05),
+            )
+            // A part of a rounded clip, scaled around its corner.
+            .child(
+                at(560.0, 30.0, 200.0, 200.0).overflow_hidden().rounded(px(32.0)).bg(rgb(0x2a3140)).child(
+                    group(
+                        at(20.0, 20.0, 200.0, 200.0)
+                            .bg(rgb(0xf0c040))
+                            .child(at(20.0, 20.0, 80.0, 80.0).bg(rgb(0x303040)).rounded_full()),
+                    )
+                    .origin(0.0, 0.0)
+                    .scale(1.2),
+                ),
+            )
+            // LyricLine: what is drawn every frame, under a blur.
+            .child(
+                group(
+                    at(40.0, 300.0, 220.0, 60.0)
+                        .child(at(0.0, 0.0, 220.0, 60.0).bg(rgb(0x90e0c0)).rounded(px(12.0)))
+                        .child(at(20.0, 20.0, 180.0, 20.0).bg(rgb(0x101014))),
+                )
+                .blur(px(2.0))
+                .opacity(0.6),
+            )
+            // A group in a group.
+            .child(
+                group(
+                    at(330.0, 300.0, 180.0, 110.0).bg(rgb(0x722c4c)).rounded(px(12.0)).child(
+                        group(
+                            at(20.0, 20.0, 80.0, 70.0)
+                                .child(at(0.0, 0.0, 60.0, 50.0).bg(rgb(0xffffff)))
+                                .child(at(20.0, 20.0, 60.0, 50.0).bg(rgb(0x7aaaff))),
+                        )
+                        .opacity(0.6)
+                        .scale_xy(0.8, 1.1),
+                    ),
+                )
+                .turn(degrees(8.0)),
+            )
+            // A popover coming in: a blur behind a box that is scaled and let through.
+            .child(
+                group(
+                    at(580.0, 290.0, 180.0, 140.0)
+                        .bg(rgba(0x14141c8c))
+                        .rounded(px(12.0))
+                        .backdrop_blur(px(26.0))
+                        .backdrop_saturate(1.7),
+                )
+                .scale(0.96)
+                .opacity(0.7),
+            )
+            // A shadow squeezed along one axis.
+            .child(
+                group(at(60.0, 480.0, 200.0, 80.0).bg(rgb(0x50c878)).rounded(px(20.0)).shadow(vec![BoxShadow {
+                    color: hsla(0.0, 0.0, 0.0, 0.5),
+                    offset: point(px(0.0), px(8.0)),
+                    blur_radius: px(24.0),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }]))
+                .scale_xy(0.5, 1.0),
+            )
+            // Half a pixel aside.
+            .child(group(at(330.0, 480.0, 160.0, 80.0).bg(rgb(0xd0508a))).shift(point(px(0.5), px(0.25))))
+            // A picture blurred as it leaves.
+            .child(
+                group(
+                    at(560.0, 470.0, 160.0, 100.0)
+                        .child(img(self.b.clone()).absolute().size_full().object_fit(ObjectFit::Fill)),
+                )
+                .blur(px(8.0))
+                .opacity(0.8),
+            )
+    }
+}
+
 enum Scene {
     R8(RoundedMask),
     R2(Backdrop),
     R4(Gradients),
     R3(Box<Filters>),
+    R7(Groups),
 }
 
 impl Render for Scene {
@@ -465,6 +581,7 @@ impl Render for Scene {
             Scene::R2(scene) => scene.view(),
             Scene::R4(scene) => scene.view(),
             Scene::R3(scene) => scene.view(),
+            Scene::R7(scene) => scene.view(),
         }
     }
 }
@@ -488,6 +605,10 @@ fn main() {
         "r8" => {
             let (a, b) = pictures();
             Scene::R8(RoundedMask { a, b })
+        }
+        "r7" => {
+            let (a, b) = pictures();
+            Scene::R7(Groups { a, b })
         }
         "r2" => Scene::R2(Backdrop { b: pictures().1 }),
         "r4" => Scene::R4(Gradients),
