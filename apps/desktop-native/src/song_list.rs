@@ -21,8 +21,9 @@ use crate::parts::Parts;
 use crate::player::{Bar, Press, Source};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link};
+use crate::primitives::touch::popped;
 use crate::primitives::windowed::{self, Spot, Windowed};
-use crate::primitives::{Checkbox, glyph, tabular, text};
+use crate::primitives::{Checkbox, glyph, sound_tag, tabular, text};
 use crate::selection::Kind;
 use crate::shell::Size;
 use crate::song_menu;
@@ -591,12 +592,14 @@ impl SongList {
             .min_w_0()
             .items_center()
             .gap(css(6.0))
-            .children(is_current.then(|| bars(t)))
+            .children(is_current.then(|| bars::bars(&self.parts, window, cx)))
             .child(
                 cut(text(song.title.clone(), 13.5, 18.0, 500.0, if is_current { t.echo } else { t.ink }))
                     .child(Tip::of_cut_text(("song-title", at), song.title.clone())),
             )
-            .children(tag.map(|tag| text(format!("- {tag}"), 12.75, 18.0, 400.0, t.ink_dim).flex_none().ml(css(-2.0))));
+            .child(sound_tag((self.key(at), "tag"), tag, |tag| {
+                text(tag, 12.75, 18.0, 400.0, t.ink_dim).flex_none().ml(css(-2.0))
+            }));
         let info = share(1.7)
             .flex()
             .flex_col()
@@ -640,7 +643,7 @@ impl SongList {
             .when(!size.is_narrow(), |d| {
                 d.child(share(1.0).flex().child(album)).child(number(song.year.clone(), 44.0, t.ink_faint))
             })
-            .when(!size.is_small(), |d| d.child(self.heart(at, song, t, words, cx)))
+            .when(!size.is_small(), |d| d.child(self.heart(at, song, t, words, window, cx)))
             .child(number(song.duration.clone(), 48.0, t.ink_dim))
     }
 
@@ -690,8 +693,17 @@ impl SongList {
         }
     }
 
-    fn heart(&self, at: usize, song: &SongItem, t: &Tokens, words: &Words, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn heart(
+        &self,
+        at: usize,
+        song: &SongItem,
+        t: &Tokens,
+        words: &Words,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let is_liked = self.is_liked(song);
+        let heart = popped((self.key(at), "pop"), is_liked, window, cx);
         let hover = Rgba { a: t.line.a * 0.6, ..t.line };
         let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
         div()
@@ -708,11 +720,12 @@ impl SongList {
             .hover(move |s| s.bg(hover))
             .when(!is_liked, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
             .on_click(cx.listener(move |list, _, _, cx| list.like(at, cx)))
-            .child(glyph("favorite", 17.0, is_liked))
+            .child(group(glyph("favorite", 17.0, is_liked)).scale(heart.scale))
             .child(Tip::new(("song-heart-tip", at), tip))
     }
 }
 
+pub mod bars;
 mod cards;
 
 const ROW_GROUP: &str = "song-row";
@@ -768,13 +781,6 @@ pub fn artist_of(
         let about = MenuItem::new(cx.global::<Words>().t("common.info"), move |_, cx| parts.open(page.clone(), cx));
         Menus::show(Menu::new().item(about.icon("info")), event.position, window, cx);
     })
-}
-
-/// `EqualizerBars`, where the animation stands when nothing moves.
-pub fn bars(t: &Tokens) -> Div {
-    div().flex_none().w(tw(3.5)).h(tw(3.0)).mr(tw(0.5)).flex().items_end().justify_between().children(
-        [0.91, 0.45, 0.42, 0.93].map(|height| div().w(css(2.0)).h(tw(3.0 * height)).rounded_full().bg(t.echo)),
-    )
 }
 
 /// The ids of the songs, told apart where one is there again.

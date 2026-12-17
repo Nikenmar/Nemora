@@ -13,7 +13,8 @@ use crate::layers::Tip;
 use crate::navigation::Page;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link, piece};
-use crate::primitives::{Checkbox, glyph, tabular, text};
+use crate::primitives::touch::{Touched, lifted, popped, touch};
+use crate::primitives::{Checkbox, glyph, sound_tag, tabular, text};
 use crate::selection::Kind;
 use crate::songs::SongItem;
 use crate::theme::Tokens;
@@ -53,8 +54,10 @@ impl SongList {
     fn base(&self, at: usize, song: &SongItem, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let focus = focus(&self.key(at), window, cx);
         let ring = focus.visible.then(|| outline(-2.0, Some(SHORT), 0.0, window, cx));
+        let touch = touch(&self.key(at), window, cx);
         div()
             .id(self.key(at))
+            .touched(&touch)
             .debug_selector(|| format!("song-{at}"))
             .group(ROW_GROUP)
             .relative()
@@ -131,8 +134,8 @@ impl SongList {
             cx,
         );
         let title = title.child(Tip::of_cut_text(("song-title-tip", at), song.title.clone()));
-        let tag = tag.map(|tag| text(format!("- {tag}"), 12.5, 18.0, 400.0, t.ink_dim).flex_none());
-        div().flex().min_w_0().gap(css(4.0)).child(title).children(tag)
+        let tag = sound_tag((self.key(at), "tag"), tag, |tag| text(tag, 12.5, 18.0, 400.0, t.ink_dim).flex_none());
+        div().flex().min_w_0().gap(css(4.0)).child(title).child(tag)
     }
 
     /// The cover, the words, the heart and how long the song plays, in a line.
@@ -148,6 +151,8 @@ impl SongList {
             .child(self.second_line(at, song, t, &words, window, cx).mt(tw(0.5)));
         let length = tabular(text(song.duration.clone(), 12.0, 16.0, 400.0, t.ink_dim)).flex_none();
         let hover = t.glass_hover;
+        let cover = self.card_cover(at, song, (SHORT, 1.0), t, window, cx).size(tw(12.0));
+        let cover = self.lifted(at, cover, window, cx);
         self.base(at, song, window, cx)
             .items_center()
             .gap(tw(3.0))
@@ -155,9 +160,9 @@ impl SongList {
             .pr(tw(2.0))
             .rounded(css(SHORT))
             .hover(move |s| s.bg(hover))
-            .child(self.card_cover(at, song, (SHORT, 1.0), t, window, cx).size(tw(12.0)))
+            .child(cover)
             .child(info)
-            .child(self.heart(at, song, t, &words, cx))
+            .child(self.heart(at, song, t, &words, window, cx))
             .child(length)
     }
 
@@ -199,11 +204,15 @@ impl SongList {
             artists = artists.child(piece(name, number * 2));
         }
         let info = div().min_w_0().px(tw(0.5)).child(self.card_title(at, song, t, window, cx)).child(artists);
-        self.base(at, song, window, cx)
-            .flex_col()
-            .gap(tw(2.0))
-            .child(cover.child(self.tile_heart(at, song, t, &words, cx)).children(badge))
-            .child(info)
+        let cover = cover.child(self.tile_heart(at, song, t, &words, window, cx)).children(badge);
+        let cover = self.lifted(at, cover, window, cx);
+        self.base(at, song, window, cx).flex_col().gap(tw(2.0)).child(cover).child(info)
+    }
+
+    fn lifted(&self, at: usize, cover: Div, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let id = self.key(at);
+        let touch = *touch(&id, window, cx).read(cx);
+        lifted(&id, touch, false, cover, window, cx)
     }
 
     /// The heart over a large cover, there while the mouse is on the card or the song is a favourite.
@@ -213,9 +222,11 @@ impl SongList {
         song: &SongItem,
         t: &Tokens,
         words: &Words,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let is_liked = self.is_liked(song);
+        let heart = popped((self.key(at), "pop"), is_liked, window, cx);
         let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
         div()
             .id(("song-heart", at))
@@ -233,7 +244,8 @@ impl SongList {
             .text_color(t.on_media)
             .when(!is_liked, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
             .on_click(cx.listener(move |list, _, _, cx| list.like(at, cx)))
-            .child(glyph("favorite", 16.0, is_liked))
+            .child(group(glyph("favorite", 16.0, is_liked)).scale(heart.scale))
+            .children(heart.ring(cx))
             .child(Tip::new(("song-heart-tip", at), tip))
     }
 

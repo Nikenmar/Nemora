@@ -11,6 +11,7 @@ use super::Room;
 use crate::covers::{FAN, Stock};
 use crate::css::{css, tw};
 use crate::layers::Tip;
+use crate::motion::Curve;
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press, Source};
@@ -19,7 +20,7 @@ use crate::primitives::sleeve::sleeve;
 use crate::primitives::{Button, Headline, Size, Variant, glyph, text, tracked};
 use crate::shapes::Shape;
 use crate::shelf::{self, Changed};
-use crate::song_list::bars;
+use crate::song_list::bars::bars;
 use crate::songs::{self, SongItem};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -165,7 +166,10 @@ impl Today {
         let is_playing = self.playing.is_playing;
         let dim = lighter(&t);
         let label = words.t(if is_playing { "song.playingNow" } else { "homePage.continue" });
-        let mark = if is_playing { bars(&t) } else { glyph("history", 17.0, false) };
+        let mark = match is_playing {
+            true => bars(&self.parts, window, cx).into_any_element(),
+            false => glyph("history", 17.0, false).into_any_element(),
+        };
         let artists = match song.artists.as_slice() {
             [] => words.t("common.unknownArtist"),
             artists => artists.join(", ").into(),
@@ -229,6 +233,7 @@ impl Today {
             BoxShadow::new(css(5.0), px(0.0), black(0.35)).blur_radius(css(10.0) / 2.0),
         ];
         let mark = div()
+            .id("jacket-mark")
             .absolute()
             .right(css(8.0))
             .bottom(css(8.0))
@@ -362,6 +367,7 @@ impl Today {
             .size(Size::Large)
             .tooltip(words.t("forYou.newMix"))
             .disabled(picks.read(cx).is_making())
+            .turning(picks.read(cx).is_making(), Curve::EaseInOut)
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 picks.update(cx, |picks, cx| picks.new_mix(cx));

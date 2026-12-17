@@ -15,6 +15,7 @@ use crate::parts::Parts;
 use crate::player::{Press, Source};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link};
+use crate::primitives::touch::{Touch, Touched, lifted, touch};
 use crate::primitives::{Checkbox, glyph, label, text, windowed};
 use crate::selection::Kind;
 use crate::song_list::artist;
@@ -46,6 +47,8 @@ pub struct Cards {
 struct Blank {
     at: usize,
     card: Stateful<Div>,
+    /// Its id, and the mouse on it.
+    touched: (ElementId, Touch),
     is_chosen: bool,
     /// While some are being chosen.
     check: Option<Checkbox>,
@@ -136,8 +139,11 @@ impl Cards {
                 parts.selection.update(cx, |selection, cx| selection.toggle(kind, &id, cx));
             })
         });
+        let id = ElementId::Name(format!("{}-{}", kind.noun(), thing.id).into());
+        let touch = touch(&id, window, cx);
         let card = div()
-            .id(ElementId::Name(format!("{}-{}", kind.noun(), thing.id).into()))
+            .id(id.clone())
+            .touched(&touch)
             .debug_selector(|| format!("{}-{at}", kind.noun()))
             .group(CARD)
             .flex_none()
@@ -150,7 +156,8 @@ impl Cards {
                     cards.show_menu(at, event.position, window, cx);
                 }),
             );
-        let blank = Blank { at, card, is_chosen, check, t: cx.global::<Tokens>().clone() };
+        let touched = (id, *touch.read(cx));
+        let blank = Blank { at, card, touched, is_chosen, check, t: cx.global::<Tokens>().clone() };
         match kind {
             Kind::Artists => self.artist(blank, thing, window, cx),
             Kind::Genres => self.genre(blank, thing, window, cx),
@@ -185,7 +192,7 @@ impl Cards {
 
     /// An album or a playlist: a square cover with its button, the name under it.
     fn sleeve(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, is_chosen, check, t } = blank;
+        let Blank { at, card, touched: (id, touch), is_chosen, check, t } = blank;
         let side = self.side();
         let cover = if thing.mosaic.is_empty() {
             self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0))
@@ -203,6 +210,7 @@ impl Cards {
             .bg(t.surface_2)
             .children(is_chosen.then(|| outline(2.0, Some(COVER), 0.0, window, cx)))
             .child(div().relative().size_full().rounded(css(COVER)).overflow_hidden().child(cover).child(corner));
+        let cover = lifted(&id, touch, false, cover, window, cx);
         let title = text(thing.title.clone(), 13.5, 18.0, 500.0, t.ink);
         let title = self.title(at, thing.title.clone(), title, window, cx);
         let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
@@ -281,7 +289,7 @@ impl Cards {
     }
 
     fn artist(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, is_chosen, check, t } = blank;
+        let Blank { at, card, touched: (id, touch), is_chosen, check, t } = blank;
         let side = self.side();
         let covers = &self.parts.covers;
         let picture = covers.online_picture(thing.online.as_ref(), thing.cover.as_deref(), thing.stock, side / 2.0);
@@ -311,6 +319,7 @@ impl Cards {
             .child(picture)
             .children(heart)
             .children(check.map(|check| div().absolute().bottom(tw(1.0)).left(tw(1.0)).child(check)));
+        let round = lifted(&id, touch, true, round, window, cx);
         let name = match thing.title.as_ref() {
             "" => cx.global::<Words>().t("common.unknownArtist"),
             _ => thing.title.clone(),
@@ -333,7 +342,7 @@ impl Cards {
     }
 
     fn genre(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, is_chosen, check, t } = blank;
+        let Blank { at, card, is_chosen, check, t, .. } = blank;
         let side = self.side();
         let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
         let shadow = BoxShadow::new(px(0.0), css(10.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(24.0) / 2.0);

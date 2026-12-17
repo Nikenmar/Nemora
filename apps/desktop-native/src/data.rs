@@ -65,6 +65,8 @@ pub struct Preferences {
     pub romanizes_lyrics: bool,
     /// Bars moving with the music under the full screen's cover.
     pub shows_spectrum: bool,
+    /// The bars beside the playing song follow its bands.
+    pub has_live_row_bars: bool,
     /// The full screen left alone shows the cover's light instead of its controls.
     pub has_ambient: bool,
     /// The taste map is not offered.
@@ -109,6 +111,7 @@ impl Preferences {
             translates_lyrics: is_on("autoTranslateLyrics"),
             romanizes_lyrics: is_on("autoConvertLyrics"),
             shows_spectrum: is_on("isFullScreenSpectrum"),
+            has_live_row_bars: is_on("isLiveRowEqualizer"),
             has_ambient: is_on("isAmbientFullScreen"),
             hides_taste_map: is_on("isTasteMapHidden"),
             hides_reasons: is_on("isShuffleReasonsHidden"),
