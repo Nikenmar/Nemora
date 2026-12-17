@@ -6,7 +6,10 @@ use gpui_kit::*;
 
 use super::{Headline, text};
 use crate::css::{css, tw};
-use crate::motion::{Curve, HERO_COVER, LONG, Timing, landing};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use crate::motion::{self, Curve, HERO_COVER, LONG, Spot, Timing, landing};
 use crate::shell::Size;
 use crate::theme::Tokens;
 
@@ -29,6 +32,8 @@ pub struct Hero {
     is_round: bool,
     actions: Vec<AnyElement>,
     on_menu: Option<OnMenu>,
+    /// What scrolls it.
+    scroll: Option<ScrollHandle>,
 }
 
 impl Hero {
@@ -49,7 +54,15 @@ impl Hero {
             is_round: false,
             actions: Vec::new(),
             on_menu: None,
+            scroll: None,
         }
+    }
+
+    /// What scrolls it: as it goes out of the top, it fades to .15 and its cover drifts down 28 % of
+    /// itself, shrinking to .9 (A16).
+    pub fn scrolled_by(mut self, scroll: &ScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
     }
 
     pub fn subtitle(mut self, subtitle: impl IntoElement) -> Self {
@@ -102,6 +115,9 @@ impl RenderOnce for Hero {
             Fact::Words(words) => text(words, 12.0, 16.0, 400.0, t.ink_dim).into_any_element(),
             Fact::Made(made) => made,
         });
+        // Where it was laid out last, in what scrolls it.
+        let place = window.use_keyed_state("hero-place", cx, |_, _| Rc::new(Cell::new(None::<Spot>))).read(cx).clone();
+        let gone = self.scroll.as_ref().map_or(0.0, |scroll| motion::gone(scroll, place.get(), cx));
         let cover = div()
             .flex_none()
             .size(side)
@@ -128,7 +144,7 @@ impl RenderOnce for Hero {
             .when(!self.actions.is_empty(), |d| {
                 d.child(div().mt(tw(4.0)).flex().flex_wrap().items_center().gap(tw(2.0)).children(self.actions))
             });
-        div()
+        let hero = div()
             .relative()
             .flex_1()
             .min_w_0()
@@ -147,8 +163,19 @@ impl RenderOnce for Hero {
                     .items_center()
                     .gap(gap)
                     .p(tw(6.0))
-                    .child(landing(HERO_COVER, HERO_COVER, cover).timing(travels, travels))
+                    .child(landing(HERO_COVER, HERO_COVER, drifting(cover, side, gone)).timing(travels, travels))
                     .child(words),
             )
+            .when_some(self.scroll, |hero, scroll| {
+                let measure =
+                    move |bounds, _: &mut Window, _: &mut App| place.set(Some(motion::place_in(&scroll, bounds)));
+                hero.child(canvas(measure, |_, _, _, _| {}).absolute().inset_0())
+            });
+        group(hero).opacity(1.0 - 0.85 * gone)
     }
+}
+
+/// The cover `gone` of the way out: down 28 % of itself and to .9 of its size, from its middle.
+fn drifting(cover: Div, side: Pixels, gone: f32) -> Group {
+    group(cover).shift(point(Pixels::ZERO, side * 0.28 * gone)).scale(1.0 - 0.1 * gone).origin(0.5, 0.5)
 }
