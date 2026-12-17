@@ -254,6 +254,13 @@ impl Stand<'_> {
         self.cx.run_until_parked();
     }
 
+    /// Lets this much time go by, and what moves by the frames of the screen with it.
+    pub fn move_on(&mut self, time: Duration) {
+        self.pass(time);
+        self.cx.update(|window, cx| window.simulate_next_frame(cx));
+        self.cx.run_until_parked();
+    }
+
     /// Whether the element is drawn.
     pub fn has(&mut self, id: &'static str) -> bool {
         self.hear();

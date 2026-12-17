@@ -8,7 +8,6 @@ use gpui_kit::*;
 use crate::layers::{Menu, MenuItem};
 use crate::navigation::Page;
 use crate::parts::Parts;
-use crate::primitives::EmptyState;
 use crate::selection::Kind;
 use crate::words::Words;
 
@@ -32,6 +31,7 @@ mod songs;
 mod stats;
 mod suggestions;
 mod tags;
+mod tastemap;
 mod tierlist;
 mod tierlists;
 
@@ -52,6 +52,7 @@ use song::SongPage;
 use songs::SongsPage;
 use stats::StatsPage;
 use tags::TagsPage;
+use tastemap::TasteMapPage;
 use tierlist::TierlistPage;
 use tierlists::TierlistsPage;
 
@@ -79,48 +80,39 @@ impl Opened {
 }
 
 pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
-    match page {
-        Page::Artist { id } => return Opened::new(cx.new(|cx| ArtistPage::new(id, parts, cx))),
-        Page::Folder { path } => return Opened::new(cx.new(|cx| FolderPage::new(path, parts, cx))),
-        Page::Search { keyword } => return Opened::new(cx.new(|cx| SearchPage::new(keyword, parts, cx))),
-        Page::AllSearchResults { keyword, filter } => {
-            return Opened::new(cx.new(|cx| ResultsPage::new(keyword, filter, parts, cx)));
-        }
-        Page::Song { id } => return Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
-        Page::SongTags { id } => return Opened::new(cx.new(|cx| TagsPage::new(id, parts, cx))),
-        Page::Settings { section } => {
-            return Opened::new(cx.new(|cx| SettingsPage::new(section.as_deref(), parts, cx)));
-        }
-        Page::SmartList { id } => return Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
-        Page::LyricsEditor { id, lyrics } => {
-            return Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)));
-        }
-        Page::Tierlist { id } => return Opened::new(cx.new(|cx| TierlistPage::new(id, parts, cx))),
-        Page::Album { id } => return collection(Kind::Albums, id, parts, cx),
-        Page::Genre { id } => return collection(Kind::Genres, id, parts, cx),
-        Page::Playlist { id } => return collection(Kind::Playlists, id, parts, cx),
-        _ => {}
-    }
-    let mut catalog = |kind| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
+    let catalog = |kind, cx: &mut App| Opened::new(cx.new(|cx| CatalogPage::new(kind, parts, cx)));
+    let collection = |kind, id, cx: &mut App| Opened::new(cx.new(|cx| CollectionPage::new(kind, id, parts, cx)));
     match page {
         Page::Home => Opened::new(cx.new(|cx| HomePage::new(parts, cx))),
-        Page::Queue => Opened::new(cx.new(|cx| QueuePage::new(parts, cx))),
-        Page::Lyrics => Opened::new(cx.new(|cx| LyricsPage::new(parts, cx))),
-        Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
-        Page::Tierlists => Opened::new(cx.new(|cx| TierlistsPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
+        Page::Artists => catalog(Kind::Artists, cx),
+        Page::Albums => catalog(Kind::Albums, cx),
+        Page::Genres => catalog(Kind::Genres, cx),
+        Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
+        Page::Playlists => catalog(Kind::Playlists, cx),
+        Page::Tierlists => Opened::new(cx.new(|cx| TierlistsPage::new(parts, cx))),
         Page::Stats => Opened::new(cx.new(|cx| StatsPage::new(parts, cx))),
-        Page::Artists => catalog(Kind::Artists),
-        Page::Albums => catalog(Kind::Albums),
-        Page::Genres => catalog(Kind::Genres),
-        Page::Playlists => catalog(Kind::Playlists),
-        // The other pages come with the library (docs/gpui/05-ui-port.md, U3 to U5).
-        page => Opened::new(cx.new(|_| Unported(format!("{page:?}").into()))),
+        Page::TasteMap => Opened::new(cx.new(|cx| TasteMapPage::new(parts, cx))),
+        Page::Search { keyword } => Opened::new(cx.new(|cx| SearchPage::new(keyword, parts, cx))),
+        Page::AllSearchResults { keyword, filter } => {
+            Opened::new(cx.new(|cx| ResultsPage::new(keyword, filter, parts, cx)))
+        }
+        Page::Lyrics => Opened::new(cx.new(|cx| LyricsPage::new(parts, cx))),
+        Page::Queue => Opened::new(cx.new(|cx| QueuePage::new(parts, cx))),
+        Page::Settings { section } => Opened::new(cx.new(|cx| SettingsPage::new(section.as_deref(), parts, cx))),
+        Page::Song { id } => Opened::new(cx.new(|cx| SongPage::new(id, parts, cx))),
+        Page::Artist { id } => Opened::new(cx.new(|cx| ArtistPage::new(id, parts, cx))),
+        Page::Album { id } => collection(Kind::Albums, id, cx),
+        Page::Genre { id } => collection(Kind::Genres, id, cx),
+        Page::Playlist { id } => collection(Kind::Playlists, id, cx),
+        Page::Folder { path } => Opened::new(cx.new(|cx| FolderPage::new(path, parts, cx))),
+        Page::SmartList { id } => Opened::new(cx.new(|cx| SmartListPage::new(id, parts, cx))),
+        Page::SongTags { id } => Opened::new(cx.new(|cx| TagsPage::new(id, parts, cx))),
+        Page::LyricsEditor { id, lyrics } => {
+            Opened::new(cx.new(|cx| LyricsEditorPage::new(id, lyrics.clone(), parts, cx)))
+        }
+        Page::Tierlist { id } => Opened::new(cx.new(|cx| TierlistPage::new(id, parts, cx))),
     }
-}
-
-fn collection(kind: Kind, id: &str, parts: &Parts, cx: &mut App) -> Opened {
-    Opened::new(cx.new(|cx| CollectionPage::new(kind, id, parts, cx)))
 }
 
 /// The menu that looks through the music folders again.
@@ -132,14 +124,4 @@ fn resync(parts: &Parts, cx: &App) -> Menu {
         }
     });
     Menu::new().item(rescan.icon("sync"))
-}
-
-struct Unported(SharedString);
-
-impl PageView for Unported {}
-
-impl Render for Unported {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        EmptyState::new("construction", self.0.clone())
-    }
 }

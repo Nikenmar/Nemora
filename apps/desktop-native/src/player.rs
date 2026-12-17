@@ -25,6 +25,7 @@ use nemora_app::view_state::Repeat;
 use nemora_core::library::SongRow;
 use nemora_core::shuffle::{Explanation, Options};
 use nemora_core::smartlists::{Mix, SmartList};
+use nemora_core::tastemap::TasteMap;
 use nemora_core::window_geometry::Rect;
 use nemora_shell::Host;
 use nemora_shell::agent::{self, Door};
@@ -34,7 +35,7 @@ use nemora_shell::foryou;
 use nemora_shell::lyrics_library::{LyricsIndex, LyricsJob, refresh_index};
 use nemora_shell::music::{Errand, Keys, Music, OpenEngine, Shared, Step};
 use nemora_shell::native::Native;
-use nemora_shell::tastemap::TasteMapCache;
+use nemora_shell::tastemap::{self, TasteMapCache};
 use nemora_shell::view::local_path_from_asset_url;
 use serde::Deserialize;
 
@@ -734,6 +735,33 @@ impl Live {
         let (host, map) = (self.host.clone(), self.taste_map.clone());
         let (options, intensity) = (Some(question.options()), Some(question.intensity()));
         cx.background_spawn(async move { foryou::smart_lists(host.app(), &map, options, intensity).await })
+    }
+
+    /// The taste map with what Smart Shuffle weighs the songs at, made ready by `then` on the same
+    /// other thread; laid out from nothing when it `is_fresh`.
+    pub fn taste_map<T: Send + 'static>(
+        &self,
+        (intensity, options): (f64, Options),
+        is_fresh: bool,
+        cx: &gpui_kit::App,
+        then: impl FnOnce(TasteMap) -> T + Send + 'static,
+    ) -> Task<Result<T, String>> {
+        let (host, map) = (self.host.clone(), self.taste_map.clone());
+        cx.background_spawn(async move {
+            tastemap::taste_map_here(host.app(), &map, &options, intensity, is_fresh).map(then)
+        })
+    }
+
+    /// Gives an island of the map a name; an empty one gives back its own.
+    pub fn name_island(&self, island: usize, name: String, cx: &gpui_kit::App) -> Task<Result<(), String>> {
+        let (host, map) = (self.host.clone(), self.taste_map.clone());
+        cx.background_spawn(async move { tastemap::taste_map_rename(host.app(), &map, island, name).await })
+    }
+
+    /// The way across the map from one song to another; empty when nothing joins them.
+    pub fn journey(&self, from: String, to: String, cx: &gpui_kit::App) -> Task<Result<Vec<String>, String>> {
+        let map = self.taste_map.clone();
+        cx.background_spawn(async move { tastemap::taste_map_journey(&map, from, to, None).await })
     }
 
     /// Brings what the search reads of the lyrics up to them, in steps on another thread.
