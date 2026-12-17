@@ -13,6 +13,9 @@ use gpui_kit::*;
 use crate::css::css;
 use crate::navigation::Step;
 
+mod flight;
+pub use flight::{Landing, depart, flights, landing};
+
 pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
 }
@@ -203,6 +206,7 @@ pub fn between(from: GroupEffect, to: GroupEffect, share: f32) -> GroupEffect {
         turn: Radians(mix(from.turn.0, to.turn.0)),
         origin: point(mix(from.origin.x, to.origin.x), mix(from.origin.y, to.origin.y)),
         blur: pixels(from.blur, to.blur).max(Pixels::ZERO),
+        ..to
     }
 }
 
@@ -214,6 +218,8 @@ pub const PLAIN: GroupEffect = GroupEffect {
     turn: Radians(0.0),
     origin: Point { x: 0.5, y: 0.5 },
     blur: Pixels::ZERO,
+    lighter: false,
+    isolated: false,
 };
 /// What comes and goes without a movement.
 pub const NOTHING: Passage = Passage { from: PLAIN, comes: Timing::AT_ONCE, to: PLAIN, goes: Timing::AT_ONCE };
