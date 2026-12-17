@@ -6,7 +6,8 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use nemora_core::tastemap::TasteMap;
+use nemora_core::shuffle::Options;
+use nemora_core::tastemap::{Inputs, TasteMap};
 
 use crate::app::App;
 use crate::commands::{Res, fail};
@@ -83,36 +84,59 @@ pub fn saved(profile: &Path) -> Option<TasteMap> {
 pub async fn taste_map(
     app: &App,
     cache: &TasteMapCache,
-    options: Option<nemora_core::shuffle::Options>,
+    options: Option<Options>,
     intensity: Option<f64>,
     fresh: Option<bool>,
 ) -> Res<TasteMap> {
-    let previous = cache.0.lock().map_err(fail)?.clone().or_else(|| from_disk(app));
-    let prepared = app.derived("shuffle", nemora_core::shuffle::prepare).map_err(fail)?;
-    // The inputs under the reader's lock; the layout (up to a second for a fresh map of a large
-    // library) without it, so searches and lists are not kept waiting (PLAN/20 D2).
-    let inputs = nemora_core::tastemap::stored_inputs(&app.read()).map_err(fail)?;
+    let (inputs, previous) = layout_from(app, cache)?;
     let fresh = fresh.unwrap_or(false);
-    let (mut map, previous) = tokio::task::spawn_blocking(move || {
+    let (map, previous) = tokio::task::spawn_blocking(move || {
         (nemora_core::tastemap::build_from(&inputs, previous.as_ref(), fresh), previous)
     })
     .await
     .map_err(fail)?;
+    laid_out(app, cache, map, previous.as_ref(), intensity.unwrap_or(0.6), &options.unwrap_or_default())
+}
+
+/// [`taste_map`] for a caller on a thread of its own.
+pub fn taste_map_here(
+    app: &App,
+    cache: &TasteMapCache,
+    options: &Options,
+    intensity: f64,
+    fresh: bool,
+) -> Res<TasteMap> {
+    let (inputs, previous) = layout_from(app, cache)?;
+    let map = nemora_core::tastemap::build_from(&inputs, previous.as_ref(), fresh);
+    laid_out(app, cache, map, previous.as_ref(), intensity, options)
+}
+
+/// What the map is laid out from: the inputs under the reader's lock; the layout (up to a second for
+/// a fresh map of a large library) is made without it, so searches and lists are not kept waiting
+/// (PLAN/20 D2).
+fn layout_from(app: &App, cache: &TasteMapCache) -> Res<(Inputs, Option<TasteMap>)> {
+    let previous = cache.0.lock().map_err(fail)?.clone().or_else(|| from_disk(app));
+    Ok((nemora_core::tastemap::stored_inputs(&app.read()).map_err(fail)?, previous))
+}
+
+/// Keeps the map laid out and annotates it.
+fn laid_out(
+    app: &App,
+    cache: &TasteMapCache,
+    mut map: TasteMap,
+    previous: Option<&TasteMap>,
+    intensity: f64,
+    options: &Options,
+) -> Res<TasteMap> {
+    let prepared = app.derived("shuffle", nemora_core::shuffle::prepare).map_err(fail)?;
     let db = app.read();
-    if previous.as_ref().is_none_or(|p| p.hash != map.hash || p.points != map.points)
+    if previous.is_none_or(|p| p.hash != map.hash || p.points != map.points)
         && let Ok(text) = serde_json::to_string(&map)
     {
         let _ = std::fs::write(app.profile.join(FILE), text);
     }
     *cache.0.lock().map_err(fail)? = Some(map.clone());
-    let weights = nemora_core::shuffle::weights_prepared(
-        &db,
-        &prepared,
-        &[],
-        intensity.unwrap_or(0.6),
-        &options.unwrap_or_default(),
-    )
-    .map_err(fail)?;
+    let weights = nemora_core::shuffle::weights_prepared(&db, &prepared, &[], intensity, options).map_err(fail)?;
     nemora_core::tastemap::annotate(&db, &mut map, &weights).map_err(fail)?;
     Ok(map)
 }
