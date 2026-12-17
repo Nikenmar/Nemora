@@ -32,7 +32,7 @@ pub enum Input {
     Key(String),
     /// `type:TEXT`: the text is typed into whatever has the focus.
     Type(String),
-    /// `wheel:N`: the page under the middle of the window goes down by N pixels.
+    /// `wheel:N`: what is under the mouse, or else the middle of the window, goes down by N pixels.
     Wheel(f32),
     /// `wait:MS`: the time a tooltip or a search takes.
     Wait(u64),
@@ -197,7 +197,10 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
         }
         Input::Wheel(down) => {
             let delta = ScrollDelta::Pixels(point(px(0.0), px(-down)));
-            let position = Bounds { origin: Point::default(), size: window.viewport_size() }.center();
+            // Where the mouse was put, or else in the middle.
+            let inside = Bounds { origin: Point::default(), size: window.viewport_size() };
+            let mouse = window.mouse_position();
+            let position = if inside.contains(&mouse) { mouse } else { inside.center() };
             move_to(position, window, cx);
             let event = ScrollEvent { position, delta, ..ScrollEvent::default() };
             window.dispatch_event(PlatformInput::Scroll(event), cx);
