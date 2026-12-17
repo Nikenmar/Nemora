@@ -10,6 +10,7 @@ use crate::cards::Cards;
 use crate::css::{css, tw};
 use crate::data::Mosaic;
 use crate::layers::{Menu, MenuItem, Menus, Prompts};
+use crate::motion;
 use crate::parts::Parts;
 use crate::playlists;
 use crate::primitives::scrollbar::Scroller;
@@ -273,6 +274,6 @@ impl Render for CatalogPage {
         }
         let cards = div().pb(tw(8.0)).child(self.cards.clone());
         let body = div().flex_1().min_h_0().mt(tw(5.0)).child(self.scroll.show("catalog-scroll", cards, cx));
-        page.child(self.header(cx)).child(body)
+        page.child(self.header(cx).settled(motion::settled(self.scroll.handle(), cx))).child(body)
     }
 }

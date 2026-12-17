@@ -163,6 +163,7 @@ impl ArtistPage {
             }
         });
         let hero = Hero::new(words.t("common.artist_one"), name, cover, backdrop)
+            .scrolled_by(self.scroll.handle())
             .round()
             .when_some(menu, Hero::on_menu)
             .fact(words.count("common.albumWithCount", self.albums.read(cx).things().len()))

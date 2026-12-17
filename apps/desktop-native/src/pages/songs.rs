@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::order::{self, EVERYTHING};
 use super::{PageView, resync};
 use crate::css::{css, tw};
+use crate::motion;
 use crate::parts::Parts;
 use crate::player::Source;
 use crate::primitives::scrollbar::Scroller;
@@ -191,7 +192,7 @@ impl Render for SongsPage {
                 _ => div().size_full().child(crate::welcome::Welcome::new(&self.parts)),
             };
         }
-        page.child(self.header(cx)).child(
+        page.child(self.header(cx).settled(motion::settled(self.scroll.handle(), cx))).child(
             div()
                 .flex_1()
                 .min_h_0()

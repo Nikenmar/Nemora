@@ -15,6 +15,7 @@ use crate::covers::MosaicSize;
 use crate::css::{css, tw};
 use crate::data::Mosaic;
 use crate::layers::{MenuItem, Prompts};
+use crate::motion;
 use crate::online_info::{self, AlbumInfo, Entry};
 use crate::parts::Parts;
 use crate::playlists::notice;
@@ -291,6 +292,7 @@ impl CollectionPage {
         let kind = words.t(&format!("common.{}_one", self.kind.noun()));
         let backdrop = covers.backdrop(None, thing.cover.as_deref(), thing.stock);
         let mut hero = Hero::new(kind, thing.title.clone(), cover, backdrop)
+            .scrolled_by(self.scroll.handle())
             .fact(words.count("common.songWithCount", thing.song_count));
         let length: i64 = self.list.read(cx).songs().iter().map(|song| song.duration_ms).sum();
         if length > 0 {
@@ -386,7 +388,7 @@ impl Render for CollectionPage {
             .child(self.list.clone())
             .children(self.online(&thing, cx))
             .children(empty.map(|empty| div().flex_1().flex().flex_col().justify_center().child(empty)));
-        page.child(div().pr(tw(4.0)).child(self.header(cx)))
+        page.child(div().pr(tw(4.0)).child(self.header(cx).settled(motion::settled(self.scroll.handle(), cx))))
             .child(div().flex_1().min_h_0().mt(tw(5.0)).child(self.scroll.show("collection-scroll", content, cx)))
     }
 }

@@ -8,10 +8,11 @@ use super::{PageView, resync};
 use crate::css::{css, tw};
 use crate::folders;
 use crate::layers::Menus;
+use crate::motion;
 use crate::parts::Parts;
 use crate::primitives::link::cut;
 use crate::primitives::scrollbar::Scroller;
-use crate::primitives::{Button, EmptyState, text, tracked};
+use crate::primitives::{Button, EmptyState, hairline, text, tracked};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::song_list::{Plays, SongList};
@@ -155,7 +156,10 @@ impl FolderPage {
             .child(play("play-all", "play_arrow", "common.playAll", false))
             .child(play("play-shuffled", "shuffle", "common.shuffleAndPlay", true));
         let dropdowns = div().flex_none().flex().gap(tw(2.0)).child(filter).child(sort);
+        let settled = motion::settled(self.scroll.handle(), cx);
         div()
+            .relative()
+            .when(settled > 0.0, |d| d.child(hairline(settled, t)))
             .flex_none()
             .flex()
             .items_center()

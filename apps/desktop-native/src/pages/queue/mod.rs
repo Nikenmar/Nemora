@@ -13,6 +13,7 @@ use super::PageView;
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::layers::{Menu, MenuItem};
+use crate::motion;
 use crate::parts::Parts;
 use crate::player::Press;
 use crate::playlists::notice;
@@ -370,7 +371,14 @@ impl Render for QueuePage {
         if self.list.read(cx).is_carrying(cx) {
             self.scroll.pull(window);
         }
-        let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0)).child(self.header(cx));
+        let page = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .pl(css(26.0))
+            .pr(tw(4.0))
+            .pt(tw(5.0))
+            .child(self.header(cx).settled(motion::settled(self.scroll.handle(), cx)));
         if self.queue.songs.is_empty() {
             let empty = EmptyState::new("queue_music", cx.global::<Words>().t("currentQueuePage.empty"));
             return page.child(div().flex_1().min_h_0().mt(tw(5.0)).flex().flex_col().justify_center().child(empty));

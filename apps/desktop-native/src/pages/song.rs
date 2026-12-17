@@ -153,6 +153,7 @@ impl SongPage {
         };
         let file = self.file.clone().unwrap_or_default();
         Hero::new(words.t("common.song_one"), song.title.clone(), cover, backdrop)
+            .scrolled_by(self.scroll.handle())
             .subtitle(self.artists(song, window, cx))
             .fact_of(album)
             .when(!song.year.is_empty(), |hero| hero.fact(song.year.clone()))
