@@ -74,8 +74,9 @@ pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &A
     menu = menu.item(item(
         words.t(if is_many { "common.playNextAll" } else { "common.playNext" }),
         "shortcut",
-        Box::new(move |parts, _, cx| {
+        Box::new(move |parts, window, cx| {
             parts.deck.read(cx).press(Press::PlayNext(songs.clone()));
+            crate::motion::fly_to_queue(window, cx);
             let words = cx.global::<Words>();
             let said = if is_many {
                 words.count("notifications.playingNextSongsWithCount", songs.len())
@@ -89,8 +90,9 @@ pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &A
     menu = menu.item(item(
         words.t("common.addToQueue"),
         "queue",
-        Box::new(move |parts, _, cx| {
+        Box::new(move |parts, window, cx| {
             parts.deck.read(cx).press(Press::AddToQueue(songs.clone()));
+            crate::motion::fly_to_queue(window, cx);
             let said = cx.global::<Words>().count("notifications.addedToQueue", songs.len());
             parts.tell(Notice::new(format!("{named}AddedToQueue"), said).icon("add"), cx);
         }),

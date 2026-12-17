@@ -16,6 +16,7 @@ use crate::css::{css, tw};
 use crate::drag::{Chip, Dragged};
 use crate::fonts::SANS;
 use crate::layers::{Menu, MenuItem, Menus, Tip, shadow_float};
+use crate::motion;
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press, Source};
@@ -140,6 +141,9 @@ pub struct SongList {
     most: usize,
     shown: Shown,
     spot: Rc<Cell<Spot>>,
+    /// The row a menu was opened on last, and what is painted of its cover: it flies to the queue
+    /// when the menu puts the song there.
+    menu_cover: Option<(ElementId, Painted)>,
 }
 
 impl SongList {
@@ -169,6 +173,7 @@ impl SongList {
             most: usize::MAX,
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
+            menu_cover: None,
         }
     }
 
@@ -379,6 +384,20 @@ impl SongList {
         };
         let menu = song_menu::of_song(song, about, &self.parts, window, cx);
         Menus::show(menu, place, window, cx);
+        let cover = Painted::default();
+        motion::menu_opened_on(Some(&cover), cx);
+        self.menu_cover = Some((self.key(at), cover));
+        cx.notify();
+    }
+
+    /// The cover of this row, kept while a menu is open on it.
+    fn kept(&self, at: usize, cover: impl IntoElement) -> AnyElement {
+        match &self.menu_cover {
+            Some((key, painted)) if *key == self.key(at) => {
+                motion::named_cover(painted, true, cover).into_any_element()
+            }
+            _ => cover.into_any_element(),
+        }
     }
 
     fn is_current(&self, song: &SongItem) -> bool {
@@ -544,7 +563,7 @@ impl SongList {
     /// The cover with its play button, there while the mouse is on the row or the song plays.
     fn cover(&self, at: usize, song: &SongItem, is_current: bool, t: &Tokens, cx: &mut Context<Self>) -> Div {
         let is_playing = is_current && self.shown.is_playing;
-        let cover = self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0));
+        let cover = self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0)));
         let play = div()
             .id(("song-play", at))
             .debug_selector(|| format!("song-play-{at}"))

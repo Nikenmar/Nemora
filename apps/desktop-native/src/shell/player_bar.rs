@@ -19,7 +19,8 @@ use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
 use crate::motion::{
-    CLEAR, Curve, LONG, NOTHING, Passage, Timing, following, landing, ms, passing, rising, scaled, shifted,
+    CLEAR, Curve, LONG, NOTHING, Passage, Timing, following, landing, ms, passing, queue_button, rising, scaled,
+    shifted,
 };
 use crate::navigation::Page;
 use crate::parts::Parts;
@@ -447,14 +448,16 @@ impl PlayerBar {
     }
 
     /// `OtherSongControlsContainer`.
-    fn other(&self, bar: &Bar, size: Size, cx: &mut Context<Self>) -> Div {
+    fn other(&self, bar: &Bar, size: Size, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let is_queue = *self.parts.navigation.read(cx).page() == Page::Queue;
         let slider = volume_slider("volume-bar", &self.parts.deck, cx).coverage(&[0.918, 1.0, 1.0, 1.0, 0.104]);
-        let words = cx.global::<Words>();
+        let words = cx.global::<Words>().clone();
         let button = |id: &'static str, icon: &'static str, key: &str| Button::new(id).icon(icon).tooltip(words.t(key));
         let queue = button("queue", "queue_music", "player.currentQueue")
             .active(is_queue)
             .on_click(self.toggle_page(Page::Queue));
+        // A cover sent to the queue lands here.
+        let queue = queue_button(queue, window, cx);
         div()
             .flex_1()
             .min_w_0()
@@ -529,7 +532,7 @@ impl Render for PlayerBar {
                     .gap(if size.is_small() { tw(2.0) } else { tw(4.0) })
                     .child(self.song(&t, &bar, size, window, cx))
                     .child(self.controls(&t, &bar, window, cx))
-                    .child(self.other(&bar, size, cx)),
+                    .child(self.other(&bar, size, window, cx)),
             )
     }
 }

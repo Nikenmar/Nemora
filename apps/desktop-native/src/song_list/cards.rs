@@ -110,7 +110,7 @@ impl SongList {
             .flex_none()
             .rounded(css(corner))
             .bg(t.surface_2)
-            .child(self.parts.covers.picture(song.cover.as_deref(), Stock::Song, css(corner)))
+            .child(self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, css(corner))))
             .when(song.is_blocked, |d| {
                 d.child(div().absolute().inset_0().rounded(css(corner)).bg(Rgba { a: 0.5, ..t.shade }))
             })

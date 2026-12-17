@@ -213,6 +213,8 @@ impl Menus {
         if menu.rows.is_empty() {
             return;
         }
+        // Opened on no cover, unless whoever opens it says so after this.
+        crate::motion::menu_opened_on(None, cx);
         Self::of_app(cx).update(cx, |menus, cx| {
             let before = match menus.open.take() {
                 Some(open) => open.before,

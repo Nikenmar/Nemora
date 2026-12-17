@@ -653,6 +653,7 @@ impl Render for Shell {
             motion::turn_page(window, cx);
         }
         self.stop = Some(stop);
+        let queue_flight = motion::queue_flight(window, cx);
         let window = div()
             .relative()
             .size_full()
@@ -699,6 +700,7 @@ impl Render for Shell {
                     .child(landing("player-bar", "player-bar", self.player_bar.clone()))
                     .child(self.update.clone())
                     .child(motion::flights())
+                    .child(queue_flight)
             }
         };
         window.child(self.games.clone()).child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
