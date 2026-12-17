@@ -855,6 +855,15 @@ async function runOne(name, shots, copyFrom) {
           // The player's Up next line comes and goes by a timer of its own.
           await cdp.eval(`for (let i = 0; i < 60 && document.querySelector('.next-song'); i++) await wait(250);
             finishAnimations(); window.__beforeFilm = new Set(document.getAnimations()); ${film.go}`);
+          // What follows the scrolling rather than time: shot as it stands, `at` ms after.
+          if (film.still) {
+            for (const at of film.at) {
+              await sleep(at);
+              await cdp.shoot(join(OUT, 'film', `${film.id}.${String(at).padStart(4, '0')}.${theme}.png`));
+            }
+            if (film.input) await cdp.releaseInput();
+            continue;
+          }
           const moving = await cdp.eval(`const ok = await untilAnimating(); seekAnimationsTo(0); return ok ? animationInventory() : null;`);
           if (!moving) {
             failures.push(`film ${film.id} (${theme}): nothing animated`);
