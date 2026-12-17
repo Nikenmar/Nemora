@@ -41,6 +41,11 @@ const MOST_HEARD: &str = "allTimeMostListened";
 const SHELF: usize = 40;
 
 /// Songs of a playlist the application keeps, and who sings them.
+/// A Home was shown in this session.
+struct HomeSeen;
+
+impl Global for HomeSeen {}
+
 struct Shelf {
     songs: Entity<SongList>,
     artists: Entity<Cards>,
@@ -56,6 +61,11 @@ impl Shelf {
             artists: cx.new(|cx| Cards::new(parts, Kind::Artists, cx)),
             reading: Task::ready(()),
         }
+    }
+
+    fn rise(&self, cx: &mut App) {
+        self.songs.update(cx, |songs, _| songs.rise());
+        self.artists.update(cx, |artists, _| artists.rise());
     }
 
     fn show(&self, (songs, artists): Read, cx: &mut Context<HomePage>) {
@@ -102,7 +112,7 @@ impl HomePage {
             cx.notify();
         })
         .detach();
-        Self {
+        let page = Self {
             today: cx.new(|cx| Today::new(parts, cx)),
             for_you: cx.new(|cx| ForYou::new(parts, cx)),
             newest: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_columns()),
@@ -113,7 +123,16 @@ impl HomePage {
             reading: Task::ready(()),
             scroll: Scroller::default(),
             parts: parts.clone(),
+        };
+        // A13: the shelves of the first Home of a session rise in.
+        if !cx.has_global::<HomeSeen>() {
+            cx.set_global(HomeSeen);
+            page.for_you.update(cx, |for_you, cx| for_you.rise(cx));
+            page.newest.update(cx, |newest, _| newest.rise());
+            page.recent.rise(cx);
+            page.loved.rise(cx);
         }
+        page
     }
 
     /// Reads what is stale; what is on screen stays there until then.

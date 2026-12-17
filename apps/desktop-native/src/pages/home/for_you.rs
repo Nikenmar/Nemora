@@ -59,6 +59,11 @@ impl ForYou {
         shelf
     }
 
+    /// Its cards rise in, one after another (the first Home of a session).
+    pub fn rise(&self, cx: &mut App) {
+        self.list.update(cx, |list, _| list.rise());
+    }
+
     /// Reads which songs Rediscover has.
     fn find(&mut self, cx: &mut Context<Self>) {
         let shelf = self.parts.shelf.clone();
