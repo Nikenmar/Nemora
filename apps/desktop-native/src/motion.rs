@@ -14,7 +14,9 @@ use crate::css::css;
 use crate::navigation::Step;
 
 mod flight;
+mod queue;
 pub use flight::{HERO_COVER, Landing, depart, flights, landing, name_cover, named_cover, turn_page};
+pub use queue::{fly_to_queue, menu_opened_on, queue_button, queue_flight};
 
 pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
