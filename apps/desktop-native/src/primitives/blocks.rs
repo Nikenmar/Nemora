@@ -257,6 +257,8 @@ pub struct TitleContainer {
     dropdowns: Vec<Dropdown>,
     /// The steps before each dropdown when they follow the buttons.
     dropdowns_after: Option<f32>,
+    /// How far it has settled as the list under it moved, 0 to 1.
+    settled: f32,
 }
 
 /// Gives the ⋯ menu.
@@ -276,7 +278,15 @@ impl TitleContainer {
             overflow: None,
             dropdowns: Vec::new(),
             dropdowns_after: None,
+            settled: 0.0,
         }
+    }
+
+    /// How far it has settled as the list under it moved (A16, [`motion::settled`]): a hairline
+    /// comes under it and the title shrinks to four fifths, from its left.
+    pub fn settled(mut self, share: f32) -> Self {
+        self.settled = share;
+        self
     }
 
     pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
@@ -325,6 +335,13 @@ impl TitleContainer {
 /// on the reference (30 px title over a 34 px line, 12 px meta over a 16 px line).
 const META_DROP: f32 = 15.0;
 
+/// The line that comes under a page's header as it settles (`box-shadow: 0 1px 0`): as wide as the
+/// header, just under it, which must be `relative`.
+pub fn hairline(settled: f32, t: &Tokens) -> Div {
+    let line = Rgba { a: t.line.a * settled, ..t.line };
+    div().absolute().left_0().right_0().bottom(px(-1.0)).h(px(1.0)).bg(line)
+}
+
 impl RenderOnce for TitleContainer {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
@@ -334,7 +351,10 @@ impl RenderOnce for TitleContainer {
             .min_w_0()
             .items_start()
             .gap(tw(3.0))
-            .children(self.title.map(|title| tracked(text(title, 30.0, 34.0, 600.0, t.ink), -0.01)))
+            .children(self.title.map(|title| {
+                let title = tracked(text(title, 30.0, 34.0, 600.0, t.ink), -0.01);
+                group(title).scale(1.0 - 0.2 * self.settled).origin(0.0, 0.5)
+            }))
             .when_some(self.meta, |b, (meta, is_chosen)| {
                 let (weight, ink) = if is_chosen { (500.0, t.echo) } else { (400.0, t.ink_dim) };
                 b.child(text(meta, 12.0, 16.0, weight, ink).mt(px(META_DROP)))
@@ -359,11 +379,13 @@ impl RenderOnce for TitleContainer {
             None => (left, right.children(self.dropdowns)),
         };
         div()
+            .relative()
             .flex()
             .flex_col()
             .gap(tw(3.0))
             .text_color(t.ink)
             .child(title_row)
             .child(div().flex().items_center().justify_between().gap(tw(2.0)).child(left).child(right))
+            .when(self.settled > 0.0, |d| d.child(hairline(self.settled, &t)))
     }
 }

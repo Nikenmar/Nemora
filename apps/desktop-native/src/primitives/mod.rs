@@ -27,7 +27,7 @@ pub mod text_field;
 pub mod touch;
 pub mod windowed;
 
-pub use blocks::{EmptyState, Pulse, SectionTitle, TitleContainer, fold_head, skeleton_rows, skeleton_tiles};
+pub use blocks::{EmptyState, Pulse, SectionTitle, TitleContainer, fold_head, hairline, skeleton_rows, skeleton_tiles};
 pub use button::{Button, Size, Variant, spinner};
 pub use controls::{Checkbox, Dropdown, Field, Segmented, Toggle};
 pub use headline::Headline;
