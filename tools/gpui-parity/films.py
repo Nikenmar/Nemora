@@ -42,6 +42,7 @@ FILMS = {
     "full-out": ["shape:full", "wait:600", "shape:normal"],
     # The first album card, from the page of albums.
     "hero-flight": ["click:100,205", "wait:800", "click:323,238"],
+    "to-queue": ["menu:489.9,280.5", "wait:400", "click:575,413"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.

@@ -54,6 +54,13 @@ export default [
     go: `document.querySelector('.album-cover-and-play-btn-container').click();`,
     at: share(360)
   },
+  // "Add to queue" from a song's menu: its cover flies to the queue button, which bumps.
+  {
+    id: 'to-queue',
+    setup: `${songs} ${menu} await wait(400);`,
+    go: `[...document.querySelectorAll('.menu-item')].find((item) => item.textContent.includes('Add to queue')).click();`,
+    at: share(760)
+  },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];
