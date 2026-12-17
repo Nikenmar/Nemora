@@ -4,8 +4,10 @@ use gpui_kit::*;
 
 use crate::css::css;
 
-/// A disc of this height in a jacket with this inside, under the jacket's own shadows.
-pub fn sleeve(side: Pixels, inside: impl IntoElement, shadows: Vec<BoxShadow>) -> Div {
+/// A disc of this height in a jacket with this inside, under the jacket's own shadows. The disc is
+/// `out` of the way out of the jacket that the mouse takes it on Home: a tenth of itself to the
+/// right, turned by 24°.
+pub fn sleeve(side: Pixels, inside: impl IntoElement, shadows: Vec<BoxShadow>, out: f32) -> Div {
     let jacket = div()
         .absolute()
         .top_0()
@@ -22,7 +24,11 @@ pub fn sleeve(side: Pixels, inside: impl IntoElement, shadows: Vec<BoxShadow>) -
         .flex_none()
         .w(side * 1.36)
         .h(side)
-        .child(disc(side * 0.96).absolute().right_0().top(side * 0.02))
+        .child(
+            group(disc(side * 0.96).absolute().right_0().top(side * 0.02))
+                .shift(point(side * 0.96 * 0.1 * out, Pixels::ZERO))
+                .turn(radians((24.0 * out).to_radians())),
+        )
         .child(jacket.child(inside).child(spine(side)))
 }
 

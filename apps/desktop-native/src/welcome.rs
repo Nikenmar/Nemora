@@ -73,7 +73,7 @@ fn cover(side: Pixels, t: &Tokens) -> Div {
     ];
     let layer = || div().absolute().inset_0();
     let inside = layer().child(layer().bg(sky)).child(layer().bg(sea)).child(waves());
-    sleeve(side, inside, shadows)
+    sleeve(side, inside, shadows, 0.0)
 }
 
 impl RenderOnce for Welcome {
