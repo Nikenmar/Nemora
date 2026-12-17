@@ -5,7 +5,6 @@
 //! [`Deck`] (the player), the [`Navigation`] (the pages).
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
@@ -69,6 +68,7 @@ pub use controls::volume_slider;
 pub use faces::Faces;
 use full_screen::FullScreen;
 use keys::Shortcut;
+use light::PageLight;
 use mini_player::MiniPlayer;
 use player_bar::PlayerBar;
 use search::SearchField;
@@ -226,7 +226,7 @@ pub struct Shell {
     update: Entity<UpdateCard>,
     menus: Entity<Menus>,
     tips: Entity<Tips>,
-    page_light: Option<Arc<RenderImage>>,
+    light: PageLight,
 }
 
 impl Shell {
@@ -303,8 +303,8 @@ impl Shell {
         .detach();
         let look = cx.new(|cx| Look::new(library.follows_windows, &deck, cx));
         motion::init(cx);
-        let page_light = light::page_light(cx.global::<Tokens>());
-        cx.observe_global::<Tokens>(|shell, cx| shell.page_light = light::page_light(cx.global::<Tokens>())).detach();
+        let light = PageLight::new(cx.global::<Tokens>());
+        cx.observe_global::<Tokens>(|shell, cx| shell.light.follow(cx.global::<Tokens>())).detach();
         let search = cx.new(|cx| SearchField::new(navigation.clone(), window, cx));
         let shapes = cx.new(|_| Shapes::new(deck.clone(), library.places, library.is_mini_on_top));
         cx.observe(&shapes, |shell, shapes, cx| {
@@ -362,7 +362,7 @@ impl Shell {
             update,
             menus: Menus::of_app(cx),
             tips: Tips::of_app(cx),
-            page_light,
+            light,
         }
     }
 
@@ -573,16 +573,6 @@ impl Shell {
     /// `Body.tsx`: a panel set into the frame. Only its corner under the title bar is rounded; the
     /// others meet the window's edge or the player.
     fn page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> Div {
-        let light = self.page_light.clone().map(|light| {
-            img(light)
-                .absolute()
-                .top_0()
-                .left_0()
-                .w_full()
-                .h(css(384.0))
-                .object_fit(ObjectFit::Fill)
-                .rounded_tl(css(16.0))
-        });
         let page = self.open_page(cx).view.clone();
         let navigation = self.navigation.read(cx);
         let name = ElementId::from(("page", navigation.stop()));
@@ -598,7 +588,7 @@ impl Shell {
             .bg(t.canvas)
             .rounded_tl(css(16.0))
             .overflow_hidden()
-            .children(light)
+            .child(self.light.draw())
             .child(page)
     }
 }

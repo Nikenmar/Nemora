@@ -451,7 +451,7 @@ impl Render for PlayerBar {
             .h(css(76.0))
             .w_full()
             .bg(t.chrome)
-            .children(bar_light(&t).map(|light| div().absolute().size_full().bg(light)))
+            .children(bar_light(window, cx).map(|light| div().absolute().size_full().bg(light)))
             .child(
                 div()
                     .relative()
