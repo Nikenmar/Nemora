@@ -40,6 +40,8 @@ FILMS = {
     # The window stays as it is; the lyrics come in while the clock stands.
     "full-in": ["shape:full", "wait:600"],
     "full-out": ["shape:full", "wait:600", "shape:normal"],
+    # The first album card, from the page of albums.
+    "hero-flight": ["click:100,205", "wait:800", "click:323,238"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.

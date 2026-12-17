@@ -45,6 +45,15 @@ export default [
   { id: 'full-out', setup: `${songs} S.updatePlayerType('full'); await wait(1500);`, go: `S.updatePlayerType('normal');`, at: share(360) },
   // Another song comes: the bar hands over, its light and the page's change with it.
   { id: 'track-change', setup: songs, go: `S.playSong('eslh6p7lmp4pbvef65ar5wg654', false);`, at: share(560) },
+  // The cover of the album clicked travels into the hero header of its page. In 3.0.5 it does not:
+  // the new page has no hero cover when its picture is taken, on the first visit and on the next,
+  // so the tile's cover fades where it was (an accepted deviation, STATUS).
+  {
+    id: 'hero-flight',
+    setup: `S.go('Albums'); await wait(1500); document.querySelector('.album-cover-and-play-btn-container').click(); await wait(1500); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true })); await wait(1500);`,
+    go: `document.querySelector('.album-cover-and-play-btn-container').click();`,
+    at: share(360)
+  },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];
