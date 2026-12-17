@@ -11,7 +11,7 @@ use super::touch::{Touched, popped, sunk, touch};
 use super::{glyph, label};
 use crate::css::{css, tw};
 use crate::layers::{Tip, shadow_float};
-use crate::motion::{Curve, Spinning, Timing, ms, spinning};
+use crate::motion::{Curve, Spinning, Timing, glide, ms, spinning};
 use crate::theme::Tokens;
 
 /// `ButtonVariant`: what the button weighs on the page.
@@ -421,7 +421,13 @@ impl RenderOnce for Button {
         let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let look = self.look();
         let sizing = self.size.sizing();
-        let colors = colors(look, self.active || self.lit, &t);
+        let mut colors = colors(look, self.active || self.lit, &t);
+        // A button that becomes another one takes its colours in a moment (`transition-colors`).
+        let changes = Timing::new(ms(150), Curve::Out);
+        colors.ink = glide((self.id.clone(), "ink"), colors.ink, changes, window, cx);
+        let clear = colors.fill.unwrap_or(colors.ink).opacity(0.0);
+        let fill = glide((self.id.clone(), "fill"), colors.fill.unwrap_or(clear), changes, window, cx);
+        colors.fill = (fill.a > 0.0).then_some(fill);
         let icon_only = self.label.is_none() && !self.icons.is_empty();
         let pending_now = self.pending && self.disabled;
         let filled = self.active || self.filled || matches!(look, Variant::Primary | Variant::Ink);

@@ -126,11 +126,12 @@ pub fn popped(id: impl Into<ElementId>, is_liked: bool, window: &mut Window, cx:
 }
 
 impl Pop {
-    /// The ring, in the button it goes out from.
+    /// The ring round the button it goes out from: the spread of a shadow of a round box, which keeps
+    /// its round shape as it grows.
     pub fn ring(self, cx: &App) -> Option<Div> {
-        let (wide, left) = self.ring?;
+        let (wide, left) = self.ring.filter(|(wide, _)| *wide > px(0.0))?;
         let echo = Rgba { a: left, ..cx.global::<Tokens>().echo };
-        let ring = BoxShadow::new(px(0.0), px(0.0), echo.into()).spread_radius(wide);
-        Some(div().absolute().top_0().left_0().size_full().rounded_full().shadow(vec![ring]))
+        let ring = div().absolute().top(-wide).bottom(-wide).left(-wide).right(-wide).rounded_full();
+        Some(ring.border(wide).border_color(echo))
     }
 }
