@@ -11,6 +11,7 @@ use crate::css::{css, tw};
 use crate::duels::Pair;
 use crate::guessr::{Source, Track, saved};
 use crate::layers::shadow_float;
+use crate::motion::{self, CLEAR, Curve, Timing, appear, scaled};
 use crate::parts::Parts;
 use crate::player::Dealt;
 use crate::playlists::notice;
@@ -331,7 +332,8 @@ impl Render for Games {
             .justify_center()
             .bg(t.scrim)
             .backdrop_blur(css(2.0))
-            .child(dialog);
+            // `gameDialogIn`; it goes at once.
+            .child(appear("game-in", scaled(CLEAR, 0.97), Timing::new(motion::SHORT, Curve::Out), dialog));
         place.child(scrim).children(over)
     }
 }

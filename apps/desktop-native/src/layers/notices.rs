@@ -12,9 +12,13 @@ use nemora_i18n::Options;
 
 use super::shadow_float;
 use crate::css::{css, css_line, tw};
+use crate::motion::{self, CLEAR, Curve, PLAIN, Timing, appear, between, from_below, ms, shifted};
 use crate::primitives::{Button, Size, Variant, glyph, icon};
 use crate::theme::Tokens;
 use crate::words::Words;
+
+/// `disappear-to-bottom`.
+const GOES: Timing = Timing::new(ms(160), Curve::Ease);
 
 /// A notice of the player.
 pub fn of_player(told: &Told, words: &Words) -> Notice {
@@ -44,6 +48,8 @@ pub struct NoticeBoard {
     notices: Notices,
     /// Takes each notice away when its time is over.
     leaving: HashMap<String, Task<()>>,
+    /// Those on their way out, since when. They keep their places until they are gone.
+    going: HashMap<String, Instant>,
     reader: MessageReader,
     gate: MessageGate,
     /// The moment the gate counts its time from.
@@ -58,6 +64,7 @@ impl NoticeBoard {
         Self {
             notices: Notices::new(),
             leaving: HashMap::new(),
+            going: HashMap::new(),
             reader: MessageReader::new(),
             gate: MessageGate::new(),
             begun: cx.background_executor().now(),
@@ -65,16 +72,19 @@ impl NoticeBoard {
         }
     }
 
-    pub fn shown(&self) -> &[Notice] {
-        self.notices.shown()
+    /// The notices that stay.
+    pub fn shown(&self) -> impl Iterator<Item = &Notice> {
+        self.notices.shown().iter().filter(|notice| !self.going.contains_key(&notice.id))
     }
 
     /// Shows a notice, or changes the one with its id; its time is counted from now again.
     pub fn show(&mut self, notice: Notice, cx: &mut Context<Self>) {
         let (id, duration) = (notice.id.clone(), notice.duration.unwrap_or(DEFAULT_DURATION));
         self.notices.show(notice);
+        self.going.remove(&id);
         let is_shown = |id: &String| self.notices.shown().iter().any(|notice| notice.id == *id);
         self.leaving.retain(|id, _| is_shown(id));
+        self.going.retain(|id, _| is_shown(id));
         let leave = cx.spawn({
             let id = id.clone();
             async move |board, cx| {
@@ -95,13 +105,36 @@ impl NoticeBoard {
     }
 
     pub fn remove(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.notices.remove(id);
-        self.leaving.remove(id);
         cx.notify();
+        if motion::is_still(cx) {
+            return self.take_away(id);
+        }
+        if self.shown().all(|notice| notice.id != id) {
+            return;
+        }
+        self.going.insert(id.to_owned(), cx.background_executor().now());
+        let gone = cx.spawn({
+            let id = id.to_owned();
+            async move |board, cx| {
+                cx.background_executor().timer(GOES.lasts()).await;
+                let _ = board.update(cx, |board, cx| {
+                    board.take_away(&id);
+                    cx.notify();
+                });
+            }
+        });
+        self.leaving.insert(id.to_owned(), gone);
+    }
+
+    fn take_away(&mut self, id: &str) {
+        self.notices.remove(id);
+        self.going.remove(id);
+        self.leaving.remove(id);
     }
 
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.notices = Notices::new();
+        self.going.clear();
         self.leaving.clear();
         cx.notify();
     }
@@ -130,8 +163,24 @@ impl NoticeBoard {
         });
     }
 
+    /// The notice on its way in, at its place, or on its way out.
+    fn moving(&self, notice: &Notice, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let id = |part: &str| ElementId::from(SharedString::from(format!("{part}-{}", notice.id)));
+        let going = self.going.get(&notice.id).and_then(|since| motion::share(*since, GOES, window, cx));
+        let away = shifted(CLEAR, px(0.0), tw(3.0));
+        let notice = group(self.notice(notice, cx)).effect(going.map_or(PLAIN, |share| between(PLAIN, away, share)));
+        // It rises by two movements at once: the class all of the new has, and its own.
+        let springs = shifted(PLAIN, px(0.0), css(10.0));
+        appear(
+            id("notice-springs"),
+            springs,
+            Timing::new(motion::MEDIUM, Curve::Spring),
+            from_below(id("notice-in"), notice),
+        )
+    }
+
     /// `Notification.tsx`.
-    fn notice(&self, notice: &Notice, cx: &mut Context<Self>) -> impl IntoElement {
+    fn notice(&self, notice: &Notice, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.global::<Tokens>().clone();
         let name = SharedString::from(notice.id.clone());
         let group = SharedString::from(format!("notice-{name}"));
@@ -237,9 +286,9 @@ impl NoticeBoard {
 }
 
 impl Render for NoticeBoard {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notices: Vec<_> =
-            self.notices.shown().to_vec().iter().map(|notice| self.notice(notice, cx).into_any_element()).collect();
+            self.notices.shown().iter().map(|notice| self.moving(notice, window, cx).into_any_element()).collect();
         div().absolute().bottom(tw(5.0)).right(tw(6.0)).max_h_full().flex().flex_col().items_end().when(
             !notices.is_empty(),
             |board| {
@@ -273,7 +322,7 @@ mod tests {
     }
 
     fn texts(board: &Entity<NoticeBoard>, cx: &mut TestAppContext) -> Vec<String> {
-        board.read_with(cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
+        board.read_with(cx, |board, _| board.shown().map(|notice| notice.text.clone()).collect())
     }
 
     fn pass(cx: &mut TestAppContext, millis: u64) {

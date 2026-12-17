@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use super::shadow_float;
 use crate::css::{css, css_line, tw};
+use crate::motion::{CLEAR, Curve, Timing, appear, ms};
 use crate::theme::Tokens;
 
 const QUICK: Duration = Duration::from_millis(600);
@@ -161,7 +162,7 @@ impl Render for Tips {
                 .anchor(anchor)
                 .position(point(target.bounds.center().x, y))
                 .snap_to_window_with_margin(px(GAP))
-                .child(words)
+                .child(appear("tooltip", CLEAR, Timing::new(ms(140), Curve::Out), words))
         });
         let tips = cx.entity();
         // Hears the window before any element does: whatever takes the mouse, the tooltip goes.

@@ -16,6 +16,7 @@ use nemora_i18n::Options;
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::layers::{NoticeBoard, Tip, shadow_float};
+use crate::motion::{self, CLEAR, Curve, Passage, Timing, ms, passing, scaled, shifted};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::{Slider, icon, tabular, text, tracked};
 use crate::sound_file::{self, SoundFile};
@@ -517,38 +518,46 @@ fn segment(
 
 impl Render for SoundPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let place = div().absolute().right_0().bottom(relative(1.0)).pb(tw(3.0));
-        if !self.is_open {
-            return place.hidden();
-        }
+        let corner = GroupEffect { origin: point(1.0, 1.0), ..CLEAR };
+        let motion = Passage {
+            from: shifted(scaled(corner, 0.96), px(0.0), css(6.0)),
+            comes: Timing::new(motion::SHORT, Curve::Out),
+            to: shifted(scaled(corner, 0.97), px(0.0), css(4.0)),
+            goes: Timing::new(ms(130), Curve::EaseIn),
+        };
+        let panel = self.is_open.then(|| ("panel", self.panel(window, cx)));
+        div().absolute().right_0().bottom(relative(1.0)).pb(tw(3.0)).child(passing("sound-panel-place", panel, motion))
+    }
+}
+
+impl SoundPanel {
+    fn panel(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.global::<Tokens>().clone();
         let header = self.header(&t, window, cx);
         let editing = self.editing(&t, window, cx);
         let (speed, reverb) = (self.speed(&t, window, cx), self.reverb(&t, window, cx));
         let (pitch, file) = (self.pitch(&t, window, cx), self.file(&t, window, cx));
-        place.child(
-            div()
-                .id("sound-panel")
-                .debug_selector(|| "sound-panel".into())
-                .occlude()
-                .w(css(352.0))
-                .rounded(css(12.0))
-                .border(css(1.0))
-                .border_color(t.glass_border)
-                .bg(t.surface_3)
-                .text_color(t.ink)
-                .shadow(vec![shadow_float(&t)])
-                .on_mouse_down_out(cx.listener(|panel, event: &MouseDownEvent, _, cx| {
-                    if !panel.button.get().contains(&event.position) {
-                        panel.set_open(false, cx);
-                    }
-                }))
-                .child(header)
-                .children(editing)
-                .child(speed)
-                .child(reverb)
-                .child(pitch)
-                .child(file),
-        )
+        div()
+            .id("sound-panel")
+            .debug_selector(|| "sound-panel".into())
+            .occlude()
+            .w(css(352.0))
+            .rounded(css(12.0))
+            .border(css(1.0))
+            .border_color(t.glass_border)
+            .bg(t.surface_3)
+            .text_color(t.ink)
+            .shadow(vec![shadow_float(&t)])
+            .on_mouse_down_out(cx.listener(|panel, event: &MouseDownEvent, _, cx| {
+                if !panel.button.get().contains(&event.position) {
+                    panel.set_open(false, cx);
+                }
+            }))
+            .child(header)
+            .children(editing)
+            .child(speed)
+            .child(reverb)
+            .child(pitch)
+            .child(file)
     }
 }

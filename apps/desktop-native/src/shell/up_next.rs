@@ -11,6 +11,7 @@ use nemora_app::smart_shuffle::{ReasonKind, main_reason};
 use crate::css::tw;
 use crate::deck::Deck;
 use crate::layers::Tip;
+use crate::motion::from_below;
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::NextSong;
@@ -187,7 +188,7 @@ pub fn line(parts: &Parts, ink: Rgba, faint: Rgba, window: &mut Window, cx: &mut
         move |_, _, cx| next.update(cx, UpNext::hide)
     });
     // It keeps its place while it is hidden, so the heart does not move under the mouse.
-    Some(line.child(
-        div().flex_none().ml(tw(1.0)).my(tw(-0.75)).invisible().group_hover("next-song", |s| s.visible()).child(close),
-    ))
+    let close =
+        div().flex_none().ml(tw(1.0)).my(tw(-0.75)).invisible().group_hover("next-song", |s| s.visible()).child(close);
+    Some(div().flex().min_w_0().child(from_below("next-in", line.child(close))))
 }

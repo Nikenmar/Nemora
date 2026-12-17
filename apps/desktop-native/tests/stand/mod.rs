@@ -201,7 +201,7 @@ impl Stand<'_> {
 
     pub fn notices(&mut self) -> Vec<String> {
         let board = self.shell.read_with(self.cx, |shell, _| shell.notices().clone());
-        board.read_with(self.cx, |board, _| board.shown().iter().map(|notice| notice.text.clone()).collect())
+        board.read_with(self.cx, |board, _| board.shown().map(|notice| notice.text.clone()).collect())
     }
 
     /// Waits for what another thread is asked for to be drawn.

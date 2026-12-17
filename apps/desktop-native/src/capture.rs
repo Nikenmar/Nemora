@@ -6,12 +6,15 @@
 //! only says so.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use gpui_kit::Window;
+#[cfg(feature = "parity")]
+use crate::motion::Clock;
+use gpui_kit::{App, Window};
 #[cfg(feature = "parity")]
 use gpui_kit::{
-    App, Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem,
-    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, point, px,
+    Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, point, px,
 };
 
 /// Input the stand sends before the shot, as its web driver does over CDP
@@ -82,37 +85,50 @@ pub const AVAILABLE: bool = cfg!(feature = "parity");
 /// puts GPUI's mouse where the real cursor is, and that may be over something.
 /// Without the `parity` feature there is no read-back and nothing is armed; `main` refuses
 /// `--capture` first.
-pub fn arm(window: &Window, path: Option<PathBuf>, mut input: Vec<Input>) {
+///
+/// Everything is where its movement ends; with `motion` what the last step sets going is photographed
+/// that far on its way.
+pub fn arm(window: &Window, path: Option<PathBuf>, mut input: Vec<Input>, motion: Option<Duration>, cx: &mut App) {
     #[cfg(feature = "parity")]
     if let Some(path) = path {
+        cx.set_global(Clock::Settled);
         input.insert(0, Input::Hover(-1.0, -1.0));
-        settle_then_send(window, SETTLE_FRAMES, input, path);
+        settle_then_send(window, SETTLE_FRAMES, input, Shot { path, motion });
     }
     #[cfg(not(feature = "parity"))]
-    let _ = (window, path, &mut input);
+    let _ = (window, path, &mut input, motion, cx);
 }
 
 #[cfg(feature = "parity")]
-fn settle_then_send(window: &Window, frames_left: u32, input: Vec<Input>, path: PathBuf) {
+struct Shot {
+    path: PathBuf,
+    motion: Option<Duration>,
+}
+
+#[cfg(feature = "parity")]
+fn settle_then_send(window: &Window, frames_left: u32, input: Vec<Input>, shot: Shot) {
     window.on_next_frame(move |window, _| {
         if frames_left > 0 {
             window.refresh();
-            settle_then_send(window, frames_left - 1, input, path);
+            settle_then_send(window, frames_left - 1, input, shot);
             return;
         }
-        send_all(window, input.into_iter(), path);
+        send_all(window, input.into_iter(), shot);
     });
 }
 
 /// Each step meets the window as the one before it left it, drawn.
 #[cfg(feature = "parity")]
-fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, path: PathBuf) {
+fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, shot: Shot) {
     window.on_next_frame(move |window, cx| {
         let Some(step) = steps.next() else {
             window.refresh();
-            wait(window, SETTLE_FRAMES, path);
+            wait(window, SETTLE_FRAMES, shot.path);
             return;
         };
+        if let Some(at) = shot.motion.filter(|_| steps.len() == 0) {
+            cx.set_global(Clock::Held { from: cx.background_executor().now(), at });
+        }
         if let Input::Wait(ms) = step {
             let over = cx.background_executor().timer(std::time::Duration::from_millis(ms));
             window
@@ -120,7 +136,7 @@ fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, path: PathBuf
                     over.await;
                     let _ = cx.update(|window, _| {
                         window.refresh();
-                        send_all(window, steps, path);
+                        send_all(window, steps, shot);
                     });
                 })
                 .detach();
@@ -128,7 +144,7 @@ fn send_all(window: &Window, mut steps: std::vec::IntoIter<Input>, path: PathBuf
         }
         send(step, window, cx);
         window.refresh();
-        send_all(window, steps, path);
+        send_all(window, steps, shot);
     });
 }
 

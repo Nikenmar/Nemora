@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use super::shadow_float;
 use crate::css::{css, tw};
+use crate::motion::{CLEAR, Curve, Passage, Timing, ms, passing, scaled};
 use crate::primitives::{icon, label, text};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -182,6 +183,8 @@ pub struct Menus {
     open: Option<Open>,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// The corner it grows from, as shares of its box.
+    corner: Point<f32>,
 }
 
 /// The application's one [`Menus`].
@@ -195,7 +198,12 @@ impl Menus {
         if let Some(layer) = cx.try_global::<Layer>() {
             return layer.0.clone();
         }
-        let menus = cx.new(|cx| Self { open: None, focus: cx.focus_handle(), scroll: ScrollHandle::new() });
+        let menus = cx.new(|cx| Self {
+            open: None,
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            corner: Point::default(),
+        });
         cx.set_global(Layer(menus.clone()));
         menus
     }
@@ -473,15 +481,34 @@ fn place(at: Pixels, height: Pixels, window: Pixels) -> (Anchor, Pixels) {
 
 impl Render for Menus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = self.list(window, cx);
+        let effect = GroupEffect { origin: self.corner, ..scaled(CLEAR, 0.96) };
+        let (comes, goes) = (Timing::new(ms(140), Curve::Out), Timing::new(ms(90), Curve::Out));
+        let motion = Passage { from: effect, comes, to: effect, goes };
+        let (place, list) = match list {
+            Some((place, list)) => (place, Some(("menu", list))),
+            None => (anchored(), None),
+        };
+        div().absolute().top_0().left_0().child(place.child(passing("menu-place", list, motion)))
+    }
+}
+
+impl Menus {
+    /// The menu of the level that is open, and where it goes.
+    fn list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(Anchored, impl IntoElement + use<>)> {
         let t = cx.global::<Tokens>().clone();
         let this_window = window.window_handle().window_id();
-        let over = div().absolute().top_0().left_0();
-        let Some(open) = self.open.as_ref().filter(|open| open.window == this_window) else { return over };
-        let Some(Level { menu, row }) = open.levels.last() else { return over };
+        let open = self.open.as_ref().filter(|open| open.window == this_window)?;
+        let Level { menu, row } = open.levels.last()?;
         let (menu, on, at, depth) = (menu.clone(), *row, open.at, open.levels.len());
         let viewport = window.viewport_size();
         let most = viewport.height - css(48.0);
         let (anchor, y) = place(at.y, menu.height().min(most), viewport.height);
+        // How wide it is, and so whether it goes left of the mouse, is known once it has been laid out.
+        let shown = self.scroll.bounds();
+        let is_left = !shown.size.width.is_zero() && shown.left() + px(1.0) < at.x;
+        let is_up = at.y + menu.height().min(most) > viewport.height;
+        self.corner = point(f32::from(u8::from(is_left)), f32::from(u8::from(is_up)));
 
         let rows: Vec<AnyElement> =
             menu.rows.iter().enumerate().map(|(i, row)| self.row(i, row, on == Some(i), &t, cx)).collect();
@@ -516,7 +543,7 @@ impl Render for Menus {
             .on_mouse_down_out(cx.listener(|menus, _, window, cx| menus.close(window, cx)))
             .children(menu.head.as_ref().map(|head| Self::head(head, &t)))
             .children(rows);
-        over.child(anchored().anchor(anchor).position(point(at.x, y)).child(list))
+        Some((anchored().anchor(anchor).position(point(at.x, y)), list))
     }
 }
 

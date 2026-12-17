@@ -1,18 +1,18 @@
 //! How things move: the durations and curves of `styles.css` (`--dur-*`, `--ease-*`), and what plays
-//! them. [`appear`] is a `@keyframes` from something to the element as it is, [`Leaving`] shows the
-//! picture of what is gone while it goes, [`glide`] is a CSS transition of one value.
+//! them. [`appear`] is a `@keyframes` from something to the element as it is, [`passing`] is that and
+//! the way out of what was there before, [`glide`] is a CSS transition of one value.
 //!
 //! Nothing moves when the user prefers so, in this application or in Windows. The window the stand
 //! photographs shows everything where it ends, or at one moment of it (`--motion`).
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Easing, Interpolate, LinearStop};
 use gpui_kit::*;
 
-const fn ms(count: u64) -> Duration {
+use crate::css::css;
+
+pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
 }
 
@@ -93,6 +93,11 @@ impl Timing {
         self
     }
 
+    /// How long it takes with the wait.
+    pub fn lasts(self) -> Duration {
+        self.after + self.lasts
+    }
+
     /// How far it has come after this time; none once it is over.
     fn at(self, elapsed: Duration) -> Option<f32> {
         let share = elapsed.saturating_sub(self.after).as_secs_f32() / self.lasts.as_secs_f32();
@@ -107,8 +112,9 @@ pub enum Clock {
     Running,
     /// Everything is where it ends.
     Settled,
-    /// Everything that has begun is this far, for the stand.
-    Held(Duration),
+    /// What began before is where it ends, what begins from then on stands this far on its way: for
+    /// the stand.
+    Held { from: Instant, at: Duration },
 }
 
 impl Global for Clock {}
@@ -130,7 +136,7 @@ pub fn share(since: Instant, timing: Timing, window: &Window, cx: &App) -> Optio
 pub fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
     match cx.try_global::<Clock>().copied().unwrap_or_default() {
         _ if is_still(cx) => None,
-        Clock::Held(at) => Some(at),
+        Clock::Held { from, at } => (since >= from).then_some(at),
         _ => Some(cx.background_executor().now().saturating_duration_since(since)),
     }
 }
@@ -149,22 +155,33 @@ pub fn between(from: GroupEffect, to: GroupEffect, share: f32) -> GroupEffect {
     }
 }
 
-/// An effect by its parts: see [`GroupEffect`].
-pub fn clear() -> GroupEffect {
-    GroupEffect { opacity: 0.0, ..GroupEffect::default() }
-}
+/// No effect, and nothing to be seen.
+pub const PLAIN: GroupEffect = GroupEffect {
+    opacity: 1.0,
+    shift: Point { x: Pixels::ZERO, y: Pixels::ZERO },
+    scale: Point { x: 1.0, y: 1.0 },
+    turn: Radians(0.0),
+    origin: Point { x: 0.5, y: 0.5 },
+    blur: Pixels::ZERO,
+};
+pub const CLEAR: GroupEffect = GroupEffect { opacity: 0.0, ..PLAIN };
 
 pub fn shifted(effect: GroupEffect, x: Pixels, y: Pixels) -> GroupEffect {
     GroupEffect { shift: point(x, y), ..effect }
 }
 
-pub fn scaled(effect: GroupEffect, scale: f32) -> GroupEffect {
-    GroupEffect { scale: point(scale, scale), ..effect }
+pub const fn scaled(effect: GroupEffect, scale: f32) -> GroupEffect {
+    GroupEffect { scale: Point { x: scale, y: scale }, ..effect }
+}
+
+/// `appear-from-bottom`, which most of what is new on a page comes with.
+pub fn from_below(id: impl Into<ElementId>, child: impl IntoElement) -> Appear {
+    appear(id, shifted(CLEAR, Pixels::ZERO, css(12.0)), Timing::new(ms(200), Curve::Out), child)
 }
 
 /// The child comes from `from` to where it is, once: when it is first drawn under this id.
 pub fn appear(id: impl Into<ElementId>, from: GroupEffect, timing: Timing, child: impl IntoElement) -> Appear {
-    Appear { id: id.into(), from, timing, painted: None, child: child.into_any_element() }
+    Appear { id: id.into(), from, timing, child: child.into_any_element() }
 }
 
 /// See [`appear`].
@@ -173,73 +190,164 @@ pub struct Appear {
     id: ElementId,
     from: GroupEffect,
     timing: Timing,
-    painted: Option<Painted>,
     child: AnyElement,
-}
-
-impl Appear {
-    /// Keeps where it was painted, for [`Leaving::leave`].
-    pub fn keep(mut self, painted: &Painted) -> Self {
-        self.painted = Some(painted.clone());
-        self
-    }
 }
 
 impl RenderOnce for Appear {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let began = window.use_keyed_state(self.id, cx, |_, cx| cx.background_executor().now());
         let share = share(*began.read(cx), self.timing, window, cx);
-        let to = GroupEffect { origin: self.from.origin, ..GroupEffect::default() };
-        let effect = share.map_or(to, |share| between(self.from, to, share));
-        let child = group(self.child).effect(effect);
-        match &self.painted {
-            Some(painted) => child.keep(painted),
-            None => child,
-        }
+        group(self.child).effect(coming(self.from, share))
     }
+}
+
+fn coming(from: GroupEffect, share: Option<f32>) -> GroupEffect {
+    share.map_or(PLAIN, |share| between(from, GroupEffect { origin: from.origin, ..PLAIN }, share))
+}
+
+/// How something comes, and how it goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passage {
+    pub from: GroupEffect,
+    pub comes: Timing,
+    pub to: GroupEffect,
+    pub goes: Timing,
+}
+
+/// A place where things come and go: what is in it now by its name, if anything is. With another
+/// name the new one comes and the one before goes; what is there from the first frame just is. What
+/// goes is only a picture: the mouse does not find it. Draw it every frame, with nothing in it too.
+pub fn passing<E: IntoElement>(
+    id: impl Into<ElementId>,
+    shown: Option<(impl Into<ElementId>, E)>,
+    passage: Passage,
+) -> Passing {
+    let shown = shown.map(|(name, child)| (name.into(), child.into_any_element()));
+    Passing { id: id.into(), shown, passage }
+}
+
+/// See [`passing`].
+#[derive(IntoElement)]
+pub struct Passing {
+    id: ElementId,
+    shown: Option<(ElementId, AnyElement)>,
+    passage: Passage,
 }
 
 struct Gone {
     picture: Picture,
-    to: GroupEffect,
-    timing: Timing,
+    from: GroupEffect,
+    passage: Passage,
     since: Instant,
 }
 
-/// The pictures of what has gone from a layer, while they go. What is gone does nothing any more: it
-/// is only seen.
-#[derive(Clone, Default)]
-pub struct Leaving(Rc<RefCell<Vec<Gone>>>);
+impl Gone {
+    /// Where it is now; none once it is gone for good.
+    fn at(&self, window: &Window, cx: &App) -> Option<GroupEffect> {
+        let Passage { to, goes, .. } = self.passage;
+        let from = GroupEffect { origin: to.origin, ..self.from };
+        share(self.since, goes, window, cx).map(|share| between(from, to, share))
+    }
+}
 
-impl Leaving {
-    /// Shows what `painted` kept in the last frame on its way to `to`. Call it as the element goes.
-    pub fn leave(&self, painted: &Painted, to: GroupEffect, timing: Timing, window: &Window, cx: &App) {
-        if let Some(picture) = window.picture_of(painted).filter(|_| !is_still(cx)) {
-            self.0.borrow_mut().push(Gone { picture, to, timing, since: cx.background_executor().now() });
+struct Place {
+    name: Option<ElementId>,
+    /// When what is here came; none once it is where it belongs.
+    since: Option<Instant>,
+    /// Where it is on its way.
+    at: GroupEffect,
+    painted: Painted,
+    gone: Option<Gone>,
+}
+
+impl Place {
+    fn new(name: Option<ElementId>) -> Self {
+        Self { name, since: None, at: PLAIN, painted: Painted::default(), gone: None }
+    }
+
+    fn view(&mut self, shown: Option<(ElementId, AnyElement)>, passage: Passage, window: &Window, cx: &App) -> Over {
+        let (name, child) = shown.unzip();
+        if self.name != name {
+            let now = cx.background_executor().now();
+            let picture = self.name.as_ref().and_then(|_| window.picture_of(&self.painted));
+            self.gone = picture.map(|picture| Gone { picture, from: self.at, passage, since: now });
+            (self.name, self.since, self.painted) = (name, Some(now), Painted::default());
         }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.borrow().is_empty()
-    }
-
-    /// Nothing is on its way any more.
-    pub fn clear(&self) {
-        self.0.borrow_mut().clear();
-    }
-
-    /// The pictures, over what was drawn before; none when there are none.
-    pub fn view(&self) -> Option<impl IntoElement + use<>> {
-        let gone = self.0.clone();
-        let paint = move |_: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
-            gone.borrow_mut().retain(|gone| {
-                let Some(share) = share(gone.since, gone.timing, window, cx) else { return false };
-                let from = GroupEffect { origin: gone.to.origin, ..GroupEffect::default() };
-                window.paint_picture(&gone.picture, between(from, gone.to, share));
-                true
-            });
+        let share = self.since.and_then(|since| share(since, passage.comes, window, cx));
+        self.since = self.since.filter(|_| share.is_some());
+        self.at = coming(passage.from, share);
+        let picture = self.gone.as_ref().and_then(|gone| Some((gone.picture.clone(), gone.at(window, cx)?)));
+        self.gone = self.gone.take().filter(|_| picture.is_some());
+        let child = match child {
+            Some(child) => group(child).effect(self.at).keep(&self.painted).into_any_element(),
+            None => div().absolute().into_any_element(),
         };
-        (!self.is_empty()).then(|| canvas(|_, _, _| (), paint).absolute().size_0())
+        Over { picture, child }
+    }
+}
+
+impl RenderOnce for Passing {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let first = self.shown.as_ref().map(|(name, _)| name.clone());
+        let place = window.use_keyed_state(self.id, cx, |_, _| Place::new(first));
+        place.update(cx, |place, cx| place.view(self.shown, self.passage, window, cx))
+    }
+}
+
+/// The child, laid out as it is, over the picture of what was there before it.
+struct Over {
+    picture: Option<(Picture, GroupEffect)>,
+    child: AnyElement,
+}
+
+impl Element for Over {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        (): &mut (),
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some((picture, effect)) = &self.picture {
+            window.paint_picture(picture, *effect);
+        }
+        self.child.paint(window, cx);
     }
 }
 
@@ -304,11 +412,11 @@ pub fn glide<T: Interpolate + PartialEq + 'static>(
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
-        Context, Entity, IntoElement, Painted, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
-        Window, div, px, red,
+        Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div,
+        px, red,
     };
 
-    use super::{Curve, Leaving, Timing, appear, clear, glide, ms, shifted};
+    use super::{CLEAR, Curve, Passage, Place, Timing, glide, ms};
 
     #[test]
     fn the_curves_are_those_of_the_web_view() {
@@ -320,86 +428,73 @@ mod tests {
         assert!(Curve::Leave.at(0.5) < 0.4);
     }
 
-    /// A box that goes right, and one that comes and goes.
+    /// A box that goes right, and a place where others come and go.
     struct Stand {
         to: f32,
         shown: f32,
-        has_layer: bool,
-        painted: Painted,
-        leaving: Leaving,
+        layer: Option<&'static str>,
+        place: Place,
+        /// How much of what was there before is still seen.
+        gone: Option<f32>,
     }
 
     impl Render for Stand {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.shown = glide("way", self.to, Timing::new(ms(100), Curve::Linear), window, cx);
-            let layer = self.has_layer.then(|| {
-                let from = shifted(clear(), px(0.0), px(10.0));
-                appear("layer", from, Timing::new(ms(100), Curve::Linear), div().size(px(20.0)).bg(red()))
-                    .keep(&self.painted)
-            });
-            div().size_full().children(layer).children(self.leaving.view())
+            let layer = self.layer.map(|name| (name.into(), div().size(px(20.0)).bg(red()).into_any_element()));
+            let (comes, goes) = (Timing::new(ms(100), Curve::Linear), Timing::new(ms(50), Curve::Linear));
+            let passage = Passage { from: CLEAR, comes, to: CLEAR, goes };
+            let place = self.place.view(layer, passage, window, cx);
+            self.gone = place.picture.as_ref().map(|(_, effect)| effect.opacity);
+            div().size_full().child(place)
         }
     }
 
     fn open(cx: &mut TestAppContext) -> (Entity<Stand>, &mut VisualTestContext) {
-        let stand = |_: &mut Window, _: &mut Context<Stand>| Stand {
-            to: 0.0,
-            shown: 0.0,
-            has_layer: true,
-            painted: Painted::default(),
-            leaving: Leaving::default(),
-        };
-        cx.add_window_view(stand)
+        let place = Place::new(Some("a".into()));
+        cx.add_window_view(|_, _| Stand { to: 0.0, shown: 0.0, layer: Some("a"), place, gone: None })
     }
 
-    /// The same view a while later.
-    fn pass(stand: &Entity<Stand>, time: u64, cx: &mut VisualTestContext) -> f32 {
+    /// The same view a while later: where the box is, how far what is here now has come, and how
+    /// much of what was before is still seen.
+    fn pass(stand: &Entity<Stand>, time: u64, cx: &mut VisualTestContext) -> (f32, f32, Option<f32>) {
         cx.executor().advance_clock(ms(time));
         stand.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
-        stand.read_with(cx, |stand, _| stand.shown)
+        let round = |value: f32| (value * 100.0).round() / 100.0;
+        stand.read_with(cx, |stand, _| (round(stand.shown), round(stand.place.at.opacity), stand.gone.map(round)))
     }
 
     #[gpui_kit::test]
     fn a_value_turned_back_takes_as_long_as_it_went(cx: &mut TestAppContext) {
         let (stand, cx) = open(cx);
         stand.update(cx, |stand, _| stand.to = 10.0);
-        assert_eq!(pass(&stand, 0, cx), 0.0);
-        assert!((pass(&stand, 40, cx) - 4.0).abs() < 0.01);
+        assert_eq!(pass(&stand, 0, cx).0, 0.0);
+        assert_eq!(pass(&stand, 40, cx).0, 4.0);
         stand.update(cx, |stand, _| stand.to = 0.0);
-        assert!((pass(&stand, 0, cx) - 4.0).abs() < 0.01);
-        assert!((pass(&stand, 20, cx) - 2.0).abs() < 0.01);
-        assert_eq!(pass(&stand, 20, cx), 0.0);
+        assert_eq!(pass(&stand, 0, cx).0, 4.0);
+        assert_eq!(pass(&stand, 20, cx).0, 2.0);
+        assert_eq!(pass(&stand, 20, cx).0, 0.0);
     }
 
     #[gpui_kit::test]
-    fn what_goes_is_seen_for_a_while(cx: &mut TestAppContext) {
+    fn what_comes_drives_out_what_was_there(cx: &mut TestAppContext) {
         let (stand, cx) = open(cx);
-        pass(&stand, 100, cx);
-        cx.update(|window, cx| {
-            stand.update(cx, |stand, cx| {
-                stand.leaving.leave(&stand.painted, clear(), Timing::new(ms(50), Curve::Ease), window, cx);
-                stand.has_layer = false;
-                cx.notify();
-            });
-        });
-        pass(&stand, 30, cx);
-        assert!(stand.read_with(cx, |stand, _| !stand.leaving.is_empty()));
-        pass(&stand, 30, cx);
-        assert!(stand.read_with(cx, |stand, _| stand.leaving.is_empty()));
+        assert_eq!(pass(&stand, 0, cx), (0.0, 1.0, None), "what is there from the first does not come");
+        stand.update(cx, |stand, _| stand.layer = Some("b"));
+        assert_eq!(pass(&stand, 0, cx), (0.0, 0.0, Some(1.0)));
+        assert_eq!(pass(&stand, 20, cx), (0.0, 0.2, Some(0.6)));
+        assert_eq!(pass(&stand, 40, cx), (0.0, 0.6, None));
+        stand.update(cx, |stand, _| stand.layer = None);
+        assert_eq!(pass(&stand, 0, cx).2, Some(0.6), "it goes from where it was");
+        assert_eq!(pass(&stand, 50, cx).2, None);
     }
 
     #[gpui_kit::test]
     fn nothing_moves_when_the_user_prefers_so(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_reduce_motion(true));
         let (stand, cx) = open(cx);
-        stand.update(cx, |stand, _| stand.to = 10.0);
-        assert_eq!(pass(&stand, 0, cx), 10.0);
-        cx.update(|window, cx| {
-            stand.update(cx, |stand, cx| {
-                stand.leaving.leave(&stand.painted, clear(), Timing::new(ms(50), Curve::Ease), window, cx);
-            });
-        });
-        assert!(stand.read_with(cx, |stand, _| stand.leaving.is_empty()));
+        stand.update(cx, |stand, _| (stand.to, stand.layer) = (10.0, Some("b")));
+        assert_eq!(pass(&stand, 0, cx), (10.0, 1.0, None));
     }
 }

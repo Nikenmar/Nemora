@@ -25,6 +25,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use nemora_desktop_native::capture;
@@ -64,6 +65,8 @@ struct Args {
     size: Option<(f32, f32)>,
     /// `--shape mini|full`, as the stand asks for it (`player mini`).
     shape: Option<Shape>,
+    /// `--motion <ms>`: what the last `--input` sets going stands this far on its way.
+    motion: Option<Duration>,
     /// `--now <ms since 1970>`: the clock stands still there, as the reference's did.
     now: Option<i64>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
@@ -99,6 +102,10 @@ impl Args {
                 "--now" => {
                     let now = raw.next().and_then(|now| now.parse().ok());
                     args.now = Some(now.ok_or("--now takes milliseconds since 1970")?);
+                }
+                "--motion" => {
+                    let at = raw.next().and_then(|at| at.parse().ok()).map(Duration::from_millis);
+                    args.motion = Some(at.ok_or("--motion takes milliseconds")?);
                 }
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
@@ -198,7 +205,7 @@ fn main() {
         if dark { Appearance::Dark } else { Appearance::Light }
     });
     let capture = args.capture;
-    let input = args.input;
+    let (input, motion) = (args.input, args.motion);
     let capture_size = args.size.unwrap_or(CAPTURE_SIZE);
     if capture.is_some() && !capture::AVAILABLE {
         eprintln!("--capture needs a build with the `parity` feature");
@@ -271,7 +278,7 @@ fn main() {
             } else {
                 reveal::hold(window);
             }
-            capture::arm(window, capture.clone(), input.clone());
+            capture::arm(window, capture.clone(), input.clone(), motion, cx);
             let library = library.clone();
             cx.new(|cx| {
                 let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx);
@@ -343,5 +350,7 @@ mod tests {
         assert!(parse("--input hover:1").is_err());
         assert!(parse("--input tab:x").is_err());
         assert!(parse("--input press:1,2").is_err());
+        assert_eq!(parse("--motion 90").unwrap().motion, Some(Duration::from_millis(90)));
+        assert!(parse("--motion soon").is_err());
     }
 }

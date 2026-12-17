@@ -12,6 +12,7 @@ use nemora_i18n::Options;
 use super::shadow_float;
 use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
+use crate::motion::{CLEAR, Curve, Timing, appear, ms, shifted};
 use crate::primitives::link::cut;
 use crate::primitives::scrollbar::scrollbar;
 use crate::primitives::{Button, Variant, tabular, text};
@@ -179,7 +180,7 @@ impl Render for UpdateCard {
             Stage::Offered => self.answers(cx),
             _ => progress(stage, cx),
         };
-        div()
+        let card = div()
             .id("update-card")
             .debug_selector(|| "update-card".into())
             .occlude()
@@ -195,8 +196,9 @@ impl Render for UpdateCard {
             .shadow(vec![shadow_float(&t)])
             .child(self.head(&version, stage, window, cx))
             .when(stage == Stage::Offered && !lines.is_empty(), |card| card.child(self.whats_new(&lines, cx)))
-            .child(below)
-            .into_any_element()
+            .child(below);
+        let from = shifted(CLEAR, px(0.0), tw(3.0));
+        appear("update-card-in", from, Timing::new(ms(400), Curve::Out), card).into_any_element()
     }
 }
 

@@ -7,10 +7,12 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::{shadow_float, walk_within};
 use crate::css::{css, tw};
+use crate::motion::{self, CLEAR, Curve, PLAIN, Passage, Timing, ms, passing, scaled};
 use crate::primitives::{Button, scrollbar};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -72,6 +74,21 @@ impl Global for Layer {}
 const WIDTH: f32 = 896.0;
 /// `rounded-dialog`.
 const RADIUS: f32 = 14.0;
+
+/// `dialogAppear` and `dialogDisappear`.
+const MOTION: Passage = Passage {
+    from: scaled(CLEAR, 0.97),
+    comes: Timing::new(motion::SHORT, Curve::Out),
+    to: scaled(CLEAR, 0.98),
+    goes: Timing::new(motion::TOUCH, Curve::Ease),
+};
+/// The scrim is there at once.
+const SCRIM_MOTION: Passage = Passage {
+    from: PLAIN,
+    comes: Timing::new(motion::TOUCH, Curve::Linear),
+    to: CLEAR,
+    goes: Timing::new(ms(150), Curve::Colour),
+};
 
 impl Prompts {
     /// The application's dialog; every window draws it.
@@ -193,13 +210,8 @@ impl Prompts {
             .child(div().flex().gap(tw(2.0)).children(back).children(forward))
             .child(close)
     }
-}
 
-impl Render for Prompts {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let place = div().absolute().top_0().left_0().size_full();
-        let here = window.window_handle().window_id();
-        let Some(open) = self.open.as_ref().filter(|open| open.window == here) else { return place.hidden() };
+    fn dialog(&self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.global::<Tokens>().clone();
         let viewport = window.viewport_size();
         let width = css(open.prompts[open.at].width).min(viewport.width * 0.92);
@@ -218,44 +230,58 @@ impl Render for Prompts {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .child(content);
-        let dialog = div()
-            .id("prompt-menu")
-            .debug_selector(|| "prompt-menu".into())
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .occlude()
-            .flex()
-            .flex_col()
-            .w(width)
-            .max_h(viewport.height * 0.86)
-            .overflow_hidden()
-            .rounded(css(RADIUS))
-            .border(css(1.0))
-            .border_color(t.glass_border)
-            .bg(t.surface_1)
-            .pb(tw(6.0))
-            .text_color(t.ink)
-            .shadow(vec![shadow_float(&t)])
-            .child(Self::header(open, cx))
-            .child(div().relative().flex().flex_col().min_h_0().child(content).child(scrollbar::scrollbar(
-                "prompt-scrollbar",
-                &self.scroll,
-                cx,
-            )));
-        place.child(
+        // Chromium centres the dialog with `translate(-50%, -50%)`, a composited layer at a fractional
+        // offset: its boxes snap inside it and its edges fall between pixels.
+        snapping_layer(
+            div()
+                .id("prompt-menu")
+                .debug_selector(|| "prompt-menu".into())
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::on_key))
+                .occlude()
+                .flex()
+                .flex_col()
+                .w(width)
+                .max_h(viewport.height * 0.86)
+                .overflow_hidden()
+                .rounded(css(RADIUS))
+                .border(css(1.0))
+                .border_color(t.glass_border)
+                .bg(t.surface_1)
+                .pb(tw(6.0))
+                .text_color(t.ink)
+                .shadow(vec![shadow_float(&t)])
+                .child(Self::header(open, cx))
+                .child(div().relative().flex().flex_col().min_h_0().child(content).child(scrollbar::scrollbar(
+                    "prompt-scrollbar",
+                    &self.scroll,
+                    cx,
+                ))),
+        )
+    }
+}
+
+impl Render for Prompts {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let here = window.window_handle().window_id();
+        let open = self.open.as_ref().filter(|open| open.window == here);
+        let dialog = open.map(|open| ("dialog", self.dialog(open, window, cx)));
+        let scrim = open.map(|_| ("scrim", div().size_full().bg(cx.global::<Tokens>().scrim)));
+        let is_open = open.is_some();
+        let place = div().absolute().top_0().left_0().size_full();
+        place.child(div().absolute().size_full().child(passing("prompt-shade", scrim, SCRIM_MOTION))).child(
             div()
                 .id("prompt-scrim")
+                .absolute()
                 .size_full()
-                .occlude()
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(t.scrim)
                 // The dialog keeps the mouse from the scrim, so only a click beside it arrives.
-                .on_click(cx.listener(|prompts, _, window, cx| prompts.close(window, cx)))
-                // Chromium centres the dialog with `translate(-50%, -50%)`, a composited layer at a
-                // fractional offset: its boxes snap inside it and its edges fall between pixels.
-                .child(snapping_layer(dialog)),
+                .when(is_open, |scrim| {
+                    scrim.occlude().on_click(cx.listener(|prompts, _, window, cx| prompts.close(window, cx)))
+                })
+                .child(passing("prompt", dialog, MOTION)),
         )
     }
 }
