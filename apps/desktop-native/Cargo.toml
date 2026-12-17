@@ -75,3 +75,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 gpui = { path = "../../third_party/gpui" }
 gpui_platform_windows = { path = "../../third_party/gpui-platform-windows" }
 gpui_renderer_d3d11 = { path = "../../third_party/gpui-renderer-d3d11" }
+
+# Every test links the whole application; with full debug information a build of them took 60 GB.
+# Backtraces still name the file and the line.
+[profile.dev]
+debug = "line-tables-only"
