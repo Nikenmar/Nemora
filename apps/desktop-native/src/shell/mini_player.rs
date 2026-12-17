@@ -13,9 +13,11 @@ use crate::css::{css, tw};
 use crate::filter::Filter;
 use crate::layers::Tip;
 use crate::lyrics::Lyrics;
+use crate::motion::{Curve, Timing, glide, ms, share};
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::link::cut;
+use crate::primitives::touch::{Touched, touch};
 use crate::primitives::{Button, Size, Variant, glyph, text};
 use crate::shapes::Shape;
 use crate::theme::Tokens;
@@ -32,7 +34,16 @@ pub struct MiniPlayer {
     was_in_window: bool,
     /// Around the volume, which the keyboard shows too.
     volume_focus: FocusHandle,
+    /// The look of the cover before the last change, the one now and when it changed: one passes
+    /// into the other (`transition-[filter]`).
+    cover_look: (Filter, Filter, Option<std::time::Instant>),
 }
+
+/// `transition-[filter] delay-100 duration-200 ease-in-out` of the cover.
+const COVER_LOOK: Timing = Timing::new(ms(200), Curve::EaseInOut).after(ms(100));
+
+/// Tailwind's `transition` of 150 ms, of the lines and of the words over the cover.
+const STEPS_BACK: Timing = Timing::new(ms(150), Curve::Colour);
 
 impl MiniPlayer {
     pub fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
@@ -50,7 +61,30 @@ impl MiniPlayer {
             is_hovered: false,
             was_in_window: false,
             volume_focus: cx.focus_handle(),
+            cover_look: (Filter::default(), Filter::default(), None),
         }
+    }
+
+    /// The cover as `look` has it, coming from the look before while that changes. The pictures of
+    /// both are kept, so it passes from one to the other rather than through every blur between.
+    fn cover(
+        &mut self,
+        cover: Option<&std::path::Path>,
+        look: Filter,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Div> {
+        if look != self.cover_look.1 {
+            self.cover_look = (self.cover_look.1, look, Some(cx.background_executor().now()));
+        }
+        let (was, now, since) = self.cover_look;
+        let coming = since.and_then(|since| share(since, COVER_LOOK, window, cx));
+        let Some(coming) = coming else {
+            return self.backdrop.draw(cover, now, 1.0, window, cx);
+        };
+        let under = self.backdrop.draw(cover, was, 1.0, window, cx)?;
+        let over = self.backdrop.draw(cover, now, 1.0, window, cx)?;
+        Some(div().absolute().inset_0().child(under).child(div().absolute().inset_0().opacity(coming).child(over)))
     }
 
     fn press(&self, press: Press) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -171,9 +205,15 @@ impl MiniPlayer {
     }
 
     /// The song's name and, under the mouse, the volume in its place.
-    fn info(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        const GROUP: &str = "mini-info";
+    fn info(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = ElementId::Name("mini-info".into());
         let is_volume = self.volume_focus.contains_focused(window, cx);
+        let touched = touch(&id, window, cx);
+        // Under the mouse the words step back and the volume comes, 200 ms after it came; with the
+        // keyboard on the volume at once (`delay-200`, `group-focus-within/info:delay-0`).
+        let wait = if is_volume { ms(0) } else { ms(200) };
+        let back = if touched.read(cx).is_over || is_volume { 1.0 } else { 0.0 };
+        let back = glide("mini-info-back", back, STEPS_BACK.after(wait), window, cx);
         let soft = Rgba { a: 0.8, ..t.on_media };
         let words = cx.global::<Words>().clone();
         let names = bar.song.as_ref().map(|song| {
@@ -188,16 +228,8 @@ impl MiniPlayer {
                 up_next::line(&self.parts, soft, Rgba { a: 0.6, ..t.on_media }, window, cx).unwrap_or_else(|| {
                     cut(text(artists.clone(), 12.0, 16.0, 400.0, soft)).child(Tip::of_cut_text("mini-artists", artists))
                 });
-            div()
-                .id("mini-words")
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .when(is_volume, |d| d.opacity(0.5))
-                .group_hover(GROUP, |s| s.opacity(0.5))
-                .child(title)
-                .child(below.max_w_full())
+            let words = div().id("mini-words").w_full().flex().flex_col().items_center();
+            group(words.child(title).child(below.max_w_full())).opacity(1.0 - 0.5 * back).blur(css(4.0) * back)
         });
         let mute = Button::new("mute")
             .icon(if bar.is_muted { "volume_off" } else { "volume_up" })
@@ -214,12 +246,12 @@ impl MiniPlayer {
             .items_center()
             .justify_center()
             .gap(tw(2.0))
-            .when(!is_volume, |d| d.opacity(0.0))
-            .group_hover(GROUP, |s| s.opacity(1.0))
+            .opacity(back)
             .child(mute)
             .child(div().w(css(129.0)).child(slider));
         div()
-            .group(GROUP)
+            .id(id)
+            .touched(&touched)
             .absolute()
             .left_0()
             .bottom_0()
@@ -265,7 +297,7 @@ impl Render for MiniPlayer {
             (true, false) => Filter::default(),
         };
         let cover = bar.song.as_ref().and_then(|song| song.cover.clone());
-        let cover = self.backdrop.draw(cover.as_deref(), filter, 1.0, window, cx);
+        let cover = self.cover(cover.as_deref(), filter, window, cx);
         let shade = |a: f32| Rgba { a, ..t.shade };
         let dusk = css_linear_gradient(180.0, &css_color_stops(&[0.0, 0.3, 0.85].map(|a| (shade(a).into(), None))));
         div()
@@ -276,10 +308,11 @@ impl Render for MiniPlayer {
             .child(self.follow_mouse(cx))
             .children(cover)
             .when(!is_lyrics, |d| d.child(div().absolute().size_full().bg(dusk)))
-            // Under the controls the lines step back. The view blurs them there (docs/gpui, R7).
+            // Under the controls the lines step back, blurred and darker (`blur-sm brightness-50`).
             .when(is_lyrics, |d| {
-                let lines = div().absolute().inset_0().when(is_shown, |d| d.opacity(0.2));
-                d.child(lines.child(self.lyrics.clone()))
+                let back = glide("mini-lyrics-back", if is_shown { 1.0 } else { 0.0 }, STEPS_BACK, window, cx);
+                let lines = div().absolute().inset_0().child(self.lyrics.clone());
+                d.child(group(lines).opacity(1.0 - 0.5 * back).blur(css(4.0) * back))
             })
             .when(!is_lyrics || is_shown, |d| d.child(self.info(&t, &bar, window, cx)))
             .when(is_shown, |d| d.child(self.controls(&t, &bar, window, cx)))
