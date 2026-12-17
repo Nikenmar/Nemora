@@ -31,6 +31,7 @@ mod result;
 mod source;
 
 pub use field::{GuessField, Guessed};
+pub use result::standing;
 
 /// How long the button says that the result is copied.
 const COPIED: Duration = Duration::from_millis(1800);

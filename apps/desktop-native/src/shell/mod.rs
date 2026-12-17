@@ -109,6 +109,11 @@ impl Size {
         self.0 < 1280.0
     }
 
+    /// `md`: up to 900 px.
+    pub fn is_tight(self) -> bool {
+        self.0 <= 900.0
+    }
+
     /// `sm`: up to 800 px.
     pub fn is_small(self) -> bool {
         self.0 <= 800.0

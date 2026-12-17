@@ -25,7 +25,7 @@ mod sampler;
 pub mod voice;
 
 pub use duel::Duel;
-pub use guessr::{Guessr, Phase, Tried};
+pub use guessr::{Guessr, Phase, Tried, standing};
 
 /// `rounded-dialog`.
 const RADIUS: f32 = 14.0;

@@ -2,6 +2,7 @@
 //! (`SongGuessr/SongGuessrResult.tsx`, `SongGuessrStatsPanel.tsx`).
 
 use gpui_kit::*;
+use nemora_app::guessr::Stats;
 
 use super::Guessr;
 use crate::covers::Stock;
@@ -30,7 +31,7 @@ impl Guessr {
             .flex_col()
             .gap(tw(4.0))
             .children(answer)
-            .child(self.standing(is_won, t, words))
+            .child(standing(&self.state.stats, is_won.then(|| self.tried.len() - 1), t, words))
     }
 
     /// The song, with its cover as a glow behind it.
@@ -113,63 +114,60 @@ impl Guessr {
                     .child(div().mt(tw(5.0)).flex().flex_wrap().items_center().gap(tw(2.0)).children(buttons)),
             )
     }
+}
 
-    /// How the rounds went so far.
-    fn standing(&self, is_won: bool, t: &Tokens, words: &Words) -> Div {
-        let stats = &self.state.stats;
-        let sums = [
-            ("songGuessr.gamesPlayed", stats.games_played().to_string()),
-            ("songGuessr.winPercentage", format!("{}%", stats.win_percentage())),
-            ("songGuessr.currentStreak", stats.current_streak().to_string()),
-            ("songGuessr.maxStreak", stats.max_streak().to_string()),
-        ];
-        let sums = sums.map(|(name, sum)| {
-            let name = text(words.t(name), 11.5, 14.0, 400.0, t.ink_faint).whitespace_normal().text_center();
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .child(tabular(text(sum, 15.0, 15.0, 600.0, t.ink)))
-                .child(name.mt(tw(1.5)))
-        });
-        let panel = div().flex_none().rounded(css(PANEL)).border(css(1.0)).border_color(t.line).px(tw(5.0));
-        let panel = panel.py(tw(4.0)).child(div().flex().gap(tw(2.0)).children(sums));
-        if stats.games_played() == 0 {
-            return panel;
-        }
-        let won = stats.distribution();
-        let most = won.into_iter().max().unwrap_or(0).max(1) as f32;
-        // The bar this round went into.
-        let latest = is_won.then(|| self.tried.len() - 1);
-        let rows = won.into_iter().enumerate().map(|(at, count)| {
-            let number = tabular(text((at + 1).to_string(), 11.5, 14.0, 400.0, t.ink_faint));
-            let (fill, ink) = if latest == Some(at) { (t.echo, t.canvas) } else { (t.line, t.ink_dim) };
-            let bar = if count == 0 {
-                div().w_full().h(css(1.0)).bg(t.line)
-            } else {
-                div()
-                    .h_full()
-                    .w(relative(count as f32 / most))
-                    .min_w(tw(6.0))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .rounded_full()
-                    .px(tw(2.0))
-                    .bg(fill)
-                    .child(tabular(text(count.to_string(), 11.5, 14.0, 600.0, ink)))
-            };
-            div()
-                .flex()
-                .items_center()
-                .gap(tw(2.0))
-                .child(number.flex_none().w(tw(3.0)))
-                .child(div().flex_1().min_w_0().h(tw(4.0)).flex().items_center().child(bar))
-        });
-        let name = words.t("songGuessr.distribution").to_uppercase();
-        let name = tracked(text(name, 11.5, 14.0, 600.0, t.ink_faint), 0.025).mb(tw(2.0));
-        panel.child(div().mt(tw(4.0)).child(name).child(div().flex().flex_col().gap(tw(1.0)).children(rows)))
+/// How the rounds went so far; `latest` is the attempt that won the one just over.
+pub fn standing(stats: &Stats, latest: Option<usize>, t: &Tokens, words: &Words) -> Div {
+    let sums = [
+        ("songGuessr.gamesPlayed", stats.games_played().to_string()),
+        ("songGuessr.winPercentage", format!("{}%", stats.win_percentage())),
+        ("songGuessr.currentStreak", stats.current_streak().to_string()),
+        ("songGuessr.maxStreak", stats.max_streak().to_string()),
+    ];
+    let sums = sums.map(|(name, sum)| {
+        let name = text(words.t(name), 11.5, 14.0, 400.0, t.ink_faint).whitespace_normal().text_center();
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(tabular(text(sum, 15.0, 15.0, 600.0, t.ink)))
+            .child(name.mt(tw(1.5)))
+    });
+    let panel = div().flex_none().rounded(css(PANEL)).border(css(1.0)).border_color(t.line).px(tw(5.0));
+    let panel = panel.py(tw(4.0)).child(div().flex().gap(tw(2.0)).children(sums));
+    if stats.games_played() == 0 {
+        return panel;
     }
+    let won = stats.distribution();
+    let most = won.into_iter().max().unwrap_or(0).max(1) as f32;
+    let rows = won.into_iter().enumerate().map(|(at, count)| {
+        let number = tabular(text((at + 1).to_string(), 11.5, 14.0, 400.0, t.ink_faint));
+        let (fill, ink) = if latest == Some(at) { (t.echo, t.canvas) } else { (t.line, t.ink_dim) };
+        let bar = if count == 0 {
+            div().w_full().h(css(1.0)).bg(t.line)
+        } else {
+            div()
+                .h_full()
+                .w(relative(count as f32 / most))
+                .min_w(tw(6.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .rounded_full()
+                .px(tw(2.0))
+                .bg(fill)
+                .child(tabular(text(count.to_string(), 11.5, 14.0, 600.0, ink)))
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(tw(2.0))
+            .child(number.flex_none().w(tw(3.0)))
+            .child(div().flex_1().min_w_0().h(tw(4.0)).flex().items_center().child(bar))
+    });
+    let name = words.t("songGuessr.distribution").to_uppercase();
+    let name = tracked(text(name, 11.5, 14.0, 600.0, t.ink_faint), 0.025).mb(tw(2.0));
+    panel.child(div().mt(tw(4.0)).child(name).child(div().flex().flex_col().gap(tw(1.0)).children(rows)))
 }

@@ -9,7 +9,7 @@ use nemora_app::smart_shuffle::Mode;
 use nemora_core::db::Db;
 use nemora_core::time::civil_from_days;
 use nemora_i18n::bundled::pick_language;
-use nemora_i18n::intl::{DateSet, LocalDateTime, format_date};
+use nemora_i18n::intl::{DateSet, LocalDateTime, format_date, format_number};
 use nemora_i18n::{Catalog, Component, Options, Own, Piece, Value};
 
 /// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
@@ -147,6 +147,27 @@ impl Words {
     /// The day and the time of a moment here, all in figures (`Date.toLocaleString`).
     pub fn moment(&self, at_ms: i64) -> SharedString {
         format_date(self.language(), DateSet::DateTime, &local(at_ms)).into()
+    }
+
+    /// The day and the time of a moment here, the month in words.
+    pub fn moment_in_words(&self, at_ms: i64) -> SharedString {
+        format_date(self.language(), DateSet::DateMediumTimeShort, &local(at_ms)).into()
+    }
+
+    /// A day of the calendar, counted since 1970, written this way.
+    pub fn on(&self, day: i64, set: DateSet) -> SharedString {
+        let (year, month, day) = civil_from_days(day);
+        format_date(self.language(), set, &LocalDateTime::new(year as i32, month as u8, day as u8, 0, 0, 0)).into()
+    }
+
+    /// A number as it is written in the language, its thousands apart.
+    pub fn number(&self, number: f64) -> SharedString {
+        format_number(self.language(), number).into()
+    }
+
+    /// An hour of the clock.
+    pub fn hour(&self, hour: u8) -> SharedString {
+        format_date(self.language(), DateSet::Hour, &LocalDateTime::new(2024, 1, 1, hour, 0, 0)).into()
     }
 
     /// What the Songs page's sort dropdown shows for an order (`Dropdown.tsx`): the option's label,
