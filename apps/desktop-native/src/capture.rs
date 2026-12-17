@@ -37,6 +37,9 @@ pub enum Input {
     Type(String),
     /// `wheel:N`: what is under the mouse, or else the middle of the window, goes down by N pixels.
     Wheel(f32),
+    /// `player:play`, `player:like`, `player:TITLE`: the player answers, as `Deck::pretend` has it;
+    /// the window the stand photographs has none to ask.
+    Player(String),
     /// `wait:MS`: the time a tooltip or a search takes.
     Wait(u64),
 }
@@ -45,7 +48,7 @@ impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
         let bad = || {
             format!(
-                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N or wait:MS, got {step}"
+                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N, player:ANSWER or wait:MS, got {step}"
             )
         };
         let (name, value) = step.split_once(':').ok_or_else(bad)?;
@@ -65,6 +68,7 @@ impl Input {
             "key" => Some(Input::Key(value.to_owned())),
             "type" => Some(Input::Type(value.to_owned())),
             "wheel" => value.parse().ok().map(Input::Wheel),
+            "player" => Some(Input::Player(value.to_owned())),
             "wait" => value.parse().ok().map(Input::Wait),
             _ => None,
         };
@@ -120,6 +124,14 @@ fn use_us_keyboard() {
 
 #[cfg(all(feature = "parity", not(windows)))]
 fn use_us_keyboard() {}
+
+/// The player's place in the window, for [`Input::Player`].
+#[cfg(feature = "parity")]
+#[derive(Clone)]
+pub struct Stand(pub gpui_kit::Entity<crate::deck::Deck>);
+
+#[cfg(feature = "parity")]
+impl gpui_kit::Global for Stand {}
 
 #[cfg(feature = "parity")]
 struct Shot {
@@ -242,6 +254,11 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
             move_to(position, window, cx);
             let event = ScrollEvent { position, delta, ..ScrollEvent::default() };
             window.dispatch_event(PlatformInput::Scroll(event), cx);
+        }
+        Input::Player(says) => {
+            if let Some(Stand(deck)) = cx.try_global::<Stand>().cloned() {
+                deck.update(cx, |deck, cx| deck.pretend(&says, cx));
+            }
         }
         // `send_all` keeps the time itself.
         Input::Wait(_) => {}

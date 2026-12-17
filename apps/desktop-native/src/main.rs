@@ -19,8 +19,8 @@
 //! the file and the app quits: the stand's way to photograph a surface
 //! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says
 //! otherwise. `--input` (repeatable: `hover:X,Y`, `click:X,Y`, `menu:X,Y`, `drag:X,Y,X,Y`, `tab:N`, `key:NAME`,
-//! `type:TEXT`, `wait:MS`) is sent once the window has settled, as the stand's web driver sends its own
-//! over CDP.
+//! `type:TEXT`, `wheel:N`, `player:ANSWER`, `wait:MS`) is sent once the window has settled, as the stand's
+//! web driver sends its own over CDP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -288,6 +288,8 @@ fn main() {
                     Some(shape) => shell.with_shape(shape, cx),
                     None => shell,
                 };
+                #[cfg(feature = "parity")]
+                cx.set_global(capture::Stand(shell.deck().clone()));
                 if let Some(page) = open {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }

@@ -94,4 +94,4 @@ node tools/redesign/shots.mjs --label films --out E:\tmp\nemora-gpui\films \
 python tools/gpui-parity/films.py E:/tmp/nemora-gpui/films/films/film E:/tmp/nemora-gpui/films/native --only page-forward
 ```
 
-Its windows are drawn on a hidden desktop (`hidden.py`). A moving frame has no layout dump, so it is held to the frame at rest of the same film, not to the 99.0 % of a still surface.
+The stand's native window has no player; a film of the player bar tells it what the player would answer (`--input player:play`, `player:like`, `player:<title>`). Its windows are drawn on a hidden desktop (`hidden.py`). A moving frame has no layout dump, so it is held to the frame at rest of the same film, not to the 99.0 % of a still surface.

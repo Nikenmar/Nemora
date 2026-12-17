@@ -57,6 +57,24 @@ impl Deck {
         &self.bar
     }
 
+    /// What the player would say next, for the stand, whose window has none: `play`, `like`, or the
+    /// title of the song that plays now.
+    #[cfg(feature = "parity")]
+    pub fn pretend(&mut self, says: &str, cx: &mut Context<Self>) {
+        match says {
+            "play" => self.bar.is_playing = !self.bar.is_playing,
+            "like" => self.bar.is_liked = !self.bar.is_liked,
+            title => match data::load(&self.profile, &Default::default(), Some(title), 0.0) {
+                Ok(library) => {
+                    let Bar { song, is_liked, is_known, .. } = Bar::saved(&library);
+                    self.bar = Bar { song, is_liked, is_known, ..self.bar.clone() };
+                }
+                Err(message) => eprintln!("--input player:{title}: {message}"),
+            },
+        }
+        cx.notify();
+    }
+
     /// Whether the user prefers that nothing moves, with the power there is now.
     pub fn is_still(&self) -> bool {
         let preferences = self.bar.preferences;

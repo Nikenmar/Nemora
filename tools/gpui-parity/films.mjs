@@ -32,5 +32,14 @@ export default [
     setup: `S.go('Artists'); await wait(1500); ${songs}`,
     go: `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true }));`,
     at: share(260)
-  }
+  },
+  {
+    // The heart of the song that plays, from not liked; the ring lasts longest.
+    id: 'heart-press',
+    setup: `${songs} if (document.querySelector('.like-btn .ms-icon-filled')) { document.querySelector('.like-btn').click(); await wait(800); }`,
+    go: `document.querySelector('.like-btn').click();`,
+    at: share(520)
+  },
+  // Last: the song goes on playing (muted) after it.
+  { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];

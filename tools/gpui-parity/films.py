@@ -36,6 +36,9 @@ FILMS = {
     "sound-panel-out": ["click:1383,863", "click:1383,863"],
     "page-forward": ["click:100,170", "click:1000,120", "key:alt-left", "key:alt-right"],
     "page-back": [*SONGS, "key:alt-left"],
+    # The stand's window has no player: the bar is told what it would answer.
+    "heart-press": ["player:like"],
+    "play-press": ["player:play"],
 }
 
 
