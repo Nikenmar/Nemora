@@ -7,7 +7,10 @@ use std::time::Instant;
 
 use gpui_kit::*;
 
-use super::{Timing, is_still, share};
+use super::{Curve, LONG, Timing, is_still, share};
+
+/// The cover of a hero header (`.hero-cover`), and the cover a click names to travel into one.
+pub const HERO_COVER: &str = "hero-cover";
 
 /// A part of the view a transition knows by its name; one name stands for one part in each view.
 /// `id` keeps what was painted of it from one frame to the next.
@@ -51,11 +54,36 @@ struct Drawn {
 
 struct Flight {
     since: Instant,
+    /// The names that travel; all of them when none are given.
+    names: Option<&'static [&'static str]>,
     /// What the old view showed, in the order it was painted.
     olds: Vec<(&'static str, Picture, Timing)>,
     /// The parts of the new view, in the order they are drawn.
     news: Vec<(&'static str, Painted, Timing)>,
     is_over: bool,
+}
+
+impl Flight {
+    fn takes(&self, name: &str) -> bool {
+        !self.is_over && self.names.is_none_or(|names| names.contains(&name))
+    }
+}
+
+/// The cover a click was in, by what was painted of it (`nameForTransition`): the page the click
+/// opens takes it into its hero header.
+#[derive(Default)]
+struct Named(Option<Painted>);
+
+impl Global for Named {}
+
+/// The cover of a tile or a row a click was in; it keeps what is painted of it in `painted`.
+pub fn named_cover(painted: &Painted, child: impl IntoElement) -> Group {
+    group(child).keep(painted)
+}
+
+/// A click was in this cover: if it opens a page with a hero header, the cover travels into it.
+pub fn name_cover(painted: &Painted, cx: &mut App) {
+    cx.set_global(Named(Some(painted.clone())));
 }
 
 impl RenderOnce for Landing {
@@ -64,7 +92,7 @@ impl RenderOnce for Landing {
         let flights = cx.default_global::<Flights>();
         flights.drawn.retain(|drawn| drawn.name != self.name);
         flights.drawn.push(Drawn { name: self.name, painted: painted.clone(), goes: self.goes });
-        let flight = flights.flight.as_mut().filter(|flight| !flight.is_over);
+        let flight = flights.flight.as_mut().filter(|flight| flight.takes(self.name));
         let is_flying = flight.is_some();
         if let Some(flight) = flight {
             flight.news.retain(|(name, ..)| *name != self.name);
@@ -86,9 +114,30 @@ pub fn depart(window: &Window, cx: &mut App) {
         .filter_map(|drawn| Some((drawn.name, window.picture_of(&drawn.painted)?, drawn.goes)))
         .collect();
     let since = cx.background_executor().now();
-    let flight = Flight { since, olds, news: Vec::new(), is_over: false };
+    let flight = Flight { since, names: None, olds, news: Vec::new(), is_over: false };
     let is_still = is_still(cx);
     cx.global_mut::<Flights>().flight = (!is_still && !flight.olds.is_empty()).then_some(flight);
+}
+
+/// Another page opens (`withViewTransition` of a page): the cover a click named, or else the hero
+/// cover of the page before, travels into the new page's hero header; without one of them it goes
+/// where it was, and a new hero cover comes in where it is. Before the new page is drawn.
+pub fn turn_page(window: &Window, cx: &mut App) {
+    let named = cx.try_global::<Named>().and_then(|named| named.0.clone());
+    cx.set_global(Named(None));
+    let since = cx.background_executor().now();
+    let is_still = is_still(cx);
+    let flights = cx.default_global::<Flights>();
+    if is_still {
+        flights.flight = None;
+        return;
+    }
+    let hero = flights.drawn.iter().find(|drawn| drawn.name == HERO_COVER).map(|drawn| drawn.painted.clone());
+    let old = named.and_then(|named| window.picture_of(&named)).or_else(|| window.picture_of(&hero?));
+    let travels = Timing::new(LONG, Curve::Spring);
+    let olds = old.map(|picture| (HERO_COVER, picture, travels)).into_iter().collect();
+    let names = Some(&[HERO_COVER][..]);
+    flights.flight = Some(Flight { since, names, olds, news: Vec::new(), is_over: false });
 }
 
 /// Where the parts travel, above everything they travel over: draw it over the view.
