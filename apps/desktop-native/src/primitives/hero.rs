@@ -6,6 +6,7 @@ use gpui_kit::*;
 
 use super::{Headline, text};
 use crate::css::{css, tw};
+use crate::motion::{Curve, HERO_COVER, LONG, Timing, landing};
 use crate::shell::Size;
 use crate::theme::Tokens;
 
@@ -101,6 +102,22 @@ impl RenderOnce for Hero {
             Fact::Words(words) => text(words, 12.0, 16.0, 400.0, t.ink_dim).into_any_element(),
             Fact::Made(made) => made,
         });
+        let cover = div()
+            .flex_none()
+            .size(side)
+            .rounded(corner)
+            .bg(t.surface_2)
+            .shadow(vec![shadow])
+            .debug_selector(|| "hero-cover".to_owned())
+            .when_some(self.on_menu, |cover, handler| {
+                cover.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                    cx.stop_propagation();
+                    handler(event.position, window, cx);
+                })
+            })
+            .child(div().size_full().rounded(corner).overflow_hidden().child(self.cover));
+        // The cover a click named travels here from its tile (`.hero-cover`).
+        let travels = Timing::new(LONG, Curve::Spring);
         let words = div()
             .flex_1()
             .min_w_0()
@@ -130,22 +147,7 @@ impl RenderOnce for Hero {
                     .items_center()
                     .gap(gap)
                     .p(tw(6.0))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(side)
-                            .rounded(corner)
-                            .bg(t.surface_2)
-                            .shadow(vec![shadow])
-                            .debug_selector(|| "hero-cover".to_owned())
-                            .when_some(self.on_menu, |cover, handler| {
-                                cover.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                                    cx.stop_propagation();
-                                    handler(event.position, window, cx);
-                                })
-                            })
-                            .child(div().size_full().rounded(corner).overflow_hidden().child(self.cover)),
-                    )
+                    .child(landing(HERO_COVER, HERO_COVER, cover).timing(travels, travels))
                     .child(words),
             )
     }

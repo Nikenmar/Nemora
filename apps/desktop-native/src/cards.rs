@@ -11,6 +11,7 @@ use gpui_kit::*;
 use crate::covers::MosaicSize;
 use crate::css::{css, css_line, tw};
 use crate::layers::{Menus, Tip, shadow_float};
+use crate::motion;
 use crate::parts::Parts;
 use crate::player::{Press, Source};
 use crate::primitives::focus::{focus, outline};
@@ -52,6 +53,8 @@ struct Blank {
     is_chosen: bool,
     /// While some are being chosen.
     check: Option<Checkbox>,
+    /// What is painted of its cover, which travels into the page it opens.
+    cover: Painted,
     t: Tokens,
 }
 
@@ -141,6 +144,8 @@ impl Cards {
         });
         let id = ElementId::Name(format!("{}-{}", kind.noun(), thing.id).into());
         let touch = touch(&id, window, cx);
+        let cover = window.use_keyed_state((id.clone(), "cover"), cx, |_, _| Painted::default()).read(cx).clone();
+        let named = cover.clone();
         let card = div()
             .id(id.clone())
             .touched(&touch)
@@ -148,7 +153,10 @@ impl Cards {
             .group(CARD)
             .flex_none()
             .cursor_pointer()
-            .on_click(cx.listener(move |cards, event: &ClickEvent, _, cx| cards.open(at, event.modifiers(), cx)))
+            .on_click(cx.listener(move |cards, event: &ClickEvent, _, cx| {
+                motion::name_cover(&named, cx);
+                cards.open(at, event.modifiers(), cx);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |cards, event: &MouseDownEvent, window, cx| {
@@ -157,7 +165,7 @@ impl Cards {
                 }),
             );
         let touched = (id, *touch.read(cx));
-        let blank = Blank { at, card, touched, is_chosen, check, t: cx.global::<Tokens>().clone() };
+        let blank = Blank { at, card, touched, is_chosen, check, cover, t: cx.global::<Tokens>().clone() };
         match kind {
             Kind::Artists => self.artist(blank, thing, window, cx),
             Kind::Genres => self.genre(blank, thing, window, cx),
@@ -169,6 +177,7 @@ impl Cards {
     fn title(
         &self,
         at: usize,
+        cover: &Painted,
         name: SharedString,
         words: Div,
         window: &mut Window,
@@ -176,11 +185,13 @@ impl Cards {
     ) -> Stateful<Div> {
         let cards = cx.weak_entity();
         let words = cut(words).child(Tip::of_cut_text((names(self.kind).title_tip, at), name));
+        let cover = cover.clone();
         link(
             (names(self.kind).title, at),
             words,
             move |window, cx| {
                 cx.stop_propagation();
+                motion::name_cover(&cover, cx);
                 let modifiers = window.modifiers();
                 let _ = cards.update(cx, |cards, cx| cards.open(at, modifiers, cx));
             },
@@ -192,7 +203,7 @@ impl Cards {
 
     /// An album or a playlist: a square cover with its button, the name under it.
     fn sleeve(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, touched: (id, touch), is_chosen, check, t } = blank;
+        let Blank { at, card, touched: (id, touch), is_chosen, check, cover: painted, t } = blank;
         let side = self.side();
         let cover = if thing.mosaic.is_empty() {
             self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0))
@@ -210,9 +221,9 @@ impl Cards {
             .bg(t.surface_2)
             .children(is_chosen.then(|| outline(2.0, Some(COVER), 0.0, window, cx)))
             .child(div().relative().size_full().rounded(css(COVER)).overflow_hidden().child(cover).child(corner));
-        let cover = lifted(&id, touch, false, cover, window, cx);
+        let cover = motion::named_cover(&painted, lifted(&id, touch, false, cover, window, cx));
         let title = text(thing.title.clone(), 13.5, 18.0, 500.0, t.ink);
-        let title = self.title(at, thing.title.clone(), title, window, cx);
+        let title = self.title(at, &painted, thing.title.clone(), title, window, cx);
         let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
         let lines = div().flex().flex_col().gap(tw(0.5)).px(tw(0.5)).child(div().flex().child(title));
         let lines = if self.kind == Kind::Albums {
@@ -289,7 +300,7 @@ impl Cards {
     }
 
     fn artist(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, touched: (id, touch), is_chosen, check, t } = blank;
+        let Blank { at, card, touched: (id, touch), is_chosen, check, cover: painted, t } = blank;
         let side = self.side();
         let covers = &self.parts.covers;
         let picture = covers.online_picture(thing.online.as_ref(), thing.cover.as_deref(), thing.stock, side / 2.0);
@@ -319,12 +330,12 @@ impl Cards {
             .child(picture)
             .children(heart)
             .children(check.map(|check| div().absolute().bottom(tw(1.0)).left(tw(1.0)).child(check)));
-        let round = lifted(&id, touch, true, round, window, cx);
+        let round = motion::named_cover(&painted, lifted(&id, touch, true, round, window, cx));
         let name = match thing.title.as_ref() {
             "" => cx.global::<Words>().t("common.unknownArtist"),
             _ => thing.title.clone(),
         };
-        let title = self.title(at, name.clone(), text(name, 13.5, 18.0, 500.0, t.ink), window, cx);
+        let title = self.title(at, &painted, name.clone(), text(name, 13.5, 18.0, 500.0, t.ink), window, cx);
         let hover = if is_chosen { t.accent_soft } else { Rgba { a: 0.6 * t.surface_2.a, ..t.surface_2 } };
         card.mr(tw(2.0))
             .mb(tw(4.0))
@@ -342,7 +353,7 @@ impl Cards {
     }
 
     fn genre(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, is_chosen, check, t, .. } = blank;
+        let Blank { at, card, is_chosen, check, cover: painted, t, .. } = blank;
         let side = self.side();
         let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
         let shadow = BoxShadow::new(px(0.0), css(10.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(24.0) / 2.0);
@@ -351,9 +362,10 @@ impl Cards {
         let dark = Rgba { r: glow.r * 0.55, g: glow.g * 0.55, b: glow.b * 0.55, a: 1.0 };
         let fill = css_linear_gradient(135.0, &css_color_stops(&[(glow.into(), None), (dark.into(), None)]));
         let title = label(thing.title.clone(), 17.0, 25.5, 600.0).text_color(t.on_media);
-        let title = self.title(at, thing.title.clone(), title, window, cx);
+        let title = self.title(at, &painted, thing.title.clone(), title, window, cx);
         let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
         let picture = div().flex_none().size(side).rounded(css(COVER)).shadow(vec![shadow]).child(cover);
+        let picture = motion::named_cover(&painted, picture);
         let lines = div()
             .flex_1()
             .min_w_0()

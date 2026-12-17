@@ -229,6 +229,8 @@ pub struct Shell {
     light: PageLight,
     /// The shape drawn last.
     shown: Shape,
+    /// The stop on the way whose page was drawn last.
+    stop: Option<u64>,
 }
 
 impl Shell {
@@ -366,6 +368,7 @@ impl Shell {
             tips: Tips::of_app(cx),
             light,
             shown: Shape::Normal,
+            stop: None,
         }
     }
 
@@ -644,6 +647,12 @@ impl Render for Shell {
             motion::depart(window, cx);
         }
         self.shown = shape;
+        // Another page: a cover travels into its hero header.
+        let stop = self.navigation.read(cx).stop();
+        if self.stop.is_some_and(|shown| shown != stop) {
+            motion::turn_page(window, cx);
+        }
+        self.stop = Some(stop);
         let window = div()
             .relative()
             .size_full()
