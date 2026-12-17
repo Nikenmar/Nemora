@@ -13,8 +13,10 @@ use gpui_kit::*;
 use crate::css::css;
 use crate::navigation::Step;
 
+mod count;
 mod flight;
 mod queue;
+pub use count::{Counting, counting};
 pub use flight::{HERO_COVER, Landing, depart, flights, landing, name_cover, named_cover, turn_page};
 pub use queue::{fly_to_queue, menu_opened_on, queue_button, queue_flight};
 
@@ -50,6 +52,8 @@ pub enum Curve {
     Flight,
     /// Tailwind's `animate-pulse`.
     Pulse,
+    /// `useCountUp`: `1 - (1 - t)³`, which is this curve exactly.
+    Count,
 }
 
 impl Curve {
@@ -78,6 +82,7 @@ impl Curve {
             Self::Glide => bezier(0.33, 0.0, 0.2, 1.0),
             Self::Flight => bezier(0.5, 0.0, 0.75, 0.5),
             Self::Pulse => bezier(0.4, 0.0, 0.6, 1.0),
+            Self::Count => bezier(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0),
         };
         easing.sample(share)
     }
