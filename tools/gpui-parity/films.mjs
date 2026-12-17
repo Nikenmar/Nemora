@@ -40,6 +40,9 @@ export default [
     go: `document.querySelector('.like-btn').click();`,
     at: share(520)
   },
+  // The cover travels into the full-screen player and back; the rest fades.
+  { id: 'full-in', setup: songs, go: `S.updatePlayerType('full');`, at: share(360) },
+  { id: 'full-out', setup: `${songs} S.updatePlayerType('full'); await wait(1500);`, go: `S.updatePlayerType('normal');`, at: share(360) },
   // Another song comes: the bar hands over, its light and the page's change with it.
   { id: 'track-change', setup: songs, go: `S.playSong('eslh6p7lmp4pbvef65ar5wg654', false);`, at: share(560) },
   // Last: the song goes on playing (muted) after it.

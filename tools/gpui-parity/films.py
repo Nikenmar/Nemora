@@ -37,6 +37,9 @@ FILMS = {
     "page-forward": ["click:100,170", "click:1000,120", "key:alt-left", "key:alt-right"],
     "page-back": [*SONGS, "key:alt-left"],
     # The stand's window has no player: the bar is told what it would answer.
+    # The window stays as it is; the lyrics come in while the clock stands.
+    "full-in": ["shape:full", "wait:600"],
+    "full-out": ["shape:full", "wait:600", "shape:normal"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.

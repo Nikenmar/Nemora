@@ -40,6 +40,8 @@ pub enum Input {
     /// `player:play`, `player:like`, `player:TITLE`: the player answers, as `Deck::pretend` has it;
     /// the window the stand photographs has none to ask.
     Player(String),
+    /// `shape:full`, `shape:normal`: the view takes that shape, the window staying as it is.
+    Shape(String),
     /// `wait:MS`: the time a tooltip or a search takes.
     Wait(u64),
 }
@@ -48,7 +50,7 @@ impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
         let bad = || {
             format!(
-                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N, player:ANSWER or wait:MS, got {step}"
+                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N, player:ANSWER, shape:NAME or wait:MS, got {step}"
             )
         };
         let (name, value) = step.split_once(':').ok_or_else(bad)?;
@@ -69,6 +71,7 @@ impl Input {
             "type" => Some(Input::Type(value.to_owned())),
             "wheel" => value.parse().ok().map(Input::Wheel),
             "player" => Some(Input::Player(value.to_owned())),
+            "shape" => Some(Input::Shape(value.to_owned())),
             "wait" => value.parse().ok().map(Input::Wait),
             _ => None,
         };
@@ -125,10 +128,14 @@ fn use_us_keyboard() {
 #[cfg(all(feature = "parity", not(windows)))]
 fn use_us_keyboard() {}
 
-/// The player's place in the window, for [`Input::Player`].
+/// What the stand's steps reach in the window: the player for [`Input::Player`], its shapes for
+/// [`Input::Shape`].
 #[cfg(feature = "parity")]
 #[derive(Clone)]
-pub struct Stand(pub gpui_kit::Entity<crate::deck::Deck>);
+pub struct Stand {
+    pub deck: gpui_kit::Entity<crate::deck::Deck>,
+    pub shapes: gpui_kit::Entity<crate::shapes::Shapes>,
+}
 
 #[cfg(feature = "parity")]
 impl gpui_kit::Global for Stand {}
@@ -259,13 +266,28 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
             window.dispatch_event(PlatformInput::Scroll(event), cx);
         }
         Input::Player(says) => {
-            if let Some(Stand(deck)) = cx.try_global::<Stand>().cloned() {
+            if let Some(Stand { deck, .. }) = cx.try_global::<Stand>().cloned() {
                 deck.update(cx, |deck, cx| deck.pretend(&says, cx));
             }
         }
+        Input::Shape(name) => match (cx.try_global::<Stand>().cloned(), shape_named(&name)) {
+            (Some(Stand { shapes, .. }), Some(shape)) => shapes.update(cx, |shapes, cx| shapes.show(shape, cx)),
+            _ => eprintln!("--input shape:{name}: no such shape"),
+        },
         // `send_all` keeps the time itself.
         Input::Wait(_) => {}
     }
+}
+
+#[cfg(feature = "parity")]
+fn shape_named(name: &str) -> Option<crate::shapes::Shape> {
+    use crate::shapes::Shape;
+    Some(match name {
+        "normal" => Shape::Normal,
+        "full" => Shape::Full,
+        "mini" => Shape::Mini,
+        _ => return None,
+    })
 }
 
 #[cfg(feature = "parity")]
