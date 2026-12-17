@@ -20,6 +20,7 @@ use crate::css::{css, tw};
 use crate::filter::Filter;
 use crate::layers::Tip;
 use crate::lyrics::{Found, Lyrics};
+use crate::motion::{Curve, LONG, Timing, landing};
 use crate::parts::Parts;
 use crate::player::{Bar, Press};
 use crate::primitives::link::cut;
@@ -249,6 +250,8 @@ impl Render for FullScreen {
                 BoxShadow::new(px(0.0), css(24.0), Rgba { a: 0.55, ..t.shade }.into()).blur_radius(css(60.0) / 2.0),
             ])
             .children(cover.map(|cover| img(cover).size_full().rounded(css(12.0))));
+        let travels = Timing::new(LONG, Curve::Spring);
+        let cover = landing("full-cover", "player-cover", cover).timing(travels, travels);
         let lyrics = self.parts.lyrics.read(cx);
         let has_lyrics = lyrics.is_wanted_in(Shape::Full) && lyrics.has_lines();
         let has_spectrum = self.spectrum.read(cx).are_wanted(cx);
@@ -263,7 +266,7 @@ impl Render for FullScreen {
             .when(has_spectrum, |d| d.child(div().mt(tw(-1.0)).child(self.spectrum.clone())))
             .children(self.names(&t, &bar, window, cx))
             .child(self.seek(&t, cx).opacity(controls))
-            .child(self.controls(&t, &bar, window, cx).opacity(controls))
+            .child(landing("full-controls", "player-bar", self.controls(&t, &bar, window, cx).opacity(controls)))
             .child(div().opacity(controls).child(self.volume(&t, &bar, window, cx)));
         div()
             .id("full-screen")

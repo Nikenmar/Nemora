@@ -27,7 +27,7 @@ use crate::layers::update::{NewVersion, Stage};
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips, UpdateCard};
 use crate::look::Look;
 use crate::lyrics::Lyrics;
-use crate::motion::{self, passing};
+use crate::motion::{self, Curve, Timing, landing, passing};
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::network::Network;
 use crate::outside;
@@ -227,6 +227,8 @@ pub struct Shell {
     menus: Entity<Menus>,
     tips: Entity<Tips>,
     light: PageLight,
+    /// The shape drawn last.
+    shown: Shape,
 }
 
 impl Shell {
@@ -363,6 +365,7 @@ impl Shell {
             menus: Menus::of_app(cx),
             tips: Tips::of_app(cx),
             light,
+            shown: Shape::Normal,
         }
     }
 
@@ -580,6 +583,9 @@ impl Shell {
         let page = passing("page-rises", Some((name.clone(), page)), rises);
         let page =
             passing("page-turns", Some((name, div().size_full().child(page))), motion::turning(navigation.step()));
+        // The page's ground and its light are the window's: only what is on it comes and goes.
+        let (comes, goes) = (Timing::new(motion::MEDIUM, Curve::Out), Timing::new(motion::SHORT, Curve::Out));
+        let page = landing("page", "page", page).timing(comes, goes);
         div()
             .relative()
             .flex_1()
@@ -629,8 +635,15 @@ fn show_stillness(is_still: bool, cx: &mut App) {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        // Into the full-screen player and out of it the cover travels; not with the mini player,
+        // whose window is another one.
+        let shape = self.shape(cx);
+        if matches!((self.shown, shape), (Shape::Normal, Shape::Full) | (Shape::Full, Shape::Normal)) {
+            motion::depart(window, cx);
+        }
+        self.shown = shape;
         let window = div()
             .relative()
             .size_full()
@@ -652,27 +665,32 @@ impl Render for Shell {
             Shape::Full => {
                 let place = div().absolute().inset_0().child(self.full_screen.clone());
                 let controls = self.ambient.read(cx).controls(cx);
-                let title_bar = div().flex_none().opacity(controls).child(self.title_bar.clone());
-                window.child(place).child(title_bar).child(self.notices.clone())
+                let title_bar = landing("title-bar", "title-bar", self.title_bar.clone());
+                let title_bar = div().flex_none().opacity(controls).child(title_bar);
+                window.child(place).child(title_bar).child(self.notices.clone()).child(motion::flights())
             }
             _ if self.parts.navigation.read(cx).is_spread() => {
                 let page = self.open_page(cx).view.clone();
                 window.bg(t.canvas).child(div().size_full().child(page)).child(self.notices.clone())
             }
-            _ => window
-                .bg(t.chrome)
-                .child(self.title_bar.clone())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .child(self.sidebar.clone())
-                        .child(self.page(&t, cx))
-                        .child(self.notices.clone()),
-                )
-                .child(self.player_bar.clone())
-                .child(self.update.clone()),
+            _ => {
+                let page = self.page(&t, cx);
+                window
+                    .bg(t.chrome)
+                    .child(landing("title-bar", "title-bar", self.title_bar.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .child(landing("sidebar", "sidebar", self.sidebar.clone()))
+                            .child(page)
+                            .child(self.notices.clone()),
+                    )
+                    .child(landing("player-bar", "player-bar", self.player_bar.clone()))
+                    .child(self.update.clone())
+                    .child(motion::flights())
+            }
         };
         window.child(self.games.clone()).child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
     }

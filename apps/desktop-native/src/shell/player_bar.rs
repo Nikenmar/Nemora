@@ -18,7 +18,9 @@ use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
-use crate::motion::{CLEAR, Curve, NOTHING, Passage, Timing, following, ms, passing, rising, scaled, shifted};
+use crate::motion::{
+    CLEAR, Curve, LONG, NOTHING, Passage, Timing, following, landing, ms, passing, rising, scaled, shifted,
+};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Live, Press};
@@ -254,6 +256,8 @@ impl PlayerBar {
                 cover.map(|cover| (name.clone(), img(cover).size_full().rounded(css(6.0)))),
                 hand.cover(),
             ));
+        let travels = Timing::new(LONG, Curve::Spring);
+        let cover = landing("bar-cover", "player-cover", cover).timing(travels, travels);
         let side = side.when(!size.is_narrow(), |d| d.child(cover));
         let Some(song) = &bar.song else { return side };
         // As wide as its text, so the heart sits right after the title.
