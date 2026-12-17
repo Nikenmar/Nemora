@@ -76,7 +76,8 @@ struct Kept {
 enum Content {
     /// A part of the frame's own scene.
     Part(Range<usize>),
-    Apart(Rc<Scene>),
+    /// What was drawn apart, and the blur behind it.
+    Apart(Rc<Scene>, Option<BackdropBlur>),
 }
 
 impl Painted {
@@ -91,6 +92,8 @@ impl Painted {
 #[derive(Clone)]
 pub struct Picture {
     scene: Rc<Scene>,
+    /// The blur behind the element's own box.
+    backdrop: Option<BackdropBlur>,
     bounds: Bounds<Pixels>,
     images: Arc<[RenderImageParams]>,
 }
@@ -132,7 +135,8 @@ impl Window {
         // The parts of a scene can be found again only in the window's own.
         let is_apart = !effect.is_none() || (painted.is_some() && !self.groups.is_empty());
         let content = if is_apart {
-            Content::Apart(self.paint_apart(bounds, effect, f))
+            let (scene, backdrop) = self.paint_apart(bounds, effect, f);
+            Content::Apart(scene, backdrop)
         } else {
             let start = self.next_frame.scene.len();
             f(self);
@@ -148,7 +152,12 @@ impl Window {
         }
     }
 
-    fn paint_apart(&mut self, bounds: Bounds<Pixels>, effect: GroupEffect, f: impl FnOnce(&mut Self)) -> Rc<Scene> {
+    fn paint_apart(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        effect: GroupEffect,
+        f: impl FnOnce(&mut Self),
+    ) -> (Rc<Scene>, Option<BackdropBlur>) {
         let scale_factor = self.scale_factor();
         let transformation = effect.transformation(bounds, scale_factor);
         let margin = blur_margin(effect.blur.0 * scale_factor);
@@ -177,7 +186,20 @@ impl Window {
 
         let scene = Rc::new(scene);
         let opacity = opacity * effect.opacity;
-        if let Some(backdrop) = backdrop {
+        self.put(scene.clone(), backdrop.clone(), transformation, opacity, effect.blur);
+        (scene, backdrop)
+    }
+
+    /// Puts a group where it is seen, with the blur behind it.
+    fn put(
+        &mut self,
+        scene: Rc<Scene>,
+        backdrop: Option<BackdropBlur>,
+        transformation: TransformationMatrix,
+        opacity: f32,
+        blur: Pixels,
+    ) {
+        if let Some(backdrop) = backdrop.filter(|_| opacity > 0.0) {
             let scale = transformation.rotation_scale[0][0].abs();
             self.insert_backdrop_blur(BackdropBlur {
                 bounds: transformation.transform_bounds(backdrop.bounds),
@@ -186,8 +208,7 @@ impl Window {
                 ..backdrop
             });
         }
-        self.insert_group(scene.clone(), transformation, opacity, effect.blur);
-        scene
+        self.insert_group(scene, transformation, opacity, blur);
     }
 
     fn insert_group(&mut self, scene: Rc<Scene>, transformation: TransformationMatrix, opacity: f32, blur: Pixels) {
@@ -234,17 +255,20 @@ impl Window {
     pub fn picture_of(&self, painted: &Painted) -> Option<Picture> {
         let kept = painted.0.borrow();
         let kept = kept.as_ref().filter(|kept| kept.frame + 1 == self.frame_count)?;
-        let scene = match &kept.content {
-            Content::Apart(scene) => scene.clone(),
+        let (scene, backdrop) = match &kept.content {
+            Content::Apart(scene, backdrop) => (scene.clone(), backdrop.clone()),
             Content::Part(range) => {
+                let shown = &self.rendered_frame.scene;
+                let backdrop = shown.backdrop_blur_at(range.start).filter(|_| !range.is_empty());
+                let start = range.start + usize::from(backdrop.is_some());
                 let mut scene = Scene::default();
-                scene.replay(range.clone(), &self.rendered_frame.scene);
+                scene.replay(start..range.end, shown);
                 scene.finish();
-                Rc::new(scene)
+                (Rc::new(scene), backdrop.cloned())
             }
         };
         let images = self.rendered_frame.painted_images.get(kept.images.clone())?;
-        Some(Picture { scene, bounds: kept.bounds, images: images.into() })
+        Some(Picture { scene, backdrop, bounds: kept.bounds, images: images.into() })
     }
 
     /// Paints `picture` where its element was, with `effect` around its box.
@@ -256,7 +280,7 @@ impl Window {
         self.next_frame.painted_images.extend_from_slice(&picture.images);
         let transformation = effect.transformation(picture.bounds, self.scale_factor());
         let opacity = self.element_opacity * effect.opacity;
-        self.insert_group(picture.scene.clone(), transformation, opacity, effect.blur);
+        self.put(picture.scene.clone(), picture.backdrop.clone(), transformation, opacity, effect.blur);
     }
 }
 
@@ -382,6 +406,9 @@ mod tests {
                 assert_eq!(scene.quads.len(), 1);
                 let [group] = scene.groups.as_slice() else { panic!("one group") };
                 assert_eq!((group.scene.quads.len(), group.opacity), (2, 0.5));
+                // The blur stays behind the picture.
+                assert!(group.scene.backdrop_blurs.is_empty());
+                assert_eq!(scene.backdrop_blurs.len(), 1);
                 // It is not in the frame any more, so there is nothing to take a picture of.
                 assert!(window.picture_of(&boxes.painted).is_none());
             })

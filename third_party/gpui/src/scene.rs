@@ -311,6 +311,14 @@ impl Scene {
         }
     }
 
+    /// The blur painted at this place in the scene, if it is one.
+    pub(crate) fn backdrop_blur_at(&self, index: usize) -> Option<&BackdropBlur> {
+        match self.paint_operations.get(index)? {
+            PaintOperation::Primitive(Primitive::BackdropBlur(blur)) => Some(blur),
+            _ => None,
+        }
+    }
+
     /// What everything in the scene covers, clipped.
     pub(crate) fn covered(&self) -> Bounds<ScaledPixels> {
         let primitives = self
