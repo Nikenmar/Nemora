@@ -401,6 +401,13 @@ impl CoverCache {
         .size_full()
     }
 
+    /// The cover in `file` with sides this long, for a view that draws it itself: none while it is on
+    /// its way, and then the view being drawn is drawn again.
+    pub fn ask_for(&self, file: &Path, or: Stock, side: Pixels, window: &Window) -> Option<Arc<RenderImage>> {
+        let device = device(side, window);
+        self.ask((Source::File(file.to_owned()), device, device), or, window)
+    }
+
     fn ask(&self, key: Key, or: Stock, window: &Window) -> Option<Arc<RenderImage>> {
         let (width, height) = (key.1, key.2);
         let stock = || self.get((Source::Stock(or), width, height));

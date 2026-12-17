@@ -29,6 +29,9 @@ enum Look {
     Name,
     /// Of a page: as of a dialog, in larger words, with a ring while the keyboard is in it.
     Page,
+    /// Of the taste map, in small words: the pill that looks for a song, and an island's name.
+    Pill,
+    Small,
 }
 
 impl TextField {
@@ -65,6 +68,18 @@ impl TextField {
         self.look = Look::Page;
         self
     }
+
+    /// `h-8 rounded-full bg-surface-2 px-4 text-small`.
+    pub fn pill(mut self) -> Self {
+        self.look = Look::Pill;
+        self
+    }
+
+    /// `h-7 rounded bg-surface-2 px-2 text-small`.
+    pub fn small(mut self) -> Self {
+        self.look = Look::Small;
+        self
+    }
 }
 
 /// The colours of what is written, for a field of any look.
@@ -93,6 +108,8 @@ impl RenderOnce for TextField {
         let (height, radius, side, fill, size, line, border) = match self.look {
             Look::Plain => (css(36.0), 8.0, 3.0, t.surface_2, 13.5, px(16.0), 0.0),
             Look::Page => (css(36.0), 8.0, 3.0, t.surface_2, 16.0, css_line(24.0), 0.0),
+            Look::Pill => (css(32.0), 16.0, 4.0, t.surface_2, 12.0, css_line(16.0), 0.0),
+            Look::Small => (css(28.0), 4.0, 2.0, t.surface_2, 12.0, css_line(16.0), 0.0),
             Look::Name => (tw(3.0) * 2.0 + css_line(28.0), 16.0, 6.0, t.surface_2, 18.0, css_line(28.0), 0.0),
             Look::Inset => (css(62.0), 12.0, 3.0, t.canvas, 16.0, px(16.0), 0.0),
             Look::Form => (tw(3.0) * 2.0 + css_line(24.0) + px(4.0), 24.0, 4.0, t.surface_2, 16.0, css_line(24.0), 2.0),
@@ -116,7 +133,7 @@ impl RenderOnce for TextField {
             .text_size(css(size))
             .line_height(line)
             .text_color(t.ink)
-            .when(is_focused && self.look == Look::Page, |field| {
+            .when(is_focused && matches!(self.look, Look::Page | Look::Pill | Look::Small), |field| {
                 let ring = div().absolute().inset(css(-2.0)).rounded(css(radius + 2.0)).border(css(2.0));
                 field.relative().child(ring.border_color(t.echo))
             })

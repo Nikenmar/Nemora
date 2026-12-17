@@ -49,6 +49,8 @@ pub fn glyph(name: &'static str, size: f32, filled: bool) -> Div {
         .justify_center()
         .font_family(if filled { ICONS_FILLED } else { ICONS })
         .font_weight(FontWeight::NORMAL)
+        // The name becomes one glyph: no spacing of the letters round it.
+        .font_features(FontFeatures::default())
         .text_size(css(size))
         .line_height(css_line(size))
         .child(name)
