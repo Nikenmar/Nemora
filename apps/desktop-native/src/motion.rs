@@ -11,6 +11,7 @@ use gpui_kit::base::{Easing, Interpolate, LinearStop};
 use gpui_kit::*;
 
 use crate::css::css;
+use crate::navigation::Step;
 
 pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -83,6 +84,9 @@ pub struct Timing {
 }
 
 impl Timing {
+    /// No time at all.
+    pub const AT_ONCE: Self = Self::new(Duration::ZERO, Curve::Linear);
+
     pub const fn new(lasts: Duration, curve: Curve) -> Self {
         Self { lasts, after: Duration::ZERO, curve }
     }
@@ -164,6 +168,8 @@ pub const PLAIN: GroupEffect = GroupEffect {
     origin: Point { x: 0.5, y: 0.5 },
     blur: Pixels::ZERO,
 };
+/// What comes and goes without a movement.
+pub const NOTHING: Passage = Passage { from: PLAIN, comes: Timing::AT_ONCE, to: PLAIN, goes: Timing::AT_ONCE };
 pub const CLEAR: GroupEffect = GroupEffect { opacity: 0.0, ..PLAIN };
 
 pub fn shifted(effect: GroupEffect, x: Pixels, y: Pixels) -> GroupEffect {
@@ -174,9 +180,33 @@ pub const fn scaled(effect: GroupEffect, scale: f32) -> GroupEffect {
     GroupEffect { scale: Point { x: scale, y: scale }, ..effect }
 }
 
+/// Where what comes with `appear-from-bottom` begins, and how long it takes.
+const BELOW: (f32, Timing) = (12.0, Timing::new(ms(200), Curve::Out));
+
+/// The way from one page to the next: the new one comes from the side the step leads to, the old one
+/// goes to the other (`::view-transition-*(page)`).
+pub fn turning(step: Step) -> Passage {
+    let side = css(match step {
+        Step::Forward => 12.0,
+        Step::Back => -12.0,
+    });
+    Passage {
+        from: shifted(CLEAR, side, Pixels::ZERO),
+        comes: Timing::new(MEDIUM, Curve::Out),
+        to: shifted(CLEAR, -side, Pixels::ZERO),
+        goes: Timing::new(SHORT, Curve::Out),
+    }
+}
+
+/// `appear-from-bottom` for what comes into a place of its own.
+pub fn rising() -> Passage {
+    let (below, comes) = (shifted(CLEAR, Pixels::ZERO, css(BELOW.0)), BELOW.1);
+    Passage { from: below, comes, to: CLEAR, goes: Timing::AT_ONCE }
+}
+
 /// `appear-from-bottom`, which most of what is new on a page comes with.
 pub fn from_below(id: impl Into<ElementId>, child: impl IntoElement) -> Appear {
-    appear(id, shifted(CLEAR, Pixels::ZERO, css(12.0)), Timing::new(ms(200), Curve::Out), child)
+    appear(id, shifted(CLEAR, Pixels::ZERO, css(BELOW.0)), BELOW.1, child)
 }
 
 /// The child comes from `from` to where it is, once: when it is first drawn under this id.
@@ -351,6 +381,26 @@ impl Element for Over {
     }
 }
 
+/// A CSS `transition` kept by whoever draws it: for a value known only while painting.
+#[derive(Clone, Default)]
+pub struct Glide<T>(Option<Way<T>>);
+
+impl<T: Interpolate + PartialEq> Glide<T> {
+    /// The value now, on its way to `target` since that changed.
+    pub fn to(&mut self, target: T, timing: Timing, window: &Window, cx: &App) -> T {
+        if is_still(cx) {
+            self.0 = None;
+        }
+        match &mut self.0 {
+            Some(way) => way.go(target, timing, window, cx),
+            None => {
+                self.0 = Some(Way::at_rest(target.clone(), timing, cx));
+                target
+            }
+        }
+    }
+}
+
 /// A value on its way, as a CSS transition has it.
 #[derive(Clone)]
 struct Way<T> {
@@ -363,6 +413,10 @@ struct Way<T> {
 }
 
 impl<T: Interpolate + PartialEq> Way<T> {
+    fn at_rest(value: T, timing: Timing, cx: &App) -> Self {
+        Self { from: value.clone(), to: value, since: cx.background_executor().now(), timing, part: 0.0 }
+    }
+
     fn at(&self, window: &Window, cx: &App) -> Option<(T, f32)> {
         let timing = Timing { lasts: self.timing.lasts.mul_f32(self.part), ..self.timing };
         let share = (self.part > 0.0).then(|| share(self.since, timing, window, cx)).flatten()?;
@@ -392,21 +446,8 @@ pub fn glide<T: Interpolate + PartialEq + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> T {
-    let start = target.clone();
-    let way = window.use_keyed_state(id, cx, |_, cx| Way {
-        from: start.clone(),
-        to: start,
-        since: cx.background_executor().now(),
-        timing,
-        part: 0.0,
-    });
-    if is_still(cx) {
-        return target;
-    }
-    let mut now = way.read(cx).clone();
-    let value = now.go(target, timing, window, cx);
-    way.update(cx, |way, _| *way = now);
-    value
+    let glide = window.use_keyed_state(id, cx, |_, _| Glide(None));
+    glide.update(cx, |glide, cx| glide.to(target, timing, window, cx))
 }
 
 #[cfg(test)]

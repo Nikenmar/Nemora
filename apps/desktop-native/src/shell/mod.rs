@@ -28,6 +28,7 @@ use crate::layers::update::{NewVersion, Stage};
 use crate::layers::{Menus, NoticeBoard, Prompt, Prompts, Tips, UpdateCard};
 use crate::look::Look;
 use crate::lyrics::Lyrics;
+use crate::motion::{self, passing};
 use crate::navigation::{AlreadyOpen, Navigation, Page};
 use crate::network::Network;
 use crate::outside;
@@ -582,6 +583,12 @@ impl Shell {
                 .rounded_tl(css(16.0))
         });
         let page = self.open_page(cx).view.clone();
+        let navigation = self.navigation.read(cx);
+        let name = ElementId::from(("page", navigation.stop()));
+        let rises = if navigation.page().rises() { motion::rising() } else { motion::NOTHING };
+        let page = passing("page-rises", Some((name.clone(), page)), rises);
+        let page =
+            passing("page-turns", Some((name, div().size_full().child(page))), motion::turning(navigation.step()));
         div()
             .relative()
             .flex_1()
@@ -638,6 +645,12 @@ impl Render for Shell {
             .size_full()
             .font_family(SANS)
             .text_color(t.ink)
+            // A press beside everything that takes the focus takes it off what has it.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                if !window.default_prevented() {
+                    window.blur(cx);
+                }
+            })
             .on_drag_move(|event: &DragMoveEvent<Dragged>, window, cx| drag::follow(event, window, cx));
         if self.shape(cx) == Shape::Mini {
             // No room for the dialogs and the notices: those wait for the window.

@@ -1,6 +1,9 @@
 //! `Sidebar/Sidebar.tsx`: Home, the library, what is yours, and the three icons at the bottom. Under
 //! 1024 px it narrows to icons.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -10,6 +13,7 @@ use crate::deck::Deck;
 use crate::drag::Dragged;
 use crate::games::{Game, Games};
 use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::motion::{self, Curve, Glide, Timing, glide, ms};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::pins::Pinned;
@@ -57,6 +61,18 @@ pub struct Sidebar {
     waiting_duels: usize,
     hides_taste_map: bool,
     scroll: ScrollHandle,
+    pill: Rc<RefCell<Pill>>,
+}
+
+/// The one mark of the open page, which slides from link to link.
+#[derive(Default)]
+struct Pill {
+    /// Where the link of the open page is in this frame, if it has one.
+    link: Option<Bounds<Pixels>>,
+    top: Glide<Pixels>,
+    opacity: Glide<f32>,
+    /// Its place and size when it last had a link to be on.
+    last: Bounds<Pixels>,
 }
 
 impl Sidebar {
@@ -76,7 +92,7 @@ impl Sidebar {
         .detach();
         let waiting_duels = parts.deck.read(cx).bar().settings.waiting_duels;
         let hides_taste_map = hides_taste_map(&parts.deck, cx);
-        Self { parts, games, waiting_duels, hides_taste_map, scroll: ScrollHandle::new() }
+        Self { parts, games, waiting_duels, hides_taste_map, scroll: ScrollHandle::new(), pill: Rc::default() }
     }
 
     /// A playlist of the user's, with the way to take it out of here in its menu.
@@ -191,11 +207,39 @@ impl Sidebar {
         Some(div().relative().child(button).children(dot).into_any_element())
     }
 
+    /// The mark of the open page, under the links.
+    fn pill(&self, color: Rgba) -> impl IntoElement + use<> {
+        let pill = self.pill.clone();
+        let begin = {
+            let pill = pill.clone();
+            move |_: Bounds<Pixels>, _: &mut Window, _: &mut App| pill.borrow_mut().link = None
+        };
+        let paint = move |list: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
+            let pill = &mut *pill.borrow_mut();
+            // Where it is in the list does not change as that is scrolled.
+            pill.last = pill.link.map_or(pill.last, |link| link - list.origin);
+            let opacity = if pill.link.is_some() { 1.0 } else { 0.0 };
+            let timing = Timing::new(motion::MEDIUM, Curve::Spring);
+            let opacity = pill.opacity.to(opacity, timing, window, cx).clamp(0.0, 1.0);
+            let top = pill.top.to(pill.last.top(), timing, window, cx);
+            let shown = Bounds { origin: point(pill.last.left(), top), size: pill.last.size } + list.origin;
+            let color = Hsla::from(color).opacity(opacity);
+            window.paint_quad(fill(shown, color).corner_radii(shown.size.height / 2.0));
+        };
+        canvas(begin, paint).absolute().top_0().left_0()
+    }
+
     fn link(&self, link: &'static Link, is_narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.global::<Tokens>().clone();
         let words = cx.global::<Words>().t(link.words);
         let is_open = *self.parts.navigation.read(cx).page() == link.page;
         let id = ElementId::from(link.words);
+        let timing = Timing::new(ms(150), Curve::Colour);
+        let inks = if is_open { (t.on_accent, t.on_accent) } else { (t.ink, t.ink_dim) };
+        let ink = glide((id.clone(), "ink"), Hsla::from(inks.0), timing, window, cx);
+        let sign = glide((id.clone(), "sign"), Hsla::from(inks.1), timing, window, cx);
+        let pill = self.pill.clone();
+        let place = canvas(move |bounds, _, _| pill.borrow_mut().link = Some(bounds), |_, _, _, _| ());
         let focus = focus(&id, window, cx);
         let ring = focus.visible.then(|| outline(-2.0, None, 0.0, window, cx));
         let hover = t.surface_2;
@@ -211,13 +255,19 @@ impl Sidebar {
             .items_center()
             .map(|d| if is_narrow { d.justify_center() } else { d.px(tw(3.0)).gap(tw(3.0)) })
             .cursor_pointer()
-            .text_color(if is_open { t.on_accent } else { t.ink })
-            .map(|d| if is_open { d.bg(t.accent) } else { d.hover(move |s| s.bg(hover)) })
+            .text_color(ink)
+            .map(|d| {
+                if is_open {
+                    d.child(place.absolute().top_0().left_0().size_full())
+                } else {
+                    d.hover(move |s| s.bg(hover))
+                }
+            })
             .track_focus(&focus.handle)
             .on_click(cx.listener(move |sidebar, _, _, cx| {
                 sidebar.parts.navigation.update(cx, |navigation, cx| navigation.open(link.page.clone(), cx));
             }))
-            .child(glyph(link.icon, 20.0, is_open).text_color(if is_open { t.on_accent } else { t.ink_dim }))
+            .child(glyph(link.icon, 20.0, is_open).text_color(sign))
             .when(!is_narrow, |d| d.child(label(words, 13.5, 18.0, 500.0).min_w_0().overflow_hidden().text_ellipsis()))
             .children(ring)
     }
@@ -239,7 +289,8 @@ impl Render for Sidebar {
             .pt(tw(2.5))
             .pb(tw(2.0))
             .overflow_y_scroll()
-            .track_scroll(&self.scroll);
+            .track_scroll(&self.scroll)
+            .child(self.pill(t.accent));
         let header = |title: &str, cx: &App| {
             let words = cx.global::<Words>().t(title);
             div().flex_none().px(tw(3.0)).pb(tw(1.0)).pt(tw(4.0)).child(text(words, 11.5, 14.0, 400.0, t.ink_dim))

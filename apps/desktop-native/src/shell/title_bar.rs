@@ -8,6 +8,7 @@ use super::search::SearchField;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::Tip;
+use crate::motion::{Curve, Timing, glide, ms};
 use crate::navigation::Navigation;
 use crate::parts::Parts;
 use crate::primitives::{Button, Size, Variant, glyph, text};
@@ -64,27 +65,34 @@ impl TitleBar {
     }
 
     /// `NavigationControlsContainer`: each button shows only while it leads somewhere, and keeps its
-    /// place while it does not.
-    fn steps(&self, cx: &mut Context<Self>) -> Div {
+    /// place while it does not. It goes a little to its side as it leaves.
+    fn steps(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let navigation = self.parts.navigation.read(cx);
         let (can_back, can_forward) = (navigation.can_go_back(), navigation.can_go_forward());
         let step = |id: &'static str, icon: &'static str, words: &str| {
             Button::new(id).icon(icon).size(Size::Medium).square(28.0).tooltip(cx.global::<Words>().t(words))
         };
         // The buttons take the mouse from the drag area under them.
-        let place =
-            |button: Option<Button>| div().size(tw(7.0)).when_some(button, |d, button| d.occlude().child(button));
         let back = step("title-back", "arrow_back", "titleBar.goBack")
             .on_click(cx.listener(|bar, _, _, cx| bar.parts.navigation.update(cx, Navigation::back)));
         let forward = step("title-forward", "arrow_forward", "titleBar.goForward")
             .on_click(cx.listener(|bar, _, _, cx| bar.parts.navigation.update(cx, Navigation::forward)));
+        let mut place = |id: &'static str, shows: bool, side: f32, button: Button| {
+            let shown = glide(id, if shows { 1.0 } else { 0.0 }, Timing::new(ms(150), Curve::Colour), window, cx);
+            let button = (shows || shown > 0.0).then(|| {
+                let moved = group(button).opacity(shown).shift(point(tw(side) * (1.0 - shown), px(0.0)));
+                // What is on its way out is not for the mouse.
+                div().when(shows, |d| d.occlude()).child(moved)
+            });
+            div().size(tw(7.0)).children(button)
+        };
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(tw(0.5))
-            .child(place(can_back.then_some(back)))
-            .child(place(can_forward.then_some(forward)))
+            .child(place("title-back-shown", can_back, -1.0, back))
+            .child(place("title-forward-shown", can_forward, 1.0, forward))
     }
 }
 
@@ -160,7 +168,7 @@ impl Render for TitleBar {
                     .items_center()
                     .gap(tw(3.0))
                     .pl(tw(3.0))
-                    .when(!is_full, |d| d.child(self.steps(cx)).child(self.search.clone())),
+                    .when(!is_full, |d| d.child(self.steps(window, cx)).child(self.search.clone())),
             )
             .child(
                 div()

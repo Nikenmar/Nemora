@@ -110,6 +110,22 @@ impl Page {
     }
 }
 
+impl Page {
+    /// Whether the page rises as a whole when it opens (`appear-from-bottom` on its container).
+    pub fn rises(&self) -> bool {
+        !matches!(
+            self,
+            Page::Home
+                | Page::Playlist { .. }
+                | Page::Search { .. }
+                | Page::AllSearchResults { .. }
+                | Page::Settings { .. }
+                | Page::SmartList { .. }
+                | Page::Tierlist { .. }
+        )
+    }
+}
+
 /// A page passed on the way. Its number is never another stop's, so what the window keeps of the
 /// page (how far it is scrolled, its filter) is found again on the way back.
 #[derive(Debug, Clone, PartialEq)]
