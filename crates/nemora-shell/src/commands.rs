@@ -1692,20 +1692,47 @@ pub fn stats_export(app: &App, path: String, tier_shuffle_intensity: Option<f64>
     Ok(Success { success: true })
 }
 
+/// What came of reading a stats export.
+pub struct StatsMerged {
+    pub report: nemora_core::transfer::TransferReport,
+    /// The settings the export carries, as the view names them.
+    pub preferences: Option<Value>,
+}
+
+impl StatsMerged {
+    /// What the user should know of where the export is from.
+    pub fn note(&self) -> Option<&'static str> {
+        if self.report.from_this_device {
+            Some("This export was made on this device: only history it did not hold yet was merged.")
+        } else if self.report.from_known_install {
+            Some("This export comes from an install already merged here: only history it did not hold yet was merged.")
+        } else {
+            None
+        }
+    }
+}
+
 /// Merges a stats export into this profile. Counters merge by maximum per source and day, so the
 /// 1.x choice between "separate devices" and "same origin" has nothing left to decide.
+pub fn stats_merge(handle: impl crate::Events, app: &App, text: &str) -> nemora_core::Result<StatsMerged> {
+    let report = app.write(|db| nemora_core::transfer::import_stats_export(db, text))?;
+    let preferences =
+        serde_json::from_str::<Value>(text).ok().map(|v| v["preferences"].clone()).filter(|p| p.is_object());
+    notify(&handle, &["songs", "playlists", "songs/listeningData"]);
+    Ok(StatsMerged { report, preferences })
+}
+
+/// [`stats_merge`] of a file, as the view hears of it.
 pub fn stats_import(handle: impl crate::Events, app: &App, path: String) -> Res<Value> {
     let text = std::fs::read_to_string(&path).map_err(fail)?;
-    let preferences =
-        serde_json::from_str::<Value>(&text).ok().map(|v| v["preferences"].clone()).filter(|p| p.is_object());
-    let report = match app.write(|db| nemora_core::transfer::import_stats_export(db, &text)) {
-        Ok(report) => report,
+    let merged = match stats_merge(handle, app, &text) {
+        Ok(merged) => merged,
         Err(error) => {
             return Ok(json!({ "success": false, "message": error.to_string(), "matchedSongs": 0,
             "unmatchedSongs": 0, "mergedListens": 0, "eloMerged": false }));
         }
     };
-    notify(&handle, &["songs", "playlists", "songs/listeningData"]);
+    let (report, notes) = (&merged.report, Vec::from_iter(merged.note()));
     Ok(json!({
         "success": true,
         "matchedSongs": report.matched,
@@ -1715,14 +1742,8 @@ pub fn stats_import(handle: impl crate::Events, app: &App, path: String) -> Res<
         "alreadyImported": report.already_imported,
         "playlistsImported": report.playlists,
         "tierlistsImported": report.tierlists,
-        "importedPreferences": preferences,
-        "notes": if report.from_this_device {
-            vec!["This export was made on this device: only history it did not hold yet was merged."]
-        } else if report.from_known_install {
-            vec!["This export comes from an install already merged here: only history it did not hold yet was merged."]
-        } else {
-            Vec::new()
-        },
+        "importedPreferences": merged.preferences,
+        "notes": notes,
     }))
 }
 

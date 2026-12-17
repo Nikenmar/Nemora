@@ -3,6 +3,7 @@
 //! change (from the previous positions, so it keeps its shape; afresh only on request). Every read
 //! annotates it with what changes: the running shuffle's weights, plays, last heard, tiers, names.
 
+use std::path::Path;
 use std::sync::Mutex;
 
 use nemora_core::tastemap::TasteMap;
@@ -69,7 +70,12 @@ impl TasteMapCache {
 }
 
 fn from_disk(app: &App) -> Option<TasteMap> {
-    serde_json::from_str(&std::fs::read_to_string(app.profile.join(FILE)).ok()?).ok()
+    saved(&app.profile)
+}
+
+/// The last map built, as the profile keeps it.
+pub fn saved(profile: &Path) -> Option<TasteMap> {
+    serde_json::from_str(&std::fs::read_to_string(profile.join(FILE)).ok()?).ok()
 }
 
 /// The map of the library, annotated for the view; `fresh` lays it out again from scratch. Dots

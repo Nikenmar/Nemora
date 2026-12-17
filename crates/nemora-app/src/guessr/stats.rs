@@ -45,11 +45,31 @@ pub struct Missed {
     pub misses: usize,
 }
 
+/// A round of the history.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Round {
+    pub at_ms: i64,
+    pub won: bool,
+    /// The attempts it took.
+    pub attempts: usize,
+    pub song: Song,
+}
+
 /// A validated stats object. Older saves keep extra keys and their original order until a round is applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stats(Json);
 
 const COUNTERS: [&str; 5] = ["gamesPlayed", "wins", "losses", "currentStreak", "maxStreak"];
+
+/// The song of a round of the history.
+fn song_of(round: &Json) -> Song {
+    let words = |json: &Json| json.as_str().unwrap().to_owned();
+    Song {
+        song_id: words(round.get("songId").unwrap()),
+        title: words(round.get("title").unwrap()),
+        artists: round.get("artists").unwrap().as_array().unwrap().iter().map(words).collect(),
+    }
+}
 
 fn time(n: &Json) -> bool {
     n.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
@@ -174,6 +194,27 @@ impl Stats {
         std::array::from_fn(|at| won[at].as_f64().unwrap() as u64)
     }
 
+    /// Attempts given up, in all the rounds.
+    pub fn skips(&self) -> u64 {
+        self.number("skips") as u64
+    }
+
+    /// When the first round was played, where that is known.
+    pub fn first_played_at(&self) -> Option<i64> {
+        Some(self.number("firstPlayedAt") as i64).filter(|at| *at > 0)
+    }
+
+    /// The rounds played last, newest first.
+    pub fn recent_rounds(&self, limit: usize) -> Vec<Round> {
+        let round = |round: &Json| Round {
+            at_ms: round.get("at").unwrap().as_f64().unwrap() as i64,
+            won: round.get("won") == Some(&Json::Bool(true)),
+            attempts: round.get("attempts").unwrap().as_f64().unwrap() as usize,
+            song: song_of(round),
+        };
+        self.array("recentRounds").iter().take(limit).map(round).collect()
+    }
+
     /// Percentage rounded to the nearest integer as in the stats panel.
     pub fn win_percentage(&self) -> f64 {
         let games = self.number("gamesPlayed");
@@ -201,27 +242,35 @@ impl Stats {
             if round.get("won") == Some(&Json::Bool(true)) {
                 continue;
             }
-            let id = round.get("songId").unwrap().as_str().unwrap();
-            if let Some(found) = misses.iter_mut().find(|m| m.song.song_id == id) {
-                found.misses += 1;
-            } else {
-                let song = Song {
-                    song_id: id.to_owned(),
-                    title: round.get("title").unwrap().as_str().unwrap().to_owned(),
-                    artists: round
-                        .get("artists")
-                        .unwrap()
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|v| v.as_str().unwrap().to_owned())
-                        .collect(),
-                };
-                misses.push(Missed { song, misses: 1 });
+            let song = song_of(round);
+            match misses.iter_mut().find(|missed| missed.song.song_id == song.song_id) {
+                Some(found) => found.misses += 1,
+                None => misses.push(Missed { song, misses: 1 }),
             }
         }
         misses.sort_by_key(|m| std::cmp::Reverse(m.misses));
         misses.truncate(if limit < 0 { misses.len().saturating_add_signed(limit) } else { limit as usize });
         misses
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_round_is_read_back_from_the_history() {
+        let mut stats = Stats::default();
+        assert_eq!((stats.first_played_at(), stats.recent_rounds(8)), (None, Vec::new()));
+        let song = |id: &str| Song { song_id: id.into(), title: format!("Song {id}"), artists: vec!["Ash".into()] };
+        for (at, won, id) in [(1_000.0, true, "a"), (2_000.0, false, "b")] {
+            let (attempt_index, answer) = (if won { 1.0 } else { MAX_ATTEMPTS as f64 }, Some(song(id)));
+            stats.apply(&RoundResult { won, attempt_index, at, skips: Some(1.0), answer });
+        }
+        assert_eq!((stats.skips(), stats.first_played_at()), (2, Some(1_000)));
+        let lost = Round { at_ms: 2_000, won: false, attempts: MAX_ATTEMPTS, song: song("b") };
+        let won = Round { at_ms: 1_000, won: true, attempts: 2, song: song("a") };
+        assert_eq!(stats.recent_rounds(1), vec![lost.clone()]);
+        assert_eq!(stats.recent_rounds(8), vec![lost, won]);
     }
 }

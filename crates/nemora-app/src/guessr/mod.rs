@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 pub use persistence::{Pool, State};
-pub use stats::{Missed, RoundResult, Stats};
+pub use stats::{Missed, Round, RoundResult, Stats};
 
 /// Number of guesses before a loss.
 pub const MAX_ATTEMPTS: usize = nemora_core::guessr::MAX_ATTEMPTS as usize;
