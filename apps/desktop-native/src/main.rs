@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -9,7 +9,7 @@
 //! the stand's web run does. `--open` goes on from the start page to the one the view calls so
 //! (`--open Songs`, `--open 'GenreInfo:{"genreId":"Rock"}'`). `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>`, `--duel` the duel of the two songs with these titles, and `--guessr` Song Guessr with this song to
-//! guess.
+//! guess. `--now` stops the clock at this moment (Unix time in milliseconds), as `NEMORA_BENCH_NOW` does for the stand.
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
 //! the player bar works, and what is heard is recorded there. It is refused for the profile of the
@@ -64,6 +64,8 @@ struct Args {
     size: Option<(f32, f32)>,
     /// `--shape mini|full`, as the stand asks for it (`player mini`).
     shape: Option<Shape>,
+    /// `--now <ms since 1970>`: the clock stands still there, as the reference's did.
+    now: Option<i64>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
 }
@@ -93,6 +95,10 @@ impl Args {
                         Some("full") => Shape::Full,
                         other => return Err(format!("--shape takes mini or full, got {other:?}")),
                     });
+                }
+                "--now" => {
+                    let now = raw.next().and_then(|now| now.parse().ok());
+                    args.now = Some(now.ok_or("--now takes milliseconds since 1970")?);
                 }
                 "--snapped-layout" => args.snapped_layout = true,
                 "--playing" => args.playing = Some(raw.next().ok_or("--playing takes a song title")?),
@@ -173,6 +179,9 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(now) = args.now {
+        nemora_core::time::freeze_now(now);
+    }
     // What the last run left for this one to do before the profile is opened.
     if let Some(profile) = args.profile.as_deref().filter(|_| args.play)
         && let Err(error) = nemora_shell::appdata::apply_staged(profile)
@@ -304,6 +313,8 @@ mod tests {
         assert!(parse("--shape round").is_err());
         assert_eq!(parse("--size 900x600").unwrap().size, Some((900.0, 600.0)));
         assert!(parse("--size 900").is_err());
+        assert_eq!(parse("--now 1797163200000").unwrap().now, Some(1_797_163_200_000));
+        assert!(parse("--now today").is_err());
         assert_eq!(args.profile, Some(PathBuf::from("E:/p")));
         assert_eq!(args.playing.as_deref(), Some("Key"));
         assert_eq!(args.appearance, Some(Appearance::Light));
