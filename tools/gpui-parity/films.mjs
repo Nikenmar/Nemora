@@ -1,0 +1,36 @@
+/**
+ * The motion frames of the parity stand (docs/gpui/03-parity.md, section 8): what `shots.mjs
+ * --films-file` shoots of 3.0.5. `films.py` beside it sets the same motion going in the native build
+ * and compares the frames.
+ */
+const share = (ms) => [0, 0.25, 0.5, 0.75, 1].map((part) => Math.round(part * ms));
+const songs = `S.go('Songs'); await wait(1500);`;
+const menu = `await contextMenuOn(['[data-index="2"]']);`;
+/** What a timer takes away at the end of its motion is still there at the moments to be shot. */
+const hold = `const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => (ms >= 100 && ms < 250 ? 0 : later(f, ms, ...a));`;
+
+export default [
+  { id: 'dialog-in', setup: songs, go: `S.prompt('shortcuts');`, at: share(180) },
+  { id: 'dialog-out', setup: `${songs} S.prompt('shortcuts');`, go: `document.querySelector('.prompt-menu-close-btn').click();`, at: share(120) },
+  { id: 'menu-in', setup: songs, go: menu, at: share(140) },
+  { id: 'menu-out', setup: `${songs} ${menu}`, go: `document.body.click();`, at: share(90) },
+  { id: 'sound-panel-in', setup: songs, go: `document.querySelector('.sound-btn').click();`, at: share(180) },
+  {
+    id: 'sound-panel-out',
+    setup: `${songs} document.querySelector('.sound-btn').click();`,
+    go: `${hold} document.querySelector('.sound-btn').click();`,
+    at: share(130)
+  },
+  {
+    id: 'page-forward',
+    setup: `S.go('Artists'); await wait(1500); ${songs}`,
+    go: `S.go('Artists');`,
+    at: share(260)
+  },
+  {
+    id: 'page-back',
+    setup: `S.go('Artists'); await wait(1500); ${songs}`,
+    go: `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true }));`,
+    at: share(260)
+  }
+];

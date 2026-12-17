@@ -6,6 +6,7 @@
  *                                 [--out E:\tmp\nemora-shots] [--exe target\debug\nemora.exe]
  *                                 [--source %APPDATA%\Nemora] [--skip-empty] [--port 9361]
  *                                 [--fixed-now <unix ms>] [--seed <n>] [--dump-layout]
+ *                                 [--films-file films.mjs]
  *
  * Two runs: `library` starts from a copy of a real profile (the database is copied through SQLite's
  * backup, so the live one is only read; the covers are copied as files), `empty` from nothing, for
@@ -41,7 +42,7 @@ const PORT = Number(option('port', '9361'));
 // --scale 2 renders the view at twice its pixel density (the layout stays the same): crisp text for the
 // README pictures, which are cut and scaled down from these shots.
 const SCALE = Number(option('scale', '1'));
-const SKIP_EMPTY = process.argv.includes('--skip-empty') || Boolean(option('probe', '')) || Boolean(option('film', ''));
+const SKIP_EMPTY = process.argv.includes('--skip-empty') || Boolean(option('probe', '')) || Boolean(option('film', '')) || Boolean(option('films-file', ''));
 /** `--probe file.js`: run that script in the app (after the library and queue are up) instead of shooting, and print what it returns, once per `--probe-widths`. */
 const PROBE = option('probe', '');
 /** `--cdp-timeout <s>`: how long one page evaluation may run (a probe that holds the stand open for an agent needs more than 120 s). */
@@ -59,6 +60,13 @@ const IPC_TRACE = option('ipc-trace', '');
  * `<out>/film/<name>.<pct>.<theme>.png` (name: `--film-name`, else the script's file name).
  */
 const FILM = option('film', '');
+/**
+ * `--films-file file.mjs`: several films in one run, for the motion frames of the parity stand
+ * (docs/gpui/03-parity.md). Its default export lists `{ id, setup, go, at }`: `setup` brings the view
+ * to where the motion begins, `go` starts it, and every moment of `at` (ms from its beginning, its
+ * delays included) is shot into `<out>/film/<id>.<ms>.<theme>.png`.
+ */
+const FILMS_FILE = option('films-file', '');
 const FILM_NAME = option('film-name', FILM ? FILM.replace(/^.*[\\/]/, '').replace(/\.js$/, '') : '');
 /**
  * `--render-count` (with `--probe`): counts React component renders from outside the product
@@ -335,6 +343,14 @@ function seekAnimations(p) {
     a.pause();
     const t = a.effect.getComputedTiming();
     a.currentTime = (t.delay || 0) + p * t.activeDuration;
+  }
+}
+function seekAnimationsTo(ms) {
+  for (const a of document.getAnimations()) {
+    // What had run before the film began stays at its end.
+    if (!finite(a) || a.timeline !== document.timeline || window.__beforeFilm?.has(a)) continue;
+    a.pause();
+    a.currentTime = ms;
   }
 }
 function finishAnimations() {
@@ -734,7 +750,7 @@ async function runOne(name, shots, copyFrom) {
       await sleep(1500);
     }
     // Ordinary shots must not catch a page mid-transition; motion is shot on purpose with --film.
-    if (!PROBE && !FILM) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    if (!PROBE && !FILM && !FILMS_FILE) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await cdp.view(VIEW);
     mkdirSync(join(OUT, 'png'), { recursive: true });
     if (name === 'library' && (ONLY.length === 0 || ONLY.includes('07-loading'))) {
@@ -821,6 +837,40 @@ async function runOne(name, shots, copyFrom) {
         console.log(`[ipc] ${trace.length} commands written to ${IPC_TRACE}`);
       }
       if (CPU_SECONDS > 0) console.log(`[cpu] ${cpuPercent(app.pid, CPU_SECONDS)}% of one core over ${CPU_SECONDS} s`);
+      return failures;
+    }
+    if (FILMS_FILE) {
+      const films = (await import(pathToFileURL(FILMS_FILE).href)).default.filter((f) => ONLY.length === 0 || ONLY.includes(f.id));
+      mkdirSync(join(OUT, 'film'), { recursive: true });
+      for (const theme of THEMES) {
+        await cdp.eval(`api.theme.changeAppTheme('${theme}');`);
+        await sleep(900);
+        for (const film of films) {
+          await cdp.eval(`finishAnimations(); ${RESET}`);
+          await cdp.view(film.view ?? VIEW);
+          await sleep(500);
+          await cdp.eval(film.setup);
+          if (film.input) await cdp.input(film.input);
+          await sleep(film.settle ?? 1200);
+          // The player's Up next line comes and goes by a timer of its own.
+          await cdp.eval(`for (let i = 0; i < 60 && document.querySelector('.next-song'); i++) await wait(250);
+            finishAnimations(); window.__beforeFilm = new Set(document.getAnimations()); ${film.go}`);
+          const moving = await cdp.eval(`const ok = await untilAnimating(); seekAnimationsTo(0); return ok ? animationInventory() : null;`);
+          if (!moving) {
+            failures.push(`film ${film.id} (${theme}): nothing animated`);
+            continue;
+          }
+          console.log(`[film ${film.id} ${theme}]`, JSON.stringify(moving.map((a) => `${a.name} ${a.ms}`)));
+          for (const at of film.at) {
+            await cdp.eval(`seekAnimationsTo(${at});`);
+            await sleep(120);
+            await cdp.shoot(join(OUT, 'film', `${film.id}.${String(at).padStart(4, '0')}.${theme}.png`));
+          }
+          await cdp.eval(`finishAnimations();`);
+          await sleep(300);
+          if (film.input) await cdp.releaseInput();
+        }
+      }
       return failures;
     }
     if (FILM) {
@@ -932,7 +982,7 @@ mkdirSync(OUT, { recursive: true });
 const EXTRA_SHOTS = SHOTS_FILE ? (await import(pathToFileURL(SHOTS_FILE).href)).default : [];
 const failures = [...(await runOne('library', [...SHOTS, ...EXTRA_SHOTS], SOURCE))];
 if (!SKIP_EMPTY) failures.push(...(await runOne('empty', EMPTY_SHOTS, null)));
-if (!PROBE && !FILM) contactSheet([{ id: '07-loading', surface: 'Loading (first frame)', themes: ['dark'] }, ...SHOTS, ...EXTRA_SHOTS, ...(SKIP_EMPTY ? [] : EMPTY_SHOTS)]);
+if (!PROBE && !FILM && !FILMS_FILE) contactSheet([{ id: '07-loading', surface: 'Loading (first frame)', themes: ['dark'] }, ...SHOTS, ...EXTRA_SHOTS, ...(SKIP_EMPTY ? [] : EMPTY_SHOTS)]);
 console.log(`Shots in ${OUT}\\index.html`);
 if (unsteady.length) console.log(`\n${unsteady.length} never held still (the last shot is kept):\n${unsteady.join('\n')}`);
 if (failures.length) {

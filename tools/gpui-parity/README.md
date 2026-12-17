@@ -8,6 +8,8 @@ Tools that compare the native GPUI build of Nemora with the web build, surface b
 | `compare.py`, `text_shift.py` | The pixel axis and the text shift of a native shot against the reference (below) |
 | `make-golden.py` | The reference as the per-pixel median of three passes (below) |
 | `r_scene.py`, `r_scenes/` | One renderer item photographed in Edge and in GPUI and compared (below) |
+| `films.mjs`, `films.py` | The motion frames: the same moments of the same motion in 3.0.5 and in the native build (below) |
+| `hidden.py` | Runs a program with its windows on a desktop nobody sees, so a check does not take the focus |
 
 ## Photograph the web build with a repeatable frame
 
@@ -76,3 +78,20 @@ python ../../tools/gpui-parity/r_scene.py r3
 ```
 
 Each item of `docs/gpui/02-renderer.md` gets a scene twice: `r_scenes/<scene>.html` for Edge and the same scene in `apps/desktop-native/examples/r_scenes.rs` for GPUI, 800 × 600 at 100% scale, Geologica from `assets/fonts`. `r_scene.py` writes the scene's pictures, photographs Edge headless and the example, and compares: a pass needs 99% of all pixels within 8 per channel and, outside the text boxes the page lists in `<meta name="text-boxes">`, 99.9% within 24. The second test is what catches a missing feature: without the rounded mask the R8 scene still has 99.4% of its pixels within 8. Scenes: `r8` (rounded mask), `r2` (backdrop blur at 4, 8 and 12 px, and the menus' 26 px with saturate 1.7). `r4` (the web view's own gradients: the hero mask's gradient as a fill, welcome card, genre tile, cover glow, ambient glow, moment card, controls fade, sleeve edge, compact disc). `r3` (CSS `filter` on pictures and a shape: the hero, the sleeve reflection, the mini player's cover, `brightness-50`, `grayscale`, the SongGuessr glow, an unclipped blurred picture). Shots and the difference go to `apps/desktop-native/target/gpui-parity/r/<scene>/`.
+
+## Compare motion
+
+`films.mjs` lists what moves in 3.0.5: how to bring the view there, what sets the motion going and at which moments to look. `shots.mjs` stops every animation at each of them and photographs it:
+
+```sh
+node tools/redesign/shots.mjs --label films --out E:\tmp\nemora-gpui\films \
+  --fixed-now 1797163200000 --seed 7 --films-file tools/gpui-parity/films.mjs --only page-forward
+```
+
+`films.py` sets the same motion going in the native build with its `--input` steps (`FILMS`), stops the clock of `motion.rs` at the same moment (`--motion <ms>`) and compares the two frames:
+
+```sh
+python tools/gpui-parity/films.py E:/tmp/nemora-gpui/films/films/film E:/tmp/nemora-gpui/films/native --only page-forward
+```
+
+Its windows are drawn on a hidden desktop (`hidden.py`). A moving frame has no layout dump, so it is held to the frame at rest of the same film, not to the 99.0 % of a still surface.

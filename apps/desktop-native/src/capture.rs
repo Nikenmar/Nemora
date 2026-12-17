@@ -92,12 +92,34 @@ pub fn arm(window: &Window, path: Option<PathBuf>, mut input: Vec<Input>, motion
     #[cfg(feature = "parity")]
     if let Some(path) = path {
         cx.set_global(Clock::Settled);
+        use_us_keyboard();
         input.insert(0, Input::Hover(-1.0, -1.0));
         settle_then_send(window, SETTLE_FRAMES, input, Shot { path, motion });
     }
     #[cfg(not(feature = "parity"))]
     let _ = (window, path, &mut input, motion, cx);
 }
+
+/// The keys of `--input` are named as on a US keyboard, wherever the user's layout has them: this
+/// thread reads them by that layout, if the user has it.
+#[cfg(all(feature = "parity", windows))]
+fn use_us_keyboard() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        ACTIVATE_KEYBOARD_LAYOUT_FLAGS, ActivateKeyboardLayout, GetKeyboardLayoutList, HKL,
+    };
+    const US: usize = 0x0409;
+    let mut layouts = [HKL::default(); 32];
+    // SAFETY: the list is as long as its slice, and a layout in it is loaded already.
+    unsafe {
+        let count = GetKeyboardLayoutList(Some(&mut layouts)).clamp(0, 32) as usize;
+        if let Some(us) = layouts[..count].iter().find(|layout| layout.0 as usize >> 16 & 0xFFFF == US) {
+            let _ = ActivateKeyboardLayout(*us, ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0));
+        }
+    }
+}
+
+#[cfg(all(feature = "parity", not(windows)))]
+fn use_us_keyboard() {}
 
 #[cfg(feature = "parity")]
 struct Shot {
