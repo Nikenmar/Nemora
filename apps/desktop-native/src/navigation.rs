@@ -133,6 +133,8 @@ pub struct Navigation {
     step: Step,
     /// The number of the next stop.
     next: u64,
+    /// The open page takes the whole window.
+    is_spread: bool,
 }
 
 /// A page was asked for that is open already.
@@ -143,7 +145,7 @@ impl EventEmitter<AlreadyOpen> for Navigation {}
 
 impl Navigation {
     pub fn new(start: Page) -> Self {
-        Self { stops: vec![Stop { page: start, id: 0 }], current: 0, step: Step::Forward, next: 1 }
+        Self { stops: vec![Stop { page: start, id: 0 }], current: 0, step: Step::Forward, next: 1, is_spread: false }
     }
 
     pub fn page(&self) -> &Page {
@@ -162,6 +164,17 @@ impl Navigation {
 
     pub fn step(&self) -> Step {
         self.step
+    }
+
+    /// Whether the open page takes the whole window.
+    pub fn is_spread(&self) -> bool {
+        self.is_spread
+    }
+
+    /// Gives the open page the whole window, or takes it back; any step on the way does that too.
+    pub fn spread(&mut self, is_spread: bool, cx: &mut Context<Self>) {
+        self.is_spread = is_spread;
+        cx.notify();
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -190,6 +203,7 @@ impl Navigation {
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
         if self.can_go_back() {
+            self.is_spread = false;
             (self.current, self.step) = (self.current - 1, Step::Back);
             cx.notify();
         }
@@ -197,6 +211,7 @@ impl Navigation {
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
         if self.can_go_forward() {
+            self.is_spread = false;
             (self.current, self.step) = (self.current + 1, Step::Forward);
             cx.notify();
         }
@@ -205,6 +220,7 @@ impl Navigation {
     /// Home, with the way there forgotten.
     pub fn home(&mut self, cx: &mut Context<Self>) {
         let id = self.take_number();
+        self.is_spread = false;
         (self.stops, self.current, self.step) = (vec![Stop { page: Page::Home, id }], 0, Step::Back);
         cx.notify();
     }
@@ -225,6 +241,7 @@ impl Navigation {
         if *self.page() == page {
             return false;
         }
+        self.is_spread = false;
         self.stops.truncate(self.current + 1);
         let id = self.take_number();
         self.stops.push(Stop { page, id });

@@ -481,6 +481,10 @@ impl Shell {
                 let select_all = self.open_page(cx).select_all.clone();
                 return select_all(cx);
             }
+            // A page that has the whole window has no other way out but its own button.
+            Shortcut::Unselect if self.parts.navigation.read(cx).is_spread() => {
+                return self.parts.navigation.update(cx, |navigation, cx| navigation.spread(false, cx));
+            }
             Shortcut::Unselect => return self.parts.selection.update(cx, Selection::clear),
         };
         self.deck.read(cx).press(press);
@@ -646,6 +650,10 @@ impl Render for Shell {
                 let controls = self.ambient.read(cx).controls(cx);
                 let title_bar = div().flex_none().opacity(controls).child(self.title_bar.clone());
                 window.child(place).child(title_bar).child(self.notices.clone())
+            }
+            _ if self.parts.navigation.read(cx).is_spread() => {
+                let page = self.open_page(cx).view.clone();
+                window.bg(t.canvas).child(div().size_full().child(page)).child(self.notices.clone())
             }
             _ => window
                 .bg(t.chrome)
