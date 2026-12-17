@@ -43,6 +43,10 @@ FILMS = {
     # The first album card, from the page of albums.
     "hero-flight": ["click:100,205", "wait:800", "click:323,238"],
     "to-queue": ["menu:489.9,280.5", "wait:400", "click:575,413"],
+    # The web is shot at a zoom of .95 (`css::ZOOM`): its 60 CSS px are 57 of the window.
+    "settle-60": ["hover:800,600", "wheel:57"],
+    "settle-120": ["hover:800,600", "wheel:114"],
+    "hero-leave": ["click:100,239", "wait:900", "click:450,250", "wait:900", "hover:800,600", "wheel:142.5"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.

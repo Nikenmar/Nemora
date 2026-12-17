@@ -6,6 +6,8 @@
 const share = (ms) => [0, 0.25, 0.5, 0.75, 1].map((part) => Math.round(part * ms));
 const songs = `S.go('Songs'); await wait(1500);`;
 const menu = `await contextMenuOn(['[data-index="2"]']);`;
+/** The list of the page goes down by that many pixels at once. */
+const scrollList = (top) => `document.querySelector('[data-virtuoso-scroller]').scrollTo({ top: ${top}, behavior: 'instant' });`;
 /** What a timer takes away at the end of its motion is still there at the moments to be shot. */
 const hold = `const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => (ms >= 100 && ms < 250 ? 0 : later(f, ms, ...a));`;
 
@@ -60,6 +62,16 @@ export default [
     setup: `${songs} ${menu} await wait(400);`,
     go: `[...document.querySelectorAll('.menu-item')].find((item) => item.textContent.includes('Add to queue')).click();`,
     at: share(760)
+  },
+  // Scroll-linked: the header of a list settles over its first 120 px, a hero fades as it leaves.
+  { id: 'settle-60', setup: songs, go: scrollList(60), at: [300], still: true },
+  { id: 'settle-120', setup: songs, go: scrollList(120), at: [300], still: true },
+  {
+    id: 'hero-leave',
+    setup: `S.go('Genres'); await wait(1500); document.querySelector('.genre').click(); await wait(1500);`,
+    go: scrollList(150),
+    at: [300],
+    still: true
   },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
