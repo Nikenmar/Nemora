@@ -18,6 +18,7 @@ use super::up_next;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
+use crate::motion::{CLEAR, Curve, NOTHING, Passage, Timing, following, ms, passing, rising, scaled, shifted};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Live, Press};
@@ -41,6 +42,60 @@ pub struct PlayerBar {
     /// Whether the plays of this session teach Smart Shuffle.
     is_listening: Option<bool>,
     asking: Option<Task<()>>,
+    hand: Hand,
+}
+
+/// How long the old cover takes to go before the new one comes.
+const COVER_OUT: Duration = ms(140);
+
+/// How the bar passes from one song to the next (`useTrackChangeMotion`): the old cover dims away
+/// where it is and the new one settles in, the old lines rise away while the new title and then the
+/// artists rise in under them, and the heart glides to the new title's end. Not with the first song.
+#[derive(Default)]
+struct Hand {
+    song: Option<String>,
+    /// Whether the song before it was one too.
+    is_from_song: bool,
+    /// Whether Up next stands where the artists are.
+    is_next: Option<bool>,
+    /// Whether Up next and the artists took each other's place since the song came.
+    is_swap: bool,
+}
+
+impl Hand {
+    fn follow(&mut self, song: Option<&str>, is_next: bool) {
+        if self.song.as_deref() != song {
+            self.is_from_song = self.song.is_some() && song.is_some();
+            self.song = song.map(str::to_owned);
+            self.is_swap = false;
+        } else if self.is_next.is_some_and(|was| was != is_next) {
+            self.is_swap = true;
+        }
+        self.is_next = Some(is_next);
+    }
+
+    fn cover(&self) -> Passage {
+        if !self.is_from_song {
+            return NOTHING;
+        }
+        let comes = Timing::new(ms(300), Curve::Arrive).after(COVER_OUT);
+        Passage { from: scaled(CLEAR, 0.97), comes, to: CLEAR, goes: Timing::new(COVER_OUT, Curve::Leave) }
+    }
+
+    /// The lines of text, the title (0) first.
+    fn line(&self, at: u64) -> Passage {
+        if !self.is_from_song {
+            return NOTHING;
+        }
+        let (below, above) = (shifted(CLEAR, Pixels::ZERO, css(8.0)), shifted(CLEAR, Pixels::ZERO, css(-7.0)));
+        let comes = Timing::new(ms(380), Curve::Arrive).after(ms(110 + 55 * at));
+        Passage { from: below, comes, to: above, goes: Timing::new(ms(220), Curve::Leave) }
+    }
+
+    /// The artists or Up next, which rises in place of the other one.
+    fn second(&self) -> Passage {
+        if self.is_swap { rising() } else { self.line(1) }
+    }
 }
 
 impl PlayerBar {
@@ -51,7 +106,8 @@ impl PlayerBar {
         cx.observe(&parts.up_next, |_, _, cx| cx.notify()).detach();
         cx.observe(&parts.faces, |_, _, cx| cx.notify()).detach();
         let seek_row = cx.new(|cx| SeekRow::new(parts.deck.clone(), cx));
-        let mut bar = Self { parts, seek_row, smart_song: None, is_listening: None, asking: None };
+        let hand = Hand::default();
+        let mut bar = Self { parts, seek_row, smart_song: None, is_listening: None, asking: None, hand };
         bar.follow(cx);
         bar
     }
@@ -160,11 +216,15 @@ impl PlayerBar {
     }
 
     /// `CurrentlyPlayingSongInfoContainer`.
-    fn song(&self, t: &Tokens, bar: &Bar, size: Size, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn song(&mut self, t: &Tokens, bar: &Bar, size: Size, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let side = div().flex_1().min_w_0().h_full().flex().items_center().gap(tw(3.0)).pl(tw(4.0));
         let file = bar.song.as_ref().and_then(|song| song.cover.as_deref());
         let cover = self.parts.covers.cover(file, Stock::Song, css(48.0), window);
+        let next = up_next::line(&self.parts, t.ink_dim, t.ink_faint, window, cx);
+        self.hand.follow(bar.song.as_ref().map(|song| song.id.as_str()), next.is_some());
+        let hand = &self.hand;
+        let name = SharedString::from(bar.song.as_ref().map_or(String::new(), |song| song.id.clone()));
         let show_menu = {
             let parts = self.parts.clone();
             move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -189,7 +249,11 @@ impl PlayerBar {
                 spread_radius: px(0.0),
                 inset: false,
             }])
-            .when_some(cover, |d, cover| d.child(img(cover).size_full().rounded(css(6.0))));
+            .child(passing(
+                "playing-cover",
+                cover.map(|cover| (name.clone(), img(cover).size_full().rounded(css(6.0)))),
+                hand.cover(),
+            ));
         let side = side.when(!size.is_narrow(), |d| d.child(cover));
         let Some(song) = &bar.song else { return side };
         // As wide as its text, so the heart sits right after the title.
@@ -200,46 +264,47 @@ impl PlayerBar {
         } else {
             div().id("playing-title").min_w_0().child(title)
         };
+        let title = div()
+            .flex()
+            .items_center()
+            .child(title.on_mouse_down(MouseButton::Right, show_menu))
+            // How it sounds now, beside the title and not a part of it.
+            .child(sound_tag("playing-tag", bar.sound.tag(), |tag| {
+                text(tag, 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
+            }))
+            // A file opened from outside the library.
+            .when(!bar.is_known, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .ml(tw(1.5))
+                        .child(icon("error", 16.0, false, t.warning))
+                        .child(Tip::new("playing-unknown", words.t("player.likeDislikeDisabled"))),
+                )
+            });
+        let is_next = next.is_some();
+        let second = next.unwrap_or_else(|| {
+            let names = self.artists(&song.artists, bar.is_known, t, window, cx);
+            match faces(&self.parts, true, window, cx) {
+                Some(faces) => div().flex().items_center().min_w_0().child(faces).child(names),
+                None => names,
+            }
+        });
+        let second_name = SharedString::from(format!("{}-{}", if is_next { "next" } else { "artists" }, song.id));
         let lines = div()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(tw(0.5))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(title.on_mouse_down(MouseButton::Right, show_menu))
-                    // How it sounds now, beside the title and not a part of it.
-                    .child(sound_tag("playing-tag", bar.sound.tag(), |tag| {
-                        text(tag, 13.0, 20.0, 400.0, t.ink_dim).flex_none().ml(css(13.0 * 0.3))
-                    }))
-                    // A file opened from outside the library.
-                    .when(!bar.is_known, |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .ml(tw(1.5))
-                                .child(icon("error", 16.0, false, t.warning))
-                                .child(Tip::new("playing-unknown", words.t("player.likeDislikeDisabled"))),
-                        )
-                    }),
-            )
-            .child(up_next::line(&self.parts, t.ink_dim, t.ink_faint, window, cx).unwrap_or_else(|| {
-                let names = self.artists(&song.artists, bar.is_known, t, window, cx);
-                match faces(&self.parts, true, window, cx) {
-                    Some(faces) => div().flex().items_center().min_w_0().child(faces).child(names),
-                    None => names,
-                }
-            }));
-        side.child(lines).child(
-            Button::new("like")
-                .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
-                .icon("favorite")
-                .active(bar.is_liked)
-                .disabled(!bar.is_known)
-                .on_click(self.press(Press::Like)),
-        )
+            .child(passing("playing-title", Some((name, title)), hand.line(0)))
+            .child(passing("playing-second", Some((second_name, second)), hand.second()));
+        let heart = Button::new("like")
+            .tooltip(words.t(if bar.is_known { "player.likeDislike" } else { "player.likeDislikeDisabled" }))
+            .icon("favorite")
+            .active(bar.is_liked)
+            .disabled(!bar.is_known)
+            .on_click(self.press(Press::Like));
+        side.child(lines).child(following("like-follows", Timing::new(ms(460), Curve::Glide), heart))
     }
 
     /// Every artist is a link of its own (`SongArtist.tsx`). In a narrow bar the last ones are cut

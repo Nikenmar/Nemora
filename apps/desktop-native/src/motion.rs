@@ -448,6 +448,83 @@ impl<T: Interpolate + PartialEq> Glide<T> {
     }
 }
 
+/// The child glides along to where the layout puts it, instead of jumping there; the mouse finds it
+/// where it is shown.
+pub fn following(id: impl Into<ElementId>, timing: Timing, child: impl IntoElement) -> Following {
+    Following { id: id.into(), timing, child: child.into_any_element() }
+}
+
+/// See [`following`].
+#[derive(IntoElement)]
+pub struct Following {
+    id: ElementId,
+    timing: Timing,
+    child: AnyElement,
+}
+
+impl RenderOnce for Following {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let shown = window.use_keyed_state(self.id, cx, |_, _| Glide::<Pixels>::default());
+        Follow { shown, timing: self.timing, child: self.child }
+    }
+}
+
+struct Follow {
+    shown: Entity<Glide<Pixels>>,
+    timing: Timing,
+    child: AnyElement,
+}
+
+impl Element for Follow {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (laid, timing) = (bounds.origin.x, self.timing);
+        let shown = self.shown.update(cx, |shown, cx| shown.to(laid, timing, window, cx));
+        window.with_element_offset(point(shown - laid, Pixels::ZERO), |window| self.child.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        (): &mut (),
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
 /// A value on its way, as a CSS transition has it.
 #[derive(Clone)]
 struct Way<T> {
