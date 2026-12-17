@@ -785,15 +785,25 @@ impl TextMeasure {
         let mut lines = lines;
         if letter_spacing != 0 {
             let spacing = font_size * (letter_spacing as f32 / 1000.0);
+            let mut rows = 0;
             for line in &mut lines {
                 let unwrapped = crate::text_system::with_letter_spacing(
                     &line.layout.unwrapped_layout,
                     &line.text,
                     spacing,
                 );
+                // Broken anew: the line is as wide as it is drawn, not as it was shaped.
+                let wrap_boundaries = match line.layout.wrap_width {
+                    Some(width) => {
+                        let max_lines = text_style.line_clamp.map(|max| max.saturating_sub(rows));
+                        crate::text_system::wrap_line(&unwrapped, &line.text, width, max_lines)
+                    }
+                    None => line.layout.wrap_boundaries.clone(),
+                };
+                rows += wrap_boundaries.len();
                 line.layout = Arc::new(WrappedLineLayout {
                     unwrapped_layout: Arc::new(unwrapped),
-                    wrap_boundaries: line.layout.wrap_boundaries.clone(),
+                    wrap_boundaries,
                     wrap_width: line.layout.wrap_width,
                 });
             }

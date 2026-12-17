@@ -984,6 +984,16 @@ pub(crate) fn with_letter_spacing(layout: &LineLayout, text: &str, spacing: Pixe
     layout
 }
 
+/// Nemora fork (NEMORA.md, F6): where `layout` breaks to stay within `wrap_width`.
+pub(crate) fn wrap_line(
+    layout: &LineLayout,
+    text: &str,
+    wrap_width: Pixels,
+    max_lines: Option<usize>,
+) -> SmallVec<[WrapBoundary; 1]> {
+    layout.compute_wrap_boundaries(text, wrap_width, max_lines, &mut WrapScratch::default())
+}
+
 // Combining marks (e.g. Thai vowel signs, Arabic diacritics) are shaped by
 // HarfBuzz at the same x position as their base character. The force-width
 // loop must not advance the cell counter for these zero-advance glyphs,
@@ -1221,6 +1231,17 @@ mod tests {
             .iter()
             .map(|g| f32::from(g.position.x))
             .collect()
+    }
+
+    /// Nemora fork (NEMORA.md, F6).
+    #[test]
+    fn a_tightened_line_breaks_by_the_width_it_is_drawn_with() {
+        let mut layout = make_layout(vec![glyph_at(0., 0), glyph_at(10., 1), glyph_at(20., 2)]);
+        (layout.width, layout.len) = (px(30.), 3);
+        let tight = with_letter_spacing(&layout, "abc", px(-1.));
+        assert_eq!(tight.width, px(27.));
+        assert_eq!(wrap_line(&layout, "abc", px(27.), None).len(), 1);
+        assert!(wrap_line(&tight, "abc", px(27.), None).is_empty());
     }
 
     #[test]
