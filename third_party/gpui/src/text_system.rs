@@ -817,7 +817,13 @@ impl WindowTextSystem {
             });
         }
 
-        let layout = self.layout_line(&text, font_size, runs, force_width);
+        let mut layout = self.layout_line(&text, font_size, runs, force_width);
+        // Nemora fork (NEMORA.md, F6): CSS `letter-spacing`, carried in the font features.
+        let spacing = runs.first().map_or(0, |run| letter_spacing_of(&run.font));
+        if spacing != 0 {
+            let spacing = font_size * (spacing as f32 / 1000.0);
+            layout = Arc::new(with_letter_spacing(&layout, &text, spacing));
+        }
 
         ShapedLine {
             layout,
@@ -1189,8 +1195,8 @@ impl Display for FontStyle {
 /// `letter-spacing`, in thousandths of an em. GPUI has no letter spacing, and `TextRun` and
 /// `FontRun` cannot grow a field without breaking the crates that build them (`gpui-base`,
 /// `gpui-platform-windows`), so the value rides in `Font::features`. It is taken out before the font
-/// reaches the platform, and a text element applies it to its shaped lines. Wrapping does not
-/// account for it.
+/// reaches the platform, and a text element and [`WindowTextSystem::shape_line`] apply it to the
+/// lines shaped.
 pub const LETTER_SPACING_FEATURE: &str = "nemora-letter-spacing";
 
 /// Nemora fork (NEMORA.md, F6): the feature entry for `letter-spacing: <em>em`.

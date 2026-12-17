@@ -1244,6 +1244,27 @@ mod tests {
         assert!(wrap_line(&tight, "abc", px(27.), None).is_empty());
     }
 
+    /// Nemora fork (NEMORA.md, F6).
+    #[test]
+    fn a_line_shaped_by_itself_is_spaced_too() {
+        let text_system =
+            WindowTextSystem::new(Arc::new(TextSystem::new(Arc::new(NoopTextSystem::new()))));
+        let width = |features: Vec<(String, u32)>| {
+            let mut font = font(".ZedMono");
+            font.features = crate::FontFeatures(Arc::new(features));
+            let runs = [TextRun {
+                len: 3,
+                font,
+                ..Default::default()
+            }];
+            text_system
+                .shape_line("abc".into(), px(16.), &runs, None)
+                .width()
+        };
+        let spaced = width(vec![crate::letter_spacing_feature(0.5)]);
+        assert!((spaced - width(Vec::new()) - px(24.)).abs() < px(0.001));
+    }
+
     #[test]
     fn test_wrap_preserves_shaped_clusters() {
         let mut layout = make_layout(vec![
