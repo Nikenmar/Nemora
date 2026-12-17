@@ -23,6 +23,7 @@ pub mod guessr;
 pub mod layers;
 pub mod look;
 pub mod lyrics;
+pub mod motion;
 pub mod navigation;
 pub mod network;
 pub mod online;
