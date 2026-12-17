@@ -547,7 +547,7 @@ impl D3D11Renderer {
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
                 PrimitiveBatch::BackdropBlurs(range) => self.draw_backdrop_blurs(scene, range),
-                PrimitiveBatch::Groups(range) => self.draw_groups(groups, range),
+                PrimitiveBatch::Groups(range) => self.draw_groups(scene, groups, range),
             }
             .with_context(|| {
                 format!(
@@ -1418,6 +1418,30 @@ impl<T> PipelineState<T> {
         first_instance: u32,
         instance_count: u32,
     ) -> Result<()> {
+        let blend_state = &self.blend_state;
+        self.draw_range_blended(
+            device_context,
+            texture,
+            batch_params_buffer,
+            sampler,
+            first_instance,
+            instance_count,
+            blend_state,
+        )
+    }
+
+    /// As [`Self::draw_range_with_texture`], blended as `blend_state` says.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_range_blended(
+        &self,
+        device_context: &ID3D11DeviceContext,
+        texture: &[Option<ID3D11ShaderResourceView>],
+        batch_params_buffer: &ID3D11Buffer,
+        sampler: &[Option<ID3D11SamplerState>],
+        first_instance: u32,
+        instance_count: u32,
+        blend_state: &ID3D11BlendState,
+    ) -> Result<()> {
         self.ensure_range(first_instance, instance_count)?;
         update_batch_start(device_context, batch_params_buffer, first_instance)?;
         set_pipeline_state(
@@ -1426,7 +1450,7 @@ impl<T> PipelineState<T> {
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
             &self.fragment,
-            &self.blend_state,
+            blend_state,
             &self.depth_stencil_state,
         );
         unsafe {

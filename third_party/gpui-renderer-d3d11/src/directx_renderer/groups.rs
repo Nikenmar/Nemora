@@ -81,6 +81,8 @@ struct GroupBlur {
 
 pub(super) struct GroupPipeline {
     groups: PipelineState<GroupInstance>,
+    /// How a picture whose light is added is put down.
+    lighter: ID3D11BlendState,
     blurs: PipelineState<GroupBlur>,
     kept: Vec<Texture>,
 }
@@ -92,6 +94,7 @@ impl GroupPipeline {
         let blur = ShaderModule::GroupBlur;
         Ok(Self {
             groups: PipelineState::new(device, "group_pipeline", ShaderModule::Group, 4, blend)?,
+            lighter: create_lighter_blend_state(device)?,
             blurs: PipelineState::new(device, "group_blur_pipeline", blur, 2, replace)?,
             kept: Vec::new(),
         })
@@ -201,19 +204,27 @@ impl D3D11Renderer {
     }
 
     /// Puts the pictures `range` of the scene's groups where they belong.
-    pub(super) fn draw_groups(&mut self, pictures: &[Texture], range: Range<usize>) -> Result<()> {
+    pub(super) fn draw_groups(
+        &mut self,
+        scene: &Scene,
+        pictures: &[Texture],
+        range: Range<usize>,
+    ) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let batch_params = self.globals.batch_params_buffer.as_ref();
         let batch_params = batch_params.context("batch params buffer missing")?;
+        let pipeline = &self.pipelines.groups;
         for index in range {
             let picture = pictures.get(index).context("a group without its picture")?;
-            self.pipelines.groups.groups.draw_range_with_texture(
+            let is_lighter = scene.groups.get(index).is_some_and(|group| group.lighter);
+            pipeline.groups.draw_range_blended(
                 &devices.device_context,
                 &picture.view,
                 batch_params,
                 slice::from_ref(&self.globals.sampler),
                 index as u32,
                 1,
+                if is_lighter { &pipeline.lighter } else { &pipeline.groups.blend_state },
             )?;
         }
         Ok(())
@@ -223,6 +234,24 @@ impl D3D11Renderer {
 fn texture_size(group: &PaintGroup) -> [u32; 2] {
     let size = group.source.size;
     [size.width.0, size.height.0].map(|length| (length.max(1.0) as u32).next_multiple_of(SIZE_STEP))
+}
+
+/// For pictures whose light is added to what is under them; the target's own range keeps the sum
+/// at most 1, as `plus-lighter` does.
+fn create_lighter_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    let target = &mut desc.RenderTarget[0];
+    target.BlendEnable = true.into();
+    target.BlendOp = D3D11_BLEND_OP_ADD;
+    target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    target.SrcBlend = D3D11_BLEND_ONE;
+    target.SrcBlendAlpha = D3D11_BLEND_ONE;
+    target.DestBlend = D3D11_BLEND_ONE;
+    target.DestBlendAlpha = D3D11_BLEND_ONE;
+    target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
+    let mut state = None;
+    unsafe { device.CreateBlendState(&desc, Some(&mut state))? };
+    state.context("creating the blend state of lighter groups")
 }
 
 /// For pictures whose colours are already multiplied by their alpha.

@@ -997,6 +997,8 @@ pub struct PaintGroup {
     pub opacity: f32,
     /// The standard deviation of the blur the picture is under, in device pixels; 0 for none.
     pub blur: f32,
+    /// Whether its light is added to what is under it (CSS's `plus-lighter`).
+    pub lighter: bool,
 }
 
 impl From<PaintGroup> for Primitive {

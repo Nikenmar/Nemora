@@ -24,6 +24,12 @@ pub struct GroupEffect {
     pub origin: Point<f32>,
     /// The standard deviation of its blur.
     pub blur: Pixels,
+    /// Whether its light is added to what is under it instead of covering it, as CSS's
+    /// `mix-blend-mode: plus-lighter` adds the old and the new picture of a view transition.
+    pub lighter: bool,
+    /// Whether it is drawn apart even when nothing else asks for it, so what is added in it is
+    /// added to it alone (CSS's `isolation: isolate`).
+    pub isolated: bool,
 }
 
 impl Default for GroupEffect {
@@ -35,6 +41,8 @@ impl Default for GroupEffect {
             turn: Radians(0.0),
             origin: Point { x: 0.5, y: 0.5 },
             blur: Pixels::ZERO,
+            lighter: false,
+            isolated: false,
         }
     }
 }
@@ -186,7 +194,7 @@ impl Window {
 
         let scene = Rc::new(scene);
         let opacity = opacity * effect.opacity;
-        self.put(scene.clone(), backdrop.clone(), transformation, opacity, effect.blur);
+        self.put(scene.clone(), backdrop.clone(), transformation, opacity, &effect);
         (scene, backdrop)
     }
 
@@ -197,7 +205,7 @@ impl Window {
         backdrop: Option<BackdropBlur>,
         transformation: TransformationMatrix,
         opacity: f32,
-        blur: Pixels,
+        effect: &GroupEffect,
     ) {
         if let Some(backdrop) = backdrop.filter(|_| opacity > 0.0) {
             let scale = transformation.rotation_scale[0][0].abs();
@@ -208,11 +216,17 @@ impl Window {
                 ..backdrop
             });
         }
-        self.insert_group(scene, transformation, opacity, blur);
+        self.insert_group(scene, transformation, opacity, effect);
     }
 
-    fn insert_group(&mut self, scene: Rc<Scene>, transformation: TransformationMatrix, opacity: f32, blur: Pixels) {
-        let blur = blur.0 * self.scale_factor();
+    fn insert_group(
+        &mut self,
+        scene: Rc<Scene>,
+        transformation: TransformationMatrix,
+        opacity: f32,
+        effect: &GroupEffect,
+    ) {
+        let blur = effect.blur.0 * self.scale_factor();
         let covered = scene.covered();
         if opacity <= 0.0 || covered.is_empty() || transformation.inverse().is_none() {
             return;
@@ -231,6 +245,7 @@ impl Window {
             transformation,
             opacity: opacity.min(1.0),
             blur,
+            lighter: effect.lighter,
         };
         self.next_frame.scene.insert_primitive(Primitive::from(group));
     }
@@ -293,7 +308,7 @@ impl Window {
         self.next_frame.painted_images.extend_from_slice(&picture.images);
         let transformation = effect.transformation(picture.bounds, self.scale_factor());
         let opacity = self.element_opacity * effect.opacity;
-        self.put(picture.scene.clone(), picture.backdrop.clone(), transformation, opacity, effect.blur);
+        self.put(picture.scene.clone(), picture.backdrop.clone(), transformation, opacity, &effect);
     }
 }
 
@@ -473,6 +488,43 @@ mod tests {
                 let [group] = scene.groups.as_slice() else { panic!("one group") };
                 assert_eq!((group.scene.quads.len(), group.opacity), (1, 1.0));
                 assert_eq!(group.bounds, device(219., 99., 202., 202.));
+            })
+            .expect("the window is open");
+    }
+
+    /// Two pictures whose light is added, apart from what is under them.
+    struct Pair;
+
+    impl Render for Pair {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let lighter = |opacity| GroupEffect { opacity, lighter: true, ..Default::default() };
+            let pair = group(
+                div()
+                    .size_full()
+                    .child(group(div().size(px(50.)).bg(red())).effect(lighter(0.25)))
+                    .child(group(div().size(px(50.)).bg(crate::blue())).effect(lighter(0.75))),
+            );
+            div()
+                .size_full()
+                .bg(crate::green())
+                .child(pair.effect(GroupEffect { isolated: true, ..Default::default() }))
+        }
+    }
+
+    #[gpui::test]
+    fn a_pair_adds_its_light_apart(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| Pair);
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| {
+                let scene = &window.rendered_frame.scene;
+                // The green ground stays in the window; the pair is one picture put over it.
+                assert_eq!(scene.quads.len(), 1);
+                let [pair] = scene.groups.as_slice() else { panic!("one group") };
+                assert_eq!((pair.opacity, pair.lighter), (1.0, false));
+                let [old, new] = pair.scene.groups.as_slice() else { panic!("two pictures in the pair") };
+                assert_eq!((old.opacity, old.lighter), (0.25, true));
+                assert_eq!((new.opacity, new.lighter), (0.75, true));
             })
             .expect("the window is open");
     }
