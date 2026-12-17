@@ -271,6 +271,19 @@ impl Window {
         Some(Picture { scene, backdrop, bounds: kept.bounds, images: images.into() })
     }
 
+    /// What the element of `painted` looks like in the frame being painted, once it is painted in
+    /// it: to put it elsewhere above the rest, as a view transition does. Only an element painted with
+    /// an effect can be had this way; nothing otherwise.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn picture_painted(&self, painted: &Painted) -> Option<Picture> {
+        let kept = painted.0.borrow();
+        let kept = kept.as_ref().filter(|kept| kept.frame == self.frame_count)?;
+        let Content::Apart(scene, backdrop) = &kept.content else { return None };
+        let images = self.next_frame.painted_images.get(kept.images.clone())?;
+        Some(Picture { scene: scene.clone(), backdrop: backdrop.clone(), bounds: kept.bounds, images: images.into() })
+    }
+
     /// Paints `picture` where its element was, with `effect` around its box.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
@@ -411,6 +424,55 @@ mod tests {
                 assert_eq!(scene.backdrop_blurs.len(), 1);
                 // It is not in the frame any more, so there is nothing to take a picture of.
                 assert!(window.picture_of(&boxes.painted).is_none());
+            })
+            .expect("the window is open");
+    }
+
+    /// A hidden element, put above the rest in the frame it is painted in.
+    struct Above {
+        painted: Painted,
+    }
+
+    impl Render for Above {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let painted = self.painted.clone();
+            let hidden = GroupEffect { opacity: 0.0, ..Default::default() };
+            div()
+                .size_full()
+                .relative()
+                .child(
+                    group(div().absolute().left(px(100.)).top(px(50.)).size(px(100.)).bg(red()))
+                        .effect(hidden)
+                        .keep(&self.painted),
+                )
+                .child(div().absolute().size_full().bg(crate::blue()))
+                .child(
+                    crate::canvas(
+                        |_, _, _| (),
+                        move |_, (), window, _| {
+                            let picture = window.picture_painted(&painted).expect("it is painted in this frame");
+                            let shift = point(px(10.), px(0.));
+                            window.paint_picture(&picture, GroupEffect { shift, ..Default::default() });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_hidden_element_is_put_above_in_its_frame(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| Above { painted: Painted::default() });
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| {
+                let scene = &window.rendered_frame.scene;
+                // Only the blue box is in the window itself, under the one picture of the red one.
+                assert_eq!(scene.quads.len(), 1);
+                let [group] = scene.groups.as_slice() else { panic!("one group") };
+                assert_eq!((group.scene.quads.len(), group.opacity), (1, 1.0));
+                assert_eq!(group.bounds, device(219., 99., 202., 202.));
             })
             .expect("the window is open");
     }
