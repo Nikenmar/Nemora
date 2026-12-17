@@ -9,6 +9,11 @@ cbuffer GlobalParams: register(b0) {
     // pass, not ahead of everything (third_party/gpui/NEMORA.md, F8).
     uint opaque_pass_off;
     uint global_pad;
+    // Where the picture being drawn begins in the window, and its size: those of a group's texture
+    // (F23), or zero and the window's. `SV_Position` counts from the picture's corner, everything
+    // else from the window's.
+    float2 frame_origin;
+    float2 frame_size;
 };
 
 cbuffer BatchParams: register(b1) {
@@ -732,6 +737,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
 float4 quad_shape_fragment(QuadFragmentInput input);
 
 float4 quad_fragment(QuadFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
     float4 color = quad_shape_fragment(input);
     return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
 }
@@ -1169,6 +1175,7 @@ ShadowFragmentInput shadow_vertex(uint vertex_id: SV_VertexID, uint instance_id:
 }
 
 float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
+    input.position.xy += frame_origin;
     Shadow shadow = shadows[input.shadow_id];
 
     float alpha;
@@ -1337,6 +1344,7 @@ void correct_for_endpoint(float2 endpoint, float step, float2 reference, float2 
 float4 path_tile_coverage_fragment(PathTileFragmentInput input);
 
 float4 path_tile_fragment(PathTileFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
     float4 color = path_tile_coverage_fragment(input);
     return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
 }
@@ -1428,6 +1436,7 @@ UnderlineFragmentInput underline_vertex(uint vertex_id: SV_VertexID, uint instan
 float4 underline_shape_fragment(UnderlineFragmentInput input);
 
 float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
     float4 color = underline_shape_fragment(input);
     return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
 }
@@ -1556,6 +1565,7 @@ float3 apply_contrast_and_gamma_correction3(float3 sample, float3 color, float e
 }
 
 float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
     float sample = t_sprite.Sample(s_sprite, input.tile_position).r;
     float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
     float mask = rounded_mask_coverage(input.position.xy, input.rounded_mask);
@@ -1567,6 +1577,7 @@ MonochromeSpriteFragmentInput subpixel_sprite_vertex(uint vertex_id: SV_VertexID
 }
 
 SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentInput input) {
+    input.position.xy += frame_origin;
     float3 sample = t_sprite.Sample(s_sprite, input.tile_position).rgb;
     if (is_bgr) {
         sample = sample.bgr;
@@ -1629,6 +1640,7 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
 float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input);
 
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
     float4 color = polychrome_sprite_shape_fragment(input);
     return color * float4(1.0, 1.0, 1.0, rounded_mask_coverage(input.position.xy, input.rounded_mask));
 }
@@ -1661,7 +1673,7 @@ float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input) {
 
 struct BackdropBlur {
     uint order;
-    uint pad;
+    float opacity;
     Bounds bounds;
     Bounds content_mask;
     Corners corner_radii;
@@ -1677,10 +1689,11 @@ struct BackdropBlurFragmentInput {
     nointerpolation uint blur_id: TEXCOORD0;
 };
 
-// The pixels of the border box that lie in the frame: [x, y) to [z, w).
+// The pixels of the border box that lie in the frame, counted from its corner: [x, y) to [z, w).
 int4 backdrop_region(BackdropBlur blur) {
-    int2 low = max(int2(round(blur.bounds.origin)), int2(0, 0));
-    int2 high = min(int2(round(blur.bounds.origin + blur.bounds.size)), int2(global_viewport_size));
+    float2 origin = blur.bounds.origin - frame_origin;
+    int2 low = max(int2(round(origin)), int2(0, 0));
+    int2 high = min(int2(round(origin + blur.bounds.size)), int2(frame_size));
     return int4(low, max(high, low + 1));
 }
 
@@ -1758,9 +1771,104 @@ float4 backdrop_blur_v_fragment(BackdropBlurFragmentInput input): SV_Target {
         ? t_sprite.Load(int3(pixel, 0))
         : gaussian_sum(pixel, int2(0, 1), backdrop_region(blur), blur.sigma);
     float3 rgb = saturate_color(color.rgb, blur.saturation);
+    input.position.xy += frame_origin;
     float coverage = saturate(0.5 - quad_sdf(input.position.xy, blur.bounds, blur.corner_radii));
     PreparedRoundedMask mask = prepare_rounded_mask(blur.rounded_mask);
-    coverage *= rounded_mask_coverage(input.position.xy, mask);
+    coverage *= rounded_mask_coverage(input.position.xy, mask) * blur.opacity;
     return float4(rgb, coverage);
+}
+
+/*
+**
+**              Groups (third_party/gpui/NEMORA.md, F23)
+**
+*/
+
+// A part of the window drawn into a texture of its own, whose colours are premultiplied, and put
+// into the frame as one picture. `group_blur` is CSS `filter: blur()` on that texture, once along
+// each axis; what is outside it is clear.
+
+struct GroupBlur {
+    int2 step;
+    float sigma;
+    uint pad;
+};
+
+StructuredBuffer<GroupBlur> group_blurs: register(t1);
+
+struct GroupBlurFragmentInput {
+    float4 position: SV_Position;
+    nointerpolation uint blur_id: TEXCOORD0;
+};
+
+GroupBlurFragmentInput group_blur_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    GroupBlurFragmentInput output;
+    output.position = float4(unit_vertex * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    output.blur_id = batch_start_index + instance_id;
+    return output;
+}
+
+float4 group_blur_fragment(GroupBlurFragmentInput input): SV_Target {
+    GroupBlur blur = group_blurs[input.blur_id];
+    int2 pixel = int2(floor(input.position.xy));
+    int radius = int(ceil(3.0 * blur.sigma));
+    float inverse_two_variance = 1.0 / (2.0 * blur.sigma * blur.sigma);
+    float4 total = float4(0.0, 0.0, 0.0, 0.0);
+    float weights = 0.0;
+    [loop]
+    for (int k = -radius; k <= radius; k++) {
+        float weight = exp(-float(k * k) * inverse_two_variance);
+        // A load from outside the texture gives a clear pixel.
+        total += weight * t_sprite.Load(int3(pixel + blur.step * k, 0));
+        weights += weight;
+    }
+    return total / weights;
+}
+
+struct Group {
+    Bounds source;
+    Bounds content_mask;
+    RoundedMask rounded_mask;
+    float4 rotation_scale;
+    float2 translation;
+    float2 texture_size;
+    float opacity;
+    float3 pad;
+};
+
+StructuredBuffer<Group> groups: register(t1);
+
+struct GroupFragmentInput {
+    float4 position: SV_Position;
+    float2 texture_position: TEXCOORD0;
+    nointerpolation uint group_id: TEXCOORD1;
+    PreparedRoundedMask rounded_mask;
+};
+
+GroupFragmentInput group_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    uint group_id = batch_start_index + instance_id;
+    Group group = groups[group_id];
+    float2 at = unit_vertex * group.source.size + group.source.origin;
+    float2 position = float2(dot(group.rotation_scale.xy, at), dot(group.rotation_scale.zw, at));
+
+    GroupFragmentInput output;
+    output.position = to_device_position_impl(position + group.translation);
+    output.texture_position = unit_vertex * group.source.size / group.texture_size;
+    output.group_id = group_id;
+    output.rounded_mask = prepare_rounded_mask(group.rounded_mask);
+    return output;
+}
+
+float4 group_fragment(GroupFragmentInput input): SV_Target {
+    input.position.xy += frame_origin;
+    Group group = groups[input.group_id];
+    float2 in_mask = input.position.xy - group.content_mask.origin;
+    if (any(in_mask < 0.0) || any(in_mask > group.content_mask.size)) {
+        discard;
+    }
+    float4 color = t_sprite.Sample(s_sprite, input.texture_position);
+    return color * group.opacity * rounded_mask_coverage(input.position.xy, input.rounded_mask);
 }
 

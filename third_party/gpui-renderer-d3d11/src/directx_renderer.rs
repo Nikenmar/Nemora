@@ -72,6 +72,7 @@ const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
 
 mod backdrop_blur;
+mod groups;
 
 /// Renders GPUI scenes into a window using Direct3D 11.
 pub struct D3D11Renderer {
@@ -93,6 +94,9 @@ pub struct D3D11Renderer {
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
+
+    /// The group being drawn, whose texture is drawn into instead of the window (NEMORA.md, F23).
+    group: Option<groups::Canvas>,
 }
 
 /// Direct3D objects
@@ -131,6 +135,7 @@ struct DirectXRenderPipelines {
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
     backdrop_blur: backdrop_blur::BackdropBlurPipeline,
+    groups: groups::GroupPipeline,
     /// CSS gradient stops, slot t4, and the table generation they hold (NEMORA.md, F9).
     gradient_stops: StructuredBuffer<GradientStop>,
     gradient_generation: u64,
@@ -241,6 +246,7 @@ impl D3D11Renderer {
             width: 1,
             height: 1,
             skip_draws: false,
+            group: None,
         })
     }
 
@@ -261,26 +267,8 @@ impl D3D11Renderer {
             .as_ref()
             .expect("devices missing")
             .device_context;
-        let FontRenderingParams {
-            gamma_ratios,
-            grayscale_enhanced_contrast,
-            subpixel_enhanced_contrast,
-            is_bgr,
-        } = self.font_rendering_params;
-        update_buffer(
-            device_context,
-            self.globals.global_params_buffer.as_ref().unwrap(),
-            &[GlobalParams {
-                gamma_ratios,
-                viewport_size: [resources.viewport.Width, resources.viewport.Height],
-                grayscale_enhanced_contrast,
-                subpixel_enhanced_contrast,
-                is_bgr: is_bgr as u32,
-                depth_scale,
-                opaque_pass_off: opaque_pass_off as u32,
-                _pad: 0,
-            }],
-        )?;
+        let window = [resources.viewport.Width, resources.viewport.Height];
+        self.set_global_params(depth_scale, opaque_pass_off, [0.0; 2], window)?;
         unsafe {
             device_context.ClearRenderTargetView(
                 resources
@@ -311,6 +299,39 @@ impl D3D11Renderer {
                 .PSSetConstantBuffers(0, Some(slice::from_ref(&self.globals.global_params_buffer)));
         }
         Ok(())
+    }
+
+    fn set_global_params(
+        &self,
+        depth_scale: f32,
+        opaque_pass_off: bool,
+        frame_origin: [f32; 2],
+        frame_size: [f32; 2],
+    ) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let FontRenderingParams {
+            gamma_ratios,
+            grayscale_enhanced_contrast,
+            subpixel_enhanced_contrast,
+            is_bgr,
+        } = self.font_rendering_params;
+        update_buffer(
+            &devices.device_context,
+            self.globals.global_params_buffer.as_ref().unwrap(),
+            &[GlobalParams {
+                gamma_ratios,
+                viewport_size: [resources.viewport.Width, resources.viewport.Height],
+                grayscale_enhanced_contrast,
+                subpixel_enhanced_contrast,
+                is_bgr: is_bgr as u32,
+                depth_scale,
+                opaque_pass_off: opaque_pass_off as u32,
+                _pad: 0,
+                frame_origin,
+                frame_size,
+            }],
+        )
     }
 
     fn discard_depth_buffer(&self) -> Option<()> {
@@ -432,6 +453,7 @@ impl D3D11Renderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
+        let groups = self.draw_groups_apart(scene)?;
         let depth_scale = quad_depth_scale(scene.quads.len());
         // Opaque rectangles drawn ahead of everything would already be in the frame a backdrop
         // blur copies, even those painted over the blur (NEMORA.md, F8).
@@ -462,6 +484,25 @@ impl D3D11Renderer {
             self.draw_opaque_quads(scene.quads.len())?;
         }
 
+        self.draw_batches(scene, &groups, depth_scale)?;
+        self.pipelines.groups.release(groups);
+        self.discard_depth_buffer();
+        Ok(())
+    }
+
+    /// Draws the scene's batches into the window or into the group being drawn. `groups` are the
+    /// pictures of the scene's own groups.
+    fn draw_batches(
+        &mut self,
+        scene: &Scene,
+        groups: &[groups::Texture],
+        depth_scale: f32,
+    ) -> Result<()> {
+        let annotation = self
+            .devices
+            .as_ref()
+            .and_then(|devices| devices.annotation.clone())
+            .filter(|annotation| unsafe { annotation.GetStatus().as_bool() });
         let mut quad_cursor: u32 = 0;
         let mut path_tile_cursor = 0;
         for batch in scene.batches() {
@@ -506,6 +547,7 @@ impl D3D11Renderer {
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
                 PrimitiveBatch::BackdropBlurs(range) => self.draw_backdrop_blurs(scene, range),
+                PrimitiveBatch::Groups(range) => self.draw_groups(groups, range),
             }
             .with_context(|| {
                 format!(
@@ -522,7 +564,6 @@ impl D3D11Renderer {
                 )
             })?;
         }
-        self.discard_depth_buffer();
         Ok(())
     }
 
@@ -610,7 +651,10 @@ impl D3D11Renderer {
         let viewport = D3D11_VIEWPORT {
             MinDepth: minimum_depth,
             MaxDepth: maximum_depth,
-            ..resources.viewport
+            ..match &self.group {
+                Some(group) => group.viewport(resources.viewport),
+                None => resources.viewport,
+            }
         };
         unsafe {
             devices
@@ -796,21 +840,33 @@ impl D3D11Renderer {
             )?;
         }
 
+        if !scene.groups.is_empty() {
+            self.pipelines.groups.update_buffer(
+                &devices.device,
+                &devices.device_context,
+                &scene.groups,
+            )?;
+        }
+
         Ok(())
     }
 
     fn draw_backdrop_blurs(&mut self, scene: &Scene, range: Range<usize>) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let resources = self.resources.as_ref().context("resources missing")?;
-        let frame = backdrop_blur::Frame {
-            texture: resources
-                .render_target
-                .as_ref()
-                .context("render target missing")?,
-            target: &resources.render_target_view,
-            depth: resources.depth_stencil_view.as_ref(),
-            width: self.width,
-            height: self.height,
+        let frame = match &self.group {
+            Some(group) => group.frame(),
+            None => backdrop_blur::Frame {
+                texture: resources
+                    .render_target
+                    .as_ref()
+                    .context("render target missing")?,
+                target: &resources.render_target_view,
+                depth: resources.depth_stencil_view.as_ref(),
+                origin: [0.0; 2],
+                width: self.width,
+                height: self.height,
+            },
         };
         self.pipelines.backdrop_blur.draw(
             &devices.device,
@@ -1131,6 +1187,7 @@ impl DirectXRenderPipelines {
         )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
         let backdrop_blur = backdrop_blur::BackdropBlurPipeline::new(device)?;
+        let groups = groups::GroupPipeline::new(device)?;
         let gradient_stops = StructuredBuffer::new(device, "gradient_stops", 64)?;
 
         Ok(Self {
@@ -1145,6 +1202,7 @@ impl DirectXRenderPipelines {
             subpixel_sprites,
             poly_sprites,
             backdrop_blur,
+            groups,
             gradient_stops,
             gradient_generation: 0,
         })
@@ -1217,6 +1275,9 @@ struct GlobalParams {
     /// 1 while the frame has backdrop blurs (NEMORA.md, F8).
     opaque_pass_off: u32,
     _pad: u32,
+    /// Where the picture being drawn begins in the window (NEMORA.md, F23).
+    frame_origin: [f32; 2],
+    frame_size: [f32; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -1856,6 +1917,8 @@ pub(crate) mod shader_resources {
         PolychromeSprite,
         BackdropBlurH,
         BackdropBlurV,
+        GroupBlur,
+        Group,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1912,6 +1975,10 @@ pub(crate) mod shader_resources {
             (ShaderModule::BackdropBlurV, ShaderStage::Fragment) => {
                 compiled_shader!("backdrop_blur_v_ps")
             }
+            (ShaderModule::GroupBlur, ShaderStage::Vertex) => compiled_shader!("group_blur_vs"),
+            (ShaderModule::GroupBlur, ShaderStage::Fragment) => compiled_shader!("group_blur_ps"),
+            (ShaderModule::Group, ShaderStage::Vertex) => compiled_shader!("group_vs"),
+            (ShaderModule::Group, ShaderStage::Fragment) => compiled_shader!("group_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(

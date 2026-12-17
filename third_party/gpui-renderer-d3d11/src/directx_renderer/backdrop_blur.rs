@@ -3,7 +3,7 @@
 //! For each blur, in drawing order: the frame under the element's border box is copied to a
 //! texture, blurred horizontally into a scratch texture, and blurred vertically back into the
 //! frame, saturated and cut to the rounded border box. Both textures have the frame's size and
-//! are made on first use and again when the frame's size changes.
+//! are made on first use; a few sizes are kept, for the groups that blur what is in them (F23).
 
 use std::slice;
 
@@ -25,6 +25,9 @@ use super::{
     create_fragment_shader, create_opaque_blend_state, create_vertex_shader, update_batch_start,
 };
 
+/// How many sizes of frames keep their textures.
+const KEPT_SIZES: usize = 4;
+
 struct Textures {
     width: u32,
     height: u32,
@@ -39,6 +42,8 @@ pub(super) struct Frame<'a> {
     pub texture: &'a ID3D11Texture2D,
     pub target: &'a Option<ID3D11RenderTargetView>,
     pub depth: Option<&'a ID3D11DepthStencilView>,
+    /// Where the frame begins in the window.
+    pub origin: [f32; 2],
     pub width: u32,
     pub height: u32,
 }
@@ -52,7 +57,7 @@ pub(super) struct BackdropBlurPipeline {
     replace: ID3D11BlendState,
     blend: ID3D11BlendState,
     depth_stencil_state: ID3D11DepthStencilState,
-    textures: Option<Textures>,
+    textures: Vec<Textures>,
 }
 
 impl BackdropBlurPipeline {
@@ -79,7 +84,7 @@ impl BackdropBlurPipeline {
             replace: create_opaque_blend_state(device)?,
             blend: create_blend_state(device)?,
             depth_stencil_state: create_depth_stencil_state(device, D3D11_DEPTH_WRITE_MASK_ZERO)?,
-            textures: None,
+            textures: Vec::new(),
         })
     }
 
@@ -92,15 +97,18 @@ impl BackdropBlurPipeline {
         self.instances.write(device, device_context, blurs)
     }
 
-    fn textures(&mut self, device: &ID3D11Device, width: u32, height: u32) -> Result<&Textures> {
-        if self
-            .textures
-            .as_ref()
-            .is_none_or(|textures| textures.width != width || textures.height != height)
-        {
-            self.textures = Some(create_textures(device, width, height)?);
+    /// Brings the textures of a frame of this size to the end of the list.
+    fn choose_textures(&mut self, device: &ID3D11Device, width: u32, height: u32) -> Result<()> {
+        let fits = |textures: &Textures| textures.width == width && textures.height == height;
+        let textures = match self.textures.iter().position(fits) {
+            Some(index) => self.textures.remove(index),
+            None => create_textures(device, width, height)?,
+        };
+        self.textures.push(textures);
+        if self.textures.len() > KEPT_SIZES {
+            self.textures.remove(0);
         }
-        self.textures.as_ref().context("backdrop textures missing")
+        Ok(())
     }
 
     /// Draws the blurs `range` of the scene's `blurs`, one after another, so each one sees the
@@ -118,14 +126,11 @@ impl BackdropBlurPipeline {
             range.end <= self.instances.capacity,
             "DirectX instance range exceeds the backdrop blur buffer"
         );
-        self.textures(device, frame.width, frame.height)?;
-        let textures = self
-            .textures
-            .as_ref()
-            .context("backdrop textures missing")?;
+        self.choose_textures(device, frame.width, frame.height)?;
+        let textures = self.textures.last().context("backdrop textures missing")?;
         let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
         for index in range {
-            let Some(region) = region(&blurs[index], frame.width, frame.height) else {
+            let Some(region) = region(&blurs[index], &frame) else {
                 continue;
             };
             update_batch_start(device_context, batch_params, index as u32)?;
@@ -171,17 +176,13 @@ impl BackdropBlurPipeline {
 }
 
 /// The blur's border box in frame pixels, or `None` when it is outside the frame.
-fn region(blur: &BackdropBlur, width: u32, height: u32) -> Option<D3D11_BOX> {
-    let left = blur.bounds.origin.x.0.round().max(0.0) as u32;
-    let top = blur.bounds.origin.y.0.round().max(0.0) as u32;
-    let right = ((blur.bounds.origin.x.0 + blur.bounds.size.width.0)
-        .round()
-        .max(0.0) as u32)
-        .min(width);
-    let bottom = ((blur.bounds.origin.y.0 + blur.bounds.size.height.0)
-        .round()
-        .max(0.0) as u32)
-        .min(height);
+fn region(blur: &BackdropBlur, frame: &Frame<'_>) -> Option<D3D11_BOX> {
+    let [x, y] = frame.origin;
+    let (x, y) = (blur.bounds.origin.x.0 - x, blur.bounds.origin.y.0 - y);
+    let left = x.round().max(0.0) as u32;
+    let top = y.round().max(0.0) as u32;
+    let right = ((x + blur.bounds.size.width.0).round().max(0.0) as u32).min(frame.width);
+    let bottom = ((y + blur.bounds.size.height.0).round().max(0.0) as u32).min(frame.height);
     (left < right && top < bottom).then_some(D3D11_BOX {
         left,
         top,

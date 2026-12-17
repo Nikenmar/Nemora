@@ -644,6 +644,11 @@ fn paint_view(
 
                     let paint_end = window.paint_index();
                     element_state.paint_range = paint_start..paint_end;
+                    // What is painted in a group is not in the window's own scene, where the next
+                    // frame would look for it (NEMORA.md, F23).
+                    if window.is_painting_group() {
+                        element_state.cache_key.bounds.size.width = crate::px(-1.0);
+                    }
 
                     ((), element_state)
                 },

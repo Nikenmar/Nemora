@@ -65,6 +65,7 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     pub backdrop_blurs: Vec<BackdropBlur>,
+    pub groups: Vec<PaintGroup>,
     animations: Vec<SpriteAnimation>,
 }
 
@@ -85,6 +86,7 @@ impl Scene {
         self.surfaces.clear();
         self.native_views.clear();
         self.backdrop_blurs.clear();
+        self.groups.clear();
         self.animations.clear();
     }
 
@@ -285,6 +287,7 @@ impl Scene {
             Primitive::BackdropBlur(blur) => {
                 self.backdrop_blurs.push(BackdropBlur { order, ..blur })
             }
+            Primitive::Group(group) => self.groups.push(PaintGroup { order, ..group }),
         }
     }
 
@@ -308,6 +311,20 @@ impl Scene {
         }
     }
 
+    /// What everything in the scene covers, clipped.
+    pub(crate) fn covered(&self) -> Bounds<ScaledPixels> {
+        let primitives = self
+            .paint_operations
+            .iter()
+            .filter_map(|operation| match operation {
+                PaintOperation::Primitive(primitive) => Some(primitive.clipped_bounds()),
+                PaintOperation::StartLayer | PaintOperation::EndLayer => None,
+            });
+        primitives
+            .reduce(|all, bounds| all.union(&bounds))
+            .unwrap_or_default()
+    }
+
     pub fn finish(&mut self) {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
         let keys = &mut Vec::new();
@@ -326,6 +343,7 @@ impl Scene {
         });
         self.surfaces.sort_by_key(|surface| surface.order);
         self.backdrop_blurs.sort_by_key(|blur| blur.order);
+        self.groups.sort_by_key(|group| group.order);
         self.native_views
             .sort_by_key(|native_view| native_view.order);
         self.keep_first_painted_native_views();
@@ -397,6 +415,8 @@ impl Scene {
             native_views_iter: self.native_views.iter().peekable(),
             backdrop_blurs_start: 0,
             backdrop_blurs_iter: self.backdrop_blurs.iter().peekable(),
+            groups_start: 0,
+            groups_iter: self.groups.iter().peekable(),
         }
     }
 }
@@ -473,6 +493,7 @@ pub(crate) enum PrimitiveKind {
     SubpixelSprite,
     PolychromeSprite,
     Surface,
+    Group,
     NativeView,
 }
 
@@ -512,6 +533,7 @@ pub enum Primitive {
     Surface(PaintSurface),
     NativeView(PaintNativeView),
     BackdropBlur(BackdropBlur),
+    Group(PaintGroup),
 }
 
 #[expect(missing_docs)]
@@ -528,6 +550,7 @@ impl Primitive {
             Primitive::Surface(_) => PrimitiveKind::Surface,
             Primitive::NativeView(_) => PrimitiveKind::NativeView,
             Primitive::BackdropBlur(_) => PrimitiveKind::BackdropBlur,
+            Primitive::Group(_) => PrimitiveKind::Group,
         }
     }
 
@@ -543,6 +566,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::NativeView(native_view) => &native_view.bounds,
             Primitive::BackdropBlur(blur) => &blur.bounds,
+            Primitive::Group(group) => &group.bounds,
         }
     }
 
@@ -572,6 +596,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::NativeView(native_view) => &native_view.content_mask,
             Primitive::BackdropBlur(blur) => &blur.content_mask,
+            Primitive::Group(group) => &group.content_mask,
         }
     }
 }
@@ -604,6 +629,8 @@ struct BatchIterator<'a> {
     native_views_iter: Peekable<slice::Iter<'a, PaintNativeView>>,
     backdrop_blurs_start: usize,
     backdrop_blurs_iter: Peekable<slice::Iter<'a, BackdropBlur>>,
+    groups_start: usize,
+    groups_iter: Peekable<slice::Iter<'a, PaintGroup>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -643,6 +670,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
+            ),
+            (
+                self.groups_iter.peek().map(|group| group.order),
+                PrimitiveKind::Group,
             ),
             (
                 self.native_views_iter
@@ -825,6 +856,20 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.backdrop_blurs_start = blurs_end;
                 Some(PrimitiveBatch::BackdropBlurs(blurs_start..blurs_end))
             }
+            PrimitiveKind::Group => {
+                let groups_start = self.groups_start;
+                let mut groups_end = groups_start + 1;
+                self.groups_iter.next();
+                while self
+                    .groups_iter
+                    .next_if(|group| (group.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    groups_end += 1;
+                }
+                self.groups_start = groups_end;
+                Some(PrimitiveBatch::Groups(groups_start..groups_end))
+            }
         }
     }
 }
@@ -859,6 +904,7 @@ pub enum PrimitiveBatch {
     Surfaces(Range<usize>),
     NativeViews(Range<usize>),
     BackdropBlurs(Range<usize>),
+    Groups(Range<usize>),
 }
 
 impl PrimitiveBatch {
@@ -868,6 +914,7 @@ impl PrimitiveBatch {
             Self::Shadows(range) => format!("shadows ({})", range.len()),
             Self::Quads(range) => format!("quads ({})", range.len()),
             Self::BackdropBlurs(range) => format!("backdrop blurs ({})", range.len()),
+            Self::Groups(range) => format!("groups ({})", range.len()),
             Self::Paths(range) => format!("paths ({})", range.len()),
             Self::Underlines(range) => format!("underlines ({})", range.len()),
             Self::MonochromeSprites { texture_id, range } => {
@@ -904,8 +951,8 @@ impl PrimitiveBatch {
 pub struct BackdropBlur {
     /// The position among the scene's other primitives.
     pub order: DrawOrder,
-    /// Padding, so the struct is laid out the same on the GPU.
-    pub pad: u32,
+    /// How much of it shows over what was not blurred: the element's opacity.
+    pub opacity: f32,
     /// The element's border box.
     pub bounds: Bounds<ScaledPixels>,
     /// The clip applied to the blur.
@@ -918,6 +965,36 @@ pub struct BackdropBlur {
     pub sigma: f32,
     /// The saturation after the blur; 1 keeps the colours.
     pub saturation: f32,
+}
+
+/// A part of the window drawn apart and put there as one picture: a compositing group of CSS
+/// (third_party/gpui/NEMORA.md, F23).
+#[derive(Clone)]
+pub struct PaintGroup {
+    /// The position among the scene's other primitives.
+    pub order: DrawOrder,
+    /// What the picture covers once it is transformed.
+    pub bounds: Bounds<ScaledPixels>,
+    /// The clip around the group.
+    pub content_mask: ContentMask<ScaledPixels>,
+    /// The rounded clip and the fade around the group.
+    pub rounded_mask: RoundedMask,
+    /// What is drawn in it, where it would be without the group.
+    pub scene: Rc<Scene>,
+    /// The part of the window the picture is of, in whole device pixels.
+    pub source: Bounds<ScaledPixels>,
+    /// Where the picture goes.
+    pub transformation: TransformationMatrix,
+    /// How much of the picture shows.
+    pub opacity: f32,
+    /// The standard deviation of the blur the picture is under, in device pixels; 0 for none.
+    pub blur: f32,
+}
+
+impl From<PaintGroup> for Primitive {
+    fn from(group: PaintGroup) -> Self {
+        Primitive::Group(group)
+    }
 }
 
 impl From<BackdropBlur> for Primitive {
@@ -1102,6 +1179,25 @@ impl TransformationMatrix {
                     + self.rotation_scale[1][1] * other.translation[1],
             ],
         }
+    }
+
+    /// The transformation that undoes this one, if there is one.
+    pub(crate) fn inverse(&self) -> Option<Self> {
+        let [[xx, xy], [yx, yy]] = self.rotation_scale;
+        let [x, y] = self.translation;
+        let determinant = xx * yy - xy * yx;
+        if determinant.abs() < 1e-6 {
+            return None;
+        }
+        let rotation_scale = [
+            [yy / determinant, -xy / determinant],
+            [-yx / determinant, xx / determinant],
+        ];
+        let [[ixx, ixy], [iyx, iyy]] = rotation_scale;
+        Some(Self {
+            rotation_scale,
+            translation: [-(ixx * x + ixy * y), -(iyx * x + iyy * y)],
+        })
     }
 
     /// The smallest bounds that contain `bounds` once it is transformed.

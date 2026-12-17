@@ -71,10 +71,12 @@ use std::{
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+mod group;
 mod native_view;
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
+pub use group::{GroupEffect, Painted, Picture};
 use native_view::NativeViewState;
 pub use native_view::{NativeView, NativeViewId};
 
@@ -1544,6 +1546,10 @@ pub struct Window {
     /// Rounded clips around the element being painted, innermost last (NEMORA.md, F7).
     rounded_mask_stack: Vec<(Bounds<Pixels>, Corners<Pixels>)>,
     edge_fade: Option<[Pixels; 4]>,
+    /// The compositing groups being painted, innermost last (NEMORA.md, F23).
+    groups: Vec<group::Group>,
+    /// The frames drawn so far.
+    frame_count: u64,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2766,6 +2772,8 @@ impl Window {
             content_mask_stack: Vec::new(),
             rounded_mask_stack: Vec::new(),
             edge_fade: None,
+            groups: Vec::new(),
+            frame_count: 0,
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -4324,6 +4332,7 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        self.frame_count += 1;
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
         self.next_frame.clear();
@@ -5761,7 +5770,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let blur = BackdropBlur {
             order: 0,
-            pad: 0,
+            opacity: self.element_opacity(),
             bounds: self.snap_bounds(bounds),
             content_mask: self.snapped_content_mask(),
             corner_radii: corner_radii.scale(scale_factor),
@@ -5769,7 +5778,7 @@ impl Window {
             sigma: blur.0 * scale_factor,
             saturation,
         };
-        self.next_frame.scene.insert_primitive(blur);
+        self.insert_backdrop_blur(blur);
     }
 
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
@@ -5923,7 +5932,7 @@ impl Window {
     fn should_use_subpixel_rendering(&self, font_id: FontId, font_size: Pixels) -> bool {
         // Checked first because it's cheap, while some platforms lock the window to read its
         // background appearance, and this runs for every glyph.
-        if !self.platform_window.is_subpixel_rendering_supported() {
+        if !self.groups.is_empty() || !self.platform_window.is_subpixel_rendering_supported() {
             return false;
         }
 
