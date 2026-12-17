@@ -76,9 +76,11 @@ struct Named(Option<Painted>);
 
 impl Global for Named {}
 
-/// The cover of a tile or a row a click was in; it keeps what is painted of it in `painted`.
-pub fn named_cover(painted: &Painted, child: impl IntoElement) -> Group {
-    group(child).keep(painted)
+/// The cover of a tile or a row a click may be in; while the mouse is `near` it, it keeps what is
+/// painted of it in `painted`. Only then: inside a group that moves, what is kept is drawn apart.
+pub fn named_cover(painted: &Painted, is_near: bool, child: impl IntoElement) -> Group {
+    let cover = group(child);
+    if is_near { cover.keep(painted) } else { cover }
 }
 
 /// A click was in this cover: if it opens a page with a hero header, the cover travels into it.
