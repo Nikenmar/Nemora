@@ -11,12 +11,13 @@ use super::Room;
 use crate::covers::{FAN, Stock};
 use crate::css::{css, tw};
 use crate::layers::Tip;
-use crate::motion::Curve;
+use crate::motion::{Curve, LONG, Timing, glide};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::player::{Bar, Press, Source};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::sleeve::sleeve;
+use crate::primitives::touch::{Touched, touch};
 use crate::primitives::{Button, Headline, Size, Variant, glyph, text, tracked};
 use crate::shapes::Shape;
 use crate::shelf::{self, Changed};
@@ -248,6 +249,8 @@ impl Today {
         let picture = div().size_full().relative().child(picture).child(mark);
         let focus = focus(&JACKET.into(), window, cx);
         let ring = focus.visible.then(|| outline(2.0, Some(10.0), 0.0, window, cx));
+        let touched = touch(&JACKET.into(), window, cx);
+        let out = moved("jacket-disc", touched.read(cx).is_over || focus.visible, window, cx);
         let (resume, parts) = (self.resume(), self.parts.clone());
         let tip = words.t(if is_loaded { "player.openInFullScreen" } else { "homePage.resume" });
         div()
@@ -258,6 +261,7 @@ impl Today {
             .flex_none()
             .cursor_pointer()
             .track_focus(&focus.handle)
+            .touched(&touched)
             .on_click(move |_, _, cx| {
                 if is_loaded {
                     parts.shapes.update(cx, |shapes, cx| shapes.show(Shape::Full, cx));
@@ -265,13 +269,20 @@ impl Today {
                     resume(cx);
                 }
             })
-            .child(sleeve(css(side), picture, shadows))
+            .child(sleeve(css(side), picture, shadows, out))
             .child(Tip::new("home-cover-tip", tip))
             .children(ring)
     }
 
     /// The second card; `width` is its own, in CSS pixels.
-    fn mix(&self, room: &Room, width: f32, is_alone: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn mix(
+        &self,
+        room: &Room,
+        width: f32,
+        is_alone: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let mix = self.parts.picks.read(cx).mix().filter(|mix| !mix.songs.is_empty())?;
         let summary = mix_summary(mix, words.catalog());
@@ -312,22 +323,26 @@ impl Today {
                 .child(actions.mt(css(room.share(0.017, 16.0, 30.0))))
         };
         let parts = self.parts.clone();
+        // The title takes the whole card (`.mix-open::after`): the mouse on it turns the covers.
+        let touched = touch(&"mix-of-the-day".into(), window, cx);
+        let turned = moved("mix-fan", touched.read(cx).is_over, window, cx);
         Some(
             card(&t)
                 .bg(css_linear_gradient(110.0, &stops))
                 .id("mix-of-the-day")
+                .touched(&touched)
                 .debug_selector(|| "mix-of-the-day".to_owned())
                 .cursor_pointer()
                 .on_click(move |_, _, cx| parts.open(Page::SmartList { id: "mix".to_owned() }, cx))
                 .flex()
                 .items_center()
-                .child(self.fan(room, width, is_alone))
+                .child(self.fan(room, width, is_alone, turned))
                 .child(copy.relative()),
         )
     }
 
     /// The covers of the mix, in the corner of its card.
-    fn fan(&self, room: &Room, width: f32, is_alone: bool) -> Div {
+    fn fan(&self, room: &Room, width: f32, is_alone: bool, turned: f32) -> Group {
         let (sleeve, left) = if room.is_small() {
             (55.0, 15.0)
         } else if room.is_narrow() {
@@ -339,13 +354,17 @@ impl Today {
         };
         let side = sleeve * FAN;
         let covers = (!self.mix.covers.is_empty()).then(|| self.parts.covers.fan(&self.mix.covers));
-        div()
+        let fan = div()
             .absolute()
             .left(css(left - (side - sleeve) / 2.0))
             .top(relative(0.5))
             .mt(css(sleeve * 0.14 - side / 2.0))
             .size(css(side))
-            .children(covers)
+            .children(covers);
+        // From `translateY(14%) rotate(12deg)` to `translate(-4%, 11%) rotate(8deg)`, of a sleeve.
+        group(fan)
+            .shift(point(css(-0.04 * sleeve * turned), css(-0.03 * sleeve * turned)))
+            .turn(radians((-4.0 * turned).to_radians()))
     }
 
     fn mix_actions(&self, room: &Room, words: &Words, cx: &App) -> Div {
@@ -405,7 +424,7 @@ impl Render for Today {
         let padding = room.share(0.022, 20.0, 40.0) * 2.0;
         let is_alone = hero.is_none() || is_column;
         let width = if is_alone { whole } else { ((whole - 20.0 - padding) / 2.95).max(330.0) };
-        let mix = self.mix(&room, width, hero.is_none(), cx);
+        let mix = self.mix(&room, width, hero.is_none(), window, cx);
         if hero.is_none() && mix.is_none() {
             return div();
         }
@@ -417,4 +436,11 @@ impl Render for Today {
             .children(hero.map(|hero| hero.flex_1().min_w_0()))
             .children(mix.map(|mix| mix.flex_none().w(css(width))))
     }
+}
+
+/// How far a sleeve has gone the way the mouse takes it (`--dur-4`, `--ease-spring`); with motion
+/// off it stays.
+fn moved(id: &'static str, is_on: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let to = if is_on && !cx.reduce_motion() { 1.0 } else { 0.0 };
+    glide(id, to, Timing::new(LONG, Curve::Spring), window, cx)
 }
