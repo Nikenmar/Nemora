@@ -14,7 +14,7 @@ use crate::parts::Parts;
 use crate::playlists;
 use crate::primitives::scrollbar::Scroller;
 use crate::primitives::{Button, Dropdown, EmptyState, TitleContainer, Variant};
-use crate::prompts::name_playlist;
+use crate::prompts::{name_playlist, spotify_import};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
 use crate::things;
@@ -125,7 +125,12 @@ impl CatalogPage {
         let import = MenuItem::new(words.t("playlistsPage.importPlaylist"), move |_, cx| {
             let _ = page.update(cx, |page, cx| page.import(cx));
         });
-        Menus::show(Menu::new().item(create.icon("add")).item(import.icon("publish")), at, window, cx);
+        let parts = self.parts.clone();
+        let spotify = MenuItem::new(words.t("spotifyImport.title"), move |window, cx| {
+            import_from_spotify(&parts, window, cx);
+        });
+        let menu = Menu::new().item(create.icon("add")).item(import.icon("publish")).item(spotify.icon("link"));
+        Menus::show(menu, at, window, cx);
     }
 
     fn header(&self, cx: &mut Context<Self>) -> TitleContainer {
@@ -158,7 +163,12 @@ impl CatalogPage {
                 .pending(true)
                 .disabled(self.importing.is_some())
                 .on_click(cx.listener(|page, _, _, cx| page.import(cx)));
-            header.button(add).button(select.active(is_choosing).tooltip(words.t(select_key))).button(import)
+            let spotify = Button::new("playlist-spotify")
+                .label(words.t("spotifyImport.button"))
+                .icon("link")
+                .on_click(cx.listener(|page, _, window, cx| import_from_spotify(&page.parts, window, cx)));
+            let select = select.active(is_choosing).tooltip(words.t(select_key));
+            header.button(add).button(select).button(import).button(spotify)
         } else {
             header.button(select.label(words.t(select_key)))
         };
@@ -200,6 +210,11 @@ impl CatalogPage {
 /// Opens the dialog for a new playlist.
 fn add(parts: &Parts, window: &mut Window, cx: &mut App) {
     let prompt = name_playlist::new(parts, window, cx);
+    Prompts::show(prompt, window, cx);
+}
+
+fn import_from_spotify(parts: &Parts, window: &mut Window, cx: &mut App) {
+    let prompt = spotify_import::new(parts, window, cx);
     Prompts::show(prompt, window, cx);
 }
 

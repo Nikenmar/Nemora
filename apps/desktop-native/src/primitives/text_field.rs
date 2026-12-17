@@ -32,6 +32,9 @@ enum Look {
     /// Of the taste map, in small words: the pill that looks for a song, and an island's name.
     Pill,
     Small,
+    /// Of the import from Spotify: the pill for a link, and a title that is changed in its place.
+    Link,
+    Title,
 }
 
 impl TextField {
@@ -75,6 +78,18 @@ impl TextField {
         self
     }
 
+    /// `rounded-full bg-surface-2 px-5 py-2.5 text-body`.
+    pub fn of_link(mut self) -> Self {
+        self.look = Look::Link;
+        self
+    }
+
+    /// `rounded-lg bg-transparent px-1 text-title font-semibold`, filled while it may be written in.
+    pub fn of_title(mut self) -> Self {
+        self.look = Look::Title;
+        self
+    }
+
     /// `h-7 rounded bg-surface-2 px-2 text-small`.
     pub fn small(mut self) -> Self {
         self.look = Look::Small;
@@ -103,6 +118,7 @@ impl RenderOnce for TextField {
         });
         let name = self.id.to_string();
         let is_focused = self.input.read(cx).focus_handle(cx).is_focused(window);
+        let none = rgba(0x00000000);
         let edge = if is_focused { t.echo } else { t.surface_2 };
         // Height, radius, inner space at the sides, fill, text, its line and the edge.
         let (height, radius, side, fill, size, line, border) = match self.look {
@@ -110,6 +126,10 @@ impl RenderOnce for TextField {
             Look::Page => (css(36.0), 8.0, 3.0, t.surface_2, 16.0, css_line(24.0), 0.0),
             Look::Pill => (css(32.0), 16.0, 4.0, t.surface_2, 12.0, css_line(16.0), 0.0),
             Look::Small => (css(28.0), 4.0, 2.0, t.surface_2, 12.0, css_line(16.0), 0.0),
+            Look::Link => (css(38.0), 19.0, 5.0, t.surface_2, 13.5, css_line(18.0), 0.0),
+            Look::Title => {
+                (css_line(26.0), 8.0, 1.0, if is_focused { t.surface_2 } else { none }, 20.0, css_line(26.0), 0.0)
+            }
             Look::Name => (tw(3.0) * 2.0 + css_line(28.0), 16.0, 6.0, t.surface_2, 18.0, css_line(28.0), 0.0),
             Look::Inset => (css(62.0), 12.0, 3.0, t.canvas, 16.0, px(16.0), 0.0),
             Look::Form => (tw(3.0) * 2.0 + css_line(24.0) + px(4.0), 24.0, 4.0, t.surface_2, 16.0, css_line(24.0), 2.0),
@@ -133,9 +153,12 @@ impl RenderOnce for TextField {
             .text_size(css(size))
             .line_height(line)
             .text_color(t.ink)
-            .when(is_focused && matches!(self.look, Look::Page | Look::Pill | Look::Small), |field| {
+            .when(is_focused && matches!(self.look, Look::Page | Look::Pill | Look::Small | Look::Link), |field| {
                 let ring = div().absolute().inset(css(-2.0)).rounded(css(radius + 2.0)).border(css(2.0));
-                field.relative().child(ring.border_color(t.echo))
+                field.relative().child(ring.border_color(if self.look == Look::Link { t.accent } else { t.echo }))
+            })
+            .when(self.look == Look::Title, |field| {
+                field.font_weight(FontWeight::SEMIBOLD).hover(move |field| field.bg(t.surface_2))
             })
             .child(Input::new(&self.input))
     }

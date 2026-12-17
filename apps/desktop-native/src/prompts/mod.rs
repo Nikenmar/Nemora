@@ -21,6 +21,7 @@ pub mod rename_version;
 pub mod reset_tags;
 pub mod shortcuts;
 pub mod song_metadata;
+pub mod spotify_import;
 pub mod start_over;
 pub mod tier_sources;
 pub mod tier_suggestions;
