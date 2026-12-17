@@ -47,6 +47,8 @@ FILMS = {
     "settle-60": ["hover:800,600", "wheel:57"],
     "settle-120": ["hover:800,600", "wheel:114"],
     "hero-leave": ["click:100,239", "wait:900", "click:450,250", "wait:900", "hover:800,600", "wheel:142.5"],
+    "disc-out": ["click:100,70", "wait:1200", "hover:397,190", "wait:900"],
+    "mix-turn": ["click:100,70", "wait:1200", "hover:1256,138", "wait:900"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.

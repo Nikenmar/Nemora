@@ -73,6 +73,9 @@ export default [
     at: [300],
     still: true
   },
+  // Under the mouse on Home the disc looks out of its jacket and the covers of the mix turn.
+  { id: 'disc-out', setup: `S.go('Home'); await wait(1500);`, input: [{ hover: '.album-sleeve' }], go: '', at: [300], still: true },
+  { id: 'mix-turn', setup: `S.go('Home'); await wait(1500);`, input: [{ hover: '.mix-open' }], go: '', at: [300], still: true },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];
