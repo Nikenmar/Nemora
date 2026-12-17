@@ -11,6 +11,7 @@ use self::recap::{Closed, Recap};
 use super::PageView;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Tip};
+use crate::motion::counting;
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::primitives::scrollbar::{ROOM, Scroller};
@@ -311,6 +312,7 @@ fn tile(value: impl Into<SharedString>, name: SharedString, more: Option<SharedS
     let more = more.unwrap_or_else(|| format!("{value} {name}").into());
     let id = ElementId::Name(format!("tile: {name}").into());
     let words = text(name.to_lowercase(), 18.0, 28.0, 400.0, faded(t.ink, 0.75));
+    let ink = t.ink;
     div()
         .relative()
         .min_w_0()
@@ -323,7 +325,9 @@ fn tile(value: impl Into<SharedString>, name: SharedString, more: Option<SharedS
         .border(px(2.0))
         .border_color(t.surface_2)
         .py(tw(4.0))
-        .child(tabular(text(value, 15.0, 20.0, 600.0, t.ink)))
+        .child(counting(id.clone(), value, move |value| {
+            tabular(text(value, 15.0, 20.0, 600.0, ink)).into_any_element()
+        }))
         .child(words.max_w_full().px(tw(2.0)).text_center().whitespace_normal())
         .child(Tip::new(id, more).slow())
 }

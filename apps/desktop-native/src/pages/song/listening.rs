@@ -9,6 +9,7 @@ use nemora_core::time::civil_from_days;
 use super::Song;
 use crate::css::{css, tw};
 use crate::layers::Tip;
+use crate::motion::counting;
 use crate::primitives::{glyph, tabular, text};
 use crate::theme::Tokens;
 use crate::words::{Words, short_count};
@@ -99,9 +100,11 @@ pub(super) fn numbers(song: &Song, today: i64, is_over: bool, cx: &App) -> Div {
     let words = cx.global::<Words>();
     let since =
         |days: i64| song.days.iter().filter(|(day, _)| today - day <= days).map(|(_, plays)| plays).sum::<i64>();
+    let ink = cx.global::<Tokens>().ink;
     let number = |key: &str, count: i64| {
-        let count = text(short_count(count), 36.0, 36.0, 600.0, cx.global::<Tokens>().ink);
-        stat(words.t(&format!("songInfoPage.{key}")), tabular(count), cx)
+        let look = move |count| tabular(text(count, 36.0, 36.0, 600.0, ink)).into_any_element();
+        let count = counting(ElementId::Name(format!("stat: {key}").into()), short_count(count), look);
+        stat(words.t(&format!("songInfoPage.{key}")), count, cx)
     };
     let loved = if song.item.is_liked { "songInfoPage.lovedSong" } else { "songInfoPage.unlovedSong" };
     let numbers = [
