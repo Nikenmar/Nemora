@@ -42,6 +42,8 @@ pub struct Cards {
     kind: Kind,
     things: Rc<Vec<Thing>>,
     placing: Placing,
+    /// The cards rise in, one after another, when they are first drawn.
+    rises: Option<motion::Rising>,
 }
 
 /// What is the same for every kind of card, made before its looks.
@@ -61,7 +63,7 @@ struct Blank {
 impl Cards {
     pub fn new(parts: &Parts, kind: Kind, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
-        Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid }
+        Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid, rises: None }
     }
 
     pub fn things(&self) -> &Rc<Vec<Thing>> {
@@ -71,6 +73,11 @@ impl Cards {
     pub fn show(&mut self, things: Vec<Thing>, cx: &mut Context<Self>) {
         self.things = Rc::new(things);
         cx.notify();
+    }
+
+    /// The cards rise in, one after another, when they are first drawn (the first Home of a session).
+    pub fn rise(&mut self) {
+        self.rises = Some(motion::Rising::default());
     }
 
     /// Shows no more than `most` of them, in lines.
@@ -127,7 +134,14 @@ impl Cards {
     fn cards(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let things = self.things.clone();
         // Whatever is laid out by itself has its margins only inside a box.
-        let mut boxed = |at| Some(div().flex().child(self.card(at, things.get(at)?, window, cx)).into_any_element());
+        let mut boxed = |at| {
+            let thing = things.get(at)?;
+            let card = div().flex().child(self.card(at, thing, window, cx)).into_any_element();
+            Some(match &self.rises {
+                Some(rising) => rising.tile(thing.id.clone().into(), at, card, window, cx).into_any_element(),
+                None => card,
+            })
+        };
         range.filter_map(&mut boxed).collect()
     }
 

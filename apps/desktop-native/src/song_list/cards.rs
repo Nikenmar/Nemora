@@ -27,13 +27,27 @@ const LARGE: f32 = 8.0;
 impl SongList {
     /// Short cards, so many in a line.
     pub(super) fn cards(&self, columns: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let lines = self.lines(columns, tw(7.0), |at| self.card(at, t, window, cx).into_any_element());
+        let lines = self.lines(columns, tw(7.0), |at| {
+            let card = self.card(at, t, window, cx).into_any_element();
+            self.rising(at, card, window, cx)
+        });
         lines.gap(tw(1.0))
     }
 
     /// Large cards, so many in a line.
     pub(super) fn tiles(&self, columns: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        self.lines(columns, tw(5.0), |at| self.tile(at, t, window, cx).into_any_element())
+        self.lines(columns, tw(5.0), |at| {
+            let tile = self.tile(at, t, window, cx).into_any_element();
+            self.rising(at, tile, window, cx)
+        })
+    }
+
+    /// The card, rising in if the list rises.
+    fn rising(&self, at: usize, card: AnyElement, window: &Window, cx: &App) -> AnyElement {
+        match &self.rises {
+            Some(rising) => rising.tile(self.key(at), at, card, window, cx).into_any_element(),
+            None => card,
+        }
     }
 
     fn lines(&self, columns: usize, gap: Pixels, mut card: impl FnMut(usize) -> AnyElement) -> Div {

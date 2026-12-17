@@ -5,6 +5,8 @@
 //! Nothing moves when the user prefers so, in this application or in Windows. The window the stand
 //! photographs shows everything where it ends, or at one moment of it (`--motion`).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Easing, Interpolate, LinearStop};
@@ -267,6 +269,24 @@ pub fn rising() -> Passage {
 /// `appear-from-bottom`, which most of what is new on a page comes with.
 pub fn from_below(id: impl Into<ElementId>, child: impl IntoElement) -> Appear {
     appear(id, shifted(CLEAR, Pixels::ZERO, css(BELOW.0)), BELOW.1, child)
+}
+
+/// A13: on the first Home of a session the tiles of its shelves rise in. The list keeps when each
+/// began, so a tile that rose stays where it is when the page is left and come back to.
+#[derive(Default)]
+pub struct Rising {
+    began: RefCell<HashMap<ElementId, Instant>>,
+}
+
+impl Rising {
+    /// The tile at `at` of its shelf, which rises 30 ms after the one before it (eight apart at
+    /// most) the first time it is drawn.
+    pub fn tile(&self, id: ElementId, at: usize, child: impl IntoElement, window: &Window, cx: &App) -> Group {
+        let now = || cx.background_executor().now();
+        let began = *self.began.borrow_mut().entry(id).or_insert_with(now);
+        let timing = Timing::new(MEDIUM, Curve::Out).after(ms(30 * at.min(7) as u64));
+        group(child).effect(coming(shifted(CLEAR, Pixels::ZERO, css(8.0)), share(began, timing, window, cx)))
+    }
 }
 
 /// The child comes from `from` to where it is, once: when it is first drawn under this id.

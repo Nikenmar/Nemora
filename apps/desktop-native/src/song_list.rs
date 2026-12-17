@@ -144,6 +144,8 @@ pub struct SongList {
     /// The row a menu was opened on last, and what is painted of its cover: it flies to the queue
     /// when the menu puts the song there.
     menu_cover: Option<(ElementId, Painted)>,
+    /// Its cards rise in, one after another, when they are first drawn.
+    rises: Option<motion::Rising>,
 }
 
 impl SongList {
@@ -174,7 +176,13 @@ impl SongList {
             shown: Shown::of(parts.deck.read(cx).bar()),
             spot: Rc::default(),
             menu_cover: None,
+            rises: None,
         }
+    }
+
+    /// Its cards rise in, one after another, when they are first drawn (the first Home of a session).
+    pub fn rise(&mut self) {
+        self.rises = Some(motion::Rising::default());
     }
 
     pub fn extra(mut self, extra: impl Fn(usize, &[String], &App) -> Vec<MenuItem> + 'static) -> Self {
