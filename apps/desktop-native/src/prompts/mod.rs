@@ -8,6 +8,7 @@ pub mod confirm;
 pub mod delete_playlists;
 pub mod delete_songs;
 pub mod delete_tierlist;
+pub mod import_stats;
 pub mod licences;
 pub mod lyrics_editor;
 pub mod moment_card;

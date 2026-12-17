@@ -29,6 +29,7 @@ mod settings;
 mod smart_list;
 mod song;
 mod songs;
+mod stats;
 mod suggestions;
 mod tags;
 mod tierlist;
@@ -49,6 +50,7 @@ use settings::SettingsPage;
 use smart_list::SmartListPage;
 use song::SongPage;
 use songs::SongsPage;
+use stats::StatsPage;
 use tags::TagsPage;
 use tierlist::TierlistPage;
 use tierlists::TierlistsPage;
@@ -107,6 +109,7 @@ pub fn open(page: &Page, parts: &Parts, cx: &mut App) -> Opened {
         Page::Folders => Opened::new(cx.new(|cx| FoldersPage::new(parts, cx))),
         Page::Tierlists => Opened::new(cx.new(|cx| TierlistsPage::new(parts, cx))),
         Page::Songs => Opened::new(cx.new(|cx| SongsPage::new(parts, cx))),
+        Page::Stats => Opened::new(cx.new(|cx| StatsPage::new(parts, cx))),
         Page::Artists => catalog(Kind::Artists),
         Page::Albums => catalog(Kind::Albums),
         Page::Genres => catalog(Kind::Genres),
