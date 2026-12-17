@@ -1619,6 +1619,8 @@ pub struct Window {
     /// Nemora fork (NEMORA.md, F10): the origins, in device pixels, of the snapping layers being
     /// prepainted or painted, innermost last.
     snapping_layers: Vec<Point<f32>>,
+    /// Nemora fork (NEMORA.md, F22): what is painted now keeps its edges where they are.
+    has_free_edges: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2760,6 +2762,7 @@ impl Window {
             last_layout_residual: Point::default(),
             last_layout_size_residual: Size::default(),
             snapping_layers: Vec::new(),
+            has_free_edges: false,
             content_mask_stack: Vec::new(),
             rounded_mask_stack: Vec::new(),
             edge_fade: None,
@@ -4036,6 +4039,9 @@ impl Window {
     #[inline]
     fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
+        if self.has_free_edges {
+            return bounds.scale(scale_factor);
+        }
         // F10: inside a snapping layer, edges snap relative to the layer's origin.
         let layer = self.snapping_layers.last().copied();
         let snap = |logical: f32, at: Option<f32>| match at {
@@ -4062,6 +4068,9 @@ impl Window {
 
     #[inline]
     fn snap_border_widths(&self, edges: Edges<Pixels>) -> Edges<ScaledPixels> {
+        if self.has_free_edges {
+            return edges.scale(self.scale_factor());
+        }
         edges.map(|e| self.snap_stroke(*e))
     }
 
@@ -5104,7 +5113,9 @@ impl Window {
         result
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// Runs `f` with what is painted in it at this part of its opacity. Nemora fork (NEMORA.md,
+    /// F22): public, for what an application paints itself.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -6518,6 +6529,16 @@ impl Window {
             .push(Point::new(origin.x.0 * scale_factor, origin.y.0 * scale_factor));
         let result = f(self);
         self.snapping_layers.pop();
+        result
+    }
+
+    /// Nemora fork (NEMORA.md, F22): runs `f` with the quads and pictures painted in it left
+    /// between the device pixels, their edges and borders antialiased, as a canvas draws its
+    /// shapes: small round ones then move smoothly and keep their size.
+    pub fn with_free_edges<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = std::mem::replace(&mut self.has_free_edges, true);
+        let result = f(self);
+        self.has_free_edges = before;
         result
     }
 
@@ -11905,6 +11926,47 @@ mod tests {
             assert!(!window.has_pending_keystrokes());
             assert_eq!(view.read(cx).action_count, 1);
         });
+    }
+
+    /// Nemora fork (NEMORA.md, F22).
+    #[gpui::test]
+    fn free_edges_stay_between_the_pixels(cx: &mut TestAppContext) {
+        struct Dots;
+
+        impl Render for Dots {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let paint = |window: &mut Window| {
+                    let dot = Bounds::new(point(px(10.3), px(20.6)), size(px(3.8), px(3.8)));
+                    window.paint_quad(crate::quad(
+                        dot,
+                        px(1.9),
+                        crate::transparent_black(),
+                        px(1.2),
+                        crate::black(),
+                        crate::BorderStyle::Solid,
+                    ));
+                };
+                crate::canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        window.with_free_edges(paint);
+                        paint(window);
+                    },
+                )
+                .size_full()
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| Dots);
+        let quads = cx.update(|window, _| window.painted_quads());
+        let scale = cx.update(|window, _| window.scale_factor());
+        let free = quads.first().expect("the first dot");
+        assert_eq!(free.bounds.origin.x.0, 10.3 * scale);
+        assert_eq!(free.bounds.size.height.0, 3.8 * scale);
+        assert_eq!(free.border_widths.top.0, 1.2 * scale);
+        let snapped = quads.get(1).expect("the second dot");
+        assert_eq!(snapped.bounds.origin.x.0.fract(), 0.0);
+        assert_eq!(snapped.border_widths.top.0.fract(), 0.0);
     }
 
     fn dispatch_touch<T: 'static>(
