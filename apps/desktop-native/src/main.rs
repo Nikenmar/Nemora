@@ -1,4 +1,4 @@
-//! `nemora-native [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [<file>...] [--autostart] [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -14,6 +14,12 @@
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
 //! the player bar works, and what is heard is recorded there. It is refused for the profile of the
 //! installed Nemora, which a build under development must not write to: pass a copy.
+//!
+//! Without `--profile` and `--capture` this is Nemora as installed: it plays from the profile the web
+//! build keeps (`%APPDATA%\Nemora`, `Nemora-dev` for a debug build, `NEMORA_PROFILE_DIR` if set),
+//! one instance at a time with the web build's own names. A file among the arguments is played
+//! ("Open with Nemora"); a later start hands its arguments to the one that runs. `--autostart` says
+//! Windows started it.
 //!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
@@ -38,6 +44,7 @@ use nemora_desktop_native::player::{Live, is_installed_profile};
 use nemora_desktop_native::reveal;
 use nemora_desktop_native::shapes::Shape;
 use nemora_desktop_native::shell::{OpenPrompt, Shell, update_stage};
+use nemora_desktop_native::system::{self, arguments};
 use nemora_desktop_native::theme::{Appearance, Tokens};
 use nemora_desktop_native::words::Words;
 
@@ -71,6 +78,10 @@ struct Args {
     now: Option<i64>,
     /// `--snapped-layout`: GPUI's own rounding of every length before layout, to measure it.
     snapped_layout: bool,
+    /// What is not an option: files to open, a sign-in coming back.
+    files: Vec<String>,
+    /// `--autostart`: Windows started Nemora with itself.
+    autostart: bool,
 }
 
 impl Args {
@@ -134,6 +145,8 @@ impl Args {
                     let path = raw.next().ok_or("--capture takes a file path")?;
                     args.capture = Some(PathBuf::from(path));
                 }
+                "--autostart" => args.autostart = true,
+                file if !file.starts_with("--") => args.files.push(file.to_owned()),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -175,11 +188,39 @@ impl log::Log for Console {
     fn flush(&self) {}
 }
 
+/// The profile the web build keeps: `%APPDATA%\Nemora`, `Nemora-dev` for a debug build, or
+/// `NEMORA_PROFILE_DIR`.
+fn installed_profile() -> Result<PathBuf, String> {
+    let roaming = std::env::var_os("APPDATA").ok_or("no APPDATA folder to keep the profile in")?;
+    let named = std::env::var_os(nemora_shell::profile::PROFILE_DIR_ENV).map(PathBuf::from);
+    Ok(nemora_shell::profile::profile_dir(std::path::Path::new(&roaming), named, cfg!(debug_assertions)))
+}
+
+/// Becomes the Nemora that runs, or hands this start's arguments to it: `None` then, and this one
+/// is done. Only a release build on the profile it keeps goes by the installed Nemora's name; any
+/// other run goes by its profile's, so it never hands a file to the user's own Nemora.
+#[cfg(windows)]
+fn one_instance(
+    installed: bool,
+    profile: Option<&std::path::Path>,
+    folder: &std::path::Path,
+) -> Option<(system::instance::Instance, std::sync::mpsc::Receiver<system::instance::Arguments>)> {
+    use system::instance::{Claim, INSTALLED, claim, name_for};
+    let as_installed =
+        installed && !cfg!(debug_assertions) && std::env::var_os(nemora_shell::profile::PROFILE_DIR_ENV).is_none();
+    let name = if as_installed { INSTALLED.to_owned() } else { name_for(profile) };
+    let args = std::env::args().collect::<Vec<_>>();
+    match claim(&name, folder, &args) {
+        Claim::First(instance, arguments) => Some((instance, arguments)),
+        Claim::Handed => None,
+    }
+}
+
 fn main() {
     if log::set_logger(&Console).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
-    let args = match Args::parse(std::env::args().skip(1)) {
+    let mut args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(message) => {
             eprintln!("{message}");
@@ -188,6 +229,39 @@ fn main() {
     };
     if let Some(now) = args.now {
         nemora_core::time::freeze_now(now);
+    }
+    // No profile named and nothing photographed: Nemora as installed.
+    let installed = args.profile.is_none() && args.capture.is_none();
+    if installed {
+        match installed_profile() {
+            Ok(profile) => args.profile = Some(profile),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        }
+        args.play = true;
+    }
+    let folder = std::env::current_dir().unwrap_or_default();
+    #[cfg(windows)]
+    let later_starts = match args.play.then(|| one_instance(installed, args.profile.as_deref(), &folder)) {
+        Some(None) => return,
+        Some(Some(claimed)) => Some(claimed),
+        None => None,
+    };
+    // A restore the settings staged takes the profile's place, and a new profile gets its database,
+    // before anything reads it (`startup::open` in the web build).
+    if let Some(profile) = args.profile.as_deref().filter(|_| args.play) {
+        let opened = nemora_shell::appdata::apply_staged(profile).map_err(|error| error.to_string()).and_then(|()| {
+            if profile.join("nemora.db").exists() {
+                return Ok(());
+            }
+            nemora_shell::app::App::open(profile).map(drop).map_err(|error| error.to_string())
+        });
+        if let Err(error) = opened {
+            eprintln!("the profile {}: {error}", profile.display());
+            std::process::exit(1);
+        }
     }
     // What the last run left for this one to do before the profile is opened.
     if let Some(profile) = args.profile.as_deref().filter(|_| args.play)
@@ -228,15 +302,43 @@ fn main() {
     };
 
     let live = match &args.profile {
-        Some(profile) if args.play => match Live::open(profile, nemora_shell::music::device()) {
-            Ok(live) => Some(live),
-            Err(message) => {
-                eprintln!("{message}");
-                std::process::exit(1);
+        Some(profile) if args.play => {
+            let opening = arguments::file_to_open(&folder, &args.files).map(|path| path.display().to_string());
+            match Live::open_with(profile, nemora_shell::music::device(), opening) {
+                Ok(live) => {
+                    // The library follows its folders, as the web build's start does.
+                    nemora_shell::startup::start_library(live.host().clone());
+                    live.rescan();
+                    Some(live)
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::exit(1);
+                }
             }
-        },
+        }
         _ => None,
     };
+    // The arguments of later starts, from the window that takes them to the app's own thread.
+    #[cfg(windows)]
+    let (instance, later_starts) = match later_starts {
+        Some((instance, arguments)) => {
+            let (hand, starts) = async_channel::unbounded();
+            std::thread::spawn(move || {
+                while let Ok(start) = arguments.recv() {
+                    if hand.send_blocking(start).is_err() {
+                        break;
+                    }
+                }
+            });
+            (Some(instance), Some(starts))
+        }
+        None => (None, None),
+    };
+
+    // Nemora is the one that runs for as long as the application does.
+    #[cfg(windows)]
+    let _instance = instance;
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
@@ -280,7 +382,7 @@ fn main() {
             }
             capture::arm(window, capture.clone(), input.clone(), motion, cx);
             let library = library.clone();
-            cx.new(|cx| {
+            let shell = cx.new(|cx| {
                 let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx);
                 let shell = shell.with_update(update, cx).serving(window, cx).with_duel(duel, window, cx);
                 let shell = shell.with_guessr(guessr, window, cx);
@@ -294,7 +396,22 @@ fn main() {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }
                 shell
-            })
+            });
+            #[cfg(windows)]
+            if let Some(starts) = later_starts.clone() {
+                let deck = shell.read(cx).deck().clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        while let Ok(start) = starts.recv().await {
+                            let heard = cx.update(|window, cx| system::starts::later_start(&start, &deck, window, cx));
+                            if heard.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+            }
+            shell
         })
         .detach_and_log_err(cx);
     });
@@ -331,6 +448,15 @@ mod tests {
         assert!(parse("--theme sepia").is_err());
         assert!(parse("--capture").is_err());
         assert!(parse("--what").is_err());
+    }
+
+    #[test]
+    fn what_is_not_an_option_is_a_file_to_open() {
+        let args = parse(r"C:\Music\song.flac --autostart nemora://auth?x").unwrap();
+        assert_eq!(args.files, [r"C:\Music\song.flac", "nemora://auth?x"]);
+        assert!(args.autostart);
+        assert!(!parse("--theme dark").unwrap().autostart);
+        assert!(parse("--autostrat").is_err());
     }
 
     #[test]

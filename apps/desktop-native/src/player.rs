@@ -323,6 +323,11 @@ struct Place {
 impl Live {
     /// Opens the profile for writing and goes on from where it stopped.
     pub fn open(profile: &Path, engine: OpenEngine) -> Result<Self, String> {
+        Self::open_with(profile, engine, None)
+    }
+
+    /// The same, playing the file at `opening` instead of going on (a file opened with Nemora).
+    pub fn open_with(profile: &Path, engine: OpenEngine, opening: Option<String>) -> Result<Self, String> {
         // Windows opens the cover of its media controls only by a whole path with its own slashes.
         let profile = std::path::absolute(profile).map_err(|e| format!("the profile's path: {e}"))?;
         let app = App::open(&profile).map_err(|e| format!("open the profile: {e}"))?;
@@ -347,7 +352,7 @@ impl Live {
         let watch = watch(Arc::clone(&bar), Arc::clone(&place), wake, hand.clone());
         let shared = Shared::default();
         let (taste_map, energy) = (Arc::clone(&shared.taste_map), Arc::clone(&shared.energy));
-        let music = Music::start(host.clone(), shared, engine, None, Box::new(watch))?;
+        let music = Music::start(host.clone(), shared, engine, opening, Box::new(watch))?;
         // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
         // a copy of the profile. So this build answers them only under a name given to it.
         let door = match std::env::var_os(agent::PIPE_ENV) {
@@ -501,6 +506,12 @@ impl Live {
             Vec::new()
         });
         lists.into_iter().map(|(id, doc)| (id, doc["name"].as_str().unwrap_or_default().to_owned())).collect()
+    }
+
+    /// Plays the file at this path: the library's own song if it is one, else the file alone, not
+    /// recorded (a file opened with Nemora while it runs).
+    pub fn open_file(&self, path: String) {
+        self.music.act(move |playback, desk| playback.open_file(&path, desk));
     }
 
     /// Looks through the music folders again; what comes of it is told by messages.
