@@ -394,17 +394,21 @@ args = ["--open", "Stats"]
 # surfaces again as `<surface>@<name>`, with the set's args after the surface's own (@@ is the value)
 # and the set's run, if it has one, in place of the surface's; env is added to the window's environment.
 # tools/gpui-parity/matrix.mjs and the language and scale runs of the web stand shoot the same names.
+# The web build looks through the music folders when it starts, so its shots show the library of that day:
+# a set is drawn on a copy of the profile the web run left (run-library/profile), not on the reference's.
 
 [[set]]
 name = "@@"
 values = ["1279x900", "1023x900", "900x900", "800x900", "700x900", "1600x700"]
 surfaces = ["12-songs", "11-home", "35-settings-1", "16-album"]
+run = "matrix"
 args = ["--size", "@@"]
 
 [[set]]
 name = "@@"
 values = ["violet", "pink", "red", "orange", "green", "teal", "graphite"]
 surfaces = ["12-songs", "11-home"]
+run = "matrix"
 args = ["--set", 'preferences.accentColor="@@"']
 
 [[set]]
@@ -412,12 +416,14 @@ name = "frame-@@"
 values = ["charcoal", "graphite", "grey", "lightGrey"]
 surfaces = ["12-songs", "11-home"]
 themes = ["dark"]
+run = "matrix"
 args = ["--set", 'preferences.frameShade="@@"']
 
 [[set]]
 name = "cover-accent"
 values = ["on"]
 surfaces = ["12-songs", "11-home"]
+run = "matrix"
 args = ["--set", "preferences.isAccentFromCover=true"]
 
 # The languages: each run is a copy of the reference profile with the app's language set (a web stand
@@ -435,4 +441,5 @@ themes = ["dark"]
 name = "scale-@@"
 values = ["1.25", "1.5", "2"]
 surfaces = ["01-shell", "12-songs"]
+run = "matrix"
 env = { GPUI_SCALE_FACTOR = "@@" }
