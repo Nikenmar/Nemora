@@ -62,6 +62,8 @@ struct Open {
 pub struct Prompts {
     open: Option<Open>,
     focus: FocusHandle,
+    /// The close button's place in the Tab order, the first of the dialog.
+    close: FocusHandle,
     scroll: ScrollHandle,
 }
 
@@ -96,7 +98,12 @@ impl Prompts {
         if let Some(layer) = cx.try_global::<Layer>() {
             return layer.0.clone();
         }
-        let prompts = cx.new(|cx| Self { open: None, focus: cx.focus_handle(), scroll: ScrollHandle::new() });
+        let prompts = cx.new(|cx| Self {
+            open: None,
+            focus: cx.focus_handle(),
+            close: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+        });
         cx.set_global(Layer(prompts.clone()));
         prompts
     }
@@ -156,11 +163,16 @@ impl Prompts {
         walk_within(&self.focus, is_back, window, cx);
     }
 
+    /// The dialog shown takes the keyboard: where it asks for it, or, as `showModal()` does, on its
+    /// first control, the close button.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll = ScrollHandle::new();
-        window.focus(&self.focus, cx);
-        if let Some(take_focus) = self.open.as_ref().and_then(|open| open.prompts[open.at].take_focus.clone()) {
-            take_focus(window, cx);
+        match self.open.as_ref().and_then(|open| open.prompts[open.at].take_focus.clone()) {
+            Some(take_focus) => {
+                window.focus(&self.focus, cx);
+                take_focus(window, cx);
+            }
+            None => window.focus(&self.close, cx),
         }
         cx.notify();
     }
@@ -185,7 +197,7 @@ impl Prompts {
         cx.stop_propagation();
     }
 
-    fn header(open: &Open, cx: &mut Context<Self>) -> Div {
+    fn header(&self, open: &Open, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let turn = |id: &'static str, name: &'static str, tip: &str, is_back: bool| {
             let turn = cx.listener(move |prompts, _: &ClickEvent, window, cx| prompts.turn(is_back, window, cx));
@@ -195,6 +207,7 @@ impl Prompts {
         let forward = (open.at + 1 < open.prompts.len())
             .then(|| turn("prompt-forward", "arrow_forward", "titleBar.goForward", false));
         let close = Button::new("prompt-close")
+            .focus_handle(&self.close)
             .icon("close")
             .tooltip(words.t("titleBar.close"))
             .on_click(cx.listener(|prompts, _, window, cx| prompts.close(window, cx)));
@@ -251,7 +264,7 @@ impl Prompts {
                 .pb(tw(6.0))
                 .text_color(t.ink)
                 .shadow(vec![shadow_float(&t)])
-                .child(Self::header(open, cx))
+                .child(self.header(open, cx))
                 .child(div().relative().flex().flex_col().min_h_0().child(content).child(scrollbar::scrollbar(
                     "prompt-scrollbar",
                     &self.scroll,
@@ -336,6 +349,28 @@ mod tests {
         cx.update(|window, cx| Prompts::show(named("third"), window, cx));
         cx.simulate_keystrokes("alt-left");
         assert!(is_shown("third", cx), "a closed dialog is not gone back to");
+    }
+
+    /// `showModal()` gives the keyboard to the dialog's first control, and the frame's buttons come
+    /// before its content: the dialog opens on the close button, Tab goes on into the content and
+    /// round to the close button again, Shift+Tab comes back to it.
+    #[gpui_kit::test]
+    fn the_keyboard_starts_on_the_close_button(cx: &mut TestAppContext) {
+        let (prompts, cx) = open(cx);
+        let on_close = |cx: &mut VisualTestContext| cx.update(|window, cx| prompts.read(cx).close.is_focused(window));
+        let walk = |is_back: bool, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| prompts.update(cx, |prompts, cx| prompts.walk(is_back, window, cx)));
+        };
+        cx.update(|window, cx| Prompts::show(named("inside"), window, cx));
+        cx.run_until_parked();
+        assert!(on_close(cx), "the dialog opens on its close button");
+        walk(false, cx);
+        assert!(!on_close(cx), "Tab goes into the content");
+        walk(true, cx);
+        assert!(on_close(cx), "Shift+Tab comes back");
+        walk(false, cx);
+        walk(false, cx);
+        assert!(on_close(cx), "round and round");
     }
 
     #[gpui_kit::test]

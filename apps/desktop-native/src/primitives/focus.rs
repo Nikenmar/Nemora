@@ -30,6 +30,11 @@ pub fn focus(id: &ElementId, window: &mut Window, cx: &mut App) -> Focus {
     let handle = window.with_id(id.clone(), |window| {
         window.use_keyed_state("focus", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone()
     });
+    held(handle, window, cx)
+}
+
+/// The focus of a primitive whose handle its owner keeps, to give it the keyboard before it is drawn.
+pub fn held(handle: FocusHandle, window: &mut Window, cx: &mut App) -> Focus {
     let focused = handle.is_focused(window);
     let visible = focused && window.last_input_was_keyboard();
     if visible && cx.try_global::<Landed>().is_none_or(|landed| landed.on != handle) {

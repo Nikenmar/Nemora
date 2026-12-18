@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::focus::{focus, outline};
+use super::focus::{focus, held, outline};
 use super::touch::{Touched, popped, sunk, touch};
 use super::{glyph, label};
 use crate::css::{css, tw};
@@ -105,6 +105,7 @@ pub struct Button {
     is_filling: bool,
     gap: Option<f32>,
     tooltip: Option<SharedString>,
+    focus_handle: Option<FocusHandle>,
     on_click: Option<OnClick>,
     on_menu: Option<OnMenu>,
     on_open: Option<OnOpen>,
@@ -131,6 +132,7 @@ impl Button {
             is_filling: false,
             gap: None,
             tooltip: None,
+            focus_handle: None,
             on_click: None,
             on_menu: None,
             on_open: None,
@@ -232,6 +234,13 @@ impl Button {
     /// `tooltipLabel`: what an icon does, or more than the label says.
     pub fn tooltip(mut self, words: impl Into<SharedString>) -> Self {
         self.tooltip = Some(words.into());
+        self
+    }
+
+    /// Its place in the Tab order is this handle, which its owner keeps (a tab stop): the owner can give
+    /// it the keyboard before it is drawn.
+    pub fn focus_handle(mut self, handle: &FocusHandle) -> Self {
+        self.focus_handle = Some(handle.clone());
         self
     }
 
@@ -418,7 +427,10 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         // A disabled button is out of the Tab order, as a disabled <button> is.
-        let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
+        let focus = (!self.disabled).then(|| match self.focus_handle.clone() {
+            Some(handle) => held(handle, window, cx),
+            None => focus(&self.id, window, cx),
+        });
         let look = self.look();
         let sizing = self.size.sizing();
         let mut colors = colors(look, self.active || self.lit, &t);
