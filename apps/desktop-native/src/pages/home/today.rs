@@ -316,9 +316,8 @@ impl Today {
                 .py(css(20.0))
                 .pl(css(room.share(0.02, 18.0, 36.0)))
                 .child(text(words.t("forYou.madeToday"), 12.0, 16.0, 500.0, dim))
-                // Its line is a little taller than the title's own.
-                .child(title.mt(css(6.0)).mb(css(0.45)))
-                .child(summary.mt(css(9.0)))
+                .child(title.mt(css(6.0)))
+                .child(summary.mt(css(strut(size) + 9.0)))
                 .child(length.mt(tw(2.0)))
                 .child(actions.mt(css(room.share(0.017, 16.0, 30.0))))
         };
@@ -406,6 +405,13 @@ fn card(t: &Tokens) -> Div {
         .bg(t.surface_1)
         .text_color(t.ink)
         .child(edge.border_color(Rgba { a: 0.045, ..t.ink }))
+}
+
+/// What the mix's title has under it: it is a button in a line of 16 px text 24 px high, and that line
+/// reaches lower than a small title. A line's middle is 0.35 of its text's size over the baseline
+/// (Geologica), so the line goes 12 - 0.35 * 16 under it and the title 1.1 / 2 - 0.35 of its size.
+fn strut(title: f32) -> f32 {
+    (6.4 - 0.2 * title).max(0.0)
 }
 
 /// The dim text over a cover's light (`color-mix(in srgb, <ink-dim> 80%, <ink>)`).
