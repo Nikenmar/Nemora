@@ -30,9 +30,6 @@ mod today;
 use for_you::ForYou;
 use today::Today;
 
-/// The most columns the newest songs stand in, and their rows.
-const COLUMNS: usize = 3;
-const ROWS: usize = 3;
 /// The order of the songs page that shows them all.
 const NEWEST: &str = "dateAddedAscending";
 /// The order of the loved songs.
@@ -115,7 +112,9 @@ impl HomePage {
         let page = Self {
             today: cx.new(|cx| Today::new(parts, cx)),
             for_you: cx.new(|cx| ForYou::new(parts, cx)),
-            newest: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_columns()),
+            // The newest stand as the other shelves do, under their covers in a line (the user's
+            // word, 2026-12-18; 3.0.5 has three columns of short cards).
+            newest: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_tiles()),
             recent: Shelf::new(parts, cx),
             loved: Shelf::new(parts, cx),
             stale: HomeRefresh { latest: true, recent: true, loved: true, ..HomeRefresh::default() },
@@ -144,7 +143,7 @@ impl HomePage {
                 self,
                 &shelf,
                 cx,
-                |reader| songs::first(reader, NEWEST, COLUMNS * ROWS),
+                |reader| songs::first(reader, NEWEST, SHELF),
                 |page, songs, cx| {
                     match songs {
                         Ok(songs) => {
@@ -212,7 +211,7 @@ impl HomePage {
             shelf.songs.update(cx, |list, cx| list.show_columns(room.songs(), 1, cx));
             shelf.artists.update(cx, |cards, cx| cards.spread(room.artists(), cx));
         }
-        self.newest.update(cx, |list, cx| list.show_columns(room.newest(), ROWS, cx));
+        self.newest.update(cx, |list, cx| list.show_columns(room.songs(), 1, cx));
         let songs = |title, list: &Entity<SongList>, id, tip, sort, page| {
             let is_empty = list.read(cx).songs().is_empty();
             (!is_empty).then(|| shelf(title, Some(self.all(id, tip, sort, page, cx)), list.clone(), room, cx))
@@ -272,10 +271,6 @@ impl Room {
     /// A share of the width between two lengths (`clamp(<least>, <share>cqw, <most>)`).
     fn share(&self, share: f32, least: f32, most: f32) -> f32 {
         (self.width * share).clamp(least, most)
-    }
-
-    fn newest(&self) -> usize {
-        if self.width >= 1200.0 { COLUMNS } else { 1 + usize::from(self.width >= 600.0) }
     }
 
     /// How many large cards of songs stand in a line, and how many artists.
