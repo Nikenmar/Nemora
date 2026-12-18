@@ -22,6 +22,7 @@ mod theme_preview;
 
 use super::PageView;
 use crate::css::{css, css_line, tw};
+use crate::motion::Scrolling;
 use crate::parts::Parts;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
@@ -85,6 +86,8 @@ pub struct SettingsPage {
     /// sections above it are still read and grow, until the user scrolls.
     goes_to: Option<(usize, Option<Pixels>)>,
     scroll: Scroller,
+    /// The way to a section asked for in the contents.
+    scrolling: Scrolling,
 }
 
 impl SettingsPage {
@@ -96,14 +99,18 @@ impl SettingsPage {
             places: Rc::new(RefCell::new(vec![Default::default(); SECTIONS.len()])),
             goes_to: section.and_then(|id| Some((SECTIONS.iter().position(|section| section.id == id)?, None))),
             scroll: Scroller::steady(),
+            scrolling: Scrolling::default(),
         }
     }
 
-    fn go_to(&self, section: usize) {
+    /// How far down the page is with the section at its top.
+    fn place_of(&self, section: usize) -> Pixels {
         let (top, _) = self.places.borrow()[section];
-        let handle = self.scroll.handle();
-        let y = (top - css(SECTION_ROOM)).clamp(px(0.0), handle.max_offset().y.max(px(0.0)));
-        handle.set_offset(point(px(0.0), -y));
+        (top - css(SECTION_ROOM)).clamp(px(0.0), self.scroll.handle().max_offset().y.max(px(0.0)))
+    }
+
+    fn go_to(&self, section: usize) {
+        self.scroll.handle().set_offset(point(px(0.0), -self.place_of(section)));
     }
 
     /// Puts the page at the section it is opened at, and again when the sections above have grown.
@@ -197,7 +204,9 @@ impl SettingsPage {
                     .track_focus(&focus.handle)
                     .on_click(cx.listener(move |page, _, _, cx| {
                         page.goes_to = None;
-                        page.go_to(index);
+                        // `scrollIntoView({ behavior: 'smooth', block: 'start' })`.
+                        let to = -page.place_of(index);
+                        page.scrolling.to(page.scroll.handle(), to, cx);
                         cx.notify();
                     }))
                     .child(glyph(section.icon, 18.0, false))
@@ -223,6 +232,7 @@ impl PageView for SettingsPage {}
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.hold(window);
+        self.scrolling.step(self.scroll.handle(), window, cx);
         let t = cx.global::<Tokens>().clone();
         let is_narrow = Size::of(window).is_narrow();
         let sections: Vec<_> = (0..SECTIONS.len()).map(|index| self.section(index, &t, window, cx)).collect();
@@ -236,8 +246,10 @@ impl Render for SettingsPage {
             .pb(css(40.0))
             .children(sections);
         div()
+            .id("settings-place")
             .relative()
             .size_full()
+            .on_scroll(cx.listener(|page, _, _, _| page.scrolling.stop()))
             .child(self.scroll.show("settings", content, cx))
             .when(!is_narrow, |d| d.child(self.contents(&t, window, cx)))
     }
