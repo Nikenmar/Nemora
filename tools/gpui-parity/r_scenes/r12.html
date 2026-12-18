@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!-- R12: text in other scripts, in the web view's font stack (`--font-ui` of styles.css), and
+     right-to-left text inside left-to-right paragraphs. The last four lines are paragraphs that take
+     their direction from their first strong character (`unicode-bidi: plaintext`, which the view
+     sets on every element in Arabic), the last of them aligned to the left. The same scene as `r12` in
+     apps/desktop-native/examples/r_scenes.rs; tools/gpui-parity/r_scene.py fills in {{FONTS}}.
+     With <html lang="zh-CN"> it is `r12-zh`, the order the view gives Simplified Chinese. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="text-boxes" content="10,10,780,580">
+<style>
+  @font-face { font-family: Geologica; font-weight: 400; src: url("{{FONTS}}/Geologica-400.ttf"); }
+  html, body { margin: 0; width: 800px; height: 600px; overflow: hidden; background: #181c24; }
+  html {
+    --font-ui: 'Geologica', 'Yu Gothic UI', 'Meiryo UI', 'Microsoft YaHei UI', 'Malgun Gothic',
+      'Segoe UI', 'Nirmala UI', sans-serif;
+  }
+  html[lang='zh-CN'] {
+    --font-ui: 'Geologica', 'Microsoft YaHei UI', 'Yu Gothic UI', 'Meiryo UI', 'Malgun Gothic',
+      'Segoe UI', 'Nirmala UI', sans-serif;
+  }
+  div {
+    position: absolute; left: 20px; width: 760px; height: 28px; white-space: nowrap;
+    font-family: var(--font-ui); font-size: 18px; line-height: 28px; color: #e8eaf0;
+  }
+  .plaintext { unicode-bidi: plaintext; }
+</style>
+</head>
+<body>
+  <div style="top:12px">夜に駆ける 君の知らない物語</div>
+  <div style="top:48px">LiSA 紅蓮華 (TV size)</div>
+  <div style="top:84px">晴天 周杰伦 稻香 七里香</div>
+  <div style="top:120px">봄날 방탄소년단 아이유 밤편지</div>
+  <div style="top:156px">مرحبا بالعالم</div>
+  <div style="top:192px">Track 7: أغنية الليل (Remix)</div>
+  <div style="top:228px">שיר השירים</div>
+  <div style="top:264px">तुम ही हो अरिजीत सिंह</div>
+  <div style="top:300px">ขอบคุณมาก</div>
+  <div style="top:336px">Кино: Группа крови, 1988</div>
+  <div style="top:372px">Ελληνικά τραγούδια</div>
+  <div style="top:408px">♥ ★ ♪ © ™ € №</div>
+  <div class="plaintext" style="top:444px">أغنية الليل، الجزء 2.</div>
+  <div class="plaintext" style="top:480px">أغنية Night Song 3</div>
+  <div class="plaintext" style="top:516px">Song 3: أغنية الليل</div>
+  <div class="plaintext" style="top:552px; text-align: left">أغنية الليل، الجزء 2.</div>
+</body>
+</html>

@@ -566,12 +566,71 @@ impl Groups {
     }
 }
 
+/// R12: text in other scripts in the view's font, and right-to-left text in left-to-right
+/// paragraphs; the last two lines take their direction from their first strong character. In the
+/// view's language: `r12-zh` is the scene in Simplified Chinese, which orders the fallbacks otherwise.
+struct Texts(&'static str);
+
+const TEXTS: [&str; 12] = [
+    "夜に駆ける 君の知らない物語",
+    "LiSA 紅蓮華 (TV size)",
+    "晴天 周杰伦 稻香 七里香",
+    "봄날 방탄소년단 아이유 밤편지",
+    "مرحبا بالعالم",
+    "Track 7: أغنية الليل (Remix)",
+    "שיר השירים",
+    "तुम ही हो अरिजीत सिंह",
+    "ขอบคุณมาก",
+    "Кино: Группа крови, 1988",
+    "Ελληνικά τραγούδια",
+    "♥ ★ ♪ © ™ € №",
+];
+
+/// Paragraphs that take their direction from their first strong character, and whether an
+/// alignment is set on them (`text-align: left`, which `start` would not be).
+const PLAINTEXT: [(&str, bool); 4] = [
+    ("أغنية الليل، الجزء 2.", false),
+    ("أغنية Night Song 3", false),
+    ("Song 3: أغنية الليل", false),
+    ("أغنية الليل، الجزء 2.", true),
+];
+
+impl Texts {
+    fn view(&self) -> Div {
+        let line = |index: usize, text: &'static str| {
+            div()
+                .absolute()
+                .left(px(20.0))
+                .top(px(12.0 + 36.0 * index as f32))
+                .w(px(760.0))
+                .h(px(28.0))
+                .whitespace_nowrap()
+                .font_family(SANS)
+                .text_size(px(18.0))
+                .line_height(px(28.0))
+                .text_color(rgb(0xe8eaf0))
+                .child(text)
+        };
+        let lines = TEXTS.iter().enumerate().map(|(index, text)| line(index, text));
+        let plaintext = PLAINTEXT.iter().enumerate().map(|(index, (text, is_left))| {
+            let mut line = line(TEXTS.len() + index, text);
+            line.text_style().plaintext = Some(true);
+            if *is_left { line.text_left() } else { line }
+        });
+        // The window's root gives its text the view's fallbacks (`fonts::sans`).
+        let mut root = div();
+        root.text_style().font_fallbacks = Some(fonts::fallbacks(self.0));
+        root.size_full().bg(rgb(0x181c24)).children(lines).children(plaintext)
+    }
+}
+
 enum Scene {
     R8(RoundedMask),
     R2(Backdrop),
     R4(Gradients),
     R3(Box<Filters>),
     R7(Groups),
+    R12(Texts),
 }
 
 impl Render for Scene {
@@ -582,6 +641,7 @@ impl Render for Scene {
             Scene::R4(scene) => scene.view(),
             Scene::R3(scene) => scene.view(),
             Scene::R7(scene) => scene.view(),
+            Scene::R12(scene) => scene.view(),
         }
     }
 }
@@ -612,6 +672,8 @@ fn main() {
         }
         "r2" => Scene::R2(Backdrop { b: pictures().1 }),
         "r4" => Scene::R4(Gradients),
+        "r12" => Scene::R12(Texts("en")),
+        "r12-zh" => Scene::R12(Texts("zh-CN")),
         "r3" => match (pixels(&args.assets, "a.png"), pixels(&args.assets, "b.png")) {
             (Ok(a), Ok(b)) => Scene::R3(Box::new(Filters::new(&a, &b))),
             (Err(message), _) | (_, Err(message)) => {
