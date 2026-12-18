@@ -9,6 +9,7 @@ use crate::css::{css, css_line, tw};
 use crate::fonts::SANS;
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::lyrics::{Credit, Found, Line, Lyrics, Text, Word, is_sung};
+use crate::motion::Scrolling;
 use crate::parts::Parts;
 use crate::primitives::balanced::{Balanced, balanced, width_of};
 use crate::primitives::scrollbar::{self, scrollbar};
@@ -193,6 +194,8 @@ pub struct LyricsView {
     laid_for: Option<(usize, Pixels)>,
     /// The line in the middle, and the height it is in the middle of.
     centered: Option<(usize, Pixels)>,
+    /// The way to the line in the middle.
+    scrolling: Scrolling,
 }
 
 impl LyricsView {
@@ -206,6 +209,7 @@ impl LyricsView {
             lines: Vec::new(),
             laid_for: None,
             centered: None,
+            scrolling: Scrolling::default(),
         }
     }
 
@@ -238,15 +242,16 @@ impl LyricsView {
         }
     }
 
-    /// Brings the line sung now into the middle, once: the user may then look at the others.
-    fn center(&mut self, now: Option<usize>, room: Room, after: Pixels) {
+    /// Brings the line sung now into the middle, once, smoothly as `scrollIntoView` does in 3.0.5:
+    /// the user may then look at the others.
+    fn center(&mut self, now: Option<usize>, room: Room, after: Pixels, cx: &App) {
         let Some(now) = now.filter(|now| self.is_following && self.centered != Some((*now, room.height))) else {
             return;
         };
         self.centered = Some((now, room.height));
         let before: Pixels = self.lines[..now].iter().map(|line| line.height + after).sum();
         let middle = room.above + tw(8.0) + before + self.lines[now].height / 2.0;
-        self.scroll.set_offset(point(px(0.0), (room.height / 2.0 - middle).round().min(px(0.0))));
+        self.scrolling.to(&self.scroll, (room.height / 2.0 - middle).round().min(px(0.0)), cx);
     }
 
     fn line(&self, at: usize, line: &Line, stage: Stage, room: Room, cx: &App) -> Stateful<Div> {
@@ -455,7 +460,8 @@ impl Render for LyricsView {
         let setting = Setting::of(self.shape, has_times);
         let after = css(setting.after);
         self.lay_out(lines, edition, setting.line, room.width, window);
-        self.center(now, room, after);
+        self.center(now, room, after, cx);
+        self.scrolling.step(&self.scroll, window, cx);
         let position = lyrics.read(cx).position(cx);
         let stage = |number: usize| match has_times {
             false => Stage::Untimed,
@@ -483,6 +489,7 @@ impl Render for LyricsView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|view, _, _, _| view.scrolling.stop()))
             .flex()
             .flex_col()
             .pt(room.above)
