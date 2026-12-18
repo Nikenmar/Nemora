@@ -69,6 +69,10 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
+# The icon and the version of the executable (build.rs).
+[build-dependencies]
+embed-resource = "3.0.12"
+
 # The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui 0.3.0 in third_party/ with our
 # changes; each of them is listed in third_party/gpui/NEMORA.md.
 [patch.crates-io]

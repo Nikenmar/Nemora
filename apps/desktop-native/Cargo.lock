@@ -5294,6 +5294,7 @@ version = "3.0.5-stable"
 dependencies = [
  "anyhow",
  "async-channel",
+ "embed-resource",
  "gpui-kit",
  "icu_segmenter",
  "image",
