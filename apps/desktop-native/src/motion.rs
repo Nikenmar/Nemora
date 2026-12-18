@@ -616,6 +616,37 @@ pub fn glide<T: Interpolate + PartialEq + 'static>(
     glide.update(cx, |glide, cx| glide.to(target, timing, window, cx))
 }
 
+/// A CSS `transition` of a colour. GPUI Kit takes an `Hsla` channel by channel, the hue too, so red
+/// on its way to blue passes through yellow, green and cyan; Chromium takes `rgb()`, hex and named
+/// colours as they are written, channel by channel (`Srgb`), and passes through no third colour.
+pub fn glide_colour(
+    id: impl Into<ElementId>,
+    target: impl Into<Rgba>,
+    timing: Timing,
+    window: &mut Window,
+    cx: &mut App,
+) -> Hsla {
+    Hsla::from(glide(id, Srgb(target.into()), timing, window, cx).0)
+}
+
+/// A colour as Chromium mixes legacy colours: the sRGB channels as stored, premultiplied by their
+/// alpha, so one that comes out of `transparent` keeps its own colour while it appears.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Srgb(Rgba);
+
+impl Interpolate for Srgb {
+    fn interpolate(&self, target: &Self, phase: f32) -> Self {
+        let (from, to) = (self.0, target.0);
+        let between = |from: f32, to: f32| from + (to - from) * phase;
+        let alpha = between(from.a, to.a);
+        let channel = |from_channel: f32, to_channel: f32| {
+            let premultiplied = between(from_channel * from.a, to_channel * to.a);
+            if alpha > 0.0 { premultiplied / alpha } else { 0.0 }
+        };
+        Self(Rgba { r: channel(from.r, to.r), g: channel(from.g, to.g), b: channel(from.b, to.b), a: alpha })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
@@ -623,7 +654,10 @@ mod tests {
         px, red,
     };
 
-    use super::{CLEAR, Curve, Passage, Place, Timing, glide, ms};
+    use gpui_kit::Rgba;
+    use gpui_kit::base::Interpolate;
+
+    use super::{CLEAR, Curve, Passage, Place, Srgb, Timing, glide, ms};
 
     #[test]
     fn the_curves_are_those_of_the_web_view() {
@@ -633,6 +667,17 @@ mod tests {
         assert!(Curve::Spring.at(0.5) > 1.03);
         assert!(Curve::Out.at(0.25) > 0.7);
         assert!(Curve::Leave.at(0.5) < 0.4);
+    }
+
+    #[test]
+    fn a_colour_goes_straight_to_the_next_as_in_the_web_view() {
+        let (red, blue) = (Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }, Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 });
+        let half = Srgb(red).interpolate(&Srgb(blue), 0.5).0;
+        assert_eq!((half.r, half.g, half.b, half.a), (0.5, 0.0, 0.5, 1.0), "not magenta");
+        let clear = Rgba { a: 0.0, ..blue };
+        let red = Srgb(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }).interpolate(&Srgb(red), 0.25).0;
+        assert_eq!((red.r, red.g, red.b, red.a), (1.0, 0.0, 0.0, 0.25), "out of transparent, no darker");
+        assert_eq!(Srgb(clear).interpolate(&Srgb(clear), 0.5).0.a, 0.0);
     }
 
     /// A box that goes right, and a place where others come and go.

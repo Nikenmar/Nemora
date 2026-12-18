@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::css::css;
 use crate::gradient::{RadialLayer, radial_over, render_image};
-use crate::motion::{CLEAR, Curve, NOTHING, PLAIN, Passage, Timing, glide, ms, passing};
+use crate::motion::{CLEAR, Curve, NOTHING, PLAIN, Passage, Timing, glide_colour, ms, passing};
 use crate::theme::Tokens;
 
 /// The box the page's light is drawn for: the page of a 1600 × 900 window. Both its gradients are
@@ -76,7 +76,8 @@ pub fn bar_light(window: &mut Window, cx: &mut App) -> Option<Background> {
     let tokens = cx.global::<Tokens>();
     let strength = tokens.glow_strength();
     let glow = tokens.cover_glow.map_or(transparent_black(), |[glow, _]| Hsla::from(Rgba { a: strength, ..glow }));
-    let glow = Rgba::from(glide("bar-light", glow, CHANGE, window, cx));
+    // `--cover-glow` is a registered `<color>`: a song change takes it to the next in 600 ms.
+    let glow = Rgba::from(glide_colour("bar-light", glow, CHANGE, window, cx));
     let edge = Rgba { a: 0.0, ..glow };
     (glow.a > 0.0).then(|| linear_gradient(90.0, linear_color_stop(glow, 0.0), linear_color_stop(edge, 0.46)))
 }
