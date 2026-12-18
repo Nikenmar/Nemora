@@ -69,7 +69,7 @@ impl Shapes {
             crate::frame::limit(hwnd, Limits::NORMAL);
         }
         cx.observe_window_bounds(window, |shapes, window, cx| {
-            if shapes.shape == Shape::Full || shapes.moving.is_some() {
+            if shapes.moving.is_some() {
                 return;
             }
             shapes.keeping = Some(cx.spawn_in(window, async move |shapes, cx| {
@@ -116,13 +116,12 @@ impl Shapes {
         if shape == self.shape {
             return;
         }
-        if self.shape != Shape::Full && self.moving.is_none() {
+        if self.moving.is_none() {
             self.keep(window, cx);
         }
         self.keeping = None;
-        if (shape == Shape::Full) != (self.shape == Shape::Full) {
-            window.toggle_fullscreen();
-        }
+        // The full screen player is a view of the window as it is (`UPDATE_PLAYER_TYPE` asks the
+        // window for nothing on 'full'): its size and whether it is maximized stay as they were.
         window.blur(cx);
         self.reframe(shape, window, cx);
     }

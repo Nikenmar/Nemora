@@ -139,13 +139,10 @@ impl Render for TitleBar {
                     t.ink_faint,
                 )),
             );
-        // The full screen has no pages to walk, stays where it is and has nothing to grow to: its
-        // middle button gives the window back.
+        // Over the full screen player the bar is see-through and has no pages to walk, and a button
+        // goes back to the main player; the window drags and its buttons are the same.
         let is_full = self.parts.shapes.read(cx).shape() == Shape::Full;
-        let resize = match is_full {
-            true => window_button(&t, "crop_square", 16.0, None).on_click(self.leave_full_screen()),
-            false => window_button(&t, "crop_square", 16.0, Some(WindowControlArea::Max)),
-        };
+        let resize = window_button(&t, "crop_square", 16.0, Some(WindowControlArea::Max));
         let leave = is_full.then(|| {
             Button::new("leave-full-screen")
                 .icon("close_fullscreen")
@@ -153,11 +150,15 @@ impl Render for TitleBar {
                 .tooltip(cx.global::<Words>().t("player.goToMainPlayer"))
                 .on_click(self.leave_full_screen())
         });
-        let bar = div().id("title-bar").relative().flex_none().h(tw(12.0)).w_full().flex();
-        let bar = match is_full {
-            true => bar,
-            false => bar.bg(t.chrome).window_control_area(WindowControlArea::Drag),
-        };
+        let bar = div()
+            .id("title-bar")
+            .relative()
+            .flex_none()
+            .h(tw(12.0))
+            .w_full()
+            .flex()
+            .when(!is_full, |bar| bar.bg(t.chrome))
+            .window_control_area(WindowControlArea::Drag);
         bar.child(left)
             .child(
                 div()
