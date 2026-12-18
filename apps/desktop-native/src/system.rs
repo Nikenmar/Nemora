@@ -10,6 +10,7 @@ pub mod autostart;
 #[cfg(windows)]
 pub mod instance;
 pub mod journal;
+pub mod leveldb;
 #[cfg(windows)]
 pub mod starts;
 #[cfg(windows)]
