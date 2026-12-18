@@ -1,6 +1,6 @@
 //! What the window is told and asked for from outside it: by the player and the core (notices), by
-//! agents (pages, notices) and for Windows (the media controls, the buttons over the taskbar, the
-//! window's title; the player says what each of them shows, `nemora_shell::music::Errand`).
+//! agents (pages, notices) and for Windows (the media controls and the buttons over the taskbar; the
+//! player says what each of them shows, `nemora_shell::music::Errand`).
 
 use std::time::Duration;
 
@@ -86,9 +86,9 @@ pub fn serve(parts: &Parts, window: &mut Window, cx: &mut Context<Shell>) {
                         log::warn!("the taskbar's buttons: {error}");
                     }
                 }
-                Errand::Taskbar(taskbar::Request::Title(title)) => {
-                    let _ = cx.update(|window, _| window.set_window_title(&title));
-                }
+                // The view writes the song into `document.title`, which Tauri never carries to the
+                // window: the web build's window is called Nemora whatever plays, and so is this one.
+                Errand::Taskbar(taskbar::Request::Title(_)) => {}
                 Errand::Open(asked) => {
                     let Some(page) = Page::from_view(asked.title, asked.data.as_ref()) else {
                         log::warn!("an agent opens a page that is not there: {asked:?}");
