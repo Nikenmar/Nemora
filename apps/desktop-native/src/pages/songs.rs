@@ -153,10 +153,14 @@ impl SongsPage {
     }
 
     fn body(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let pulse = Pulse::slow(window, cx);
+        // The placeholder pulses only while it is shown: a pulse asks for the next frame.
+        if self.state == State::Reading {
+            let pulse = Pulse::slow(window, cx);
+            return skeleton_rows(cx.global::<Tokens>(), 10, pulse).into_any_element();
+        }
         let words = cx.global::<Words>();
         match self.state {
-            State::Reading => skeleton_rows(cx.global::<Tokens>(), 10, pulse).into_any_element(),
+            State::Reading => unreachable!("drawn above"),
             State::Failed => EmptyState::new("error_outline", words.t("songsPage.pageLoadFailed"))
                 .action(Button::new("songs-retry").label(words.t("common.retry")).icon("refresh").on_click(
                     cx.listener(|page, _, _, cx| {
