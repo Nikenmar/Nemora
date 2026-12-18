@@ -1,0 +1,438 @@
+# How the native build draws each surface of surfaces.toml: the arguments of `nemora-native --capture`
+# (docs/gpui/03-parity.md, section 4). sweep.py reads it.
+#
+# A surface is drawn as `nemora-native --theme <theme> --profile <run> <base of the run> <args> --capture <png>`.
+# - run: which copy of the reference profile it is drawn on; the data file names the folders. A copy differs
+#   from `library` only where the reference's own profile had moved on between its shots (a second
+#   tierlist, a taste map, a correction) and the copy repeats that.
+# - args, or dark and light where the two reference shots were taken in different states;
+#   run_dark and run_light likewise.
+# - @name is a value from the data file: titles, ids and searches of the user's library stay out of the
+#   repository, as the reference's do (surfaces.toml reads them from the profile).
+# - element: only this element of the reference's layout dump is compared (a dialog over a page the
+#   copy of the profile cannot repeat).
+# - exclude: parts of the reference left out of the count, changed on purpose: x, y, w, h in device pixels,
+#   or the path of an element of its layout dump (Home's Recently added songs, which follows the layout at
+#   every window size); note says why.
+# - skip: the surface is not drawn, and why.
+# Clicks, hovers and the wheel are in CSS pixels of the 1600 x 900 window; settings pages are scrolled
+# to where the reference stood, which differs between its two themes.
+
+[base]
+library = ["--fresh-view", "--set", "playback.volume.isMuted=true", "--open", "Songs", "--playing", "@playing"]
+empty = ["--fresh-view", "--set", "playback.volume.isMuted=true"]
+
+[surface."07-loading"]
+themes = ["dark"]
+skip = "the reference is the web view's frame 300 ms after the start, before the profile arrived (Home, no song); the native build's first frame has the profile read already"
+
+[surface."00-primitives"]
+args = ["--open", "Home", "--prompt", "showcase"]
+exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."01-shell"]
+args = []
+
+[surface."04-context-menu"]
+args = ["--input", "menu:489.9,280.5"]
+note = "the reference opened the menu on another song: compared by eye"
+
+[surface."05-dialog-shortcuts"]
+args = ["--prompt", "shortcuts"]
+
+[surface."05-dialog-confirm"]
+args = ["--prompt", "confirm"]
+
+[surface."05-dialog-link"]
+args = ["--prompt", "link"]
+
+[surface."05-dialog-error"]
+skip = "not ported: the web view caught a song id of the wrong type, which Rust cannot have"
+
+[surface."06-notifications"]
+args = []
+
+[surface."08-mini-player"]
+args = ["--shape", "mini", "--size", "400x240"]
+
+[surface."09-full-screen"]
+args = ["--shape", "full"]
+
+[surface."11-home"]
+args = ["--input", "click:100,71", "--input", "hover:800,30"]
+exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."12-songs"]
+args = []
+
+[surface."13-artists"]
+args = ["--open", "Artists"]
+
+[surface."14-artist"]
+args = ["--open", 'ArtistInfo:{"artistId":"@artist_id"}']
+
+[surface."15-albums"]
+args = ["--open", "Albums"]
+
+[surface."16-album"]
+args = ["--open", 'AlbumInfo:{"albumId":"@album_id"}']
+
+[surface."17-genres"]
+args = ["--open", "Genres"]
+
+[surface."18-genre"]
+args = ["--open", 'GenreInfo:{"genreId":"@genre_id"}']
+
+[surface."19-playlists"]
+run_light = "island"
+args = ["--open", "Playlists"]
+
+[surface."19s-spotify-import"]
+run = "island"
+args = ["--open", "Playlists", "--input", "click:629,123", "--input", "wait:200", "--input", "type:@spotify_link",
+        "--input", "key:enter", "--input", "wait:2000"]
+element = "body/div[0]/div[0]/dialog[1]"
+note = "reads a live Spotify page"
+
+[surface."20-playlist"]
+args = ["--open", 'PlaylistInfo:{"playlistId":"@playlist_id"}']
+
+[surface."21-folders"]
+args = ["--open", "Folders"]
+
+[surface."22-folder"]
+args = ["--open", 'MusicFolderInfo:{"folderPath":"@folder"}']
+
+[surface."23-search"]
+args = ["--open", 'Search:{"keyword":"@query"}']
+
+[surface."24-all-results"]
+args = ["--open", 'AllSearchResults:{"searchQuery":"@query","searchFilter":"Songs"}']
+
+[surface."25-queue"]
+dark = ["--set", "@queue_25", "--set", 'queue.queueType="songs"', "--set", "queue.currentSongIndex=0",
+        "--open", "CurrentQueue"]
+# The reference's light shot came after 36b-queue-smart's dark one and kept its state.
+light = ["--set", "@queue_36b_dark", "--set", 'queue.queueType="songs"', "--set", "queue.currentSongIndex=0",
+         "--set", "playback.isTierShuffling=true", "--open", "CurrentQueue", "--less-of", "@less_of"]
+
+[surface."26-lyrics"]
+args = ["--open", "Lyrics"]
+
+[surface."27-lyrics-editor"]
+args = ["--open", 'LyricsEditor:{"songId":"@song_id"}', "--input", "tab:1", "--input", "tab:-1", "--input", "wait:600"]
+
+[surface."28-song-info"]
+args = ["--open", 'SongInfo:{"songId":"@song_id"}']
+
+[surface."29-tag-editor"]
+args = ["--open", 'SongTagsEditor:{"songId":"@song_id"}']
+
+[surface."30-tierlists"]
+run_light = "island"
+args = ["--open", "Tierlists"]
+
+[surface."30b-tier-suggestions"]
+run_light = "island"
+args = ["--open", "Tierlists", "--input", "click:420,123", "--input", "wait:800"]
+
+[surface."31-tierlist-editor"]
+args = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}']
+
+[surface."32-stats"]
+run_dark = "stats-nomap"
+run_light = "stats"
+args = ["--now", "@now", "--open", "Stats", "--input", "wait:1500"]
+
+[surface."33-songguessr"]
+args = ["--guessr", "@guessr", "--input", "wait:1500"]
+
+[surface."33b-songguessr-mode"]
+args = ["--guessr", "@guessr", "--input", "wait:1500", "--input", "click:800,202", "--input", "wait:500"]
+
+[surface."33c-songguessr-result"]
+dark = ["--guessr", "@guessr", "--input", "wait:1500",
+        "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:200",
+        "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:200",
+        "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:600"]
+light = ["--guessr", "@guessr_light", "--input", "wait:1500",
+         "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:200",
+         "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:200",
+         "--input", "click:987,688", "--input", "wait:200", "--input", "click:987,688", "--input", "wait:600"]
+
+[surface."34-duel"]
+dark = ["--duel", "@duel_a", "@duel_b"]
+light = ["--duel", "@duel_b", "@duel_a"]
+
+[surface."34b-tournament"]
+args = ["--duel", "@duel_a", "@duel_b", "--input", "click:1020,152", "--input", "wait:400"]
+
+[surface."35-settings-1"]
+run = "settings"
+args = ["--open", "Settings"]
+
+[surface."35-settings-2"]
+run = "settings"
+dark = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:1648"]
+light = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:1755"]
+
+[surface."35-settings-3"]
+run = "settings"
+dark = ["--open", 'Settings:{"scrollToId":"performance"}', "--input", "wheel:6"]
+light = ["--open", 'Settings:{"scrollToId":"performance"}', "--input", "wheel:-6"]
+
+[surface."36-release-notes"]
+run = "settings"
+args = ["--open", 'Settings:{"scrollToId":"performance"}', "--prompt", "release-notes"]
+
+[surface."36b-queue-smart"]
+dark = ["--set", "@queue_36b_dark", "--set", 'queue.queueType="songs"', "--set", "queue.currentSongIndex=0",
+        "--set", "playback.isTierShuffling=true", "--open", "CurrentQueue", "--less-of", "@less_of"]
+light = ["--set", "@queue_36b_light", "--set", 'queue.queueType="songs"', "--set", "queue.currentSongIndex=0",
+         "--set", "playback.isTierShuffling=true", "--open", "CurrentQueue", "--less-of", "@less_of",
+         "--less-of", "@less_of_light"]
+
+[surface."36c-why-this-song"]
+args = ["--prompt", "why"]
+element = "body/div[0]/div[0]/dialog[1]"
+
+[surface."36d-taste-map"]
+run_dark = "stats"
+run_light = "island"
+args = ["--now", "@now", "--open", "TasteMap", "--input", "click:899.77,507.07", "--input", "hover:-1,-1"]
+
+[surface."36h-taste-map-zoom"]
+run_dark = "stats"
+run_light = "island"
+args = ["--now", "@now", "--open", "TasteMap", "--input", "hover:899.77,507.07",
+        "--input", "wheel:-260", "--input", "wheel:-260", "--input", "wheel:-260", "--input", "wheel:-260",
+        "--input", "wheel:-260", "--input", "wheel:-260", "--input", "hover:-1,-1", "--input", "wait:800"]
+
+[surface."36i-taste-map-shuffle"]
+run_dark = "stats"
+run_light = "island"
+args = ["--now", "@now", "--open", "TasteMap", "--input", "click:420,155", "--input", "hover:765.8,507.07",
+        "--input", "wheel:-400", "--input", "hover:-1,-1"]
+
+[surface."36j-taste-map-islands"]
+run_dark = "stats"
+run_light = "island"
+args = ["--now", "@now", "--open", "TasteMap", "--input", "click:325,155", "--input", "click:681,119",
+        "--input", "hover:-1,-1"]
+
+[surface."36k-sound-panel"]
+# The reference's queue was the one 36b-queue-smart left: the song after the playing one is marked
+# on Home. Its panel was opened by script, so the mouse is away from the page.
+dark = ["--set", "@queue_36b_dark", "--set", "queue.currentSongIndex=0",
+        "--input", "click:100,71", "--input", "hover:800,30", "--input", "click:1383,863",
+        "--input", "click:1331,549", "--input", "wait:200", "--input", "click:1352,608",
+        "--input", "hover:-1,-1", "--input", "wait:200"]
+light = ["--set", "@queue_36b_light", "--set", "queue.currentSongIndex=0",
+         "--input", "click:100,71", "--input", "hover:800,30", "--input", "click:1383,863",
+         "--input", "click:1331,549", "--input", "wait:200", "--input", "click:1352,608",
+         "--input", "hover:-1,-1", "--input", "wait:200"]
+exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."36e-settings-visuals"]
+run = "settings"
+dark = ["--open", "Settings", "--input", "wheel:330"]
+light = ["--open", "Settings", "--input", "wheel:245"]
+
+[surface."36f-settings-smart"]
+run = "settings"
+dark = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:541"]
+light = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:542"]
+
+[surface."36g-full-screen-bars"]
+args = ["--shape", "full", "--set", "preferences.isFullScreenSpectrum=true", "--set", "preferences.isReducedMotion=true"]
+
+[surface."36l-headphone-correction"]
+run = "correction"
+dark = ["--open", 'Settings:{"scrollToId":"equalizer"}', "--input", "wheel:156", "--input", "click:600,537",
+        "--input", "wait:600"]
+light = ["--open", 'Settings:{"scrollToId":"equalizer"}', "--input", "wheel:266", "--input", "click:600,426",
+         "--input", "wait:600"]
+
+[surface."36m-home-today"]
+args = ["--input", "click:100,71", "--input", "hover:800,30", "--set", "playback.isTierShuffling=true"]
+exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."36n-home-for-you"]
+args = ["--set", "playback.isTierShuffling=true", "--input", "click:100,71", "--input", "wait:800",
+        "--input", "click:440,366", "--input", "wait:500", "--input", "wheel:1", "--input", "wait:300",
+        "--input", "hover:800,30"]
+note = "the copy of the profile has more plays than the reference: On repeat differs, compared by eye"
+
+[surface."36o-mix-page"]
+args = ["--set", "playback.isTierShuffling=true", "--open", 'SmartList:{"list":"mix"}']
+
+[surface."r-home"]
+skip = "a README shot over seeded plays: not drawn natively yet"
+
+[surface."r-tierlist"]
+run = "island"
+args = ["--open", 'TierlistEditor:{"tierlistId":"@island_tierlist_id"}']
+
+[surface."r-sound"]
+skip = "a README shot over seeded plays: not drawn natively yet"
+
+[surface."r-search"]
+skip = "a README shot: not drawn natively yet"
+
+[surface."r-duel"]
+args = ["--duel", "@readme_duel_a", "@readme_duel_b"]
+
+[surface."36y-update-offer"]
+# The reference kept the queue of 36b-queue-smart and the Slowed sound of 36k-sound-panel; the
+# stand sets the queue only.
+dark = ["--set", "@queue_36b_dark", "--set", "queue.currentSongIndex=0", "--open", "Home", "--update", "offer",
+        "--input", "wait:3000"]
+light = ["--set", "@queue_36b_light", "--set", "queue.currentSongIndex=0", "--open", "Home", "--update", "offer",
+         "--input", "wait:3000"]
+exclude = ["body/div[0]/div[0]/div[4]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word). The last line of What's new is within a tenth of a pixel of its box: the web view wraps it, the native build does not"
+
+[surface."36z-update-downloading"]
+# The reference kept the queue of 36b-queue-smart and the Slowed sound of 36k-sound-panel; the
+# stand sets the queue only.
+dark = ["--set", "@queue_36b_dark", "--set", "queue.currentSongIndex=0", "--open", "Home", "--update", "downloading",
+        "--input", "wait:3000"]
+light = ["--set", "@queue_36b_light", "--set", "queue.currentSongIndex=0", "--open", "Home", "--update", "downloading",
+         "--input", "wait:3000"]
+exclude = ["body/div[0]/div[0]/div[4]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."36x-settings-about"]
+run = "settings"
+args = ["--open", 'Settings:{"scrollToId":"about"}']
+
+[surface."36v-settings-privacy"]
+run = "settings"
+args = ["--open", 'Settings:{"scrollToId":"about"}', "--input", "wheel:30.8", "--input", "click:760,436",
+        "--input", "hover:1224,100", "--input", "wait:900"]
+
+[surface."36p-settings-lyrics-library"]
+run = "settings"
+dark = ["--open", 'Settings:{"scrollToId":"lyrics"}', "--input", "wheel:-200"]
+light = ["--open", 'Settings:{"scrollToId":"lyrics"}', "--input", "wheel:-199"]
+
+[surface."36q-search-in-lyrics"]
+args = ["--open", 'Search:{"keyword":"@query_lyrics"}']
+
+[surface."36r-moment-card"]
+args = ["--open", "Lyrics", "--input", "wait:1500", "--input", "menu:900,153", "--input", "wait:500",
+        "--input", "click:990,204", "--input", "wait:800"]
+
+[surface."36s-search-did-you-mean"]
+args = ["--open", 'Search:{"keyword":"@query_typo"}']
+
+[surface."36t-stats-insights"]
+run = "stats"
+args = ["--now", "@now", "--open", "Stats", "--input", "wait:1500"]
+
+[surface."36w-settings-agents"]
+run = "settings"
+dark = ["--open", 'Settings:{"scrollToId":"agents"}', "--input", "wheel:-0.7"]
+light = ["--open", 'Settings:{"scrollToId":"agents"}', "--input", "wheel:1.3"]
+note = "The light reference was scrolled to a fraction of a pixel: its rows land a pixel apart here and there"
+
+[surface."36u-version-tag"]
+run = "version"
+args = ["--set", "playback.isTierShuffling=true", "--open", 'Search:{"keyword":"@query_version"}']
+
+[surface."37-accent-picker"]
+run = "settings"
+dark = ["--open", "Settings", "--set", 'preferences.accentColor="violet"', "--input", "wheel:10"]
+light = ["--open", "Settings", "--set", 'preferences.accentColor="violet"']
+
+[surface."38-accent-home"]
+args = ["--input", "click:100,71", "--input", "hover:800,30", "--set", 'preferences.accentColor="teal"']
+exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+
+[surface."e-home"]
+run = "empty"
+args = []
+
+[surface."e-songs"]
+run = "empty"
+args = ["--open", "Songs"]
+
+[surface."e-albums"]
+run = "empty"
+args = ["--open", "Albums"]
+
+[surface."e-playlists"]
+run = "empty"
+args = ["--open", "Playlists"]
+
+[surface."e-folders"]
+run = "empty"
+args = ["--open", "Folders"]
+
+[surface."e-tierlists"]
+run = "empty"
+args = ["--open", "Tierlists"]
+
+[surface."e-search"]
+run = "empty"
+args = ["--open", "Search"]
+
+[surface."e-queue"]
+run = "empty"
+args = ["--open", "CurrentQueue"]
+
+[surface."e-stats"]
+run = "empty"
+args = ["--open", "Stats"]
+
+# The further sets of the matrix (docs/gpui/03-parity.md, section 7). Each value of a set draws its
+# surfaces again as `<surface>@<name>`, with the set's args after the surface's own (@@ is the value)
+# and the set's run, if it has one, in place of the surface's; env is added to the window's environment.
+# tools/gpui-parity/matrix.mjs and the language and scale runs of the web stand shoot the same names.
+
+[[set]]
+name = "@@"
+values = ["1279x900", "1023x900", "900x900", "800x900", "700x900", "1600x700"]
+surfaces = ["12-songs", "11-home", "35-settings-1", "16-album"]
+args = ["--size", "@@"]
+
+[[set]]
+name = "@@"
+values = ["violet", "pink", "red", "orange", "green", "teal", "graphite"]
+surfaces = ["12-songs", "11-home"]
+args = ["--set", 'preferences.accentColor="@@"']
+
+[[set]]
+name = "frame-@@"
+values = ["charcoal", "graphite", "grey", "lightGrey"]
+surfaces = ["12-songs", "11-home"]
+themes = ["dark"]
+args = ["--set", 'preferences.frameShade="@@"']
+
+[[set]]
+name = "cover-accent"
+values = ["on"]
+surfaces = ["12-songs", "11-home"]
+args = ["--set", "preferences.isAccentFromCover=true"]
+
+# The languages: each run is a copy of the reference profile with the app's language set (a web stand
+# run of its own, --source that copy --themes dark).
+[[set]]
+name = "@@"
+values = ["ar", "de", "es", "fr", "hi", "it", "ja", "ko", "pt", "ru", "uk", "zh-CN"]
+surfaces = ["12-songs", "35-settings-1", "05-dialog-shortcuts", "05-dialog-confirm", "05-dialog-link"]
+run = "lang-@@"
+themes = ["dark"]
+
+# The scales of Windows: the fork's GPUI_SCALE_FACTOR (third_party/gpui/NEMORA.md, F29) draws the window
+# at that scale on any screen; the web stand's --scale shoots the reference with that device pixel ratio.
+[[set]]
+name = "scale-@@"
+values = ["1.25", "1.5", "2"]
+surfaces = ["01-shell", "12-songs"]
+env = { GPUI_SCALE_FACTOR = "@@" }

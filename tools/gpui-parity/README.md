@@ -10,6 +10,8 @@ Tools that compare the native GPUI build of Nemora with the web build, surface b
 | `r_scene.py`, `r_scenes/` | One renderer item photographed in Edge and in GPUI and compared (below) |
 | `films.mjs`, `films.py` | The motion frames: the same moments of the same motion in 3.0.5 and in the native build (below) |
 | `hidden.py` | Runs a program with its windows on a desktop nobody sees, so a check does not take the focus |
+| `sweep.py`, `native.toml` | Every surface of `surfaces.toml` and of the further sets drawn natively and compared with its reference (below) |
+| `matrix.mjs` | The web stand's shots of the further sets: window sizes, accents, frame shades, the accent from the cover |
 
 ## Photograph the web build with a repeatable frame
 
@@ -54,7 +56,42 @@ python tools/gpui-parity/compare.py <ref.png> <native.png> --layout <ref-layout.
 python tools/gpui-parity/text_shift.py <ref.png> <native.png> <ref-layout.json>
 ```
 
-`compare.py` is the pixel axis of `docs/gpui/03-parity.md`, section 5: the share of pixels within 8 per channel, 64 inside the reference's text line boxes, pass at 99.0%; exit code 0 on a pass. `--diff` draws the failing pixels red over the dimmed candidate, text boxes outlined in blue. `text_shift.py` finds, for each text line of the reference, the shift of the native shot within ±4 pixels that matches it best, and prints the lines that moved, grouped by shift: the text geometry axis until the native build writes a layout dump of its own.
+`compare.py` is the pixel axis of `docs/gpui/03-parity.md`, section 5: the share of pixels within 8 per channel, 64 inside the reference's text line boxes, pass at 99.0%; exit code 0 on a pass. `--exclude x,y,w,h` or `--exclude <dump path>` (repeatable) leaves out a part changed on purpose; an element of the layout dump follows the reference at every window size. `--diff` draws the failing pixels red over the dimmed candidate, text boxes outlined in blue. `text_shift.py` finds, for each text line of the reference, the shift of the native shot within ±4 pixels that matches it best, and prints the lines that moved, grouped by shift: the text geometry axis until the native build writes a layout dump of its own.
+
+## Draw and compare every surface
+
+```sh
+python tools/gpui-parity/sweep.py E:/tmp/nemora-gpui/native-data.toml
+python tools/gpui-parity/sweep.py E:/tmp/nemora-gpui/native-data.toml --only 36k-sound-panel,12-songs@ --themes dark
+```
+
+`sweep.py` draws each surface with the native build as `native.toml` says (its run, its arguments, per theme where the two reference shots were taken in different states), on the hidden desktop, muted and without a tray icon, at a priority below normal, and compares it with `compare.py`. It writes `<out>/png/`, `<out>/diff/`, `<out>/sweep.json` (kept between runs, so `--only` updates some rows) and `<out>/sweep.md`, a table of both themes with the count of shots that pass. `--compare-only` compares the pictures already drawn.
+
+The data file is the user's and stays out of the repository: where the references are (the reference of `surfaces.toml` first, then the further sets'), the build, the output folder, the copy of the reference profile for each run, and the values of `native.toml`'s `@names` (titles, ids and searches of the library):
+
+```toml
+references = ["E:/tmp/nemora-gpui-golden", "E:/tmp/nemora-gpui-golden-matrix"]
+exe = "E:/NemoraReborn/apps/desktop-native/target/debug/nemora-native.exe"
+out = "E:/tmp/nemora-gpui/f1"
+
+[runs]
+"library" = "E:/tmp/nemora-gpui/native-run"
+"empty" = "E:/tmp/nemora-gpui/empty-run"
+"lang-de" = "E:/tmp/nemora-gpui/lang/de"
+
+[values]
+playing = "<title of the song in the player>"
+```
+
+The sets at the end of `native.toml` draw surfaces again as `<surface>@<name>`: window sizes (`--size`), the accents and frame shades (`--set preferences...`), the accent from the cover, the 12 other languages (a run each: a copy of the reference profile whose `settings_shared` row `language` names it) and the scales of Windows (`env = { GPUI_SCALE_FACTOR = ... }`, third_party/gpui/NEMORA.md, F29). Their references come from the web stand:
+
+```sh
+node tools/redesign/shots.mjs --exe <3.0.5 build> --source <copy of the reference profile> --label matrix --out E:/tmp/nemora-gpui/m1 --fixed-now 1797163200000 --seed 7 --dump-layout --skip-empty --shots-file tools/gpui-parity/matrix.mjs --only <ids of matrix.mjs>
+node tools/redesign/shots.mjs ... --source <copy with the language set> --label lang-de --themes dark --only 12-songs,35-settings-1,05-dialog-shortcuts,05-dialog-confirm,05-dialog-link
+node tools/redesign/shots.mjs ... --label scale-1.25 --scale 1.25 --only 01-shell,12-songs
+```
+
+The pictures and dumps of the language and scale runs are named `<surface>@<name>.<theme>` when they are copied into the second reference folder. Always pass `--source`: without it the web stand reads the installed Nemora's profile.
 
 ## Check the primitive states
 
