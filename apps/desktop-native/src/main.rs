@@ -307,7 +307,7 @@ fn main() {
     let live = match &args.profile {
         Some(profile) if args.play => {
             let opening = arguments::file_to_open(&folder, &args.files).map(|path| path.display().to_string());
-            match Live::open_with(profile, nemora_shell::music::device(), opening) {
+            match Live::open_with(profile, nemora_shell::music::device(), opening, as_installed) {
                 Ok(live) => {
                     // The library follows its folders, as the web build's start does.
                     nemora_shell::startup::start_library(live.host().clone());

@@ -323,11 +323,17 @@ struct Place {
 impl Live {
     /// Opens the profile for writing and goes on from where it stopped.
     pub fn open(profile: &Path, engine: OpenEngine) -> Result<Self, String> {
-        Self::open_with(profile, engine, None)
+        Self::open_with(profile, engine, None, false)
     }
 
-    /// The same, playing the file at `opening` instead of going on (a file opened with Nemora).
-    pub fn open_with(profile: &Path, engine: OpenEngine, opening: Option<String>) -> Result<Self, String> {
+    /// The same, playing the file at `opening` instead of going on (a file opened with Nemora). The
+    /// installed Nemora (`is_installed`) answers AI agents under the pipe's usual name.
+    pub fn open_with(
+        profile: &Path,
+        engine: OpenEngine,
+        opening: Option<String>,
+        is_installed: bool,
+    ) -> Result<Self, String> {
         // Windows opens the cover of its media controls only by a whole path with its own slashes.
         let profile = std::path::absolute(profile).map_err(|e| format!("the profile's path: {e}"))?;
         let app = App::open(&profile).map_err(|e| format!("open the profile: {e}"))?;
@@ -353,11 +359,12 @@ impl Live {
         let shared = Shared::default();
         let (taste_map, energy) = (Arc::clone(&shared.taste_map), Arc::clone(&shared.energy));
         let music = Music::start(host.clone(), shared, engine, opening, Box::new(watch))?;
-        // The pipe's usual name is the installed Nemora's, and agents sent here by it would change
-        // a copy of the profile. So this build answers them only under a name given to it.
-        let door = match std::env::var_os(agent::PIPE_ENV) {
-            Some(_) => Door::open(host.clone(), music.agents())?,
-            None => None,
+        // The pipe's usual name is the installed Nemora's, and agents sent there would change a
+        // copy of the profile. So any other run answers them only under a name given to it.
+        let door = if is_installed || std::env::var_os(agent::PIPE_ENV).is_some() {
+            Door::open(host.clone(), music.agents())?
+        } else {
+            None
         };
         let lyrics_index = Arc::default();
         Ok(Self {
