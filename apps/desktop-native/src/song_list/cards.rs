@@ -72,7 +72,7 @@ impl SongList {
         div()
             .id(self.key(at))
             .touched(&touch)
-            .debug_selector(|| format!("song-{at}"))
+            .debug_selector(|| format!("{}-{at}", self.name))
             .group(ROW_GROUP)
             .relative()
             .flex_1()
@@ -244,7 +244,7 @@ impl SongList {
         let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
         div()
             .id(("song-heart", at))
-            .debug_selector(|| format!("song-heart-{at}"))
+            .debug_selector(|| format!("{}-heart-{at}", self.name))
             .absolute()
             .right(tw(2.0))
             .top(tw(2.0))
@@ -268,7 +268,7 @@ impl SongList {
         let shadow = BoxShadow::new(px(0.0), css(6.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(18.0) / 2.0);
         div()
             .id(("song-play", at))
-            .debug_selector(|| format!("song-play-{at}"))
+            .debug_selector(|| format!("{}-play-{at}", self.name))
             .absolute()
             .size(tw(10.0))
             .flex()

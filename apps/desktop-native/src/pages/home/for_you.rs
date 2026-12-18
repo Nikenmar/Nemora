@@ -50,7 +50,7 @@ impl ForYou {
             parts: parts.clone(),
             rediscover: Vec::new(),
             active: REDISCOVER,
-            list: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_tiles()),
+            list: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_tiles().named("for-you-song")),
             shown: None,
             reading: Task::ready(()),
             finding: Task::ready(()),

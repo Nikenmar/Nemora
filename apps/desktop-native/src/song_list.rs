@@ -146,6 +146,8 @@ pub struct SongList {
     menu_cover: Option<(ElementId, Painted)>,
     /// Its cards rise in, one after another, when they are first drawn.
     rises: Option<motion::Rising>,
+    /// What tests know its rows by: `<name>-<at>`, `<name>-play-<at>`, `<name>-heart-<at>`.
+    name: &'static str,
 }
 
 impl SongList {
@@ -177,7 +179,14 @@ impl SongList {
             spot: Rc::default(),
             menu_cover: None,
             rises: None,
+            name: "song",
         }
+    }
+
+    /// What tests know its rows by, where another list of songs is on the same page.
+    pub fn named(mut self, name: &'static str) -> Self {
+        self.name = name;
+        self
     }
 
     /// Its cards rise in, one after another, when they are first drawn (the first Home of a session).
@@ -495,7 +504,7 @@ impl SongList {
         let (fill, hover) = if is_chosen { (Some(t.accent_soft), t.accent_soft) } else { (None, t.surface_2) };
         let row = div()
             .id(self.key(at))
-            .debug_selector(|| format!("song-{at}"))
+            .debug_selector(|| format!("{}-{at}", self.name))
             .group(ROW_GROUP)
             .relative()
             .h(css(50.0))
@@ -574,7 +583,7 @@ impl SongList {
         let cover = self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0)));
         let play = div()
             .id(("song-play", at))
-            .debug_selector(|| format!("song-play-{at}"))
+            .debug_selector(|| format!("{}-play-{at}", self.name))
             .absolute()
             .inset_0()
             .flex()
@@ -735,7 +744,7 @@ impl SongList {
         let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
         div()
             .id(("song-heart", at))
-            .debug_selector(|| format!("song-heart-{at}"))
+            .debug_selector(|| format!("{}-heart-{at}", self.name))
             .flex_none()
             .size(tw(7.0))
             .flex()

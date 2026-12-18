@@ -213,6 +213,50 @@ fn the_pages_of_an_album_and_of_playlists_hold_their_songs(cx: &mut TestAppConte
     stand.stop();
 }
 
+/// The Rediscover list the profile keeps, as last refreshed.
+fn rediscover(stand: &mut Stand) -> Vec<String> {
+    let deck = stand.shell.read_with(stand.cx, |shell, _| shell.deck().clone());
+    deck.read_with(stand.cx, |deck, _| {
+        let host = deck.live().unwrap().host().clone();
+        let stored = nemora_core::settings::device(&nemora_shell::Host::app(&host).read(), "rediscover.songs");
+        serde_json::from_value(stored.unwrap().unwrap_or_default()).unwrap()
+    })
+}
+
+#[gpui_kit::test]
+fn homes_rediscover_is_the_playlist_and_follows_its_refresh(cx: &mut TestAppContext) {
+    let place = Place::new();
+    // Rediscover as it was refreshed long ago: `a`, which it would not pick now. `b` is in a tierlist
+    // and was last heard in 1970.
+    let app = App::open(&place.profile()).unwrap();
+    let rows = library::songs(&app.read(), &SongScope::All, &song_sort(None, ""), 0, 10).unwrap().rows;
+    let id = |title: &str| rows.iter().find(|song| song.title == title).unwrap().song_id.clone();
+    let (a, b) = (id("a"), id("b"));
+    app.write(|db| nemora_core::settings::set_device(db, "rediscover.songs", &serde_json::json!([a]))).unwrap();
+    drop(app);
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+
+    stand.open(Page::Home);
+    stand.wait_for("for-you-rediscover");
+    assert!(stand.has("for-you-song-0") && !stand.has("for-you-song-1"));
+    stand.double_click("for-you-song-0");
+    stand.wait("Home's Rediscover is the playlist's", |bar| title(bar) == "a");
+
+    // The page refreshes Rediscover the first time it is opened, and the Home left on the way back
+    // follows it without being opened anew.
+    stand.open(Page::Playlist { id: "Rediscover".into() });
+    stand.wait_until("Rediscover is refreshed", |stand| rediscover(stand) == [b.clone()]);
+    stand.wait_until("the page shows it", |stand| stand.has("song-0") && !stand.has("song-1"));
+    stand.key("alt-left");
+    assert_eq!(stand.page(), Page::Home);
+    stand.wait_for("for-you-song-0");
+    assert!(!stand.has("for-you-song-1"));
+    stand.double_click("for-you-song-0");
+    stand.wait("Home's Rediscover follows the refresh", |bar| title(bar) == "b");
+    stand.stop();
+}
+
 #[gpui_kit::test]
 fn the_page_of_an_artist_plays_and_likes_them(cx: &mut TestAppContext) {
     let place = Place::new();
