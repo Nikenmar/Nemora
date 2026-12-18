@@ -1,6 +1,7 @@
 //! What the web build's shell did for it with Tauri's plugins (docs/gpui/06-platform-release.md,
 //! P1): one instance at a time, what the arguments of a start ask for, the start with Windows, the
-//! tray, the window shown and hidden from outside it, the power and the monitors followed, the journal.
+//! tray, the window shown and hidden from outside it, the power and the monitors followed, the journal;
+//! and for P2 the update and the web view's state carried over from WebView2.
 
 use gpui_kit::{App, Window};
 
@@ -19,6 +20,7 @@ pub mod tray;
 pub mod update;
 #[cfg(windows)]
 pub mod watch;
+pub mod webview;
 #[cfg(windows)]
 pub mod window;
 

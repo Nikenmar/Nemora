@@ -1,4 +1,4 @@
-//! `nemora-native [<file>...] [--autostart] [--theme light|dark] [--profile <dir>] [--play] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [<file>...] [--autostart] [--theme light|dark] [--profile <dir>] [--play] [--webview <dir>] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -13,7 +13,9 @@
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
 //! the player bar works, and what is heard is recorded there. It is refused for the profile of the
-//! installed Nemora, which a build under development must not write to: pass a copy.
+//! installed Nemora, which a build under development must not write to: pass a copy. `--webview`
+//! names a copy of the web build's WebView2 `Local Storage\leveldb` to carry the view's state from
+//! when the profile has none, as the installed Nemora carries its own at its first start.
 //!
 //! Without `--profile` and `--capture` this is Nemora as installed: it plays from the profile the web
 //! build keeps (`%APPDATA%\Nemora`, `Nemora-dev` for a debug build, `NEMORA_PROFILE_DIR` if set),
@@ -82,6 +84,8 @@ struct Args {
     files: Vec<String>,
     /// `--autostart`: Windows started Nemora with itself.
     autostart: bool,
+    /// `--webview <dir>`: WebView2's `localStorage` database to carry the view's state from.
+    webview: Option<PathBuf>,
 }
 
 impl Args {
@@ -98,6 +102,7 @@ impl Args {
                 }
                 "--profile" => args.profile = Some(PathBuf::from(raw.next().ok_or("--profile takes a folder")?)),
                 "--play" => args.play = true,
+                "--webview" => args.webview = Some(PathBuf::from(raw.next().ok_or("--webview takes a folder")?)),
                 "--size" => {
                     let size = raw.next().ok_or("--size takes <W>x<H>")?;
                     let sides = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
@@ -149,6 +154,9 @@ impl Args {
                 file if !file.starts_with("--") => args.files.push(file.to_owned()),
                 other => return Err(format!("unknown argument {other}")),
             }
+        }
+        if args.webview.is_some() && !args.play {
+            return Err("--webview carries the state into the profile --play writes".to_owned());
         }
         if args.play {
             let Some(profile) = &args.profile else { return Err("--play takes a --profile".to_owned()) };
@@ -254,6 +262,18 @@ fn main() {
     {
         eprintln!("what was left for this start: {error}");
         std::process::exit(1);
+    }
+    // The view's state still only in WebView2, for someone who skipped the releases that saved it in
+    // the core too: carried over once, before anything reads it.
+    let webview = args.webview.clone().or_else(|| as_installed.then(system::webview::folder).flatten());
+    if let (Some(profile), Some(leveldb)) = (args.profile.as_deref().filter(|_| args.play), webview) {
+        match system::webview::carry_over(profile, &leveldb) {
+            Ok(Some(count)) => {
+                log::info!("carried {count} of the web view's saved texts over from {}", leveldb.display())
+            }
+            Ok(None) => {}
+            Err(error) => log::warn!("the web view's state in {} was not carried over: {error}", leveldb.display()),
+        }
     }
     // `--theme`, else the profile's stored theme, else dark (the view's default).
     let appearance = args.appearance.unwrap_or_else(|| {
