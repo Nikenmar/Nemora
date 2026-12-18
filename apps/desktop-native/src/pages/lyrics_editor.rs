@@ -20,6 +20,7 @@ use crate::player::Press;
 use crate::primitives::{Button, icon, text, tracked};
 use crate::prompts::{confirm, lyrics_editor as prompts};
 use crate::shelf;
+use crate::shell::Size;
 use crate::theme::Tokens;
 use crate::timing::Ticker;
 use crate::words::Words;
@@ -232,7 +233,7 @@ impl LyricsEditorPage {
     fn buttons(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Button> {
         let words = cx.global::<Words>().clone();
         // `md`: the labels go, the icons stay.
-        let is_bare = window.viewport_size().width <= px(900.0);
+        let is_bare = Size::of(window).is_tight();
         let is_off = !self.is_right_song(cx);
         let button = |id: &'static str, icon: &'static str, key: &str| {
             let (button, label) = (Button::new(id).icon(icon).disabled(is_off), words.t(key));

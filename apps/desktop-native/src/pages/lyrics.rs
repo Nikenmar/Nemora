@@ -13,6 +13,7 @@ use crate::parts::Parts;
 use crate::primitives::{Button, Variant, icon, text};
 use crate::prompts::moment_card;
 use crate::shapes::Shape;
+use crate::shell::Size;
 use crate::shell::lyrics_view::{HEAD, LyricsView};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -70,7 +71,7 @@ impl LyricsPage {
     fn buttons(&self, has_times: bool, window: &Window, cx: &App) -> Vec<Button> {
         let words = cx.global::<Words>();
         // `md`: the labels go, the icons stay.
-        let is_bare = window.viewport_size().width <= px(900.0);
+        let is_bare = Size::of(window).is_tight();
         let labelled = |button: Button, label: SharedString| match is_bare {
             true => button.variant(Variant::Secondary).tooltip(label),
             false => button.label(label).label_size(14.0),

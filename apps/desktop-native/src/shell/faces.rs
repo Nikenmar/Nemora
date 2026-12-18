@@ -10,12 +10,11 @@ use crate::navigation::Page;
 use crate::online::Online;
 use crate::parts::Parts;
 use crate::shelf::{self, Changed, Shelf};
+use crate::shell::Size;
 use crate::theme::Tokens;
 
 /// No more of them than this, and only of the artists named first.
 const MOST: usize = 2;
-/// Below this width of the window there is no room for them (`lg`).
-const LEAST_WIDTH: f32 = 1024.0;
 
 pub struct Faces {
     deck: Entity<Deck>,
@@ -91,7 +90,8 @@ impl Faces {
 /// The pictures before the names of the artists. In the bar each opens the artist's page.
 pub fn faces(parts: &Parts, are_links: bool, window: &Window, cx: &App) -> Option<Div> {
     let shown = &parts.faces.read(cx).shown;
-    if shown.is_empty() || f32::from(window.viewport_size().width) < LEAST_WIDTH {
+    // `lg`: there is no room for them.
+    if shown.is_empty() || Size::of(window).is_narrow() {
         return None;
     }
     let t = cx.global::<Tokens>();

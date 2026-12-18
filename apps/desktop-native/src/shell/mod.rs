@@ -15,7 +15,7 @@ use nemora_core::time::parse_iso_ms;
 use nemora_i18n::{Options, Value};
 
 use crate::covers::CoverCache;
-use crate::css::css;
+use crate::css::{ZOOM, css};
 use crate::data::Library;
 use crate::deck::Deck;
 use crate::drag::{self, Dragged};
@@ -82,19 +82,23 @@ pub use up_next::UpNext;
 /// How many pages passed on the way are kept as they were left.
 const PAGES_KEPT: usize = 12;
 
-/// The window's width, for the view's breakpoints (`tailwind.config.js`, `screens`). A media query
-/// reads it in the window's own pixels: the page's zoom is not in it.
+/// The window's width in CSS pixels, for the view's breakpoints (`tailwind.config.js`, `screens`). The
+/// page's zoom is in what a media query reads: a window of 1023 px is 1076.8 of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size(f32);
 
 impl Size {
     pub fn of(window: &Window) -> Self {
-        Self(window.viewport_size().width.into())
+        Self::in_window(window.viewport_size().width)
     }
 
-    /// `lg`: under 1024 px.
+    fn in_window(width: Pixels) -> Self {
+        Self(f32::from(width) / ZOOM)
+    }
+
+    /// `lg`: up to 1023 px.
     pub fn is_narrow(self) -> bool {
-        self.0 < 1024.0
+        self.0 <= 1023.0
     }
 
     /// The width of the sidebar.
@@ -104,12 +108,12 @@ impl Size {
 
     /// What is left for a page beside it.
     pub fn page(self) -> Pixels {
-        px(self.0) - self.sidebar()
+        css(self.0) - self.sidebar()
     }
 
-    /// `xl`: under 1280 px.
+    /// `xl`: up to 1279 px.
     pub fn is_medium(self) -> bool {
-        self.0 < 1280.0
+        self.0 <= 1279.0
     }
 
     /// `md`: up to 900 px.
@@ -715,5 +719,22 @@ impl Render for Shell {
             .on_drop(move |paths: &ExternalPaths, window, cx| file_drop::dropped(paths, &parts, window, cx))
             .child(file_drop::overlay(&t));
         window.child(self.games.clone()).child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Size, css, px};
+
+    /// As measured in the web view of 3.0.5: `(max-width: 1023px)` holds up to 971 px of the window.
+    #[test]
+    fn the_breakpoints_count_the_zoom_of_the_page() {
+        let size = |width| Size::in_window(px(width));
+        assert!(!size(1023.0).is_narrow() && !size(972.0).is_narrow() && size(971.0).is_narrow());
+        assert!(!size(1216.0).is_medium() && size(1215.0).is_medium());
+        assert!(!size(856.0).is_tight() && size(855.0).is_tight());
+        assert!(!size(761.0).is_small() && size(760.0).is_small());
+        assert_eq!(size(1023.0).page(), px(1023.0) - css(216.0));
+        assert_eq!(size(900.0).page(), px(900.0) - css(72.0));
     }
 }
