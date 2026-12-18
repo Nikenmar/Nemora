@@ -2,7 +2,7 @@
 //! language the profile asks for.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui_kit::{Global, SharedString};
 use nemora_app::smart_shuffle::Mode;
@@ -139,14 +139,16 @@ impl Words {
         self.with("settingsPage.releasedOn", &options.date_format("val", DateSet::WeekdayYearMonthDayLong))
     }
 
-    /// The day of a moment here, all in figures (`Date.toLocaleDateString`).
+    /// The day of a moment here, all in figures, as Windows writes it (`Date.toLocaleDateString()`,
+    /// see [`windows_language`]).
     pub fn date(&self, at_ms: i64) -> SharedString {
-        format_date(self.language(), DateSet::Date, &local(at_ms)).into()
+        format_date(windows_language(), DateSet::Date, &local(at_ms)).into()
     }
 
-    /// The day and the time of a moment here, all in figures (`Date.toLocaleString`).
+    /// The day and the time of a moment here, all in figures, as Windows writes them
+    /// (`Date.toLocaleString()`, see [`windows_language`]).
     pub fn moment(&self, at_ms: i64) -> SharedString {
-        format_date(self.language(), DateSet::DateTime, &local(at_ms)).into()
+        format_date(windows_language(), DateSet::DateTime, &local(at_ms)).into()
     }
 
     /// The day and the time of a moment here, the month in words.
@@ -208,6 +210,14 @@ pub const SONG_SORT_OPTIONS: [&str; 14] = [
 ];
 
 /// A moment as the clock and the calendar here show it.
+/// The language the view's `toLocaleString()` with no locale writes in: the web view's own, which is
+/// Windows' display language whatever language the app speaks. A language the table lacks is
+/// written as in English.
+fn windows_language() -> &'static str {
+    static LANGUAGE: OnceLock<String> = OnceLock::new();
+    LANGUAGE.get_or_init(|| nemora_shell::system::languages().into_iter().next().unwrap_or_else(|| "en".to_owned()))
+}
+
 fn local(at_ms: i64) -> LocalDateTime {
     let at_ms = at_ms + nemora_shell::clock::utc_offset_min() * 60_000;
     let (days, ms) = (at_ms.div_euclid(86_400_000), at_ms.rem_euclid(86_400_000));
@@ -244,6 +254,15 @@ mod tests {
         assert_eq!(words.length(0), "0 seconds");
         assert_eq!(words.length(4_131_900), "1 hour 8 minutes 51 seconds");
         assert_eq!(words.length(86_400_000), "1 day 0 seconds");
+    }
+
+    #[test]
+    fn dates_in_figures_follow_windows_and_not_the_app() {
+        let at = 1_795_000_000_000;
+        let (english, japanese) = (Words::saved(Some("en")), Words::saved(Some("ja")));
+        assert_eq!(english.moment(at), japanese.moment(at));
+        assert_eq!(english.date(at), japanese.date(at));
+        assert_eq!(english.moment(at), format_date(windows_language(), DateSet::DateTime, &local(at)));
     }
 
     #[test]
