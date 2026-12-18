@@ -137,7 +137,7 @@ impl MiniPlayer {
             let shapes = shapes.clone();
             move |_, window, cx| shapes.update(cx, |shapes, cx| shapes.toggle_on_top(window, cx))
         });
-        let window_button = |name: &'static str, area: WindowControlArea, fill: Rgba, ink: Rgba| {
+        let window_button = |name: &'static str, area: Option<WindowControlArea>, fill: Rgba, ink: Rgba| {
             div()
                 .id(name)
                 .flex_none()
@@ -147,7 +147,7 @@ impl MiniPlayer {
                 .items_center()
                 .justify_center()
                 .text_color(t.ink_dim)
-                .window_control_area(area)
+                .when_some(area, |d, area| d.window_control_area(area))
                 // Takes the mouse from the drag area around it.
                 .occlude()
                 .hover(move |s| s.bg(fill).text_color(ink))
@@ -165,8 +165,12 @@ impl MiniPlayer {
             .when(!is_shown, |d| d.opacity(0.0))
             // Chromium rounds the first icon down the window, so its 4 px are a hair more here.
             .child(div().flex_none().mt(css(4.02)).occlude().flex().child(leave).child(on_top))
-            .child(window_button("minimize", WindowControlArea::Min, Rgba { a: 0.6, ..t.line }, t.ink))
-            .child(window_button("close", WindowControlArea::Close, t.danger, t.on_media))
+            .child(window_button("minimize", Some(WindowControlArea::Min), Rgba { a: 0.6, ..t.line }, t.ink))
+            // Nemora's own, which may hide the window instead (`system::close`).
+            .child(
+                window_button("close", None, t.danger, t.on_media)
+                    .on_click(|_, window, cx| crate::system::close(window, cx)),
+            )
     }
 
     fn controls(&self, t: &Tokens, bar: &Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {

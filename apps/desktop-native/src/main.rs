@@ -411,7 +411,7 @@ fn main() {
             });
             #[cfg(windows)]
             if let Some(asked) = tray_asks.clone() {
-                system::window::hide_on_close(window, shell.read(cx).deck().clone(), cx);
+                system::window::hide_on_close(shell.read(cx).deck().clone(), cx);
                 system::watch::follow(window, shell.read(cx).deck().clone(), cx);
                 window
                     .spawn(cx, async move |cx| {

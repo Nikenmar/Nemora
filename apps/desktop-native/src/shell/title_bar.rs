@@ -96,11 +96,11 @@ impl TitleBar {
     }
 }
 
-/// `WindowControlsContainer`: 46 px zones as Windows draws its caption buttons. Windows handles them
-/// as its own (`WindowControlArea`), so the maximize zone opens Snap Layouts.
+/// `WindowControlsContainer`: 46 px zones as Windows draws its caption buttons. Windows handles the
+/// minimize and maximize zones as its own (`WindowControlArea`), so the maximize zone opens Snap
+/// Layouts; the close zone is Nemora's, which may hide the window instead (`system::close`).
 fn window_button(t: &Tokens, name: &'static str, size: f32, area: Option<WindowControlArea>) -> Stateful<Div> {
-    let (hover_fill, hover_ink) =
-        if area == Some(WindowControlArea::Close) { (t.danger, t.on_accent) } else { (t.surface_2, t.ink) };
+    let (hover_fill, hover_ink) = if name == "close" { (t.danger, t.on_accent) } else { (t.surface_2, t.ink) };
     div()
         .id(name)
         .flex_none()
@@ -182,7 +182,10 @@ impl Render for TitleBar {
                     .children(leave.map(|leave| div().mr(tw(2.0)).child(leave)))
                     .child(window_button(&t, "remove", 18.0, Some(WindowControlArea::Min)))
                     .child(resize)
-                    .child(window_button(&t, "close", 18.0, Some(WindowControlArea::Close))),
+                    .child(
+                        window_button(&t, "close", 18.0, None)
+                            .on_click(|_, window, cx| crate::system::close(window, cx)),
+                    ),
             )
     }
 }

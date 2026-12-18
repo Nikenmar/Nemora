@@ -2,6 +2,8 @@
 //! P1): one instance at a time, what the arguments of a start ask for, the start with Windows, the
 //! tray, the window shown and hidden from outside it, the power and the monitors followed, the journal.
 
+use gpui_kit::{App, Window};
+
 pub mod arguments;
 #[cfg(windows)]
 pub mod autostart;
@@ -16,3 +18,15 @@ pub mod tray;
 pub mod watch;
 #[cfg(windows)]
 pub mod window;
+
+/// What the window's own close button does: hides the window in the tray when the user asked for
+/// that, otherwise closes it, and Nemora quits with its last window.
+pub fn close(window: &mut Window, cx: &mut App) {
+    #[cfg(windows)]
+    if window::hides_on_close(cx) {
+        window::hide(window);
+        return;
+    }
+    let _ = cx;
+    window.remove_window();
+}

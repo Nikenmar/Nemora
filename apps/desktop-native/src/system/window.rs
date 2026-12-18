@@ -2,7 +2,7 @@
 //! (`TrayController.toggleVisibility`, `SingleInstanceController.restoreAndFocus`). GPUI hides a
 //! window only by closing it, so this goes to Windows directly.
 
-use gpui_kit::{App, Entity, Window};
+use gpui_kit::{App, Entity, Global, Window};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_HIDE, ShowWindow};
 
 use crate::deck::Deck;
@@ -36,15 +36,21 @@ pub fn toggle(window: &mut Window) {
     if is_shown(window) { hide(window) } else { bring_forward(window) }
 }
 
-/// Closing the window hides it in the tray instead when the user asked for that
-/// (`hideWindowOnClose`); otherwise Nemora quits as the window closes. The close button, Alt+F4
-/// and the taskbar's Close all come here: the web build hid the window only for its own buttons.
-pub fn hide_on_close(window: &Window, deck: Entity<Deck>, cx: &App) {
-    window.on_window_should_close(cx, move |window, cx| {
-        let hides = deck.read(cx).live().is_some_and(|live| live.is_preferred("hideWindowOnClose"));
-        if hides {
-            hide(window);
-        }
-        !hides
-    });
+/// The player whose settings say what the window's own close buttons do, there while the tray is.
+struct HidesOnClose(Entity<Deck>);
+
+impl Global for HidesOnClose {}
+
+/// The window's own close buttons, in the title bar and the mini player, hide it in the tray
+/// instead of closing it when the user asked for that (`hideWindowOnClose`), as the web build's do
+/// (`WindowControlsContainer`). Alt+F4 and the taskbar's Close quit, as there.
+pub fn hide_on_close(deck: Entity<Deck>, cx: &mut App) {
+    cx.set_global(HidesOnClose(deck));
+}
+
+/// Whether the window's own close button hides it now.
+pub fn hides_on_close(cx: &App) -> bool {
+    cx.try_global::<HidesOnClose>().is_some_and(|HidesOnClose(deck)| {
+        deck.read(cx).live().is_some_and(|live| live.is_preferred("hideWindowOnClose"))
+    })
 }
