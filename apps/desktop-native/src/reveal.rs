@@ -33,6 +33,21 @@ pub fn conceal(window: &mut Window) {
     set_cloak(window, true);
 }
 
+/// Shows a window that was hidden (in the tray, or started hidden) the way [`hold`] shows it at the
+/// start: cloaked until it has drawn, so neither an old frame nor an empty one reaches the screen.
+#[cfg(windows)]
+pub fn show_again(window: &mut Window) {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, ShowWindow};
+
+    set_cloak(window, true);
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: our own window, shown; it stays cloaked until its frames are ready.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+    }
+    window.activate_window();
+    reveal_after(window, FRAMES_BEFORE_REVEAL);
+}
+
 fn reveal_after(window: &Window, frames_left: u32) {
     window.on_next_frame(move |window, _| {
         if frames_left > 1 {
