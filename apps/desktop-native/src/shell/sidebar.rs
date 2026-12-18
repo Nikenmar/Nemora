@@ -146,8 +146,9 @@ impl Sidebar {
             .children(ring)
     }
 
-    /// `EloDuelDock.tsx`: the button of the duels, with how many are earned, or a dot for one put
-    /// away. It is not there while a duel is open.
+    /// `EloDuelDock.tsx`: the button of the duels, with a dot for one put away. It is not there while
+    /// a duel is open. How many are earned is in its tooltip only: the view's count over the button
+    /// never showed in 3.0.5, which earned none, and the user wants none there.
     fn duel_dock(&self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
         let games = self.games.read(cx);
         let (has_duel, is_finding, waiting) = (games.duel().is_some(), games.is_finding(), self.waiting_duels);
@@ -169,24 +170,8 @@ impl Sidebar {
             .on_click(cx.listener(|sidebar, _, window, cx| {
                 sidebar.games.update(cx, |games, cx| games.open_duel(window, cx));
             }));
-        let count = (waiting > 0).then(|| {
-            let count = if waiting > 99 { "99+".to_owned() } else { waiting.to_string() };
-            text(count, 10.0, 10.0, 600.0, t.on_accent)
-                .debug_selector(|| "dock-duel-count".into())
-                .absolute()
-                .right(tw(-0.5))
-                .top(tw(-0.5))
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(tw(4.0))
-                .min_w(tw(4.0))
-                .px(tw(1.0))
-                .rounded_full()
-                .bg(t.accent)
-        });
         let dot = (has_duel && waiting == 0).then(|| put_away_dot("dock-duel-dot", t));
-        Some(div().relative().child(button).children(count).children(dot).into_any_element())
+        Some(div().relative().child(button).children(dot).into_any_element())
     }
 
     /// `SongGuessrDock.tsx`: the button of Song Guessr, with a dot for a game put away. It is not

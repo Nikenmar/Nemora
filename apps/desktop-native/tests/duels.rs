@@ -184,7 +184,8 @@ fn an_earned_duel_comes_first_and_is_used_up(cx: &mut TestAppContext) {
     set(&mut stand, "pendingDuels", "3");
     let waiting = |count: usize| move |bar: &Bar| bar.settings.waiting_duels == count;
     stand.wait("three earned duels", waiting(3));
-    assert!(stand.has("dock-duel-count"));
+    // Earned duels hang no count over the button (the user's word, 2026-12-18).
+    assert!(!stand.has("dock-duel-count"));
 
     stand.click("dock-duel");
     stand.wait_for("duel-left");
