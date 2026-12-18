@@ -21,11 +21,19 @@ pub fn prompt(path: &str) -> Prompt {
             Component { name: "br", own: Own::Nothing },
         ];
         let pieces = words.catalog().trans("unsupportedFileMessagePrompt.description", &Options::new(), Some(&parts));
-        // The words up to the list of formats are one paragraph; the list is a block of its own.
+        // The words up to the list of formats are one paragraph; the list is a block of its own. A
+        // line begins without the space that follows the break, as HTML lays it out.
+        let mut is_line_start = false;
         let description = pieces.iter().fold(Rich::new("unsupported-text", 13.5, 18.0), |rich, piece| match piece {
-            Piece::Text(said) => rich.plain(said),
+            Piece::Text(said) => {
+                let said = if std::mem::take(&mut is_line_start) { said.trim_start() } else { said.as_str() };
+                rich.plain(said)
+            }
             Piece::Component { name, .. } if name == "span" => rich.underlined(&kind),
-            Piece::Component { name, .. } if name == "br" => rich.plain("\n"),
+            Piece::Component { name, .. } if name == "br" => {
+                is_line_start = true;
+                rich.plain("\n")
+            }
             _ => rich,
         });
         let formats = SUPPORTED_EXTENSIONS
