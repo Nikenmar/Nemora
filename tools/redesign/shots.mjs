@@ -148,7 +148,9 @@ const RENDER_HOOK = `(() => {
 /** `--cpu <seconds>`: after a probe or film, the app's CPU (its whole process tree) over that time, in % of one core. */
 const CPU_SECONDS = Number(option('cpu', '0'));
 
-const VIEW = { width: 1600, height: 900 };
+/** `--view 700x900`: the window every surface is shot in, but for those with a size of their own. */
+const [VIEW_WIDTH, VIEW_HEIGHT] = option('view', '1600x900').split('x').map(Number);
+const VIEW = { width: VIEW_WIDTH, height: VIEW_HEIGHT };
 
 /**
  * The surfaces. `setup` runs in the page as the body of an async function with `S` (the stand's
@@ -505,6 +507,8 @@ class Cdp {
       const waiter = this.pending.get(data.id);
       if (!waiter) return;
       this.pending.delete(data.id);
+      // Node would not exit before the last of them.
+      clearTimeout(waiter.timer);
       if (data.error) waiter.reject(new Error(data.error.message));
       else waiter.resolve(data.result);
     };
@@ -513,10 +517,10 @@ class Cdp {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`CDP ${method} timed out`));
       }, CDP_TIMEOUT_MS);
+      this.pending.set(id, { resolve, reject, timer });
     });
   }
   async eval(body) {
