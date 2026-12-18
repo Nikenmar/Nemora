@@ -10,11 +10,12 @@ use nemora_shell::appdata::storage_usage;
 use nemora_shell::native::Native;
 use serde_json::Value;
 
-use super::{Saved, web_logs};
+use super::Saved;
 use crate::css::{css, css_line, tw};
 use crate::layers::Tip;
 use crate::primitives::link::link;
 use crate::primitives::{Button, icon, tabular, text};
+use crate::system::journal;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -67,7 +68,7 @@ impl Measured {
 impl Saved {
     fn measure_storage(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.parts().live(cx).filter(|_| self.measure != Measure::Running) else { return };
-        let measured = live.work("the storage used", cx, |host: &Native| storage_usage(web_logs(), host.app()));
+        let measured = live.work("the storage used", cx, |host: &Native| storage_usage(journal::folder(), host.app()));
         self.measure = Measure::Running;
         cx.notify();
         cx.spawn(async move |saved, cx| {

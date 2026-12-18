@@ -2,7 +2,6 @@
 //! sections that keep a state of their own are views; the others are drawn from what is saved.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -262,12 +261,6 @@ fn rows(t: &Tokens, rows: impl IntoIterator<Item = Div>) -> Div {
             .enumerate()
             .map(|(index, row)| row.py(tw(4.0)).when(index > 0, |row| row.border_t(px(1.0)).border_color(t.line))),
     )
-}
-
-/// Where the build with the web view keeps its log; this one keeps none of its own yet.
-fn web_logs() -> Option<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join("com.cmrdevs.nemora").join("logs"))
 }
 
 /// What a setting does, in the section's grey words.

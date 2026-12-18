@@ -7,7 +7,7 @@ use nemora_core::time::now_ms;
 use nemora_i18n::{Component, Options, Own, Piece};
 use nemora_shell::shellops::open_log_file;
 
-use super::{Saved, web_logs};
+use super::Saved;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Prompt, Prompts, Tip};
@@ -17,6 +17,7 @@ use crate::primitives::focus::{focus, outline};
 use crate::primitives::{Button, Rich, icon, text};
 use crate::prompts::release_notes::{self, VERSION};
 use crate::prompts::{licences, open_link, privacy, shortcuts, start_over};
+use crate::system::journal;
 use crate::theme::Tokens;
 use crate::words::{Words, short_count};
 
@@ -219,7 +220,7 @@ fn opens(prompt: impl Fn(&mut App) -> Prompt + 'static) -> impl Fn(&ClickEvent, 
 fn actions(parts: &Parts, cx: &App) -> Div {
     let (of_log, of_library) = (parts.clone(), parts.clone());
     let open_log = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-        let logs = web_logs().ok_or_else(|| "LOCALAPPDATA is not set".to_owned());
+        let logs = journal::folder().ok_or_else(|| "LOCALAPPDATA is not set".to_owned());
         if let Err(error) = open_log_file(logs, "Nemora") {
             of_log.tell(notice("openLogFile", error).icon("error"), cx);
         }

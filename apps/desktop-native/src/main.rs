@@ -171,23 +171,6 @@ fn page(named: &str) -> Option<Page> {
     }
 }
 
-/// Nemora's own warnings, to the console it was started from; GPUI's are left out.
-struct Console;
-
-impl log::Log for Console {
-    fn enabled(&self, about: &log::Metadata) -> bool {
-        about.level() <= log::Level::Warn && about.target().starts_with("nemora")
-    }
-
-    fn log(&self, record: &log::Record) {
-        if self.enabled(record.metadata()) {
-            eprintln!("{}: {}", record.target(), record.args());
-        }
-    }
-
-    fn flush(&self) {}
-}
-
 /// The profile the web build keeps: `%APPDATA%\Nemora`, `Nemora-dev` for a debug build, or
 /// `NEMORA_PROFILE_DIR`.
 fn installed_profile() -> Result<PathBuf, String> {
@@ -215,9 +198,6 @@ fn one_instance(
 }
 
 fn main() {
-    if log::set_logger(&Console).is_ok() {
-        log::set_max_level(log::LevelFilter::Warn);
-    }
     let mut args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(message) => {
@@ -252,6 +232,8 @@ fn main() {
         Some(Some(claimed)) => Some(claimed),
         None => None,
     };
+    // Into the web build's journal only as installed; any other run tells the console its warnings.
+    system::journal::start(as_installed);
     // A restore the settings staged takes the profile's place, and a new profile gets its database,
     // before anything reads it (`startup::open` in the web build).
     if let Some(profile) = args.profile.as_deref().filter(|_| args.play) {
