@@ -2,9 +2,10 @@
 //! (`TrayController.toggleVisibility`, `SingleInstanceController.restoreAndFocus`). GPUI hides a
 //! window only by closing it, so this goes to Windows directly.
 
-use gpui_kit::Window;
+use gpui_kit::{App, Entity, Window};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_HIDE, ShowWindow};
 
+use crate::deck::Deck;
 use crate::reveal::hwnd;
 
 /// Whether the window is on the screen or in the taskbar, minimized included.
@@ -33,4 +34,17 @@ pub fn hide(window: &Window) {
 /// Hides a shown window and brings a hidden one forward.
 pub fn toggle(window: &mut Window) {
     if is_shown(window) { hide(window) } else { bring_forward(window) }
+}
+
+/// Closing the window hides it in the tray instead when the user asked for that
+/// (`hideWindowOnClose`); otherwise Nemora quits as the window closes. The close button, Alt+F4
+/// and the taskbar's Close all come here: the web build hid the window only for its own buttons.
+pub fn hide_on_close(window: &Window, deck: Entity<Deck>, cx: &App) {
+    window.on_window_should_close(cx, move |window, cx| {
+        let hides = deck.read(cx).live().is_some_and(|live| live.is_preferred("hideWindowOnClose"));
+        if hides {
+            hide(window);
+        }
+        !hides
+    });
 }

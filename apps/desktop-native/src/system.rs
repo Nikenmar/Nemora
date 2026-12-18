@@ -1,6 +1,6 @@
 //! What the web build's shell did for it with Tauri's plugins (docs/gpui/06-platform-release.md,
 //! P1): one instance at a time, what the arguments of a start ask for, the start with Windows, the
-//! window shown and hidden from outside it.
+//! tray, the window shown and hidden from outside it.
 
 pub mod arguments;
 #[cfg(windows)]
@@ -9,5 +9,7 @@ pub mod autostart;
 pub mod instance;
 #[cfg(windows)]
 pub mod starts;
+#[cfg(windows)]
+pub mod tray;
 #[cfg(windows)]
 pub mod window;

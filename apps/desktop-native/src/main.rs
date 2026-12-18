@@ -347,6 +347,21 @@ fn main() {
     // Nemora is the one that runs for as long as the application does.
     #[cfg(windows)]
     let _instance = instance;
+    // The tray, for a window that plays; `NEMORA_NO_TRAY` keeps a check run out of the user's
+    // notification area.
+    #[cfg(windows)]
+    let (_tray, tray_asks) = if args.play && capture.is_none() {
+        let (asks, asked) = async_channel::unbounded();
+        match system::tray::start(asks, std::env::var_os("NEMORA_NO_TRAY").is_none()) {
+            Ok(tray) => (Some(tray), Some(asked)),
+            Err(error) => {
+                log::warn!("the tray: {error}");
+                (None, None)
+            }
+        }
+    } else {
+        (None, None)
+    };
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
@@ -412,6 +427,24 @@ fn main() {
                 }
                 shell
             });
+            #[cfg(windows)]
+            if let Some(asked) = tray_asks.clone() {
+                system::window::hide_on_close(window, shell.read(cx).deck().clone(), cx);
+                window
+                    .spawn(cx, async move |cx| {
+                        while let Ok(ask) = asked.recv().await {
+                            let heard = cx.update(|window, cx| match ask {
+                                system::tray::Ask::ShowOrHide => system::window::toggle(window),
+                                // Where it stopped is kept as Nemora quits (`Deck`).
+                                system::tray::Ask::Exit => cx.quit(),
+                            });
+                            if heard.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+            }
             #[cfg(windows)]
             if let Some(starts) = later_starts.clone() {
                 let deck = shell.read(cx).deck().clone();
