@@ -1,8 +1,8 @@
 use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
     HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow,
-    TextRun, TextStyle, TooltipId, TruncateFrom, WhiteSpace, Window, WrappedLine,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextAlign,
+    TextOverflow, TextRun, TextStyle, TooltipId, TruncateFrom, WhiteSpace, Window, WrappedLine,
     WrappedLineLayout, register_tooltip_mouse_handlers, set_tooltip_on_window,
 };
 use anyhow::Context as _;
@@ -599,6 +599,9 @@ struct TextLayoutInner {
     bounds: Option<Bounds<Pixels>>,
     /// Nemora fork (NEMORA.md, F3): fractional origin minus `bounds.origin`.
     origin_residual: Point<Pixels>,
+    /// Nemora fork (NEMORA.md, F27): which paragraphs (`lines`) were put in a right-to-left
+    /// embedding; empty when none was.
+    embedded: SmallVec<[bool; 1]>,
 }
 
 /// What a text element's size depends on, and where its measurement is stored for
@@ -674,6 +677,16 @@ impl TextMeasure {
         } = self;
         let font_size = *font_size;
         let line_height = *line_height;
+        // Nemora fork (NEMORA.md, F27): plaintext paragraphs that read right to left.
+        let plaintext = if text_style.plaintext {
+            plaintext_paragraphs(text, runs)
+        } else {
+            None
+        };
+        let (text, runs, embedded) = match &plaintext {
+            Some((text, runs, embedded)) => (text, runs, embedded.clone()),
+            None => (text, runs, SmallVec::new()),
+        };
         let wrap_width = if text_style.white_space == WhiteSpace::Normal {
             known_dimensions.width.or(match available_space.width {
                 crate::AvailableSpace::Definite(x) => Some(x),
@@ -833,10 +846,69 @@ impl TextMeasure {
                 size: Some(size),
                 bounds: None,
                 origin_residual: Point::default(),
+                embedded,
             });
         }
         size
     }
+}
+
+/// Nemora fork (NEMORA.md, F27): right-to-left embedding and its end. DirectWrite lays every
+/// paragraph out left to right; inside the embedding a paragraph is ordered as a right-to-left one
+/// would be, the levels of its characters coming out the same.
+const EMBEDDING: (char, char) = ('\u{202B}', '\u{202C}');
+
+/// Nemora fork (NEMORA.md, F27): the text with each paragraph whose first strong character reads
+/// right to left put in an embedding, its runs lengthened by the marks, and which paragraphs were;
+/// `None` when no paragraph reads right to left.
+fn plaintext_paragraphs(
+    text: &SharedString,
+    runs: &[TextRun],
+) -> Option<(SharedString, Vec<TextRun>, SmallVec<[bool; 1]>)> {
+    let embedded: SmallVec<[bool; 1]> = text
+        .split('\n')
+        .map(|paragraph| {
+            unicode_bidi::get_base_direction(paragraph) == unicode_bidi::Direction::Rtl
+        })
+        .collect();
+    if !embedded.contains(&true) {
+        return None;
+    }
+    let mark = EMBEDDING.0.len_utf8();
+    let mut embedding = String::with_capacity(text.len() + 2 * mark * embedded.len());
+    // Where the marks go in the source text, and whether each opens a paragraph.
+    let mut marks = Vec::new();
+    let mut start = 0;
+    for (index, (paragraph, is_embedded)) in text.split('\n').zip(&embedded).enumerate() {
+        if index > 0 {
+            embedding.push('\n');
+        }
+        if *is_embedded {
+            embedding.push(EMBEDDING.0);
+            embedding.push_str(paragraph);
+            embedding.push(EMBEDDING.1);
+            marks.push((start, true));
+            marks.push((start + paragraph.len(), false));
+        } else {
+            embedding.push_str(paragraph);
+        }
+        start += paragraph.len() + 1;
+    }
+    let mut lengthened = runs.to_vec();
+    for (at, opens) in marks {
+        // An opening mark joins the run its paragraph starts with, a closing one the run it ends,
+        // found by where the runs lie in the text as given.
+        let mut end = 0;
+        let run = runs.iter().position(|run| {
+            let start = end;
+            end += run.len;
+            if opens { at < end } else { start < at && at <= end }
+        });
+        if let Some(run) = run.or(runs.len().checked_sub(1)) {
+            lengthened[run].len += mark;
+        }
+    }
+    Some((embedding.into(), lengthened, embedded))
 }
 
 impl TextLayoutInner {
@@ -858,7 +930,25 @@ impl TextLayoutInner {
             size: self.size,
             bounds: None,
             origin_residual: Point::default(),
+            embedded: self.embedded.clone(),
         }
+    }
+
+    /// Nemora fork (NEMORA.md, F27): the bytes the embedding puts before and after a paragraph.
+    fn embedding(&self, index: usize, line: &WrappedLine) -> (usize, usize) {
+        if self.embedded.get(index).copied().unwrap_or(false) {
+            let mark = EMBEDDING.0.len_utf8();
+            let after = if line.text.ends_with(EMBEDDING.1) { mark } else { 0 };
+            (mark.min(line.len()), after)
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// Nemora fork (NEMORA.md, F27): a paragraph's text without its embedding.
+    fn source<'a>(&self, index: usize, line: &'a WrappedLine) -> &'a str {
+        let (before, after) = self.embedding(index, line);
+        &line.text[before..line.text.len() - after]
     }
 }
 
@@ -962,7 +1052,15 @@ impl TextLayout {
             line_origin += element_state.origin_residual;
         }
         let text_style = window.text_style();
-        for line in &element_state.lines {
+        for (index, line) in element_state.lines.iter().enumerate() {
+            // Nemora fork (NEMORA.md, F27): `text-align: start` of a right-to-left paragraph.
+            let text_align = if element_state.embedded.get(index).copied().unwrap_or(false)
+                && !text_style.text_align_set
+            {
+                TextAlign::Right
+            } else {
+                text_style.text_align
+            };
             // Nemora fork (NEMORA.md, F3): the baseline where Chromium puts it.
             let paint_origin = if fractional {
                 let layout = &line.unwrapped_layout;
@@ -1007,7 +1105,7 @@ impl TextLayout {
                 line.paint_background(
                     paint_origin,
                     line_height,
-                    text_style.text_align,
+                    text_align,
                     Some(bounds),
                     window,
                     cx,
@@ -1018,7 +1116,7 @@ impl TextLayout {
                 line.paint(
                     paint_origin,
                     line_height,
-                    text_style.text_align,
+                    text_align,
                     Some(bounds),
                     window,
                     cx,
@@ -1047,16 +1145,22 @@ impl TextLayout {
         let line_height = element_state.line_height;
         let mut line_origin = bounds.origin;
         let mut line_start_ix = 0;
-        for line in &element_state.lines {
+        for (index, line) in element_state.lines.iter().enumerate() {
+            // Nemora fork (NEMORA.md, F27): indices into the text as given, not its embedding.
+            let (before, after) = element_state.embedding(index, line);
+            let source_len = line.len() - before - after;
             let line_bottom = line_origin.y + line.size(line_height).height;
             if position.y > line_bottom {
                 line_origin.y = line_bottom;
-                line_start_ix += line.len() + 1;
+                line_start_ix += source_len + 1;
             } else {
                 let position_within_line = position - line_origin;
+                let source = |index: usize| index.saturating_sub(before).min(source_len);
                 match line.index_for_position(position_within_line, line_height) {
-                    Ok(index_within_line) => return Ok(line_start_ix + index_within_line),
-                    Err(index_within_line) => return Err(line_start_ix + index_within_line),
+                    Ok(index_within_line) => return Ok(line_start_ix + source(index_within_line)),
+                    Err(index_within_line) => {
+                        return Err(line_start_ix + source(index_within_line));
+                    }
                 }
             }
         }
@@ -1078,8 +1182,10 @@ impl TextLayout {
         let mut line_origin = bounds.origin;
         let mut line_start_ix = 0;
 
-        for line in &element_state.lines {
-            let line_end_ix = line_start_ix + line.len();
+        for (line_index, line) in element_state.lines.iter().enumerate() {
+            // Nemora fork (NEMORA.md, F27): indices into the text as given, not its embedding.
+            let (before, after) = element_state.embedding(line_index, line);
+            let line_end_ix = line_start_ix + line.len() - before - after;
             if index < line_start_ix {
                 break;
             } else if index > line_end_ix {
@@ -1087,7 +1193,7 @@ impl TextLayout {
                 line_start_ix = line_end_ix + 1;
                 continue;
             } else {
-                let ix_within_line = index - line_start_ix;
+                let ix_within_line = index - line_start_ix + before;
                 return Some(line_origin + line.position_for_index(ix_within_line, line_height)?);
             }
         }
@@ -1103,8 +1209,10 @@ impl TextLayout {
             .expect("measurement has not been performed");
         let mut line_start_ix = 0;
 
-        for line in &element_state.lines {
-            let line_end_ix = line_start_ix + line.len();
+        for (line_index, line) in element_state.lines.iter().enumerate() {
+            // Nemora fork (NEMORA.md, F27): indices into the text as given, not its embedding.
+            let (before, after) = element_state.embedding(line_index, line);
+            let line_end_ix = line_start_ix + line.len() - before - after;
             if index < line_start_ix {
                 break;
             } else if index > line_end_ix {
@@ -1147,13 +1255,14 @@ impl TextLayout {
 
     /// The text for this layout.
     pub fn text(&self) -> String {
-        self.0
-            .borrow()
-            .as_ref()
-            .unwrap()
+        let element_state = self.0.borrow();
+        let element_state = element_state.as_ref().unwrap();
+        element_state
             .lines
             .iter()
-            .map(|s| &s.text)
+            .enumerate()
+            // Nemora fork (NEMORA.md, F27): without the embedding.
+            .map(|(index, line)| element_state.source(index, line))
             .join("\n")
     }
 
@@ -1161,18 +1270,24 @@ impl TextLayout {
     pub fn wrapped_text(&self) -> String {
         let mut accumulator = String::new();
 
-        for wrapped in self.0.borrow().as_ref().unwrap().lines.iter() {
-            let mut seen = 0;
+        let element_state = self.0.borrow();
+        let element_state = element_state.as_ref().unwrap();
+        for (line_index, wrapped) in element_state.lines.iter().enumerate() {
+            // Nemora fork (NEMORA.md, F27): without the embedding.
+            let (before, after) = element_state.embedding(line_index, wrapped);
+            let end = wrapped.text.len() - after;
+            let mut seen = before;
             for boundary in wrapped.layout.wrap_boundaries.iter() {
                 let index = wrapped.layout.unwrapped_layout.runs[boundary.run_ix].glyphs
                     [boundary.glyph_ix]
-                    .index;
+                    .index
+                    .clamp(seen, end);
 
                 accumulator.push_str(&wrapped.text[seen..index]);
                 accumulator.push('\n');
                 seen = index;
             }
-            accumulator.push_str(&wrapped.text[seen..]);
+            accumulator.push_str(&wrapped.text[seen..end]);
             accumulator.push('\n');
         }
         // Remove trailing newline
@@ -1479,6 +1594,80 @@ impl Element for InteractiveText {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nemora fork (NEMORA.md, F27).
+    #[test]
+    fn plaintext_embeds_the_paragraphs_that_read_right_to_left() {
+        let run = |len| TextRun {
+            len,
+            font: crate::font("Geologica"),
+            color: crate::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        assert!(plaintext_paragraphs(&"Track 7: \u{623}\u{63a}".into(), &[run(13)]).is_none());
+
+        // "ab\n" in one run, the Arabic paragraph in the next, "\ncd" in the last.
+        let text = SharedString::from("ab\n\u{623}\u{63a}\ncd");
+        let (embedded_text, runs, embedded) =
+            plaintext_paragraphs(&text, &[run(3), run(4), run(3)]).unwrap();
+        assert_eq!(
+            embedded_text.as_ref(),
+            "ab\n\u{202B}\u{623}\u{63a}\u{202C}\ncd"
+        );
+        assert_eq!(embedded.as_slice(), &[false, true, false]);
+        let lengths: Vec<usize> = runs.iter().map(|run| run.len).collect();
+        assert_eq!(lengths, [3, 10, 3]);
+        assert_eq!(lengths.iter().sum::<usize>(), embedded_text.len());
+
+        // A paragraph over several runs: the closing mark joins the last of them.
+        let text = SharedString::from("\u{623}\u{63a} ab.");
+        let (embedded_text, runs, _) =
+            plaintext_paragraphs(&text, &[run(4), run(3), run(1)]).unwrap();
+        let lengths: Vec<usize> = runs.iter().map(|run| run.len).collect();
+        assert_eq!(lengths, [7, 3, 4]);
+        assert_eq!(lengths.iter().sum::<usize>(), embedded_text.len());
+    }
+
+    /// Nemora fork (NEMORA.md, F27).
+    #[crate::test]
+    fn plaintext_indices_are_those_of_the_text_as_given(cx: &mut crate::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let text = SharedString::from("Song\n\u{623}\u{63a}\u{646}\u{64a}\u{629} 2.");
+            let layout = TextLayout::default();
+            let space = Size {
+                width: crate::AvailableSpace::MaxContent,
+                height: crate::AvailableSpace::MaxContent,
+            };
+            let mut measure = layout.measurement(text.clone(), None, window);
+            measure.text_style.plaintext = true;
+            measure.measure(Size::default(), space, true, window, cx);
+            let bounds = Bounds::new(Point::default(), crate::size(crate::px(400.), crate::px(100.)));
+            layout.prepaint(bounds, Point::default(), &text);
+
+            assert_eq!(layout.text(), text.as_ref());
+            assert_eq!(
+                layout.0.borrow().as_ref().unwrap().embedded.as_slice(),
+                &[false, true]
+            );
+            // The second paragraph from its first byte to its end, as given.
+            let start = "Song\n".len();
+            for index in [start, text.len()] {
+                // The middle of the line, not its top, which belongs to the line above.
+                let position = layout.position_for_index(index).unwrap()
+                    + crate::point(crate::px(0.), layout.line_height() / 2.);
+                assert!(layout.line_layout_for_index(index).is_some());
+                let found = layout.index_for_position(position).unwrap_or_else(|index| index);
+                assert!(
+                    (start..=text.len()).contains(&found),
+                    "{index} came back as {found}"
+                );
+            }
+            assert!(layout.position_for_index(text.len() + 1).is_none());
+        });
+    }
 
     #[crate::test]
     fn text_measurement_depends_only_on_its_inputs(cx: &mut crate::TestAppContext) {

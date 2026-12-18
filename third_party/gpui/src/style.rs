@@ -487,6 +487,15 @@ pub struct TextStyle {
 
     /// The number of lines to display before truncating the text
     pub line_clamp: Option<usize>,
+
+    /// Nemora fork (NEMORA.md, F27): CSS `unicode-bidi: plaintext`. Each paragraph takes its
+    /// direction from its first strong character, and one that reads right to left stands at the
+    /// right of the element unless an alignment was set (`text-align: start`).
+    pub plaintext: bool,
+
+    /// Nemora fork (NEMORA.md, F27): whether the element or one above it set `text_align`; with
+    /// none, a right-to-left paragraph of [`Self::plaintext`] text aligns to the right.
+    pub text_align_set: bool,
 }
 
 impl Default for TextStyle {
@@ -508,6 +517,8 @@ impl Default for TextStyle {
             text_overflow: None,
             text_align: TextAlign::default(),
             line_clamp: None,
+            plaintext: false,
+            text_align_set: false,
         }
     }
 }

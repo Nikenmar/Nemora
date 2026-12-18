@@ -116,6 +116,8 @@ pub trait Styled: Sized {
     /// Set the text alignment of the element.
     fn text_align(mut self, align: TextAlign) -> Self {
         self.text_style().text_align = Some(align);
+        // Nemora fork (NEMORA.md, F27): not `start`, so plaintext keeps it.
+        self.text_style().text_align_set = Some(true);
         self
     }
 
