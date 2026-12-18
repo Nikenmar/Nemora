@@ -29,8 +29,8 @@ pub enum Input {
     Menu(f32, f32),
     /// `drag:X,Y,X,Y`: what is at the first point is dragged to the second one and held there.
     Drag([f32; 4]),
-    /// `tab:N`: Tab is pressed N times.
-    Tab(u32),
+    /// `tab:N`: Tab is pressed N times; Shift+Tab where N is below nought.
+    Tab(i32),
     /// `key:NAME`: a key is pressed, by GPUI's name for it (`ctrl-up`).
     Key(String),
     /// `type:TEXT`: the text is typed into whatever has the focus.
@@ -237,13 +237,18 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
             }
         }
         Input::Tab(count) => {
-            for _ in 0..count {
+            let (key, is_back) = if count < 0 { ("shift-tab", true) } else { ("tab", false) };
+            for _ in 0..count.unsigned_abs() {
                 let before = window.focused(cx);
                 // The key press makes the input the keyboard's (`:focus-visible`); where nothing
                 // binds Tab, the focus moves as the platform would move it.
-                press_key("tab", window, cx);
+                press_key(key, window, cx);
                 if window.focused(cx) == before {
-                    window.focus_next(cx);
+                    if is_back {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
                 }
             }
         }
