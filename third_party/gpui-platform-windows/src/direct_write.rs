@@ -775,11 +775,8 @@ impl DirectWriteState {
         params: &RenderGlyphParams,
     ) -> Result<IDWriteGlyphRunAnalysis> {
         let (rendering_mode, grid_fit_mode) = self.rendering_mode(params)?;
-        let antialias_mode = if params.subpixel_rendering {
-            DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE
-        } else {
-            DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE
-        };
+        // Grayscale glyphs are made from ClearType's three columns a pixel as well (below).
+        let antialias_mode = DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE;
         self.with_glyph_run(params, |glyph_run, origin| unsafe {
             Ok(components.factory.CreateGlyphRunAnalysis(
                 glyph_run,
@@ -865,6 +862,7 @@ impl DirectWriteState {
         } else {
             Vec::new()
         };
+        let is_layered = !color_layers.is_empty();
         let analyses: SmallVec<[IDWriteGlyphRunAnalysis; 1]> = if color_layers.is_empty() {
             smallvec::smallvec![self.glyph_analysis(components, params)?]
         } else {
@@ -873,10 +871,11 @@ impl DirectWriteState {
                 .map(|layer| layer.analysis)
                 .collect()
         };
-        let texture_type = if params.subpixel_rendering {
-            DWRITE_TEXTURE_CLEARTYPE_3x1
-        } else {
+        // Colour layers are analysed in grayscale; every other glyph through ClearType's texture.
+        let texture_type = if is_layered {
             DWRITE_TEXTURE_ALIASED_1x1
+        } else {
+            DWRITE_TEXTURE_CLEARTYPE_3x1
         };
 
         let mut union: Option<Bounds<DevicePixels>> = None;
@@ -941,21 +940,27 @@ impl DirectWriteState {
     ) -> Result<Vec<u8>> {
         let glyph_analysis = self.glyph_analysis(components, params)?;
         if !params.subpixel_rendering {
-            let mut bitmap_data =
-                vec![0u8; glyph_bounds.size.width.0 as usize * glyph_bounds.size.height.0 as usize];
+            // Chromium's grayscale text where ClearType cannot be shown (Skia's "A8 from LCD"):
+            // ClearType's three columns a pixel, averaged. Edges come out softer across than with
+            // DirectWrite's own grayscale, and a thin stem a third of a pixel wider.
+            let pixel_count = glyph_bounds.size.width.0 as usize * glyph_bounds.size.height.0 as usize;
+            let mut columns = vec![0u8; pixel_count * 3];
             unsafe {
                 glyph_analysis.CreateAlphaTexture(
-                    DWRITE_TEXTURE_ALIASED_1x1,
+                    DWRITE_TEXTURE_CLEARTYPE_3x1,
                     &RECT {
                         left: glyph_bounds.origin.x.0,
                         top: glyph_bounds.origin.y.0,
                         right: glyph_bounds.size.width.0 + glyph_bounds.origin.x.0,
                         bottom: glyph_bounds.size.height.0 + glyph_bounds.origin.y.0,
                     },
-                    &mut bitmap_data,
+                    &mut columns,
                 )?;
             }
-
+            let bitmap_data = columns
+                .chunks_exact(3)
+                .map(|rgb| ((u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2])) / 3) as u8)
+                .collect();
             return Ok(bitmap_data);
         }
 
