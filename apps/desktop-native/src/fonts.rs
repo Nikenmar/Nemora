@@ -33,10 +33,13 @@ pub fn fallbacks(language: &str) -> FontFallbacks {
 }
 
 /// The view's text font, Geologica and its fallbacks in the language of the words shown, for an
-/// element no other one gives its font: a window, a picture, what is dragged.
+/// element no other one gives its font: a window, a picture, what is dragged. In Arabic each piece
+/// of text takes its own direction and, reading right to left, stands at the right
+/// (`unicode-bidi: plaintext` on every element, `styles.css`).
 pub fn sans<E: Styled>(mut element: E, cx: &App) -> E {
     let language = cx.try_global::<Words>().map_or("en", Words::language);
     element.text_style().font_fallbacks = Some(fallbacks(language));
+    element.text_style().plaintext = Some(language == "ar");
     element.font_family(SANS)
 }
 
