@@ -164,7 +164,8 @@ impl Slider {
         self
     }
 
-    /// `title`: the words the tooltip shows over it, after a hint's wait.
+    /// `title`: the words the tooltip shows over it. A slider has no words of its own, so the app's
+    /// tooltip (`ui/Tooltip.tsx`) takes it for an icon and shows it after the short wait.
     pub fn tip(mut self, words: impl Into<SharedString>) -> Self {
         self.tip = Some(words.into());
         self
@@ -231,7 +232,7 @@ impl RenderOnce for Slider {
         let thumb = css(THUMB * scale);
         let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
         let name = self.id.to_string();
-        let tip = self.tip.map(|words| Tip::new(self.id.clone(), words).slow());
+        let tip = self.tip.map(|words| Tip::new(self.id.clone(), words));
 
         let (value, step) = (self.value, self.step);
         let (input, commit, wheel) = (self.on_input, self.on_commit, self.on_wheel);
