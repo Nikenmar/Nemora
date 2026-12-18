@@ -14,6 +14,11 @@
  *   node tools/licenses/licenses.mjs           # rewrite the file
  *   node tools/licenses/licenses.mjs --check   # fail if it is out of date (CI)
  *
+ * With --native it writes apps/desktop-native/open_source_licenses.txt instead, for the native build
+ * (docs/gpui/06-platform-release.md, section 3): the crates of its own Cargo workspace, the fork of
+ * GPUI in third_party/ among them, and those of the MCP server beside it; no npm package, since the
+ * native build ships no web view.
+ *
  * Short licences (MIT, BSD, ISC, Zlib...) carry each project's own copyright line, so their text is
  * printed per project, with projects sharing an identical text grouped. Long ones (Apache-2.0,
  * MPL-2.0...) are the same document everywhere: printed once at the end, after the list of what is
@@ -26,7 +31,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const OUT = join(ROOT, 'apps/desktop/open_source_licenses.txt');
+const NATIVE = process.argv.includes('--native');
+const OUT = join(ROOT, NATIVE ? 'apps/desktop-native/open_source_licenses.txt' : 'apps/desktop/open_source_licenses.txt');
 const MANUAL = join(dirname(fileURLToPath(import.meta.url)), 'manual.txt');
 const SEPARATOR = '* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *';
 
@@ -93,18 +99,18 @@ function chosen(expression, shipped) {
 
 // --- what ships -----------------------------------------------------------------------------------
 
-function rustCrates() {
+/** The crates the given roots of the Cargo workspace in `cwd` depend on when built for Windows. */
+function rustCrates(cwd, rootNames) {
   const metadata = JSON.parse(
     execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc'], {
-      cwd: ROOT,
+      cwd,
       maxBuffer: 256 * 1024 * 1024,
       encoding: 'utf8'
     })
   );
   const byId = new Map(metadata.packages.map((p) => [p.id, p]));
   const nodes = new Map(metadata.resolve.nodes.map((n) => [n.id, n]));
-  // What the installer ships: the app and the MCP server beside it (PLAN/22).
-  const roots = ['nemora-desktop', 'nemora-mcp'].map((name) => metadata.packages.find((p) => p.name === name));
+  const roots = rootNames.map((name) => metadata.packages.find((p) => p.name === name));
   const seen = new Set();
   const stack = roots.filter(Boolean).map((p) => p.id);
   while (stack.length) {
@@ -119,9 +125,11 @@ function rustCrates() {
       if (dep.dep_kinds.some((k) => k.kind === null)) stack.push(dep.pkg);
     }
   }
+  // The workspace's own crates are Nemora; the fork of GPUI in third_party/ is Zed's, with our changes.
+  const isOthers = (p) => p.source || p.manifest_path.replace(/\\/g, '/').includes('/third_party/');
   return [...seen]
     .map((id) => byId.get(id))
-    .filter((p) => p.source) // the workspace's own crates are Nemora
+    .filter(isOthers)
     .map((p) => ({
       name: p.name,
       version: p.version,
@@ -238,9 +246,13 @@ const shortName = (projects) => {
   return (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')).toUpperCase();
 };
 
-const crates = rustCrates();
-const packages = npmPackages();
-const all = [...vendored(), ...crates, ...packages].sort((a, b) => byText(a.name, b.name) || byText(a.version, b.version));
+// What the installer ships: the app and the MCP server beside it (PLAN/22).
+const crates = NATIVE
+  ? [...rustCrates(join(ROOT, 'apps/desktop-native'), ['nemora-desktop-native']), ...rustCrates(ROOT, ['nemora-mcp'])]
+  : rustCrates(ROOT, ['nemora-desktop', 'nemora-mcp']);
+const packages = NATIVE ? [] : npmPackages();
+const byNameVersion = new Map(crates.map((c) => [`${c.name} ${c.version}`, c]));
+const all = [...vendored(), ...byNameVersion.values(), ...packages].sort((a, b) => byText(a.name, b.name) || byText(a.version, b.version));
 
 // A standard text for each short licence, from a project that ships one, with its copyright
 // line to be replaced.
@@ -284,13 +296,13 @@ const text = `${parts.join('\n')}\n`;
 if (process.argv.includes('--check')) {
   const current = existsSync(OUT) ? read(OUT) : '';
   if (current !== text) {
-    console.error(`${OUT} is out of date: run node tools/licenses/licenses.mjs`);
+    console.error(`${OUT} is out of date: run node tools/licenses/licenses.mjs${NATIVE ? ' --native' : ''}`);
     process.exit(1);
   }
   console.log('licences up to date');
 } else {
   writeFileSync(OUT, text);
   console.log(
-    `wrote ${OUT}: ${crates.length} crates, ${packages.length} npm packages, ${short.size} short texts, ${long.size} long (${(text.length / 1024).toFixed(0)} KB)`
+    `wrote ${OUT}: ${byNameVersion.size} crates, ${packages.length} npm packages, ${short.size} short texts, ${long.size} long (${(text.length / 1024).toFixed(0)} KB)`
   );
 }
