@@ -1,6 +1,7 @@
 //! The resources of the executable: the icon GPUI gives the window, the taskbar and the tray take
 //! (resource 1, `LoadImageW(module, 1)` in gpui_platform_windows), and the version Windows shows
-//! for the file ("Open with", the task manager), as the web build's executable carries them.
+//! for the file ("Open with", the task manager), as the web build's executable carries them. And the
+//! fonts `fonts/make_fonts.py` makes, built in, so that an installed Nemora has them wherever it is.
 
 use std::path::{Path, PathBuf};
 
@@ -9,10 +10,11 @@ fn main() {
     let icon = crate_dir.join("../desktop/src-tauri/icons/icon.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-changed=build.rs");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    fonts(&crate_dir.join("assets/fonts"), &out);
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     let rc = out.join("nemora.rc");
     std::fs::write(&rc, resources(&icon, &std::env::var("CARGO_PKG_VERSION").unwrap_or_default()))
         .expect("the resource script is written");
@@ -53,4 +55,27 @@ BEGIN
 END
 "#
     )
+}
+
+/// `$OUT_DIR/fonts.rs`: `FONTS`, every `.ttf` of the folder built in by `include_bytes!`, in the
+/// order of their names. Without the folder it is empty, and Nemora says how to make it when it starts.
+fn fonts(folder: &Path, out: &Path) {
+    println!("cargo:rerun-if-changed={}", folder.display());
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
+        .map(|entries| entries.filter_map(|entry| Some(entry.ok()?.path())).collect())
+        .unwrap_or_default();
+    files.retain(|path| path.extension().is_some_and(|extension| extension == "ttf"));
+    files.sort();
+    if files.is_empty() {
+        println!("cargo:warning=no fonts in {}: run python apps/desktop-native/fonts/make_fonts.py", folder.display());
+    }
+    let list: String = files
+        .iter()
+        .map(|path| {
+            let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+            format!("    include_bytes!({:?}),\n", path.display().to_string())
+        })
+        .collect();
+    std::fs::write(out.join("fonts.rs"), format!("pub static FONTS: &[&[u8]] = &[\n{list}];\n"))
+        .expect("the font list is written");
 }
