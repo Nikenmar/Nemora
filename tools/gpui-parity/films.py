@@ -30,8 +30,9 @@ SONGS = ("click:100,170", "click:100,137", "click:1000,120")
 FILMS = {
     "dialog-in": ["key:ctrl-/"],
     "dialog-out": ["key:ctrl-/", "key:escape"],
-    "menu-in": ["menu:489.9,280.5"],
-    "menu-out": ["menu:489.9,280.5", "key:escape"],
+    # Where 3.0.5's stand opens the menu of the third row: its frames put the corner at 476, 279.
+    "menu-in": ["menu:476,279"],
+    "menu-out": ["menu:476,279", "key:escape"],
     "sound-panel-in": ["click:1383,863"],
     "sound-panel-out": ["click:1383,863", "click:1383,863"],
     "page-forward": ["click:100,170", "click:1000,120", "key:alt-left", "key:alt-right"],
