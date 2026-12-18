@@ -162,10 +162,12 @@ pub fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
     }
 }
 
-/// What is under the mouse changes its colours in this time (`transition-colors`). Once, before the
+/// What is under the mouse changes its colours in this time (`transition-colors`), and the wheel
+/// scrolls as Chromium's does: 100 px a notch of three lines, gliding there (F26). Once, before the
 /// first window.
 pub fn init(cx: &mut App) {
     cx.set_global(HoverMotion(|since, window, cx| share(since, Timing::new(ms(150), Curve::Colour), window, cx)));
+    cx.set_global(WheelMotion { line: px(100.0 / 3.0), elapsed });
 }
 
 /// How much of its turn is over for something that goes on without end, each turn this long; none
