@@ -60,7 +60,7 @@ args = ["--shape", "mini", "--size", "400x240"]
 args = ["--shape", "full"]
 
 [surface."11-home"]
-args = ["--input", "click:100,71", "--input", "hover:800,30"]
+args = ["--input", "click:34,71", "--input", "hover:-1,-1"]
 exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
 note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
 
