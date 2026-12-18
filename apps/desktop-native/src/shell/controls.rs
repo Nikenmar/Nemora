@@ -69,10 +69,10 @@ impl PlayButton {
     }
 }
 
-/// `VolumeSlider.tsx`: the volume is heard while the slider is dragged.
+/// `VolumeSlider.tsx`: the volume is heard while the slider is dragged, and the tooltip says it.
 pub fn volume_slider(id: &'static str, deck: &Entity<Deck>, cx: &App) -> Slider {
-    let volume = deck.read(cx).bar().volume;
-    let volume = if volume.is_finite() { (volume / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let heard = deck.read(cx).bar().volume;
+    let volume = if heard.is_finite() { (heard / 100.0).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let set = || {
         let deck = deck.clone();
         move |place: f32, _: &mut Window, cx: &mut App| {
@@ -81,6 +81,8 @@ pub fn volume_slider(id: &'static str, deck: &Entity<Deck>, cx: &App) -> Slider 
     };
     let deck = deck.clone();
     Slider::new(id, volume)
+        // `title={Math.round(volume)}`.
+        .tip(format!("{}", heard.round()))
         .on_input(set())
         .on_commit(set())
         .on_wheel(move |turn, _, cx| deck.update(cx, |deck, cx| deck.turn_volume(f64::from(turn) * WHEEL_VOLUME, cx)))

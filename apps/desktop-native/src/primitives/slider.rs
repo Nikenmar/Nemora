@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use super::focus::{focus, outline};
 use crate::css::css;
+use crate::layers::Tip;
 use crate::motion::{Curve, Timing, glide, ms};
 use crate::theme::Tokens;
 
@@ -62,6 +63,7 @@ pub struct Slider {
     on_input: Option<Handler>,
     on_commit: Option<Handler>,
     on_wheel: Option<Handler>,
+    tip: Option<SharedString>,
 }
 
 impl Slider {
@@ -83,6 +85,7 @@ impl Slider {
             on_input: None,
             on_commit: None,
             on_wheel: None,
+            tip: None,
         }
     }
 
@@ -161,6 +164,12 @@ impl Slider {
         self
     }
 
+    /// `title`: the words the tooltip shows over it, after a hint's wait.
+    pub fn tip(mut self, words: impl Into<SharedString>) -> Self {
+        self.tip = Some(words.into());
+        self
+    }
+
     /// A turn of the wheel: 1 up, -1 down.
     pub fn on_wheel(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_wheel = Some(Rc::new(handler));
@@ -222,6 +231,7 @@ impl RenderOnce for Slider {
         let thumb = css(THUMB * scale);
         let ring = focus.visible.then(|| outline(2.0, Some(0.0), 0.0, window, cx));
         let name = self.id.to_string();
+        let tip = self.tip.map(|words| Tip::new(self.id.clone(), words).slow());
 
         let (value, step) = (self.value, self.step);
         let (input, commit, wheel) = (self.on_input, self.on_commit, self.on_wheel);
@@ -373,5 +383,6 @@ impl RenderOnce for Slider {
             .child(track)
             .children(thumb)
             .children(ring)
+            .children(tip)
     }
 }
