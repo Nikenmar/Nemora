@@ -3,12 +3,13 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::tierlist::LabelMode;
 
 use crate::covers::{CoverCache, Stock};
 use crate::css::{ZOOM, css, scaled};
-use crate::fonts::SANS;
+use crate::fonts;
 use crate::primitives::tracked;
 use crate::songs::SongItem;
 use crate::theme::Tokens;
@@ -144,7 +145,7 @@ impl Render for Carried {
         let cover = self.covers.picture(self.song.cover.as_deref(), Stock::Song, px(0.0));
         face(self.words.clone(), cover, ZOOM, cx.global::<Tokens>())
             // It is drawn outside of the shell that gives the others their font.
-            .font_family(SANS)
+            .map(|this| fonts::sans(this, cx))
             .shadow(vec![shadow(true, ZOOM)])
             .opacity(0.8)
             .w(css(CARD.0))

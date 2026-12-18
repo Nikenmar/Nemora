@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use image::ImageFormat;
 use nemora_app::sound::without_refused;
@@ -15,7 +16,7 @@ use nemora_app::sound::without_refused;
 use super::card::{BAND, CARD, GAP, SEAM, TIER, band, band_ink, band_name, face, shadow};
 use crate::covers::{CoverCache, Stock};
 use crate::css::scaled;
-use crate::fonts::SANS;
+use crate::fonts;
 use crate::picture::{self, Screen};
 use crate::primitives::windowed;
 use crate::sound_file::with_extension;
@@ -99,7 +100,7 @@ impl Sheet {
             .p(at(SEAM))
             .rounded(at(8.0))
             .bg(t.surface_2)
-            .font_family(SANS)
+            .map(|this| fonts::sans(this, cx))
             .children(tiers)
     }
 

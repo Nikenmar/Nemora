@@ -14,7 +14,7 @@ use nemora_i18n::Options;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::drag::{Chip, Dragged};
-use crate::fonts::SANS;
+use crate::fonts;
 use crate::layers::{Menu, MenuItem, Menus, Tip, shadow_float};
 use crate::motion;
 use crate::navigation::Page;
@@ -832,7 +832,7 @@ impl Render for Ghost {
             .w(self.width - tw(3.0))
             .h(css(50.0))
             // It is drawn outside of the shell that gives the others their font.
-            .font_family(SANS)
+            .map(|this| fonts::sans(this, cx))
             .text_color(t.ink)
             .rounded(css(8.0))
             .bg(t.surface_2)

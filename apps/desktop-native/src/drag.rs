@@ -4,12 +4,13 @@
 use std::num::NonZeroIsize;
 use std::path::PathBuf;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_shell::{dragout, view};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 
 use crate::css::{css, tw};
-use crate::fonts::SANS;
+use crate::fonts;
 use crate::layers::shadow_float;
 use crate::primitives::link::cut;
 use crate::primitives::{icon, text};
@@ -41,7 +42,7 @@ impl Render for Chip {
         // Beside the mouse, wherever the row was taken.
         div().pl(self.held.x + tw(3.0)).pt(self.held.y + tw(2.0)).child(
             div()
-                .font_family(SANS)
+                .map(|this| fonts::sans(this, cx))
                 .flex()
                 .items_center()
                 .gap(tw(2.0))

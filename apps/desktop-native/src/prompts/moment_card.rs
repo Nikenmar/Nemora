@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::notices::Notice;
 use nemora_app::sound::without_refused;
@@ -14,7 +15,7 @@ use nemora_i18n::Options;
 
 use crate::covers::{CoverCache, Stock};
 use crate::css::{ZOOM, scaled, tw};
-use crate::fonts::SANS;
+use crate::fonts::{self, SANS};
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::picture::{self, Screen};
@@ -105,7 +106,7 @@ impl Moment {
             .border_color(t.line)
             .bg(t.surface_1)
             .p(at(PADDING))
-            .font_family(SANS)
+            .map(|this| fonts::sans(this, cx))
             .children(glow)
             .child(div().flex().items_center().gap(at(16.0)).child(cover).child(names))
             .child(div().children(lines.into_iter().map(|line| said(line, LINE.0, LINE.1, 600.0, t.ink))))

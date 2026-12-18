@@ -112,14 +112,14 @@ pub struct Label {
 const HAIR: f32 = 1.0 / 16.0;
 
 fn shaped(words: SharedString, size: f64, weight: f32, color: Rgba, window: &Window) -> ShapedLine {
-    let font = Font { weight: FontWeight(weight), ..font(SANS) };
+    let font = Font { family: SANS.into(), weight: FontWeight(weight), ..window.text_style().font() };
     shaped_in(font, words, size, color, window)
 }
 
 /// The name of an island, set like the names of an atlas: each letter by itself.
 fn atlas(words: SharedString, size: f64, color: Rgba, window: &Window) -> ShapedLine {
     let features = FontFeatures(Arc::new(vec![("kern".into(), 0), letter_spacing_feature(HAIR)]));
-    let font = Font { weight: FontWeight(600.0), features, ..font(SANS) };
+    let font = Font { family: SANS.into(), weight: FontWeight(600.0), features, ..window.text_style().font() };
     shaped_in(font, words, size, color, window)
 }
 

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::notices::{Notice, NoticeButton};
 use nemora_core::time::parse_iso_ms;
@@ -19,7 +20,7 @@ use crate::data::Library;
 use crate::deck::Deck;
 use crate::drag::{self, Dragged};
 use crate::duels;
-use crate::fonts::SANS;
+use crate::fonts;
 use crate::games::Games;
 use crate::guessr;
 use crate::layers::showcase::Showcase;
@@ -662,7 +663,7 @@ impl Render for Shell {
         let window = div()
             .relative()
             .size_full()
-            .font_family(SANS)
+            .map(|this| fonts::sans(this, cx))
             .text_color(t.ink)
             // A press beside everything that takes the focus takes it off what has it.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
