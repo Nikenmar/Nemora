@@ -13,6 +13,7 @@ use super::draft::{Draft, Line, Text, Word};
 use crate::css::{css, tw};
 use crate::data::LyricsTiming;
 use crate::layers::shadow_float;
+use crate::motion::Scrolling;
 use crate::parts::Parts;
 use crate::primitives::scrollbar::{self, scrollbar};
 use crate::primitives::{Button, TextField, text};
@@ -73,6 +74,8 @@ pub struct Lines {
     /// The line in the middle.
     centered: Option<u64>,
     scroll: ScrollHandle,
+    /// The way to the line in the middle.
+    scrolling: Scrolling,
     /// The page's own focus, where its keys are heard.
     focus: FocusHandle,
 }
@@ -91,6 +94,7 @@ impl Lines {
             length: 0.0,
             centered: None,
             scroll: ScrollHandle::new(),
+            scrolling: Scrolling::default(),
             focus,
         }
     }
@@ -118,7 +122,7 @@ impl Lines {
     pub fn toggle_playing(&mut self, cx: &mut Context<Self>) {
         self.is_playing = !self.is_playing;
         (self.sung, self.centered) = ((None, None), None);
-        self.center();
+        self.center(cx);
         cx.notify();
     }
 
@@ -129,7 +133,7 @@ impl Lines {
         } else {
             self.draft.step(now);
         }
-        self.center();
+        self.center(cx);
         cx.notify();
     }
 
@@ -147,7 +151,7 @@ impl Lines {
             Text::Plain(_) => None,
         });
         if std::mem::replace(&mut self.sung, (line, word)) != (line, word) {
-            self.center();
+            self.center(cx);
             cx.notify();
         }
     }
@@ -160,8 +164,9 @@ impl Lines {
         }
     }
 
-    /// Brings the line that stands out into the middle, once: the user may then look at the others.
-    fn center(&mut self) {
+    /// Brings the line that stands out into the middle, once, smoothly as 3.0.5's `scrollIntoView`:
+    /// the user may then look at the others.
+    fn center(&mut self, cx: &App) {
         let Some(at) = self.lit().0 else { return self.centered = None };
         let id = self.draft.lines()[at].id;
         if self.centered.replace(id) == Some(id) {
@@ -169,7 +174,7 @@ impl Lines {
         }
         if let Some(line) = self.scroll.bounds_for_item(at) {
             let offset = self.scroll.bounds().center().y - line.center().y;
-            self.scroll.set_offset(point(px(0.0), offset.min(px(0.0))));
+            self.scrolling.to(&self.scroll, offset.min(px(0.0)), cx);
         }
     }
 
@@ -392,12 +397,14 @@ impl Render for Lines {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // `py-10 pr-6` beside the page's own `pl-[26px] pr-4`.
         let room = Size::of(window).page() - css(26.0) - tw(4.0) - tw(6.0) - px(scrollbar::ROOM);
+        self.scrolling.step(&self.scroll, window, cx);
         let lines: Vec<_> = (0..self.draft.lines().len()).map(|at| self.line(at, room, cx)).collect();
         let list = div()
             .id("edited-lines")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|lines, _, _, _| lines.scrolling.stop()))
             .flex()
             .flex_col()
             .items_center()
