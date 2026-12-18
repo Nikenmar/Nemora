@@ -1,7 +1,8 @@
 """The pixel axis of the GPUI parity check (docs/gpui/03-parity.md, section 5).
 
     python tools/gpui-parity/compare.py <reference.png> <candidate.png> [--layout <reference.json>]
-        [--box x,y,w,h | --element <dump path>] [--diff <out.png>] [--json]
+        [--box x,y,w,h | --element <dump path>] [--exclude x,y,w,h | --exclude <dump path>]...
+        [--diff <out.png>] [--json]
 
 Counts the share of pixels whose largest channel difference is within 8. With --layout (the
 reference's layout dump, tools/gpui-parity/dump-layout.js), pixels inside a text line's box are
@@ -14,6 +15,10 @@ pixel axis at 99.0%.
 that lie wholly inside an element of the layout dump, given by its path, with its rounded corners:
 a pixel the element covers only in part shows what is behind it. For a surface whose page behind
 is not ported yet, such as a dialog over Home.
+
+--exclude leaves a rectangle out of the count, or the whole box of an element of the layout dump:
+a part of the surface that was changed on purpose. An element follows the reference's layout at
+every window size, where a rectangle holds for one.
 
 --diff writes the candidate dimmed with the failing pixels in red, text boxes outlined in blue.
 """
@@ -112,7 +117,7 @@ def region_mask(box, shape):
     return mask
 
 
-def compare(reference, candidate, layout=None, diff=None, box=None, element=None):
+def compare(reference, candidate, layout=None, diff=None, box=None, element=None, exclude=()):
     a = np.asarray(Image.open(reference).convert("RGB"), dtype=np.int16)
     b = np.asarray(Image.open(candidate).convert("RGB"), dtype=np.int16)
     if a.shape != b.shape:
@@ -129,6 +134,11 @@ def compare(reference, candidate, layout=None, diff=None, box=None, element=None
         region = region_mask(box, delta.shape)
     else:
         region = np.ones(delta.shape, dtype=bool)
+    # Boxes that differ on purpose (a design change made in the native build first) are not counted.
+    for left_out in exclude:
+        if isinstance(left_out, str):
+            left_out = element_box(layout, left_out)
+        region &= ~region_mask(left_out, delta.shape)
     failing = (delta > limit) & region
     share = 100.0 * (1.0 - failing.sum() / region.sum())
     result = {
@@ -156,13 +166,17 @@ def main():
     parser.add_argument("--layout")
     parser.add_argument("--box")
     parser.add_argument("--element")
+    parser.add_argument(
+        "--exclude", action="append", default=[], help="x,y,w,h or a dump path not counted; repeatable"
+    )
     parser.add_argument("--diff")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     box = [float(v) for v in args.box.split(",")] if args.box else None
     if args.element and not args.layout:
         raise SystemExit("--element needs --layout")
-    result = compare(args.reference, args.candidate, args.layout, args.diff, box, args.element)
+    exclude = [left_out if "/" in left_out else [float(v) for v in left_out.split(",")] for left_out in args.exclude]
+    result = compare(args.reference, args.candidate, args.layout, args.diff, box, args.element, exclude)
     if args.json:
         print(json.dumps(result))
     elif "error" in result:
