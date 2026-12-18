@@ -148,6 +148,8 @@ pub enum OpenPrompt {
     Licences,
     Reset,
     ClearSettings,
+    /// `unsupported`: a file Nemora does not read was dropped on the window.
+    Unsupported,
 }
 
 impl OpenPrompt {
@@ -168,6 +170,7 @@ impl OpenPrompt {
             "licences" => Some(Self::Licences),
             "reset" => Some(Self::Reset),
             "clear-settings" => Some(Self::ClearSettings),
+            "unsupported" => Some(Self::Unsupported),
             _ => None,
         }
     }
@@ -196,6 +199,7 @@ impl OpenPrompt {
             Self::Licences => prompts::licences::open_source(cx),
             Self::Reset => prompts::start_over::reset(parts),
             Self::ClearSettings => prompts::start_over::clear_settings(parts),
+            Self::Unsupported => prompts::unsupported_file::prompt(r"E:\Downloads\notes.txt"),
             Self::Block => prompts::block_songs::prompt(id, &title, parts, cx),
             Self::Delete => {
                 let file = SongFile { song: id, title, path: path.unwrap_or_default() };
