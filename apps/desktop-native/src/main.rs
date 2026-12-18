@@ -197,17 +197,15 @@ fn installed_profile() -> Result<PathBuf, String> {
 }
 
 /// Becomes the Nemora that runs, or hands this start's arguments to it: `None` then, and this one
-/// is done. Only a release build on the profile it keeps goes by the installed Nemora's name; any
-/// other run goes by its profile's, so it never hands a file to the user's own Nemora.
+/// is done. The installed Nemora goes by its own name; any other run goes by its profile's, so it
+/// never hands a file to the user's own Nemora.
 #[cfg(windows)]
 fn one_instance(
-    installed: bool,
+    as_installed: bool,
     profile: Option<&std::path::Path>,
     folder: &std::path::Path,
 ) -> Option<(system::instance::Instance, std::sync::mpsc::Receiver<system::instance::Arguments>)> {
     use system::instance::{Claim, INSTALLED, claim, name_for};
-    let as_installed =
-        installed && !cfg!(debug_assertions) && std::env::var_os(nemora_shell::profile::PROFILE_DIR_ENV).is_none();
     let name = if as_installed { INSTALLED.to_owned() } else { name_for(profile) };
     let args = std::env::args().collect::<Vec<_>>();
     match claim(&name, folder, &args) {
@@ -242,9 +240,14 @@ fn main() {
         }
         args.play = true;
     }
+    // Only a release build on the profile it keeps stands for the installed Nemora: it goes by its
+    // name and is what Windows starts with itself. A debug build or a profile named elsewhere never
+    // touches either.
+    let as_installed =
+        installed && !cfg!(debug_assertions) && std::env::var_os(nemora_shell::profile::PROFILE_DIR_ENV).is_none();
     let folder = std::env::current_dir().unwrap_or_default();
     #[cfg(windows)]
-    let later_starts = match args.play.then(|| one_instance(installed, args.profile.as_deref(), &folder)) {
+    let later_starts = match args.play.then(|| one_instance(as_installed, args.profile.as_deref(), &folder)) {
         Some(None) => return,
         Some(Some(claimed)) => Some(claimed),
         None => None,
@@ -335,6 +338,11 @@ fn main() {
         }
         None => (None, None),
     };
+    // Started by Windows and asked to stay in the tray then: the window waits hidden.
+    let starts_hidden = args.autostart
+        && live.as_ref().is_some_and(|live| {
+            live.is_preferred("autoLaunchApp") && live.is_preferred("openWindowAsHiddenOnSystemStart")
+        });
 
     // Nemora is the one that runs for as long as the application does.
     #[cfg(windows)]
@@ -353,6 +361,13 @@ fn main() {
         }
         cx.set_global(Tokens::for_appearance(appearance));
         cx.set_global(words);
+        #[cfg(windows)]
+        if as_installed {
+            match system::autostart::Registration::of_this_program() {
+                Ok(registration) => cx.set_global(system::autostart::Starts(registration)),
+                Err(error) => log::warn!("the start with Windows: {error}"),
+            }
+        }
 
         let (display_id, bounds) = if capture.is_some() {
             (None, Bounds::centered(None, size(px(capture_size.0), px(capture_size.1)), cx))
@@ -377,7 +392,7 @@ fn main() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             if capture.is_some() {
                 reveal::conceal(window);
-            } else {
+            } else if !starts_hidden {
                 reveal::hold(window);
             }
             capture::arm(window, capture.clone(), input.clone(), motion, cx);

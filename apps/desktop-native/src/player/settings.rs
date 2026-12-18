@@ -43,6 +43,11 @@ impl Live {
         });
     }
 
+    /// Whether a preference of the user data is on.
+    pub fn is_preferred(&self, key: &str) -> bool {
+        user_data_get(self.host.app()).is_ok_and(|data| data["preferences"][key].as_bool() == Some(true))
+    }
+
     /// Keeps one preference of the user data.
     pub fn prefer_for_user(&self, key: &str, value: Value) {
         self.keep_in("preferences", key, value);

@@ -179,6 +179,13 @@ impl Saved {
             Setting::Own(key) => live.prefer(key, is_on),
             Setting::Not(key) => live.prefer(key, !is_on),
             Setting::User(key) => {
+                // As in the web build, the setting is kept only once Windows has it.
+                #[cfg(windows)]
+                if key == "autoLaunchApp"
+                    && let Err(error) = crate::system::autostart::register(is_on, cx)
+                {
+                    return log::warn!("the start with Windows: {error}");
+                }
                 live.prefer_for_user(key, is_on.into());
                 self.user["preferences"][key] = is_on.into();
                 cx.notify();
