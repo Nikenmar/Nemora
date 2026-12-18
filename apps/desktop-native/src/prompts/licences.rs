@@ -28,10 +28,10 @@ pub fn own() -> Prompt {
     .width(760.0)
 }
 
-/// Those of the open source in it: far more than a window shows, so only the rows that are seen are
-/// laid out.
+/// Those of the open source in it, as the native build ships it (`tools/licenses/licenses.mjs
+/// --native`): far more than a window shows, so only the rows that are seen are laid out.
 pub fn open_source(cx: &mut App) -> Prompt {
-    let rows = include_str!("../../../desktop/open_source_licenses.txt").lines().flat_map(rows).collect();
+    let rows = include_str!("../../open_source_licenses.txt").lines().flat_map(rows).collect();
     let view = cx.new(|_| OpenSource { rows, scroll: UniformListScrollHandle::new() });
     Prompt::new(move |_, _| view.clone())
 }
