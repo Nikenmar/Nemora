@@ -2236,6 +2236,8 @@ pub struct Interactivity {
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    /// Nemora (F26): where the wheel is taking the scroll.
+    pub(crate) wheel_glide: Option<super::wheel_motion::Gliding>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2363,6 +2365,7 @@ impl Interactivity {
                     let scroll_handle_state = scroll_handle.0.borrow();
                     self.scroll_offset = Some(scroll_handle_state.offset.clone());
                     self.ongoing_scroll = Some(scroll_handle_state.ongoing_scroll.clone());
+                    self.wheel_glide = Some(scroll_handle_state.wheel_glide.clone());
                 } else if (self.base_style.overflow.x == Some(Overflow::Scroll)
                     || self.base_style.overflow.y == Some(Overflow::Scroll))
                     && let Some(element_state) = element_state.as_mut()
@@ -2379,6 +2382,7 @@ impl Interactivity {
                             .get_or_insert_with(|| Rc::new(RefCell::new(OngoingScroll::default())))
                             .clone(),
                     );
+                    self.wheel_glide = Some(element_state.wheel_glide.get_or_insert_with(Rc::default).clone());
                 }
 
                 let style = self.compute_style_internal(None, element_state.as_mut(), window, cx);
@@ -2542,7 +2546,7 @@ impl Interactivity {
         bounds: Bounds<Pixels>,
         style: &Style,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Point<Pixels> {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
@@ -2591,6 +2595,9 @@ impl Interactivity {
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
+            if let Some(gliding) = self.wheel_glide.as_ref() {
+                super::wheel_motion::advance(gliding, &mut scroll_offset, scroll_max, window, cx);
+            }
 
             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
             if scroll_to_bottom {
@@ -3479,6 +3486,7 @@ impl Interactivity {
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
             let ongoing_scroll = self.ongoing_scroll.clone();
+            let wheel_glide = self.wheel_glide.clone();
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -3489,7 +3497,13 @@ impl Interactivity {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
-                    let mut delta = event.delta.pixel_delta(line_height);
+                    // Nemora (F26): the lines of a wheel are Chromium's and glide.
+                    let motion = cx
+                        .try_global::<super::wheel_motion::WheelMotion>()
+                        .copied()
+                        .filter(|_| !event.delta.precise());
+                    let line = motion.map_or(line_height, |motion| motion.line);
+                    let mut delta = event.delta.pixel_delta(line);
 
                     if restrict_scroll_to_axis
                         && event.delta.precise()
@@ -3525,8 +3539,19 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
+                    let by = point(delta_x, delta_y);
+                    if let (Some(motion), Some(gliding)) = (motion.as_ref(), wheel_glide.as_ref())
+                        && by != Point::default()
+                    {
+                        let now = cx.background_executor().now();
+                        if let Some(to) = super::wheel_motion::turn(gliding, old_scroll_offset, by, now, motion, cx) {
+                            *scroll_offset = to;
+                        }
+                        cx.notify(current_view);
+                    } else {
+                        scroll_offset.y += delta_y;
+                        scroll_offset.x += delta_x;
+                    }
                     if *scroll_offset != old_scroll_offset {
                         cx.notify(current_view);
                     }
@@ -3798,6 +3823,7 @@ pub struct InteractiveElementState {
     pub(crate) pending_keyboard_down: Option<Rc<RefCell<Option<u64>>>>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    wheel_glide: Option<super::wheel_motion::Gliding>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
     /// The bounds of the element's hitbox in the latest prepaint, used to check whether a pending
     /// or visible tooltip is still hovered after the element has moved.
@@ -4402,6 +4428,7 @@ impl ScrollAnchor {
 struct ScrollHandleState {
     offset: Rc<RefCell<Point<Pixels>>>,
     ongoing_scroll: Rc<RefCell<OngoingScroll>>,
+    wheel_glide: super::wheel_motion::Gliding,
     bounds: Bounds<Pixels>,
     max_offset: Point<Pixels>,
     child_bounds: Vec<Bounds<Pixels>>,
@@ -4784,6 +4811,79 @@ mod tests {
         move_mouse(cx, 35.0);
         pass(cx, 0);
         assert_eq!(pass(cx, 100), 1.0);
+    }
+
+    /// Nemora (F26).
+    #[gpui::test]
+    fn the_wheel_glides_to_where_it_sends_the_scroll(cx: &mut TestAppContext) {
+        use crate::{ScrollDelta, ScrollEvent, ScrollHandle, Window, WheelMotion};
+        use std::time::{Duration, Instant};
+
+        fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
+            Some(cx.background_executor().now().saturating_duration_since(since))
+        }
+
+        struct View(ScrollHandle);
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let rows = (0..50).map(|_| div().h(px(40.)).w_full());
+                div().size_full().child(
+                    div().id("list").size(px(200.)).overflow_y_scroll().track_scroll(&self.0).children(rows),
+                )
+            }
+        }
+
+        cx.update(|cx| cx.set_global(WheelMotion { line: px(100. / 3.), elapsed }));
+        let handle = ScrollHandle::new();
+        let window = cx.add_window({
+            let handle = handle.clone();
+            move |_, _| View(handle)
+        });
+        let window = AnyWindowHandle::from(window);
+        // How far down the list is after this long.
+        let mut pass = |cx: &mut TestAppContext, time: u64| {
+            cx.executor().advance_clock(Duration::from_millis(time));
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            })
+            .unwrap();
+            -f32::from(handle.offset().y).round()
+        };
+        let wheel = |cx: &mut TestAppContext, notches: f32| {
+            cx.update_window(window, |_, window, cx| {
+                let event = ScrollEvent {
+                    position: point(px(10.), px(10.)),
+                    delta: ScrollDelta::Lines(point(0., -3. * notches)),
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .unwrap();
+        };
+        assert_eq!(pass(cx, 0), 0.0);
+        wheel(cx, 1.0);
+        assert_eq!(pass(cx, 0), 0.0, "it has only set off");
+        assert_eq!(pass(cx, 100), 50.0, "halfway at half its time");
+        assert_eq!(pass(cx, 100), 100.0, "a notch is 100 px, in 200 ms");
+        wheel(cx, 1.0);
+        pass(cx, 50);
+        wheel(cx, 1.0);
+        let on = pass(cx, 0);
+        assert!(on > 100.0 && on < 300.0, "a turn on the way goes on from where it is: {on}");
+        assert_eq!(pass(cx, 400), 300.0);
+        let precise = ScrollEvent {
+            position: point(px(10.), px(10.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
+            ..Default::default()
+        };
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(precise.to_platform_input(), cx);
+        })
+        .unwrap();
+        assert_eq!(pass(cx, 0), 330.0, "a touchpad's pixels come at once");
+        wheel(cx, 100.0);
+        assert_eq!(pass(cx, 1000), 1800.0, "it stops at the end");
     }
 
     struct HoverListenerLayoutTestView {
