@@ -19,10 +19,12 @@ mod count;
 mod flight;
 mod queue;
 mod scrolled;
+mod scrolling;
 pub use count::{Counting, counting};
 pub use flight::{HERO_COVER, Landing, depart, flights, landing, name_cover, named_cover, turn_page};
 pub use queue::{fly_to_queue, menu_opened_on, queue_button, queue_flight};
 pub use scrolled::{Spot, gone, place_in, settled};
+pub use scrolling::{Scrolling, scroll_time};
 
 pub const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -58,6 +60,8 @@ pub enum Curve {
     Pulse,
     /// `useCountUp`: `1 - (1 - t)³`, which is this curve exactly.
     Count,
+    /// Chromium's smooth scroll of a page's own (`scrollIntoView` with `behavior: 'smooth'`).
+    Scroll,
 }
 
 impl Curve {
@@ -87,6 +91,7 @@ impl Curve {
             Self::Flight => bezier(0.5, 0.0, 0.75, 0.5),
             Self::Pulse => bezier(0.4, 0.0, 0.6, 1.0),
             Self::Count => bezier(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0),
+            Self::Scroll => bezier(0.4, 0.0, 0.0, 1.0),
         };
         easing.sample(share)
     }
