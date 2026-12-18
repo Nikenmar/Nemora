@@ -50,6 +50,7 @@ pub mod song_menu;
 pub mod songs;
 pub mod sound_file;
 pub mod stats;
+pub mod system;
 pub mod tags;
 pub mod theme;
 pub mod things;

@@ -64,10 +64,10 @@ raw-window-handle = "0.6"
 serde = "1"
 serde_json = "1"
 
-# The window's DWM attributes (`reveal.rs`), its place (`frame.rs`) and the monitors (`geometry.rs`), at the version GPUI's
-# Windows platform uses.
+# The window's DWM attributes (`reveal.rs`), its place (`frame.rs`), the monitors (`geometry.rs`) and the system
+# (`system/`: one instance, the tray, starting with Windows), at the version GPUI's Windows platform uses.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The icon and the version of the executable (build.rs).
 [build-dependencies]
