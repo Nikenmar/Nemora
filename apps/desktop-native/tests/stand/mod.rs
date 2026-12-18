@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use nemora_app::songs::song_sort;
 use nemora_app::user_data;
@@ -378,6 +378,16 @@ impl Stand<'_> {
     pub fn drag_onto(&mut self, id: &'static str, onto: &'static str) {
         let (start, end) = (self.place(id, 0.5), self.place(onto, 0.5));
         self.carry(start, end);
+    }
+
+    /// Files from Explorer dragged to the middle of the window and dropped there.
+    pub fn drop_files(&mut self, paths: &[PathBuf]) {
+        let position = point(px(800.0), px(450.0));
+        let paths = ExternalPaths(paths.iter().cloned().collect());
+        self.cx.simulate_event(FileDropEvent::Entered { position, paths });
+        self.cx.simulate_event(FileDropEvent::Pending { position });
+        self.cx.simulate_event(FileDropEvent::Submit { position });
+        self.cx.run_until_parked();
     }
 
     fn carry(&mut self, start: Point<Pixels>, end: Point<Pixels>) {

@@ -48,6 +48,7 @@ mod ambient;
 mod backdrop;
 mod controls;
 mod faces;
+mod file_drop;
 mod full_screen;
 mod keys;
 mod light;
@@ -703,6 +704,11 @@ impl Render for Shell {
                     .child(queue_flight)
             }
         };
+        // Files from Explorer: over the pages and the player, under the dialogs that a drop opens.
+        let parts = self.parts.clone();
+        let window = window
+            .on_drop(move |paths: &ExternalPaths, window, cx| file_drop::dropped(paths, &parts, window, cx))
+            .child(file_drop::overlay(&t));
         window.child(self.games.clone()).child(self.prompts.clone()).child(self.menus.clone()).child(self.tips.clone())
     }
 }

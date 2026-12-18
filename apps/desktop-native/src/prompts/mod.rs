@@ -26,4 +26,5 @@ pub mod start_over;
 pub mod tier_sources;
 pub mod tier_suggestions;
 pub mod unplayable;
+pub mod unsupported_file;
 pub mod why_song;

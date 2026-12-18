@@ -19,6 +19,8 @@ enum Look {
     /// Echo, for what does something here.
     Action,
     Danger,
+    /// In the text's own ink, underlined.
+    Underlined,
 }
 
 #[derive(IntoElement)]
@@ -81,6 +83,12 @@ impl Rich {
         self
     }
 
+    pub fn underlined(mut self, words: &str) -> Self {
+        let range = self.add(words);
+        self.looks.push((range, Look::Underlined));
+        self
+    }
+
     pub fn danger(mut self, words: &str) -> Self {
         let range = self.add(words);
         self.looks.push((range, Look::Danger));
@@ -126,6 +134,10 @@ impl RenderOnce for Rich {
                 Look::Danger => {
                     HighlightStyle { color: danger, font_weight: Some(FontWeight(600.0)), ..Default::default() }
                 }
+                Look::Underlined => HighlightStyle {
+                    underline: Some(UnderlineStyle { thickness: px(1.0), color: None, wavy: false }),
+                    ..Default::default()
+                },
             };
             (range, look)
         });
