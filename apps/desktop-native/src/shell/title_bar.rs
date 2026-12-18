@@ -180,7 +180,8 @@ impl Render for TitleBar {
                     // The empty indicators: `gap-1` and `mr-1`.
                     .pl(tw(1.0) + tw(1.0))
                     .children(self.offline(&t, cx))
-                    .children(leave.map(|leave| div().mr(tw(2.0)).child(leave)))
+                    // Takes the mouse from the drag area, as the window's own buttons do.
+                    .children(leave.map(|leave| div().mr(tw(2.0)).occlude().child(leave)))
                     .child(window_button(&t, "remove", 18.0, Some(WindowControlArea::Min)))
                     .child(resize)
                     .child(
