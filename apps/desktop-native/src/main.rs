@@ -409,6 +409,12 @@ fn main() {
                 }
                 shell
             });
+            // A new version is looked for by the installed Nemora only, as the web build skips it in
+            // development and on the stand.
+            #[cfg(windows)]
+            if as_installed {
+                system::update::offer(shell.read(cx).update_card().clone(), cx);
+            }
             #[cfg(windows)]
             if let Some(asked) = tray_asks.clone() {
                 system::window::hide_on_close(shell.read(cx).deck().clone(), cx);

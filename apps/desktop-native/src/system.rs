@@ -15,6 +15,8 @@ pub mod starts;
 #[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]
+pub mod update;
+#[cfg(windows)]
 pub mod watch;
 #[cfg(windows)]
 pub mod window;

@@ -59,6 +59,11 @@ async-channel = "2.5"
 # Where a line may break: what GPUI breaks its own by.
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
 log = "0.4"
+# A new version, checked as the web build's updater checks it (system/update.rs).
+base64 = "0.23"
+minisign-verify = "0.3"
+semver = "1"
+ureq = "3"
 raw-window-handle = "0.6"
 # What an agent says of a page (`nemora_app::outside::agents::Page`).
 serde = "1"
