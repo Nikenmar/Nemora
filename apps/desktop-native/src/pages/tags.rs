@@ -392,7 +392,10 @@ impl TagsPage {
             .icon("delete")
             .tooltip(words.t("songTagsEditingPage.removeArtwork"))
             .on_click(cx.listener(move |page, _, _, cx| page.set_picture(removed.clone(), cx)));
-        div().relative().flex_none().size(css(160.0)).mr(tw(8.0)).child(picture).child(
+        let mut square = div().w_full().child(picture);
+        square.style().aspect_ratio = Some(1.0);
+        // It gives way a little where the two halves of the head are wider than the page.
+        div().relative().min_w_0().size(css(160.0)).mr(tw(8.0)).child(square).child(
             div()
                 .absolute()
                 .inset_0()
