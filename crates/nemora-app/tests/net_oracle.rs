@@ -727,9 +727,12 @@ fn song_metadata_search_cache_and_deezer_track_match_oracle() {
 
 #[test]
 fn privacy_entry_list_matches_settings_privacy_prompt() {
-    // Matches `ONLINE` in apps/desktop/src/renderer/src/components/SettingsPage/PrivacyPrompt.tsx.
+    // Matches `GROUPS` in apps/desktop-native/src/prompts/privacy.rs.
     let keys: Vec<&str> = PrivacyEntry::ALL.into_iter().map(PrivacyEntry::key).collect();
-    assert_eq!(keys, vec!["updates", "lyrics", "pages", "tagSearch", "translation", "autoEq", "agents", "spotify"]);
+    assert_eq!(
+        keys,
+        ["updates", "lyrics", "pages", "tagSearch", "translation", "autoEq", "agents", "spotify", "discord"]
+    );
     for entry in PrivacyEntry::ALL {
         assert_eq!(PrivacyEntry::from_key(entry.key()), Some(entry));
     }

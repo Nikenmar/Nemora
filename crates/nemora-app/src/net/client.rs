@@ -50,11 +50,13 @@ pub enum PrivacyEntry {
     Agents,
     /// `privacySettings.online.spotify` — Spotify public playlist embed import.
     Spotify,
+    /// `privacySettings.online.discord` — Deezer and iTunes for the cover in the Discord status.
+    Discord,
 }
 
 impl PrivacyEntry {
     /// All entries in the exact order shown by `PrivacyPrompt.tsx`.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Updates,
         Self::Lyrics,
         Self::Pages,
@@ -63,6 +65,7 @@ impl PrivacyEntry {
         Self::AutoEq,
         Self::Agents,
         Self::Spotify,
+        Self::Discord,
     ];
 
     /// The `privacySettings.online.<key>` identifier in `PrivacyPrompt.tsx` and the locale files.
@@ -76,6 +79,7 @@ impl PrivacyEntry {
             Self::AutoEq => "autoEq",
             Self::Agents => "agents",
             Self::Spotify => "spotify",
+            Self::Discord => "discord",
         }
     }
 
@@ -94,6 +98,7 @@ impl PrivacyEntry {
             Self::AutoEq => 5,
             Self::Agents => 6,
             Self::Spotify => 7,
+            Self::Discord => 8,
         }
     }
 }
@@ -115,7 +120,7 @@ impl fmt::Display for PrivacyEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivacyPolicy {
     allow_network: bool,
-    allowed_entries: [bool; 8],
+    allowed_entries: [bool; 9],
 }
 
 impl Default for PrivacyPolicy {
@@ -127,12 +132,12 @@ impl Default for PrivacyPolicy {
 impl PrivacyPolicy {
     /// Allows all [`PrivacyEntry`] categories, matching Nemora 3.0.5's current preferences.
     pub const fn allow_all() -> Self {
-        Self { allow_network: true, allowed_entries: [true; 8] }
+        Self { allow_network: true, allowed_entries: [true; 9] }
     }
 
     /// Refuses every outbound network request regardless of category.
     pub const fn deny_all() -> Self {
-        Self { allow_network: false, allowed_entries: [false; 8] }
+        Self { allow_network: false, allowed_entries: [false; 9] }
     }
 
     /// Derives the policy from `UserData` JSON (`nemora_app::user_data`).

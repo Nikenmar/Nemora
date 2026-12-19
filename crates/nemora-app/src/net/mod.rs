@@ -14,6 +14,7 @@ pub mod last_fm;
 pub mod repository;
 pub mod safe_storage;
 pub mod similarity;
+pub mod song_cover;
 pub mod song_info_lastfm;
 pub mod song_metadata;
 pub mod spotify_artworks;
@@ -51,6 +52,7 @@ pub use safe_storage::{
     ENCRYPTION_SECRET_VAR, SafeStorageError, compare, decrypt, encrypt, encrypt_with_iv, scrypt_key,
 };
 pub use similarity::{SIMILARITY_THRESHOLD, first_closest_match, normalize, normalized_similarity, similarity_score};
+pub use song_cover::{SongNames, find_song_cover};
 pub use song_info_lastfm::{
     LastFmImage, LastFmSongInfoError, LastFmStreamable, LastFmTag, LastFmTopTags, LastFmTrackAlbum, LastFmTrackArtist,
     LastFmTrackData, LastFmTrackInfoApi, LastFmWiki, build_request as build_song_info_request,
