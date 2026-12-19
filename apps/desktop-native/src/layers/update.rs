@@ -3,7 +3,6 @@
 //! tells it what to show and hears [`Accepted`].
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -12,7 +11,7 @@ use nemora_i18n::Options;
 use super::shadow_float;
 use crate::covers::{CoverCache, Stock};
 use crate::css::{css, tw};
-use crate::motion::{CLEAR, Curve, Timing, appear, ms, shifted};
+use crate::motion::{CLEAR, Curve, Timing, appear, glide, ms, shifted, sweep};
 use crate::primitives::link::cut;
 use crate::primitives::scrollbar::scrollbar;
 use crate::primitives::{Button, Variant, tabular, text};
@@ -178,7 +177,7 @@ impl Render for UpdateCard {
         let lines = lines(&version.notes);
         let below = match stage {
             Stage::Offered => self.answers(cx),
-            _ => progress(stage, cx),
+            _ => progress(stage, window, cx),
         };
         let card = div()
             .id("update-card")
@@ -203,8 +202,8 @@ impl Render for UpdateCard {
 }
 
 /// How far the download is, and the installer, which has no measure.
-fn progress(stage: Stage, cx: &App) -> Div {
-    let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
+fn progress(stage: Stage, window: &mut Window, cx: &mut App) -> Div {
+    let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>());
     let mb = |bytes: u64| format!("{:.1}", bytes as f64 / MB);
     let says = match stage {
         Stage::Downloading { done, total: Some(total) } => {
@@ -218,14 +217,14 @@ fn progress(stage: Stage, cx: &App) -> Div {
     let bar = div().h_full().rounded_full().bg(t.echo);
     let bar = match stage {
         Stage::Downloading { done, total: Some(total) } if total > 0 => {
-            bar.w(relative((done as f64 / total as f64).min(1.0) as f32)).into_any_element()
+            let done = (done as f64 / total as f64).min(1.0) as f32;
+            bar.w(relative(glide("update-done", done, Timing::new(ms(200), Curve::Colour), window, cx)))
         }
         _ => {
-            let sweep = Animation::new(Duration::from_millis(1200)).repeat().with_easing(ease_in_out);
-            bar.absolute()
-                .w(relative(1.0 / 3.0))
-                .with_animation("update-sweep", sweep, |bar, over| bar.left(relative((4.0 * over - 1.0) / 3.0)))
-                .into_any_element()
+            // `updateSweep`: from before the left end to past the right one.
+            let over = sweep("update-sweep", ms(1200), Curve::EaseInOut, window, cx);
+            let left = over.map_or(0.0, |over| (4.0 * over - 1.0) / 3.0);
+            bar.absolute().w(relative(1.0 / 3.0)).left(relative(left))
         }
     };
     div()

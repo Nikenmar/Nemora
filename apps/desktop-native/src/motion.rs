@@ -192,6 +192,17 @@ pub fn pulse(id: impl Into<ElementId>, lasts: Duration, curve: Curve, window: &m
     })
 }
 
+/// From 0 to 1 with the curve, over and over, each time from the start; none when nothing moves.
+pub fn sweep(
+    id: impl Into<ElementId>,
+    lasts: Duration,
+    curve: Curve,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<f32> {
+    turn(id, lasts, window, cx).map(|part| curve.at(part))
+}
+
 /// `spin`: the child turns round without end, once in this time.
 pub fn spinning(id: impl Into<ElementId>, lasts: Duration, curve: Curve, child: impl IntoElement) -> Spinning {
     Spinning { id: id.into(), lasts, curve, child: child.into_any_element() }
