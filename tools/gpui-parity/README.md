@@ -12,6 +12,10 @@ Tools that compare the native GPUI build of Nemora with the web build, surface b
 | `hidden.py` | Runs a program with its windows on a desktop nobody sees, so a check does not take the focus |
 | `sweep.py`, `native.toml` | Every surface of `surfaces.toml` and of the further sets drawn natively and compared with its reference (below) |
 | `matrix.mjs` | The web stand's shots of the further sets: window sizes, accents, frame shades, the accent from the cover |
+| `openers.mjs` | The context menus and dialogs, opened in 3.0.5 by the same steps of the mouse as natively (below) |
+| `report.py` | The last sweep on one page: reference, native shot and difference, those that fail first (below) |
+| `trace.mjs`, `trace.json` | The state trace: steps of the mouse and the keys and what 3.0.5 says of itself after each, walked natively by `tests/trace.rs` (below) |
+| `perf.py`, `perf.mjs` | Start, processor and memory of both builds side by side (below) |
 
 ## Photograph the web build with a repeatable frame
 
@@ -136,3 +140,48 @@ python tools/gpui-parity/films.py E:/tmp/nemora-gpui/films/films/film E:/tmp/nem
 The stand's native window has no player; a film of the player bar tells it what the player would answer (`--input player:play`, `player:like`, `player:<title>`). Its windows are drawn on a hidden desktop (`hidden.py`). A moving frame has no layout dump, so it is held to the frame at rest of the same film, not to the 99.0 % of a still surface.
 
 What follows the scrolling or the mouse rather than time is a film with `still: true`: `shots.mjs` runs its `go`, waits `at` ms and photographs the page as it stands, with no animation to stop. Its hover comes from `input` (`[{ hover: '.album-sleeve' }]`). The web view is shot at a zoom of 0.95 (`css::ZOOM`), so a page scrolled by 60 CSS pixels there is the native window's `wheel:57`.
+
+## Open menus and dialogs as a user does
+
+```sh
+node tools/redesign/shots.mjs --exe <3.0.5 debug build> --source <copy of the reference profile> --label openers --out <dir> --fixed-now 1797163200000 --seed 7 --dump-layout --skip-empty --shots-file tools/gpui-parity/openers.mjs --only menu-song-card,dialog-add-folders
+```
+
+Each entry of `openers.mjs` is a setup and the native build's own steps (`menu:X,Y`, `click:X,Y`, `key:...`), which `native.toml` repeats under the same id, so both builds reach the menu or dialog the same way. Copy the pictures and dumps into the second reference folder (`E:/tmp/nemora-gpui-golden-matrix`) and draw them with `sweep.py --only <ids>`. No step may reach a button that changes the user's files: the stand's profile is a copy, but its songs are the real ones.
+
+A dialog that 3.0.5 fills from the system (the folders a picker returned) gets its data in the page: `window.api` cannot be replaced, but its parts can (`window.api.folderData.getFolderStructures`), and the setup puts the original back after the dialog is open. A script's `button.click()` in a 3.0.5 `<dialog>` carries the point 0,0 and closes the dialog as a click outside it would; the setups send a `MouseEvent` at the button's centre instead, and take the focus off the button afterwards so no focus ring or tooltip is in the picture.
+
+## Put the last sweep on one page
+
+```sh
+python tools/gpui-parity/report.py E:/tmp/nemora-gpui/native-data.toml
+```
+
+Writes `<out>/report.html`: a row a shot with the reference, the native picture, the difference and the numbers, those that fail first. The page shows the user's library and stays out of the repository.
+
+## Walk the state trace
+
+`tests/trace.rs` walks the steps of `trace.json` in the native build over the three songs of the native tests and compares what the window says of itself after every step (page and search, player shape, song, liked, playing, place in it, volume and mute, repeat, shuffle, rate, theme, an open dialog, the number of chosen songs) with what 3.0.5 said. Steps where the native build goes another way on purpose are in its `OTHERWISE`, with the reason:
+
+```sh
+cd apps/desktop-native
+cargo test --features parity --test trace
+```
+
+To shoot the trace of 3.0.5 again: the ignored test leaves its profile on disk and prints where it is, and the web stand walks `trace.mjs` over a copy of it:
+
+```sh
+cargo test --features parity --test trace the_songs_are_left_for_the_web_build -- --ignored --nocapture
+node tools/redesign/shots.mjs --exe <3.0.5 debug build> --source <the printed profile> --label trace --out <dir> --fixed-now 1797163200000 --seed 7 --skip-empty --trace tools/gpui-parity/trace.mjs
+```
+
+and copy `<dir>/trace.json` over `tools/gpui-parity/trace.json`. Both stands let go of every key they press (a key up after each key down): GPUI presses a focused button on the key's way up, so a stand that sends only key downs never reaches what a keyboard user reaches.
+
+## Measure start, processor and memory
+
+```sh
+cd apps/desktop-native && cargo build --release
+python tools/gpui-parity/perf.py --native apps/desktop-native/target/release/nemora-native.exe --web E:/tmp/nemora-gpui-golden/exe/nemora.exe --source E:/tmp/nemora-gpui-golden/profile --out E:/tmp/nemora-gpui/perf
+```
+
+Both builds run on the hidden desktop on muted copies of the reference profile. Measured over the process and every process it starts: the time to the first frame and to Home with its covers (told apart by the number of colours in a picture of the window, more than 1000 and more than 20 000), the processor over 10 s at rest on Home and 10 s while a song plays, and the private bytes and working set at rest. Writes `<out>/perf.json` and prints a table. The frame rate is not measured: Windows does not compose a desktop nobody sees. The 3.0.5 build here is the debug one of the reference, so its start is slower than a release's would be.
