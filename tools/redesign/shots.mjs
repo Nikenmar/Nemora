@@ -542,8 +542,10 @@ class Cdp {
    * The stand's input steps (docs/gpui/03-parity.md, section 6), sent as real input so the page's
    * own `:hover`, `:active` and `:focus-visible` apply: `{ hover: selector }` moves the mouse to the
    * element's centre, `{ press: selector }` moves there and holds the left button down, `{ tab: n }`
-   * presses Tab n times. Returns where the mouse went (the element's box, CSS px) and what has
-   * the focus afterwards, for the stand to record next to the shot.
+   * presses Tab n times. A step in words is the native build's own (`--input` of the parity stand):
+   * `hover:X,Y`, `click:X,Y`, `menu:X,Y` (the right button) in the window's pixels, `key:Escape`,
+   * `type:TEXT` and `wait:MS`, so one list drives both builds. Returns where the mouse went (the
+   * element's box, CSS px) and what has the focus afterwards, for the stand to record next to the shot.
    */
   async input(steps) {
     // The stand's window is never activated (bench.rs); without this the page has no focus and
@@ -551,6 +553,10 @@ class Cdp {
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     let box = null;
     for (const step of steps) {
+      if (typeof step === 'string') {
+        await this.step(step);
+        continue;
+      }
       const target = step.hover ?? step.press;
       if (target) {
         box = await this.eval(`const e = document.querySelector(${JSON.stringify(target)});
@@ -572,6 +578,29 @@ class Cdp {
       return { tag: e.tagName.toLowerCase(), label: e.getAttribute('aria-label') ?? e.textContent.trim().slice(0, 40),
         box: { x: r.x, y: r.y, width: r.width, height: r.height } };`);
     return { box, focused };
+  }
+  /** One step in the native build's words (see `input`). */
+  async step(step) {
+    const [, name, value] = /^(\w+):(.*)$/s.exec(step) ?? [];
+    if (name === 'wait') return sleep(Number(value));
+    if (name === 'type') return this.send('Input.insertText', { text: value });
+    if (name === 'key') {
+      const code = { Escape: 27, Enter: 13, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39 }[value];
+      const key = { key: value, code: value, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+      await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+      return this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+    }
+    // The browser takes CSS pixels of a page shown at 95%.
+    const zoom = (await this.eval('return devicePixelRatio;')) / SCALE;
+    const [x, y] = (value ?? '').split(',').map((at) => Number(at) / zoom);
+    const button = { hover: null, click: 'left', menu: 'right' }[name];
+    if (button === undefined || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`no input step ${step}`);
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    if (button) {
+      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
+    }
+    return sleep(400);
   }
   /** Lets go of what `input` held: the button released and the mouse moved off the page. */
   async releaseInput() {
