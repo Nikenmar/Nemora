@@ -103,8 +103,9 @@ fn line(label: SharedString, keys: &[Key], word: &impl Fn(&str) -> SharedString,
             Named(name) => word(name),
             Sign(sign) => (*sign).into(),
         };
-        let plus = (i > 0).then(|| text("+", 13.5, 18.0, 400.0, t.ink_dim).mx(tw(2.0)));
-        let chip = text(name, 13.5, 18.0, 400.0, t.ink)
+        let plus = (i > 0).then(|| text("+", 13.5, 18.0, 400.0, t.ink_dim).flex_none().mx(tw(2.0)));
+        let chip = giving(name, t.ink)
+            .text_center()
             .rounded(css(6.0))
             .bg(Hsla::from(t.accent).opacity(0.75))
             .px(tw(2.0))
@@ -118,6 +119,14 @@ fn line(label: SharedString, keys: &[Key], word: &impl Fn(&str) -> SharedString,
         .items_center()
         .justify_between()
         .p(tw(2.0))
-        .child(text(label, 13.5, 18.0, 400.0, t.ink).opacity(0.75))
-        .child(div().flex().items_center().children(chips))
+        .child(giving(label, t.ink).opacity(0.75))
+        .child(div().min_w_0().flex().items_center().children(chips))
+}
+
+/// Words that go over to a second line where the row is too short for all it holds, as in the longer
+/// languages. One word never breaks.
+fn giving(words: SharedString, ink: Rgba) -> Div {
+    let can_break = words.contains(char::is_whitespace);
+    let words = text(words, 13.5, 18.0, 400.0, ink);
+    if can_break { words.min_w_0().whitespace_normal() } else { words.flex_none() }
 }
