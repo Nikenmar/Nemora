@@ -209,7 +209,15 @@ impl WindowsWindowInner {
     }
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
-        let min_size = self.state.min_size?;
+        // A forced scale (F29) may ask for a window larger than the screen, as on a monitor of that DPI.
+        let forced = crate::display::forced_scale_factor().is_some();
+        if forced {
+            let minmax_info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+            minmax_info.ptMaxTrackSize = POINT { x: 16384, y: 16384 };
+        }
+        let Some(min_size) = self.state.min_size else {
+            return forced.then_some(0);
+        };
         let scale_factor = self.state.scale_factor.get();
         let boarder_offset = &self.state.border_offset;
 
@@ -880,6 +888,10 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
+        // A forced scale (F29) stays whatever monitor the window is on.
+        if crate::display::forced_scale_factor().is_some() {
+            return Some(0);
+        }
         let new_dpi = wparam.loword() as f32;
 
         let is_maximized = self.state.is_maximized();

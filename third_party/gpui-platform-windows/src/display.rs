@@ -235,7 +235,21 @@ fn generate_uuid(device_name: &[u16]) -> Uuid {
     Uuid::new_v5(&Uuid::NAMESPACE_DNS, &name)
 }
 
+/// The scale every window is drawn at when `GPUI_SCALE_FACTOR` names one, whatever the monitor's
+/// DPI (Nemora, F29): a parity stand draws the system scales (125, 150, 200 %) on any machine
+/// without changing the system's own setting.
+pub(crate) fn forced_scale_factor() -> Option<f32> {
+    static FORCED: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *FORCED.get_or_init(|| {
+        let scale = std::env::var("GPUI_SCALE_FACTOR").ok()?.parse::<f32>().ok()?;
+        (scale.is_finite() && scale > 0.0).then_some(scale)
+    })
+}
+
 fn get_scale_factor_for_monitor(monitor: HMONITOR) -> Result<f32> {
+    if let Some(scale) = forced_scale_factor() {
+        return Ok(scale);
+    }
     let mut dpi_x = 0;
     let mut dpi_y = 0;
     unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }?;
