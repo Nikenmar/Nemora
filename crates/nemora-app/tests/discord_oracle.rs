@@ -25,7 +25,6 @@ fn discord_presence_matches_oracle() {
     let labels = Labels {
         untitled_song: "An untitled song".to_owned(),
         unknown_artist: "an unknown artist".to_owned(),
-        playing_a_song: "Playing a song".to_owned(),
         nora_on_github: "Nemora on GitHub".to_owned(),
     };
     let mut presence = Presence::default();
@@ -88,11 +87,18 @@ fn discord_presence_matches_oracle() {
                 Request::Disconnect => {
                     assert_eq!(exp["op"], "disconnect", "step {i} call {j}");
                 }
-                Request::SetActivity(activity) => {
+                Request::SetActivity { activity, .. } => {
                     assert_eq!(exp["op"], "setActivity", "step {i} call {j}");
-                    let exp_activity: Activity = serde_json::from_value(exp["activity"].clone()).unwrap();
-                    assert_eq!(activity, &exp_activity, "step {i} call {j}");
-                    assert_eq!(serde_json::to_value(activity).unwrap(), exp["activity"], "step {i} call {j} JSON");
+                    let mut expected = exp["activity"].clone();
+                    // 3.0.5 showed a stand-in for an artist without a picture; since 3.1 there is none.
+                    if expected["smallImage"] == "song_artwork" || expected["smallImage"] == "" {
+                        let fields = expected.as_object_mut().unwrap();
+                        fields.remove("smallImage");
+                        fields.remove("smallText");
+                    }
+                    let exp_activity: Activity = serde_json::from_value(expected.clone()).unwrap();
+                    assert_eq!(**activity, exp_activity, "step {i} call {j}");
+                    assert_eq!(serde_json::to_value(activity).unwrap(), expected, "step {i} call {j} JSON");
                 }
             }
         }

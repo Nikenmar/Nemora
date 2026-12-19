@@ -1,6 +1,9 @@
 //! Discord Rich Presence decisions (`App.tsx`, `platform/api/player-controls.ts` and
 //! `platform/runtime/index.ts`, 3.0.5): activity formatting, event triggers and the 3-second
 //! throttle window. Sending over Discord's named pipe stays in `nemora-shell::discord`.
+//!
+//! Since 3.1 the song goes with its activity, for the shell to find its cover on the internet, and an
+//! artist without a picture leaves no stand-in.
 
 use nemora_i18n::{Catalog, Options as Texts};
 use serde::{Deserialize, Serialize};
@@ -8,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{artist_line, artists, text};
 use crate::{
     json::Json,
+    net::SongNames,
     playback::{Playback, Request as PlaybackRequest},
 };
 
@@ -22,7 +26,6 @@ const GITHUB_URL: &str = "https://github.com/Nikenmar/Nemora";
 pub struct Labels {
     pub untitled_song: String,
     pub unknown_artist: String,
-    pub playing_a_song: String,
     pub nora_on_github: String,
 }
 
@@ -33,7 +36,6 @@ impl Labels {
         Self {
             untitled_song: texts.t("discordrpc.untitledSong", &empty),
             unknown_artist: texts.t("discordrpc.unknownArtist", &empty),
-            playing_a_song: texts.t("discordrpc.playingASong", &empty),
             nora_on_github: texts.t("discordrpc.noraOnGitHub", &empty),
         }
     }
@@ -71,10 +73,13 @@ pub struct Activity {
 }
 
 /// What the shell has to send to `nemora_shell::discord`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    SetActivity(Activity),
+    /// `song` is what its cover can be found by.
+    SetActivity {
+        activity: Box<Activity>,
+        song: Option<SongNames>,
+    },
     Disconnect,
 }
 
@@ -130,16 +135,11 @@ pub fn build_activity(snapshot: Snapshot<'_>, labels: &Labels) -> Option<Activit
     let raw_artists = artist_line(song, false);
     let state = truncate_text(if raw_artists.is_empty() { &labels.unknown_artist } else { &raw_artists }, MAX_TEXT);
 
-    let first_with_artwork = artists(song)
-        .iter()
-        .find(|artist| artist.get("onlineArtworkPaths").is_some_and(|v| !matches!(v, Json::Undefined)));
-    let online_link =
-        first_with_artwork.and_then(|artist| artist.get("onlineArtworkPaths")).and_then(|p| text(p, "picture_small"));
-    let small_image = online_link.unwrap_or("song_artwork").to_owned();
-    let small_text = match first_with_artwork {
-        Some(artist) => text(artist, "name").map(str::to_owned),
-        None => Some(labels.playing_a_song.clone()),
-    };
+    let pictured = artists(song).iter().find_map(|artist| {
+        let picture = text(artist.get("onlineArtworkPaths")?, "picture_small").filter(|url| !url.is_empty())?;
+        Some((picture.to_owned(), text(artist, "name").map(str::to_owned)))
+    });
+    let (small_image, small_text) = pictured.map_or((None, None), |(picture, name)| (Some(picture), name));
 
     let (start_timestamp, end_timestamp) = if paused {
         (None, None)
@@ -155,11 +155,30 @@ pub fn build_activity(snapshot: Snapshot<'_>, labels: &Labels) -> Option<Activit
         state: Some(state),
         large_image: Some("nemora_logo".to_owned()),
         large_text: None,
-        small_image: Some(small_image),
+        small_image,
         small_text,
         start_timestamp,
         end_timestamp,
         buttons: Some(vec![Button { label: labels.nora_on_github.clone(), url: GITHUB_URL.to_owned() }]),
+    })
+}
+
+/// What the cover of `song` is found by; `None` without an artist, as a title alone finds any song.
+fn names(song: &Json) -> Option<SongNames> {
+    let title = text(song, "title").filter(|title| !title.is_empty())?;
+    let artists: Vec<String> =
+        artists(song).iter().filter_map(|artist| text(artist, "name")).map(str::to_owned).collect();
+    // A file without tags is titled "Artist - Title", by its name.
+    let (title, artists) = match title.split_once(" - ") {
+        Some((artist, title)) if artists.is_empty() => (title, vec![artist.to_owned()]),
+        _ => (title, artists),
+    };
+    let seconds = song.get("duration").and_then(Json::as_f64).filter(|seconds| *seconds > 0.0);
+    (!artists.is_empty()).then(|| SongNames {
+        title: title.to_owned(),
+        artists,
+        album: song.get("album").and_then(|album| text(album, "name")).map(str::to_owned),
+        duration_ms: seconds.map(|seconds| (seconds * 1000.0) as u64),
     })
 }
 
@@ -173,7 +192,7 @@ pub fn is_trigger(request: &PlaybackRequest) -> bool {
 pub struct Presence {
     enabled: bool,
     window_ends: Option<f64>,
-    queued: Option<Activity>,
+    queued: Option<Request>,
     requests: Vec<Request>,
 }
 
@@ -228,11 +247,12 @@ impl Presence {
         let Some(activity) = build_activity(snapshot, labels) else {
             return;
         };
+        let request = Request::SetActivity { activity: Box::new(activity), song: names(snapshot.song) };
         if self.window_ends.is_none() {
-            self.requests.push(Request::SetActivity(activity));
+            self.requests.push(request);
             self.window_ends = Some(now + WINDOW_MS);
         } else {
-            self.queued = Some(activity);
+            self.queued = Some(request);
         }
     }
 
@@ -246,7 +266,7 @@ impl Presence {
         if self.window_ends.take_if(|at| *at <= now).is_some()
             && let Some(latest) = self.queued.take()
         {
-            self.requests.push(Request::SetActivity(latest));
+            self.requests.push(latest);
         }
     }
 

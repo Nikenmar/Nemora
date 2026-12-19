@@ -1,11 +1,14 @@
 //! Discord Rich Presence over Discord's local named-pipe IPC.
 //!
-//! Presence policy stays in TypeScript; this module owns only the transport,
-//! lifecycle and the exact activity envelope Discord expects.
+//! Presence policy stays in TypeScript and `nemora_app::outside::discord`; this module owns the
+//! transport, lifecycle and the exact activity envelope Discord expects. It also looks for the cover of
+//! the song on the internet, as only here it is known whether there is a Discord to show it.
 
+use nemora_app::net::{NetClient, SongNames, find_song_cover};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
+    collections::HashMap,
     sync::{
         OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -18,6 +21,8 @@ use std::{
 const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(5);
 const DISCONNECTED_RETRY_DELAY: Duration = Duration::from_secs(1);
 const IDLE_WAIT: Duration = Duration::from_secs(60);
+/// The picture uploaded to Nemora's application at Discord.
+const LOGO: &str = "nemora_logo";
 
 /// Accepts a millisecond timestamp as either an integer or a float.
 ///
@@ -114,14 +119,20 @@ impl DiscordActivity {
         Self {
             details: Some("Nemora".to_owned()),
             state: None,
-            large_image: Some("nemora_logo".to_owned()),
+            large_image: Some(LOGO.to_owned()),
             large_text: None,
-            small_image: Some("song_artwork".to_owned()),
+            small_image: None,
             small_text: None,
             start_timestamp,
             end_timestamp: None,
             buttons: None,
         }
+    }
+
+    /// The cover takes the place of the logo, which goes to the corner if no artist's picture is there.
+    fn show_cover(&mut self, cover: &str) {
+        self.large_image = Some(cover.to_owned());
+        self.small_image.get_or_insert_with(|| LOGO.to_owned());
     }
 
     fn rpc_value(&self) -> Value {
@@ -236,9 +247,29 @@ fn production_transport(client_id: &str) -> Result<Box<dyn DiscordTransport>, St
     DiscordPipeTransport::new(client_id).map(|transport| Box::new(transport) as Box<dyn DiscordTransport>)
 }
 
+/// The address of a cover, `None` if the song has none on the internet; an error if it is not known.
+type Cover = Result<Option<String>, String>;
+/// Begins to look for a cover, which comes back as [`WorkerRequest::Cover`].
+type CoverSearch = Box<dyn Fn(SongNames)>;
+
+/// Looks on a thread of its own: an answer may take as long as a request may.
+fn internet_search(worker: Sender<WorkerRequest>) -> CoverSearch {
+    Box::new(move |song| {
+        let worker = worker.clone();
+        let search = move || {
+            let cover = find_song_cover(&NetClient::new(), &song).map_err(|error| error.to_string());
+            let _ = worker.send(WorkerRequest::Cover(song, cover));
+        };
+        if let Err(error) = thread::Builder::new().name("nemora-discord-cover".to_owned()).spawn(search) {
+            log::warn!("the cover for Discord: {error}");
+        }
+    })
+}
+
 enum WorkerRequest {
     Connect(String),
-    SetActivity(DiscordActivity),
+    SetActivity(DiscordActivity, Option<SongNames>),
+    Cover(SongNames, Cover),
     Disconnect(Sender<Result<(), String>>),
 }
 
@@ -247,11 +278,26 @@ struct WorkerState {
     transport: Option<Box<dyn DiscordTransport>>,
     last_activity: Option<DiscordActivity>,
     retry_at: Option<Instant>,
+    /// The song of `last_activity`.
+    song: Option<SongNames>,
+    covers: HashMap<SongNames, Option<String>>,
+    /// The song whose cover is being looked for.
+    sought: Option<SongNames>,
+    search: CoverSearch,
 }
 
 impl WorkerState {
-    fn new() -> Self {
-        Self { client_id: None, transport: None, last_activity: None, retry_at: None }
+    fn new(search: CoverSearch) -> Self {
+        Self {
+            client_id: None,
+            transport: None,
+            last_activity: None,
+            retry_at: None,
+            song: None,
+            covers: HashMap::new(),
+            sought: None,
+            search,
+        }
     }
 
     fn is_connected(&self) -> bool {
@@ -285,14 +331,56 @@ impl WorkerState {
         });
         if result.is_ok() {
             self.retry_at = None;
+            self.look_for_cover();
         } else {
             self.close_transport();
             self.retry_at = Some(Instant::now() + retry_delay);
         }
     }
 
-    fn set_activity(&mut self, activity: DiscordActivity) {
+    fn set_activity(&mut self, mut activity: DiscordActivity, song: Option<SongNames>) {
+        if let Some(Some(cover)) = song.as_ref().and_then(|song| self.covers.get(song)) {
+            activity.show_cover(cover);
+        }
         self.last_activity = Some(activity);
+        self.song = song;
+        self.send_activity();
+        self.look_for_cover();
+    }
+
+    /// Asks for the cover of the song shown, once, and only while there is a Discord to show it.
+    fn look_for_cover(&mut self) {
+        if let Some(song) = &self.song
+            && self.is_connected()
+            && self.sought.as_ref() != Some(song)
+            && !self.covers.contains_key(song)
+        {
+            self.sought = Some(song.clone());
+            (self.search)(song.clone());
+        }
+    }
+
+    /// Shows the cover if its song is still the one shown. One that is not known is asked for again
+    /// with the next activity.
+    fn cover_found(&mut self, song: SongNames, cover: Cover) {
+        if self.sought.as_ref() == Some(&song) {
+            self.sought = None;
+        }
+        let cover = match cover {
+            Ok(cover) => cover,
+            Err(error) => return log::debug!("the cover for Discord: {error}"),
+        };
+        if let Some(cover) = &cover
+            && self.song.as_ref() == Some(&song)
+            && let Some(activity) = &mut self.last_activity
+        {
+            activity.show_cover(cover);
+            self.send_activity();
+        }
+        self.covers.insert(song, cover);
+    }
+
+    fn send_activity(&mut self) {
         let failed = match (&mut self.transport, &self.last_activity) {
             (Some(transport), Some(activity)) => transport.set_activity(activity).is_err(),
             _ => false,
@@ -322,12 +410,13 @@ impl WorkerState {
     }
 }
 
-fn worker_loop(receiver: Receiver<WorkerRequest>, factory: TransportFactory) {
-    let mut state = WorkerState::new();
+fn worker_loop(receiver: Receiver<WorkerRequest>, factory: TransportFactory, search: CoverSearch) {
+    let mut state = WorkerState::new(search);
     loop {
         match receiver.recv_timeout(state.wait_duration()) {
             Ok(WorkerRequest::Connect(client_id)) => state.replace_client(client_id, factory),
-            Ok(WorkerRequest::SetActivity(activity)) => state.set_activity(activity),
+            Ok(WorkerRequest::SetActivity(activity, song)) => state.set_activity(activity, song),
+            Ok(WorkerRequest::Cover(song, cover)) => state.cover_found(song, cover),
             Ok(WorkerRequest::Disconnect(reply)) => {
                 let _ = reply.send(state.disconnect());
             }
@@ -351,9 +440,10 @@ struct DiscordController {
 impl DiscordController {
     fn start() -> Result<Self, String> {
         let (sender, receiver) = mpsc::channel();
+        let worker = sender.clone();
         thread::Builder::new()
             .name("nemora-discord-ipc".to_owned())
-            .spawn(move || worker_loop(receiver, production_transport))
+            .spawn(move || worker_loop(receiver, production_transport, internet_search(worker)))
             .map_err(|error| format!("failed to start Discord IPC worker: {error}"))?;
         Ok(Self { sender })
     }
@@ -380,7 +470,7 @@ pub fn connect(client_id: &str) -> Result<(), String> {
 
 /// Synchronous entry point for native windows: updates the active Discord Rich Presence payload.
 pub fn set_activity(activity: DiscordActivity) -> Result<(), String> {
-    controller()?.send(WorkerRequest::SetActivity(activity))
+    controller()?.send(WorkerRequest::SetActivity(activity, None))
 }
 
 /// Synchronous entry point for native windows: closes the Discord IPC connection.
@@ -393,10 +483,10 @@ pub fn disconnect() -> Result<(), String> {
 /// Applies one request emitted by [`nemora_app::outside::discord::Presence`].
 pub fn apply(client_id: Option<&str>, request: nemora_app::outside::discord::Request) -> Result<(), String> {
     match request {
-        nemora_app::outside::discord::Request::SetActivity(activity) => {
+        nemora_app::outside::discord::Request::SetActivity { activity, song } => {
             let client_id = client_id.filter(|id| !id.trim().is_empty()).ok_or("Discord Client ID not found.")?;
             connect(client_id)?;
-            set_activity(activity.into())
+            controller()?.send(WorkerRequest::SetActivity((*activity).into(), song))
         }
         nemora_app::outside::discord::Request::Disconnect => disconnect(),
     }
@@ -416,10 +506,11 @@ pub async fn discord_disconnect() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscordActivity, DiscordButton, DiscordTransport, WorkerState};
+    use super::{DiscordActivity, DiscordButton, DiscordTransport, SongNames, WorkerState};
     use serde_json::json;
     use std::{
         cell::RefCell,
+        rc::Rc,
         sync::{Arc, Mutex},
     };
 
@@ -547,11 +638,10 @@ mod tests {
     }
 
     #[test]
-    fn default_payload_matches_the_electron_presence() {
+    fn the_first_payload_shows_only_the_logo() {
         let payload = DiscordActivity::default_placeholder().rpc_value();
         assert_eq!(payload["details"], "Nemora");
-        assert_eq!(payload["assets"]["large_image"], "nemora_logo");
-        assert_eq!(payload["assets"]["small_image"], "song_artwork");
+        assert_eq!(payload["assets"], json!({ "large_image": "nemora_logo" }));
         assert_eq!(payload["instance"], true);
         assert_eq!(payload["type"], 2);
         assert!(payload["timestamps"]["start"].is_number());
@@ -560,7 +650,7 @@ mod tests {
     #[test]
     fn connect_is_idempotent_and_disconnect_stops_retrying() {
         let calls = install_calls();
-        let mut state = WorkerState::new();
+        let mut state = WorkerState::new(Box::new(|_| {}));
         state.replace_client("client".to_owned(), fake_factory);
         state.replace_client("client".to_owned(), fake_factory);
         assert_eq!(calls.lock().unwrap().connects, 1);
@@ -576,14 +666,90 @@ mod tests {
     #[test]
     fn a_broken_pipe_preserves_activity_and_schedules_reconnect() {
         let calls = install_calls();
-        let mut state = WorkerState::new();
+        let mut state = WorkerState::new(Box::new(|_| {}));
         state.replace_client("client".to_owned(), fake_factory);
         calls.lock().unwrap().fail_activity = true;
 
         let expected = activity();
-        state.set_activity(expected.clone());
+        state.set_activity(expected.clone(), None);
         assert_eq!(state.last_activity, Some(expected));
         assert!(!state.is_connected());
         assert!(state.retry_at.is_some());
+    }
+
+    fn song(title: &str) -> SongNames {
+        SongNames {
+            title: title.to_owned(),
+            artists: vec!["Artist".to_owned()],
+            album: None,
+            duration_ms: Some(180_000),
+        }
+    }
+
+    /// What a song shows before its cover is known.
+    fn plain(title: &str) -> DiscordActivity {
+        let logo = Some("nemora_logo".to_owned());
+        DiscordActivity { details: Some(title.to_owned()), large_image: logo, small_image: None, ..activity() }
+    }
+
+    /// The large and the small picture of every activity sent so far.
+    fn pictures(calls: &Mutex<Calls>) -> Vec<(String, String)> {
+        let name = |picture: &Option<String>| picture.clone().unwrap_or_default();
+        let calls = calls.lock().unwrap();
+        calls.activities.iter().map(|sent| (name(&sent.large_image), name(&sent.small_image))).collect()
+    }
+
+    fn pair(large: &str, small: &str) -> (String, String) {
+        (large.to_owned(), small.to_owned())
+    }
+
+    #[test]
+    fn the_cover_is_looked_for_once_and_takes_the_place_of_the_logo() {
+        let calls = install_calls();
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let mut state = WorkerState::new(Box::new(move |song: SongNames| seen.borrow_mut().push(song.title)));
+
+        // Without a Discord nothing is asked of the internet.
+        state.set_activity(plain("One"), Some(song("One")));
+        assert!(asked.borrow().is_empty());
+        state.replace_client("client".to_owned(), fake_factory);
+        assert_eq!(*asked.borrow(), ["One"]);
+        // A pause while the answer is on its way asks no second time.
+        state.set_activity(plain("One"), Some(song("One")));
+        state.cover_found(song("One"), Ok(Some("https://one".to_owned())));
+        let logo = pair("nemora_logo", "");
+        assert_eq!(pictures(&calls), [logo.clone(), logo.clone(), pair("https://one", "nemora_logo")]);
+
+        // An artist's picture keeps the corner.
+        state.set_activity(
+            DiscordActivity { small_image: Some("https://artist".to_owned()), ..plain("One") },
+            Some(song("One")),
+        );
+        assert_eq!(pictures(&calls).last(), Some(&pair("https://one", "https://artist")));
+        assert_eq!(*asked.borrow(), ["One"]);
+    }
+
+    #[test]
+    fn a_late_cover_stays_off_the_next_song_and_a_failed_search_is_made_again() {
+        let calls = install_calls();
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let mut state = WorkerState::new(Box::new(move |song: SongNames| seen.borrow_mut().push(song.title)));
+        state.last_activity = Some(plain("Nemora"));
+        state.replace_client("client".to_owned(), fake_factory);
+
+        state.set_activity(plain("One"), Some(song("One")));
+        state.set_activity(plain("Two"), Some(song("Two")));
+        state.cover_found(song("One"), Ok(Some("https://one".to_owned())));
+        state.cover_found(song("Two"), Err("no network".to_owned()));
+        assert!(pictures(&calls).iter().all(|sent| *sent == pair("nemora_logo", "")));
+
+        state.set_activity(plain("Two"), Some(song("Two")));
+        state.cover_found(song("Two"), Ok(None));
+        state.set_activity(plain("Two"), Some(song("Two")));
+        assert_eq!(*asked.borrow(), ["One", "Two", "Two"], "a song without a cover is not asked of again");
+        state.set_activity(plain("One"), Some(song("One")));
+        assert_eq!(pictures(&calls).last(), Some(&pair("https://one", "nemora_logo")));
     }
 }
