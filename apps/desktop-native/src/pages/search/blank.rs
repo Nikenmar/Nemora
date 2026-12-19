@@ -72,7 +72,8 @@ fn past(at: usize, query: &str, is_kept: bool, cx: &mut Context<SearchPage>) -> 
     }
     let tip = words.with("searchPage.recentSearchResultTooltipLabel", &Options::new().text("value", query));
     let query = query.to_owned();
-    let button = Button::new(("past-search", at)).label(shown).icon("search").tooltip(tip).on_click(cx.listener({
+    let button = Button::new(("past-search", at)).label(shown).icon("search").sides(16.0).echoing().tooltip(tip);
+    let button = button.on_click(cx.listener({
         let query = query.clone();
         move |page, _, _, cx| page.search_for(query.clone(), cx)
     }));
