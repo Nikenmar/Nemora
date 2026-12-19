@@ -236,7 +236,7 @@ impl ArtistPage {
         let more = Button::new("songs-more")
             .label(words.t("common.moreOptions"))
             .icon("more_horiz")
-            .on_open(move |button, window, cx| Menus::show_under(more(&list, &parts, cx), button, window, cx));
+            .on_open(move |button, window, cx| Menus::show_under_end(more(&list, &parts, cx), button, window, cx));
         let page = cx.weak_entity();
         let sorts = SONG_SORT_OPTIONS.map(|sort| (words.song_sort(sort), sort)).to_vec();
         let sort = Dropdown::new("songs-sort", "swap_vert", words.song_sort(self.sort)).choices(

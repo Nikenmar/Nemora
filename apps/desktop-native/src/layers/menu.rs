@@ -234,6 +234,12 @@ impl Menus {
         Self::show(menu, point(control.left(), control.bottom() + css(6.0)), window, cx);
     }
 
+    /// [`show_under`](Self::show_under), from the right edge of the control: to the left of it where
+    /// there is no room to the right.
+    pub fn show_under_end(menu: Menu, control: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        Self::show(menu, point(control.right(), control.bottom() + css(6.0)), window, cx);
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
