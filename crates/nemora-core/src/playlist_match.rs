@@ -62,6 +62,8 @@ const NEAR_TITLE: f64 = 0.85;
 /// A title taken apart: the name itself under each key, and the version words.
 #[derive(Debug, Clone, PartialEq)]
 struct Title {
+    /// The name as written, without the version words, credits and same-recording notes.
+    name: String,
     keys: Vec<String>,
     /// The main key (folded), for the near-title comparison.
     main: String,
@@ -276,7 +278,14 @@ fn read_title(title: &str) -> Title {
         }
     }
     let main = fold::fold(&name);
-    Title { keys, main, version, featured }
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    Title { name, keys, main, version, featured }
+}
+
+/// A title without its version words, credits and same-recording notes: "Song (Slowed) [feat. A]" is
+/// "Song".
+pub fn title_without_version(title: &str) -> String {
+    read_title(title).name
 }
 
 /// Artist names from one credit: "A, B & C", "A x B", "A feat. B", "A; B".
@@ -368,26 +377,41 @@ impl Matcher {
 
     /// The library's song for a wanted track, if there is one.
     pub fn find(&self, wanted: &Wanted) -> Option<Found> {
+        self.find_with(wanted, false)
+    }
+
+    /// The song in any of its versions: the same one first, then the original, then another, all
+    /// `Likely`. A slowed or nightcore upload has the cover of the song it was made of.
+    pub fn find_any_version(&self, wanted: &Wanted) -> Option<Found> {
+        self.find_with(wanted, true)
+    }
+
+    fn find_with(&self, wanted: &Wanted, any_version: bool) -> Option<Found> {
         let title = read_title(&wanted.title);
         let mut artists = artist_keys(&wanted.artists);
         artists.extend(artist_keys(&title.featured));
         let length = |item: &Indexed| wanted.duration_ms.map(|d| d.abs_diff(item.candidate.duration_ms));
 
-        let mut best: Option<(Confidence, u64, usize)> = None;
-        let consider =
-            |best: &mut Option<(Confidence, u64, usize)>, index: usize, confidence: Confidence, diff: u64| {
-                if best.is_none_or(|(c, d, _)| (confidence, diff) < (c, d)) {
-                    *best = Some((confidence, diff, index));
-                }
-            };
+        // How far a song's version is from the wanted one; `None` is too far.
+        let version = |item: &Indexed| match &item.title.version {
+            same if *same == title.version => Some(0u8),
+            _ if !any_version => None,
+            original if original.is_empty() => Some(1),
+            _ => Some(2),
+        };
+        let mut best: Option<(Confidence, u8, u64, usize)> = None;
+        let consider = |best: &mut Option<(Confidence, u8, u64, usize)>, index, confidence, diff: u64| {
+            let Some(rank) = version(&self.items[index]) else { return };
+            let confidence = if rank > 0 { Confidence::Likely } else { confidence };
+            if best.is_none_or(|(c, r, d, _)| (confidence, rank, diff) < (c, r, d)) {
+                *best = Some((confidence, rank, diff, index));
+            }
+        };
 
         let same_title: BTreeSet<usize> =
             title.keys.iter().filter_map(|k| self.by_title.get(k)).flatten().copied().collect();
         for &index in &same_title {
             let item = &self.items[index];
-            if item.title.version != title.version {
-                continue;
-            }
             let shares_artist = !artists.is_disjoint(&item.artists);
             match (shares_artist, length(item)) {
                 (true, None) => consider(&mut best, index, Confidence::Exact, 0),
@@ -406,16 +430,13 @@ impl Matcher {
                 artists.iter().filter_map(|k| self.by_artist.get(k)).flatten().copied().collect();
             for &index in &same_artist {
                 let item = &self.items[index];
-                if item.title.version != title.version {
-                    continue;
-                }
                 let Some(diff) = length(item) else { continue };
                 if diff <= SAME_LENGTH_MS && similarity(&title.main, &item.title.main) >= NEAR_TITLE {
                     consider(&mut best, index, Confidence::Likely, diff);
                 }
             }
         }
-        best.map(|(confidence, _, index)| Found { song_id: self.items[index].candidate.song_id.clone(), confidence })
+        best.map(|(confidence, _, _, index)| Found { song_id: self.items[index].candidate.song_id.clone(), confidence })
     }
 }
 
@@ -544,6 +565,23 @@ mod tests {
         assert_eq!(find(&m, wanted("Intro", &["Band Two"], 60)), None, "the same title by someone else");
         // A letter off: likely, by the artist and the length.
         assert_eq!(find(&m, wanted("Fortunaa", &["gunbaou"], 140)), Some(("orig".into(), Confidence::Likely)));
+    }
+
+    #[test]
+    fn any_version_prefers_the_same_then_the_original() {
+        let m = library();
+        let nightcore = wanted("Fortuna (Nightcore + Bass Boosted)", &["gunbaou"], 100);
+        assert_eq!(find(&m, nightcore.clone()), None);
+        let any = |w: &Wanted| m.find_any_version(w).map(|f| (f.song_id, f.confidence));
+        let open = |w: Wanted| Wanted { duration_ms: None, ..w };
+        assert_eq!(any(&open(nightcore)), Some(("orig".into(), Confidence::Likely)));
+        assert_eq!(any(&wanted("Fortuna - Slowed", &["gunbaou"], 126)), Some(("slow".into(), Confidence::Exact)));
+        assert_eq!(any(&open(wanted("Lamp (Live)", &["Artist"], 0))).map(|f| f.0), Some("lamp".into()));
+        assert_eq!(any(&open(wanted("Intro (Slowed)", &["Band Two"], 0))), None, "still by the same artist");
+        assert_eq!(title_without_version("NIGHT DANCER (Nightcore + Bass Boosted)"), "NIGHT DANCER");
+        assert_eq!(title_without_version("Wasted (Nightcore) [Bass Boosted]"), "Wasted");
+        assert_eq!(title_without_version("Song - Remastered 2011 (feat. A)"), "Song");
+        assert_eq!(title_without_version("無職転生 (Jobless Reincarnation)"), "無職転生 (Jobless Reincarnation)");
     }
 
     #[test]
