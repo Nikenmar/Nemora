@@ -1564,10 +1564,37 @@ float3 apply_contrast_and_gamma_correction3(float3 sample, float3 color, float e
     return apply_alpha_correction3(contrasted, color, gamma_ratios);
 }
 
+float srgb_to_linear(float v) {
+    return v <= 0.04045f ? v / 12.92f : pow((v + 0.055f) / 1.055f, 2.4f);
+}
+
+float linear_to_srgb(float v) {
+    return v <= 0.0031308f ? v * 12.92f : 1.055f * pow(v, 1.0f / 2.4f) - 0.055f;
+}
+
+// Chromium's grayscale text (F30): the coverage goes through Skia's correcting table for the
+// luminance of the text, cut to three bits (`SkTMaskGamma_build_correcting_lut`). It blends as if in
+// linear light (sRGB) over the opposite of the text, so light text on dark comes out fuller at its
+// edges than DirectWrite's correction makes it; the contrast tapers off as the text gets lighter.
+float skia_coverage(float coverage, float3 color, float contrast) {
+    uint3 rgb = (uint3)round(saturate(color) * 255.0f);
+    uint level = ((rgb.r * 54 + rgb.g * 183 + rgb.b * 19) >> 8) >> 5;
+    float src = (float)((level << 5) | (level << 2) | (level >> 1)) / 255.0f;
+    float dst = 1.0f - src;
+    float linear_dst = srgb_to_linear(dst);
+    float a = coverage + (1.0f - coverage) * contrast * linear_dst * coverage;
+    if (abs(src - dst) >= 1.0f / 256.0f) {
+        float wanted = linear_to_srgb(srgb_to_linear(src) * a + (1.0f - a) * linear_dst);
+        a = (wanted - dst) / (src - dst);
+    }
+    // Skia keeps the table in bytes.
+    return round(saturate(a) * 255.0f) / 255.0f;
+}
+
 float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Target {
     input.position.xy += frame_origin;
     float sample = t_sprite.Sample(s_sprite, input.tile_position).r;
-    float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
+    float alpha_corrected = skia_coverage(sample, input.color.rgb, grayscale_enhanced_contrast);
     float mask = rounded_mask_coverage(input.position.xy, input.rounded_mask);
     return float4(input.color.rgb, input.color.a * alpha_corrected * mask);
 }
