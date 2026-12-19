@@ -19,7 +19,7 @@ const RANGE_DB = 12;
 const xOf = (f: number) => (Math.log10(f / 20) / 3) * W;
 const yOf = (db: number) => H / 2 - (Math.max(-RANGE_DB, Math.min(RANGE_DB, db)) / RANGE_DB) * (H / 2);
 
-/** The correction's curve, preamp included: what the profile does to the sound. */
+/** The correction's curve: what the profile does to the sound. */
 const Curve = ({ curve }: { curve: [number, number][] }) => {
   const points = curve.map(([f, db]) => `${xOf(f).toFixed(1)},${yOf(db).toFixed(1)}`).join(' ');
   return (
@@ -151,7 +151,7 @@ const HeadphoneCorrection = () => {
             {preview && (
               <span className="text-ink-dim">
                 {' '}
-                · {t('correction.summary', { count: preview.profile.filters.length, preamp: preview.profile.preampDb.toFixed(1) })}
+                · {t('correction.summary', { count: preview.profile.filters.length })}
               </span>
             )}
           </div>

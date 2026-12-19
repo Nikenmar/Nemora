@@ -1685,7 +1685,7 @@
   },
   "correction": {
     "title": "헤드폰 보정",
-    "description": "이퀄라이저 앞에서 AutoEQ 프로필로 헤드폰의 주파수 응답을 고르게 합니다. 프로필의 프리앰프가 레벨을 낮춰 부스트가 클리핑되지 않습니다.",
+    "description": "이퀄라이저 앞에서 AutoEQ 프로필로 헤드폰의 주파수 응답을 고르게 합니다. 음량은 낮추지 않고, 최대 레벨을 넘는 피크만 잘라냅니다.",
     "import": "파일 가져오기",
     "imported": "가져온 파일",
     "loadList": "내 헤드폰 찾기",
@@ -1693,7 +1693,7 @@
     "loading": "로드 중...",
     "refresh": "새로 고침",
     "searchPlaceholder": "헤드폰 {{count}}개 검색",
-    "summary_other": "필터 {{count}}개, 프리앰프 {{preamp}} dB",
+    "summary_other": "필터 {{count}}개",
     "skipped_other": "파일의 {{count}}줄은 Nemora가 실행하지 않는 필터 유형이라 제외되었습니다",
     "listFailed": "AutoEQ 목록을 불러올 수 없습니다: {{error}}",
     "profileFailed": "이 프로필을 불러올 수 없습니다: {{error}}",

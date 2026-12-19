@@ -243,9 +243,8 @@ impl HeadphoneCorrection {
     fn profile(&self, t: &Tokens, cx: &App) -> Div {
         let words = cx.global::<Words>();
         let summary = self.preview.as_ref().map(|preview| {
-            let (count, preamp) = (preview.profile.filters.len(), format!("{:.1}", preview.profile.preamp_db));
-            let options = Options::new().count(count as f64).text("preamp", preamp);
-            format!(" · {}", words.with("correction.summary", &options))
+            let count = Options::new().count(preview.profile.filters.len() as f64);
+            format!(" · {}", words.with("correction.summary", &count))
         });
         let skipped = self.preview.as_ref().map_or(0, |preview| preview.profile.skipped.len());
         let about =
@@ -407,7 +406,7 @@ fn y_of(gain: f64) -> f64 {
     TALL / 2.0 - gain.clamp(-RANGE, RANGE) / RANGE * (TALL / 2.0)
 }
 
-/// The profile's curve, its preamp included: what it does to the sound.
+/// The profile's curve: what it does to the sound.
 fn curve(gains: &[[f64; 2]], t: &Tokens) -> Div {
     let points: Vec<(f64, f64)> = gains.iter().map(|[hertz, gain]| (x_of(*hertz), y_of(*gain))).collect();
     let (line, zero, echo) = (t.line, t.ink_dim, t.echo);

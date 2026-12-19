@@ -1685,7 +1685,7 @@
   },
   "correction": {
     "title": "ヘッドホン補正",
-    "description": "イコライザーの前に AutoEQ プロファイルでヘッドホンの周波数特性を補正します。プロファイル自体のプリアンプがレベルを下げるため、持ち上げでクリップしません。",
+    "description": "イコライザーの前に AutoEQ プロファイルでヘッドホンの周波数特性を補正します。音量は下げず、最大レベルを超えたピークだけを切り取ります。",
     "import": "ファイルをインポート",
     "imported": "インポートしたファイル",
     "loadList": "ヘッドホンを探す",
@@ -1693,7 +1693,7 @@
     "loading": "読み込み中...",
     "refresh": "更新",
     "searchPlaceholder": "{{count}} 機種のヘッドホンを検索",
-    "summary_other": "{{count}} フィルター、プリアンプ {{preamp}} dB",
+    "summary_other": "{{count}} フィルター",
     "skipped_other": "ファイルの {{count}} 行は Nemora が実行しないフィルタータイプのため除外しました",
     "listFailed": "AutoEQ リストを読み込めませんでした: {{error}}",
     "profileFailed": "このプロファイルを読み込めませんでした: {{error}}",

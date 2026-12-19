@@ -1685,7 +1685,7 @@
   },
   "correction": {
     "title": "耳机校正",
-    "description": "在均衡器之前，用 AutoEQ 配置文件校正耳机的频率响应。配置文件自身的前置放大会降低电平，使提升不会削波。",
+    "description": "在均衡器之前，用 AutoEQ 配置文件校正耳机的频率响应。不会降低音量，只截去超过最大电平的峰值。",
     "import": "导入文件",
     "imported": "已导入的文件",
     "loadList": "查找我的耳机",
@@ -1693,7 +1693,7 @@
     "loading": "正在加载...",
     "refresh": "刷新",
     "searchPlaceholder": "搜索 {{count}} 款耳机",
-    "summary_other": "{{count}} 个滤波器，前置放大 {{preamp}} dB",
+    "summary_other": "{{count}} 个滤波器",
     "skipped_other": "文件中有 {{count}} 行是 Nemora 不运行的滤波器类型，已略过",
     "listFailed": "无法加载 AutoEQ 列表：{{error}}",
     "profileFailed": "无法加载此配置文件：{{error}}",
