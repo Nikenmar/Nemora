@@ -11,6 +11,23 @@
 
 const ABOUT = `S.go('Settings'); for (let i = 0; i < 40 && !document.querySelector('.about-container'); i++) await wait(250); document.querySelector('.about-container').scrollIntoView({ block: 'start' });`;
 // The help it opens with is closed first; after a click of the mouse there the page takes no other click.
+// The system's folder dialog is not asked: the page alone answers two folders, then the dialog lists
+// them; nothing is added. A click from a script lands at the button, as the dialog closes on one
+// outside it, and the focus it leaves on the close button is let go, as after the mouse.
+const ADD_FOLDERS = `S.go('Folders'); await wait(900);
+  const now = new Date();
+  const folder = (path) => ({ path, stats: { lastModifiedDate: now, lastChangedDate: now, fileCreatedDate: now, lastParsedDate: now }, subFolders: [] });
+  const folders = window.api.folderData;
+  const asked = folders.getFolderStructures;
+  folders.getFolderStructures = async () => [folder('E:\\\\Music'), folder('D:\\\\Archive\\\\Live recordings')];
+  const press = (pattern) => {
+    const button = [...document.querySelectorAll('button')].find((each) => pattern.test(each.textContent));
+    const at = button.getBoundingClientRect();
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2 }));
+  };
+  press(/Add folder/i); await wait(1200); press(/Choose folders/i); await wait(1200);
+  folders.getFolderStructures = asked;
+  document.activeElement?.blur();`;
 const EDITOR = `S.go('LyricsEditor', { lyrics: D.lyricLines, songId: D.song.songId, songTitle: D.song.title, isEditingEnhancedSyncedLyrics: false }); await wait(1500); document.querySelector('.prompt-menu-close-btn').click(); await wait(900);`;
 
 /** Menus: the page they open on, then the steps. */
@@ -48,7 +65,9 @@ const MENUS = {
   'menu-player-more': [`S.go('Songs');`, ['click:1568,864']],
   'menu-player-lens': [`S.go('Songs');`, ['menu:680,856']],
   // The last one: the view goes on choosing after it.
-  'menu-songs-chosen': [`S.go('Songs');`, ['click:505,123', 'click:900,230', 'click:900,280', 'menu:900,230']]
+  'menu-songs-chosen': [`S.go('Songs');`, ['click:505,123', 'click:900,230', 'click:900,280', 'menu:900,230']],
+  // SongCard.tsx: the first card of For you on Home.
+  'menu-song-card': [`S.go('Home');`, ['menu:305,465']]
 };
 
 /**
@@ -73,7 +92,8 @@ const DIALOGS = {
   'dialog-block-folder': [`S.go('Folders');`, ['menu:400,185', 'click:491,354']],
   'dialog-lyrics-help-closed': [EDITOR, []],
   'dialog-lyrics-save': [EDITOR, ['click:1236,88']],
-  'dialog-lyrics-settings': [EDITOR, ['click:1497,88']]
+  'dialog-lyrics-settings': [EDITOR, ['click:1497,88']],
+  'dialog-add-folders': [ADD_FOLDERS, []]
 };
 
 /** Cards and their buttons under the mouse. */
