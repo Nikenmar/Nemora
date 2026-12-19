@@ -75,13 +75,15 @@ impl AddFolders {
             }
         });
         let picture = self.parts.covers.picture(None, Stock::Folder, px(0.0));
+        // `SelectableFolder.tsx`, whose second line counts the folders and songs below it; with the
+        // 2.0 library both are always 0 there, so the folder's path stands in its place.
         div()
             .flex()
             .items_center()
             .p(tw(4.0))
             .rounded(css(6.0))
             .bg(t.surface_2)
-            .when(!is_chosen, |row| row.opacity(0.5))
+            .when(!is_chosen, |row| row.opacity(0.3))
             .child(Checkbox::new(("add-folder-check", at), is_chosen).on_change(turn))
             .child(div().flex_none().ml(tw(4.0)).size(tw(8.0)).child(picture))
             .child(
@@ -89,8 +91,8 @@ impl AddFolders {
                     .ml(tw(4.0))
                     .flex_1()
                     .min_w_0()
-                    .child(cut(text(folders::split(path).1.to_owned(), 13.5, 18.0, 500.0, t.ink)))
-                    .child(cut(text(path.to_owned(), 12.0, 16.0, 400.0, t.ink_dim))),
+                    .child(cut(text(folders::split(path).1.to_owned(), 13.5, 18.0, 400.0, t.ink)))
+                    .child(cut(text(path.to_owned(), 12.0, 16.0, 400.0, t.ink.opacity(0.5)))),
             )
             .into_any_element()
     }
@@ -144,9 +146,15 @@ impl Render for AddFolders {
             .disabled(chosen == 0)
             .on_click(cx.listener(|prompt, _, window, cx| prompt.add(window, cx)));
         let add = if chosen == 0 { add.tooltip(say("noFoldersSelected")) } else { add };
-        let count = text(words.count("folder.selectedFolderCount", chosen), 13.5, 18.0, 400.0, t.echo).mr(tw(4.0));
+        // 3.0.5 counts the chosen folders below them too, which the 2.0 library never lists.
+        let count = div()
+            .flex()
+            .mr(tw(4.0))
+            .child(text(words.count("folder.selectedParentFolderCount", chosen), 14.0, 20.0, 400.0, t.echo))
+            .child(text("\u{2022}", 14.0, 20.0, 400.0, t.echo).mx(tw(2.0)))
+            .child(text(words.count("folder.selectedDirectoryCount", 0), 14.0, 20.0, 400.0, t.echo));
         content
             .child(div().mt(tw(8.0)).flex().flex_col().gap(tw(2.0)).children(rows))
-            .child(buttons().mt(tw(8.0)).child(count).child(choose).child(cancel).child(add))
+            .child(buttons().mt(tw(10.0)).child(count).child(cancel).child(add))
     }
 }
