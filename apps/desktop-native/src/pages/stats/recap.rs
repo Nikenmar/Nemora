@@ -13,6 +13,7 @@ use crate::layers::Tip;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
 use crate::primitives::{glyph, icon, text, tracked};
+use crate::shell::Size;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -132,7 +133,7 @@ impl Render for Recap {
         let parts =
             div().absolute().top_0().left_0().right_0().px(tw(5.0)).pt(tw(4.0)).flex().gap(css(6.0)).children(parts);
         let slide = match self.slides.get(self.at) {
-            Some(slide) => shown(slide, &t, &words),
+            Some(slide) => shown(slide, Size::of(window).is_small(), &t, &words),
             None => text(words.t("statsPage.recap.empty"), 16.0, 24.0, 400.0, t.ink),
         };
         let number = self.at + 1;
@@ -220,7 +221,9 @@ fn about(icon_name: &'static str, eyebrow: SharedString, name: impl Into<SharedS
         .child(tracked(line(name.into(), size, size, 600.0, t.ink), -0.025).mt(tw(4.0)))
 }
 
-fn shown(slide: &Slide, t: &Tokens, words: &Words) -> Div {
+fn shown(slide: &Slide, is_small: bool, t: &Tokens, words: &Words) -> Div {
+    // A step larger in a small window, not in a wide one: `sm` is the view's narrowest (3.0.5).
+    let [big, name, day, head] = if is_small { [96.0, 72.0, 60.0, 48.0] } else { [72.0, 60.0, 48.0, 36.0] };
     let say = |key: &str| words.t(&format!("statsPage.recap.{key}"));
     let count = |key: &str, count: i64| words.count(&format!("statsPage.recap.{key}"), count as usize);
     let with = |key: &str, options: Options| words.with(&format!("statsPage.recap.{key}"), &options);
@@ -237,7 +240,7 @@ fn shown(slide: &Slide, t: &Tokens, words: &Words) -> Div {
             };
             let share = Options::new().with("percent", Value::Number((year_share * 100.0).round()));
             let share = share.text("year", year.to_string());
-            about("headphones", say("listeningEyebrow"), words.number(*total_listens as f64), 72.0, t)
+            about("headphones", say("listeningEyebrow"), words.number(*total_listens as f64), big, t)
                 .child(line(say("listens"), 24.0, 32.0, 400.0, t.ink).mt(tw(2.0)))
                 .child(line(heard, 18.0, 28.0, 400.0, faded(t.ink, 0.75)).mt(tw(8.0)))
                 .child(line(with("yearShare", share), 14.0, 20.0, 400.0, faded(t.ink, 0.55)).mt(tw(2.0)))
@@ -264,37 +267,37 @@ fn shown(slide: &Slide, t: &Tokens, words: &Words) -> Div {
                 .max_w(css(LIST))
                 .flex()
                 .flex_col()
-                .child(line(say("topSongs"), 36.0, 40.0, 600.0, t.ink).mb(tw(8.0)))
+                .child(line(say("topSongs"), head, head.max(40.0), 600.0, t.ink).mb(tw(8.0)))
                 .child(div().flex().flex_col().gap(tw(3.0)).children(songs))
         }
         Slide::TopArtist { artist, listens, peak_month, peak_month_listens } => {
             let month = words.on(days_from_civil(2000, *peak_month, 1), DateSet::MonthLong);
             let peak = Options::new().text("month", month).count(*peak_month_listens as f64);
-            about("person", say("topArtist"), artist.clone(), 60.0, t)
+            about("person", say("topArtist"), artist.clone(), name, t)
                 .child(line(count("plays", *listens), 20.0, 28.0, 400.0, t.ink).mt(tw(6.0)))
                 .child(line(with("peakMonth", peak), 16.0, 24.0, 400.0, dim).mt(tw(2.0)))
         }
-        Slide::MostActiveDay { date: day, listens, top_song } => {
+        Slide::MostActiveDay { date: date_of, listens, top_song } => {
             let detail = Options::new().text("title", top_song.title.as_str()).count(*listens as f64);
-            about("calendar_month", say("bestDay"), date(day), 48.0, t)
+            about("calendar_month", say("bestDay"), date(date_of), day, t)
                 .child(line(with("dayDetail", detail), 20.0, 28.0, 400.0, t.ink).mt(tw(6.0)))
         }
-        Slide::Discovery { song, .. } => about("auto_awesome", say("discovery"), song.title.clone(), 60.0, t)
+        Slide::Discovery { song, .. } => about("auto_awesome", say("discovery"), song.title.clone(), name, t)
             .child(line(whose(song, words), 20.0, 28.0, 400.0, faded(t.ink, 0.7)).mt(tw(3.0)))
             .child(line(count("discoveryDetail", song.listens), 16.0, 24.0, 400.0, t.ink).mt(tw(6.0))),
         Slide::LongestStreak { days, start_date, end_date } => {
             let range = Options::new().text("start", date(start_date)).text("end", date(end_date));
-            about("local_fire_department", say("streak"), count("streakDays", *days), 72.0, t)
+            about("local_fire_department", say("streak"), count("streakDays", *days), big, t)
                 .child(line(with("streakRange", range), 16.0, 24.0, 400.0, dim).mt(tw(6.0)))
         }
         Slide::Tierlist { song, tierlist_name, tier_name } => {
             let detail = Options::new().text("tier", tier_name.as_str()).text("tierlist", tierlist_name.as_str());
-            about("leaderboard", say("tierlist"), song.title.clone(), 60.0, t)
+            about("leaderboard", say("tierlist"), song.title.clone(), name, t)
                 .child(line(with("tierlistDetail", detail), 20.0, 28.0, 400.0, t.ink).mt(tw(6.0)))
         }
         Slide::EloClimber { song, rating_gain, duels } => {
             let detail = Options::new().text("gain", words.number(*rating_gain)).count(*duels as f64);
-            about("trending_up", say("climber"), song.title.clone(), 60.0, t)
+            about("trending_up", say("climber"), song.title.clone(), name, t)
                 .child(line(with("climberDetail", detail), 20.0, 28.0, 400.0, t.ink).mt(tw(6.0)))
         }
     }
