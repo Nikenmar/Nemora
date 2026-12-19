@@ -2,7 +2,6 @@
 //! them. The library takes a folder whole, so there is no choosing among those below it, as there was
 //! in 1.x.
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::confirm::buttons;
@@ -10,11 +9,14 @@ use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::folders;
 use crate::layers::{Prompt, Prompts};
+use crate::motion::{Curve, Timing, glide, ms};
 use crate::parts::Parts;
 use crate::primitives::link::cut;
 use crate::primitives::{Button, Checkbox, Variant, icon, text};
 use crate::theme::Tokens;
 use crate::words::Words;
+
+const FADE: Timing = Timing::new(ms(150), Curve::Colour);
 
 pub fn show(parts: &Parts, window: &mut Window, cx: &mut App) {
     let prompt = prompt(Vec::new(), parts, cx);
@@ -67,7 +69,15 @@ impl AddFolders {
         Prompts::dismiss(window, cx);
     }
 
-    fn row(&self, at: usize, path: &str, is_chosen: bool, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    fn row(
+        &self,
+        at: usize,
+        path: &str,
+        is_chosen: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let turn = cx.listener(move |prompt: &mut Self, _: &bool, _, cx| {
             if let Some((_, is_chosen)) = prompt.folders.get_mut(at) {
                 *is_chosen = !*is_chosen;
@@ -75,6 +85,9 @@ impl AddFolders {
             }
         });
         let picture = self.parts.covers.picture(None, Stock::Folder, px(0.0));
+        // `transition-opacity`: an unchosen folder fades over 150 ms.
+        let shown = if is_chosen { 1.0 } else { 0.3 };
+        let shown = glide(SharedString::from(format!("add-folder-row-{at}")), shown, FADE, window, cx);
         // `SelectableFolder.tsx`, whose second line counts the folders and songs below it; with the
         // 2.0 library both are always 0 there, so the folder's path stands in its place.
         div()
@@ -83,7 +96,7 @@ impl AddFolders {
             .p(tw(4.0))
             .rounded(css(6.0))
             .bg(t.surface_2)
-            .when(!is_chosen, |row| row.opacity(0.3))
+            .opacity(shown)
             .child(Checkbox::new(("add-folder-check", at), is_chosen).on_change(turn))
             .child(div().flex_none().ml(tw(4.0)).size(tw(8.0)).child(picture))
             .child(
@@ -99,7 +112,7 @@ impl AddFolders {
 }
 
 impl Render for AddFolders {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let say = |key: &str| words.t(&format!("addMusicFoldersPrompt.{key}"));
         let title = div()
@@ -133,8 +146,11 @@ impl Render for AddFolders {
         }
         let chosen = self.folders.iter().filter(|(_, is_chosen)| *is_chosen).count();
         let folders = self.folders.clone();
-        let rows: Vec<_> =
-            folders.iter().enumerate().map(|(at, (path, is_chosen))| self.row(at, path, *is_chosen, &t, cx)).collect();
+        let rows: Vec<_> = folders
+            .iter()
+            .enumerate()
+            .map(|(at, (path, is_chosen))| self.row(at, path, *is_chosen, &t, window, cx))
+            .collect();
         let cancel = Button::new("add-folders-cancel")
             .label(words.t("common.cancel"))
             .icon("close")
