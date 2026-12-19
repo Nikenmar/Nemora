@@ -8,6 +8,7 @@ use super::Saved;
 use super::headphones::HeadphoneCorrection;
 use crate::css::{css, tw};
 use crate::primitives::{Button, Dropdown, Slider, text};
+use crate::shell::Size;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -39,7 +40,7 @@ pub fn body(saved: &Entity<Saved>, window: &mut Window, cx: &mut App) -> Div {
             HeadphoneCorrection::new(saved.read(cx).parts().clone(), window, cx)
         })
     };
-    div().pl(tw(6.0)).child(presets(saved, cx)).child(bands(saved, &t, cx)).child(correction)
+    div().pl(tw(6.0)).child(presets(saved, cx)).child(bands(saved, Size::of(window), &t, cx)).child(correction)
 }
 
 fn presets(saved: &Entity<Saved>, cx: &App) -> Div {
@@ -71,7 +72,8 @@ fn presets(saved: &Entity<Saved>, cx: &App) -> Div {
         .child(div().mr(tw(4.0)).child(reset))
 }
 
-fn bands(saved: &Entity<Saved>, t: &Tokens, cx: &App) -> Div {
+fn bands(saved: &Entity<Saved>, size: Size, t: &Tokens, cx: &App) -> Div {
+    let around = if size.is_medium() { tw(2.0) } else { tw(6.0) };
     let gains = saved.read(cx).settings().equalizer;
     let zero = div()
         .absolute()
@@ -119,7 +121,7 @@ fn bands(saved: &Entity<Saved>, t: &Tokens, cx: &App) -> Div {
             .items_center()
             .justify_end()
             .w(css(28.0))
-            .mx(tw(6.0))
+            .mx(around)
             .h(css(240.0))
             .child(div().mb(css(19.0)).child(slider))
             .child(text(name, 14.0, 20.0, 400.0, t.ink).opacity(0.8))
