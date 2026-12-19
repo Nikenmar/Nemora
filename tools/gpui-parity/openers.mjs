@@ -14,7 +14,7 @@ const ABOUT = `S.go('Settings'); for (let i = 0; i < 40 && !document.querySelect
 // The system's folder dialog is not asked: the page alone answers two folders, then the dialog lists
 // them; nothing is added. A click from a script lands at the button, as the dialog closes on one
 // outside it, and the focus it leaves on the close button is let go, as after the mouse.
-const ADD_FOLDERS = `S.go('Folders'); await wait(900);
+export const ADD_FOLDERS = `S.go('Folders'); await wait(900);
   const now = new Date();
   const folder = (path) => ({ path, stats: { lastModifiedDate: now, lastChangedDate: now, fileCreatedDate: now, lastParsedDate: now }, subFolders: [] });
   const folders = window.api.folderData;

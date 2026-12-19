@@ -50,11 +50,18 @@ FILMS = {
     "hero-leave": ["click:100,239", "wait:900", "click:450,250", "wait:900", "hover:800,600", "wheel:142.5"],
     "disc-out": ["click:100,70", "wait:1200", "hover:397,190", "wait:900"],
     "mix-turn": ["click:100,70", "wait:1200", "hover:1256,138", "wait:900"],
+    # The box of the first folder, over Folders (PAGES, PROMPTS).
+    "folder-uncheck": ["hover:426,411", "click:426,411"],
     "heart-press": ["player:like"],
     "play-press": ["player:play"],
     # The cover's tone is read in the background: it comes in while the clock stands.
     "track-change": ["player:A Bitter End", "wait:600"],
 }
+
+
+# The page a film starts on when it is not Songs, and the dialog open over it.
+PAGES = {"folder-uncheck": "Folders"}
+PROMPTS = {"folder-uncheck": "add-folders"}
 
 
 def shares(reference, candidate):
@@ -87,7 +94,8 @@ def main():
                 out.unlink(missing_ok=True)
                 steps = [part for step in FILMS[name] for part in ("--input", step)]
                 line = [args.exe, "--theme", theme, "--profile", args.profile, "--fresh-view"]
-                line += ["--set", "playback.volume.isMuted=true", "--open", "Songs", "--playing", SONG]
+                line += ["--set", "playback.volume.isMuted=true", "--open", PAGES.get(name, "Songs"), "--playing", SONG]
+                line += ["--prompt", PROMPTS[name]] if name in PROMPTS else []
                 App([str(part) for part in [*line, *steps, "--motion", at, "--capture", out]]).wait(60)
                 found.append((at, *shares(frame, out)) if out.exists() else (at, 0.0, 0.0))
             if not found:

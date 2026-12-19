@@ -3,6 +3,8 @@
  * --films-file` shoots of 3.0.5. `films.py` beside it sets the same motion going in the native build
  * and compares the frames.
  */
+import { ADD_FOLDERS } from './openers.mjs';
+
 const share = (ms) => [0, 0.25, 0.5, 0.75, 1].map((part) => Math.round(part * ms));
 const songs = `S.go('Songs'); await wait(1500);`;
 const menu = `await contextMenuOn(['[data-index="2"]']);`;
@@ -76,6 +78,16 @@ export default [
   // Under the mouse on Home the disc looks out of its jacket and the covers of the mix turn.
   { id: 'disc-out', setup: `S.go('Home'); await wait(1500);`, input: [{ hover: '.album-sleeve' }], go: '', at: [300], still: true },
   { id: 'mix-turn', setup: `S.go('Home'); await wait(1500);`, input: [{ hover: '.mix-open' }], go: '', at: [300], still: true },
+  // A folder of the dialog that adds them is left out under the mouse: its box empties and its row
+  // fades. The click lands on the box, as the dialog closes on one outside it.
+  {
+    id: 'folder-uncheck',
+    setup: ADD_FOLDERS,
+    input: ['hover:426,411'],
+    go: `const box = document.querySelector('#prompt-menu .checkmark'); const at = box.getBoundingClientRect();
+      box.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2 }));`,
+    at: share(150)
+  },
   // Last: the song goes on playing (muted) after it.
   { id: 'play-press', setup: songs, go: `document.querySelector('.play-pause-btn').click();`, at: share(180) }
 ];
