@@ -98,11 +98,13 @@ pub fn prompt() -> Prompt {
 }
 
 fn line(label: SharedString, keys: &[Key], word: &impl Fn(&str) -> SharedString, t: &Tokens) -> Div {
-    let chips = keys.iter().enumerate().flat_map(|(i, key)| {
-        let name = match key {
-            Named(name) => word(name),
-            Sign(sign) => (*sign).into(),
-        };
+    let names = keys.iter().map(|key| match key {
+        Named(name) => word(name),
+        Sign(sign) => (*sign).into(),
+    });
+    let names: Vec<SharedString> = names.collect();
+    let can_give = names.iter().any(can_break);
+    let chips = names.into_iter().enumerate().flat_map(|(i, name)| {
         let plus = (i > 0).then(|| text("+", 13.5, 18.0, 400.0, t.ink_dim).flex_none().mx(tw(2.0)));
         let chip = giving(name, t.ink)
             .text_center()
@@ -112,6 +114,7 @@ fn line(label: SharedString, keys: &[Key], word: &impl Fn(&str) -> SharedString,
             .py(tw(1.0));
         plus.into_iter().chain([chip])
     });
+    let keys = div().flex().items_center().children(chips);
     div()
         .mb(tw(4.0))
         .w(relative(0.45))
@@ -120,13 +123,18 @@ fn line(label: SharedString, keys: &[Key], word: &impl Fn(&str) -> SharedString,
         .justify_between()
         .p(tw(2.0))
         .child(giving(label, t.ink).opacity(0.75))
-        .child(div().min_w_0().flex().items_center().children(chips))
+        // Keys of one word each leave the label to give way alone.
+        .child(if can_give { keys.min_w_0() } else { keys.flex_none() })
+}
+
+fn can_break(words: &SharedString) -> bool {
+    words.contains(char::is_whitespace)
 }
 
 /// Words that go over to a second line where the row is too short for all it holds, as in the longer
 /// languages. One word never breaks.
 fn giving(words: SharedString, ink: Rgba) -> Div {
-    let can_break = words.contains(char::is_whitespace);
+    let can_break = can_break(&words);
     let words = text(words, 13.5, 18.0, 400.0, ink);
     if can_break { words.min_w_0().whitespace_normal() } else { words.flex_none() }
 }
