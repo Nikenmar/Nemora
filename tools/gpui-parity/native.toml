@@ -278,17 +278,17 @@ note = "the copy of the profile has more plays than the reference: On repeat dif
 args = ["--set", "playback.isTierShuffling=true", "--open", 'SmartList:{"list":"mix"}']
 
 [surface."r-home"]
-skip = "a README shot over seeded plays: not drawn natively yet"
+skip = "a README picture: the web stand takes rows and cards out of the page before the shot; Home is 11-home"
 
 [surface."r-tierlist"]
 run = "island"
 args = ["--open", 'TierlistEditor:{"tierlistId":"@island_tierlist_id"}']
 
 [surface."r-sound"]
-skip = "a README shot over seeded plays: not drawn natively yet"
+skip = "a README picture over r-home; the panel is 36k-sound-panel"
 
 [surface."r-search"]
-skip = "a README shot: not drawn natively yet"
+args = ["--open", 'Search:{"keyword":"yoru ni kakru"}']
 
 [surface."r-duel"]
 args = ["--duel", "@readme_duel_a", "@readme_duel_b"]
