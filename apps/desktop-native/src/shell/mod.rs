@@ -241,6 +241,9 @@ pub struct Shell {
     shown: Shape,
     /// The stop on the way whose page was drawn last.
     stop: Option<u64>,
+    /// The focus came by the mouse, not by Tab: Space plays and pauses then, whatever has it, as in
+    /// 3.0.5. Only a control reached by the keyboard is pressed by it.
+    is_mouse_focus: bool,
 }
 
 impl Shell {
@@ -288,6 +291,7 @@ impl Shell {
             if event.keystroke.key == "tab"
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
             {
+                shell.is_mouse_focus = false;
                 let is_back = event.keystroke.modifiers.shift;
                 let (prompts, games) = (shell.prompts.clone(), shell.games.clone());
                 return if prompts.read(cx).is_open() {
@@ -308,9 +312,13 @@ impl Shell {
                 // The mini player shows no dialogs.
                 is_modal: has_dialog && shell.shape(cx) != Shape::Mini,
                 // A page may have the focus itself; it is no stop of Tab's.
-                is_on_control: window.focused(cx).is_some_and(|focus| focus.tab_stop),
+                is_on_control: !shell.is_mouse_focus && window.focused(cx).is_some_and(|focus| focus.tab_stop),
             };
             if let Some(shortcut) = keys::shortcut(&event.keystroke, focus) {
+                // What the mouse gave the focus to would be pressed too as Space comes up.
+                if matches!(shortcut, Shortcut::PlayPause) && window.focused(cx).is_some() {
+                    window.blur(cx);
+                }
                 shell.act(shortcut, window, cx);
             }
         })
@@ -379,6 +387,7 @@ impl Shell {
             light,
             shown: Shape::Normal,
             stop: None,
+            is_mouse_focus: false,
         }
     }
 
@@ -670,6 +679,8 @@ impl Render for Shell {
             .map(|this| fonts::sans(this, cx))
             .text_color(t.ink)
             // A press beside everything that takes the focus takes it off what has it.
+            // Before any part hears it, whether or not it lets it go on.
+            .capture_any_mouse_down(cx.listener(|shell, _, _, _| shell.is_mouse_focus = true))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 if !window.default_prevented() {
                     window.blur(cx);
