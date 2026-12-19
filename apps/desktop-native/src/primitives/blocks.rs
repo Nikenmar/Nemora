@@ -61,9 +61,10 @@ impl RenderOnce for EmptyState {
                     .bg(t.surface_2)
                     .child(icon(self.icon, 28.0, false, t.ink_dim)),
             )
-            .child(text(self.title, 15.0, 20.0, 600.0, t.ink))
+            .child(text(self.title, 15.0, 20.0, 600.0, t.ink).whitespace_normal().text_center())
             .when_some(self.description, |b, description| {
-                b.child(text(description, 13.5, 18.0, 400.0, t.ink_dim).max_w(css(416.0)))
+                let description = text(description, 13.5, 18.0, 400.0, t.ink_dim).whitespace_normal();
+                b.child(description.max_w(css(416.0)).text_center())
             })
             .when_some(self.action, |b, action| {
                 b.child(div().mt(tw(2.0)).flex().items_center().gap(tw(2.0)).child(action))
@@ -231,12 +232,15 @@ impl RenderOnce for SectionTitle {
                 let ink = if is_chosen { t.echo } else { Rgba { a: 0.7 * t.ink.a, ..t.ink } };
                 b.child(text(meta, 14.0, 20.0, 400.0, ink).mt(px(SECTION_META_DROP)))
             });
-        let controls = div().flex().items_center().gap(tw(2.0)).children(self.controls);
-        let block = div().flex().mt(tw(1.0)).mb(tw(4.0));
+        // An empty row of controls would take a gap of its own.
+        let controls = (!self.controls.is_empty())
+            .then(|| div().flex().flex_wrap().items_center().gap(tw(2.0)).children(self.controls));
+        let block = div().flex().gap(tw(3.0)).mt(tw(1.0)).mb(tw(4.0)).child(title);
         if self.is_stacked {
-            block.flex_col().gap(tw(3.0)).child(title).child(controls)
+            block.flex_col().children(controls)
         } else {
-            block.flex_wrap().items_center().justify_between().pr(tw(4.0)).child(title).child(controls)
+            // Under the title they stay on the right.
+            block.flex_wrap().items_center().pr(tw(4.0)).children(controls.map(|controls| controls.ml_auto()))
         }
     }
 }
@@ -359,7 +363,7 @@ impl RenderOnce for TitleContainer {
                 let (weight, ink) = if is_chosen { (500.0, t.echo) } else { (400.0, t.ink_dim) };
                 b.child(text(meta, 12.0, 16.0, weight, ink).mt(px(META_DROP)))
             });
-        let mut left = div().flex().items_center().gap(tw(2.0)).children(self.labelled);
+        let mut left = div().min_w_0().flex().flex_wrap().items_center().gap(tw(2.0)).children(self.labelled);
         if !self.icons.is_empty() {
             left = left.child(
                 div().flex().items_center().gap(css(2.0)).when(has_labelled, |b| b.ml(tw(1.0))).children(self.icons),
@@ -370,14 +374,19 @@ impl RenderOnce for TitleContainer {
                 Button::new("title-more").icon("more_horiz").tooltip(cx.global::<Words>().t("common.moreOptions"));
             left = left.child(more.on_open(move |button, window, cx| Menus::show_under(menu(cx), button, window, cx)));
         }
-        let right = div().flex().items_center().gap(tw(2.0));
         let (left, right) = match self.dropdowns_after {
             Some(steps) => {
                 let dropdowns = self.dropdowns.into_iter().map(|dropdown| div().ml(tw(steps - 2.0)).child(dropdown));
-                (left.children(dropdowns), right)
+                (left.children(dropdowns), None)
             }
-            None => (left, right.children(self.dropdowns)),
+            // An empty row would take a gap of its own.
+            None if self.dropdowns.is_empty() => (left, None),
+            None => (left, Some(div().flex().flex_wrap().items_center().gap(tw(2.0)).children(self.dropdowns))),
         };
+        // What has no room goes over to the next line.
+        let controls = div().flex().flex_wrap().items_center().justify_between().gap(tw(2.0));
+        // `pr-4` of the pages whose dropdowns follow the buttons.
+        let controls = controls.when(self.dropdowns_after.is_some(), |controls| controls.pr(tw(4.0)));
         div()
             .relative()
             .flex()
@@ -385,7 +394,7 @@ impl RenderOnce for TitleContainer {
             .gap(tw(3.0))
             .text_color(t.ink)
             .child(title_row)
-            .child(div().flex().items_center().justify_between().gap(tw(2.0)).child(left).child(right))
+            .child(controls.child(left).children(right))
             .when(self.settled > 0.0, |d| d.child(hairline(self.settled, &t)))
     }
 }
