@@ -62,7 +62,7 @@ args = ["--shape", "full"]
 [surface."11-home"]
 args = ["--input", "click:34,71", "--input", "hover:-1,-1"]
 exclude = ["body/div[0]/div[0]/div[3]/div[1]/div[1]/div[0]/div[2]/div[1]"]
-note = "Recently added songs is a row of covers since 2026-12-18 (the user's word)"
+note = "Recently added songs is a row of covers since 2026-12-18 (the user's word); at 1023x900 light 98.99%: the turned covers and the soft shadow under the sleeve, the boxes are the same"
 
 [surface."12-songs"]
 args = []
@@ -182,6 +182,13 @@ light = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:1755"
 run = "settings"
 dark = ["--open", 'Settings:{"scrollToId":"performance"}', "--input", "wheel:6"]
 light = ["--open", 'Settings:{"scrollToId":"performance"}', "--input", "wheel:-6"]
+
+# The page is longer in the least window, and the web view scrolls to a share of it.
+[surface."35-settings-2@700x900"]
+args = ["--open", 'Settings:{"scrollToId":"playback"}', "--input", "wheel:1907"]
+
+[surface."35-settings-3@700x900"]
+args = ["--open", 'Settings:{"scrollToId":"performance"}', "--input", "wheel:125.5"]
 
 [surface."36-release-notes"]
 run = "settings"
@@ -390,6 +397,66 @@ args = ["--open", "CurrentQueue"]
 run = "empty"
 args = ["--open", "Stats"]
 
+# The context menus and the dialogs, opened by the mouse with the steps of openers.mjs, whose ids these
+# are. Drawn in the dark theme, on a copy of the profile the web run left.
+[openers]
+menu-songs-more = ["--open", "Songs", "--input", "click:544,123"]
+menu-songs-sort = ["--open", "Songs", "--input", "click:1530,123"]
+menu-songs-filter = ["--open", "Songs", "--input", "click:1415,123"]
+menu-song = ["--open", "Songs", "--input", "menu:700,190"]
+menu-song-make = ["--open", "Songs", "--input", "menu:700,190", "--input", "click:808,413"]
+menu-song-switch = ["--open", "Songs", "--input", "menu:700,190", "--input", "click:808,443"]
+menu-song-artist = ["--open", "Songs", "--input", "menu:300,190"]
+menu-album = ["--open", "Albums", "--input", "menu:300,250"]
+menu-artist = ["--open", "Artists", "--input", "menu:300,240"]
+menu-genre = ["--open", "Genres", "--input", "menu:420,230"]
+menu-folder = ["--open", "Folders", "--input", "menu:400,185"]
+menu-playlist = ["--open", "Playlists", "--input", "menu:460,250"]
+menu-playlist-favorites = ["--open", "Playlists", "--input", "menu:290,250"]
+menu-playlist-history = ["--open", "Playlists", "--input", "menu:630,250"]
+menu-playlist-rediscover = ["--open", "Playlists", "--input", "menu:800,250"]
+menu-playlists-page = ["--open", "Playlists", "--input", "menu:900,700"]
+menu-song-cover = ["--open", 'SongInfo:{"songId":"@song_id"}', "--input", "menu:352,197"]
+menu-folder-more = ["--open", 'MusicFolderInfo:{"folderPath":"@folder"}', "--input", "click:1154,83"]
+menu-artist-more = ["--open", 'ArtistInfo:{"artistId":"@artist_id"}', "--input", "click:1370,752"]
+menu-relevant-song = ["--open", 'Search:{"keyword":"@query"}', "--input", "menu:500,280"]
+menu-relevant-album = ["--open", 'Search:{"keyword":"@query"}', "--input", "menu:950,280"]
+menu-tier-item = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "menu:380,250"]
+menu-tier-more = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "click:714,118"]
+menu-lyrics-line = ["--open", "Lyrics", "--input", "menu:800,247"]
+menu-queue-more = ["--set", "@queue_25", "--set", 'queue.queueType="songs"', "--set", "queue.currentSongIndex=0", "--open", "CurrentQueue", "--input", "click:464,123"]
+menu-lyrics-editor-more = ["--open", 'LyricsEditor:{"songId":"@song_id"}', "--input", "click:1194,90", "--input", "wait:600", "--input", "click:1147,88"]
+menu-recent-search = ["--open", "Search", "--input", "menu:888,509"]
+menu-playlist-song = ["--open", 'PlaylistInfo:{"playlistId":"@playlist_id"}', "--input", "menu:700,455"]
+menu-player-cover = ["--open", "Songs", "--input", "menu:37,864"]
+menu-player-title = ["--open", "Songs", "--input", "menu:120,855"]
+menu-player-more = ["--open", "Songs", "--input", "click:1568,864"]
+menu-player-lens = ["--open", "Songs", "--input", "menu:680,856"]
+menu-songs-chosen = ["--open", "Songs", "--input", "click:505,123", "--input", "click:900,230", "--input", "click:900,280", "--input", "menu:900,230"]
+dialog-new-playlist = ["--open", "Playlists", "--input", "click:310,123"]
+dialog-spotify-import = ["--open", "Playlists", "--input", "click:629,123"]
+dialog-rename-playlist = ["--open", "Playlists", "--input", "menu:460,250", "--input", "click:552,481"]
+dialog-delete-playlist = ["--open", "Playlists", "--input", "menu:460,250", "--input", "click:552,611"]
+dialog-new-tierlist = ["--open", "Tierlists", "--input", "click:300,123"]
+dialog-tier-sources = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "click:649,118"]
+dialog-delete-tierlist = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "click:714,118", "--input", "click:785,159"]
+dialog-add-to-playlists = ["--open", "Songs", "--input", "menu:700,190", "--input", "click:792,383"]
+dialog-block-song = ["--open", "Songs", "--input", "menu:700,190", "--input", "click:792,703"]
+dialog-remove-folder = ["--open", "Folders", "--input", "menu:400,185", "--input", "click:491,354"]
+dialog-refresh-rediscover = { args = ["--open", 'PlaylistInfo:{"playlistId":"Rediscover"}', "--input", "click:283,90"], element = "body/div[0]/div[0]/dialog[1]" }
+dialog-clear-history = ["--open", 'PlaylistInfo:{"playlistId":"History"}', "--input", "click:290,90"]
+dialog-reset-app = { args = ["--open", 'Settings:{"scrollToId":"about"}', "--input", "click:843,655"], element = "body/div[0]/div[0]/dialog[1]" }
+dialog-clear-optional = { args = ["--open", 'Settings:{"scrollToId":"about"}', "--input", "click:997,655"], element = "body/div[0]/div[0]/dialog[1]" }
+dialog-block-folder = ["--open", "Folders", "--prompt", "block-folder"]
+dialog-lyrics-help-closed = ["--open", 'LyricsEditor:{"songId":"@song_id"}', "--input", "click:1194,90", "--input", "wait:600"]
+dialog-lyrics-save = ["--open", 'LyricsEditor:{"songId":"@song_id"}', "--input", "click:1194,90", "--input", "wait:600", "--input", "click:1236,88"]
+dialog-lyrics-settings = ["--open", 'LyricsEditor:{"songId":"@song_id"}', "--input", "click:1194,90", "--input", "wait:600", "--input", "click:1497,88"]
+hover-album = ["--open", "Albums", "--input", "hover:300,220"]
+hover-album-play = ["--open", "Albums", "--input", "hover:391,306"]
+hover-genre = ["--open", "Genres", "--input", "hover:480,230"]
+hover-playlist-play = ["--open", "Playlists", "--input", "hover:352,277"]
+hover-tier-play = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "hover:397,205"]
+
 # The further sets of the matrix (docs/gpui/03-parity.md, section 7). Each value of a set draws its
 # surfaces again as `<surface>@<name>`, with the set's args after the surface's own (@@ is the value)
 # and the set's run, if it has one, in place of the surface's; env is added to the window's environment.
@@ -402,6 +469,22 @@ name = "@@"
 values = ["1279x900", "1023x900", "900x900", "800x900", "700x900", "1600x700"]
 surfaces = ["12-songs", "11-home", "35-settings-1", "16-album"]
 run = "matrix"
+args = ["--size", "@@"]
+
+# The least window: every breakpoint of the view holds in it (700 px are 736.8 CSS px). One theme, for the
+# boxes; the web run is --view 700x900 --themes dark.
+[[set]]
+name = "@@"
+values = ["700x900"]
+surfaces = [
+    "00-primitives", "05-dialog-shortcuts", "05-dialog-confirm", "05-dialog-link", "09-full-screen",
+    "13-artists", "14-artist", "15-albums", "17-genres", "18-genre", "19-playlists", "20-playlist",
+    "21-folders", "22-folder", "23-search", "24-all-results", "26-lyrics", "27-lyrics-editor",
+    "28-song-info", "29-tag-editor", "30-tierlists", "31-tierlist-editor", "32-stats", "33-songguessr",
+    "34-duel", "35-settings-2", "35-settings-3", "36q-search-in-lyrics", "36s-search-did-you-mean",
+]
+run = "narrow"
+themes = ["dark"]
 args = ["--size", "@@"]
 
 [[set]]

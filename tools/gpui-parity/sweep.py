@@ -57,15 +57,19 @@ def plan(surface, spec, theme, data, base):
 
 
 def expand(native):
-    """The surfaces of native.toml in the order of surfaces.toml, then the shots of its sets."""
+    """The surfaces of native.toml in the order of surfaces.toml, its menus and dialogs, then the shots of its sets."""
     order = [s["id"] for s in load(os.path.join(HERE, "surfaces.toml"))["surface"]]
     surfaces = native["surface"]
     entries = [(surface, surfaces.get(surface)) for surface in order]
+    for surface, spec in native.get("openers", {}).items():
+        spec = spec if isinstance(spec, dict) else {"args": spec}
+        entries.append((surface, {"run": "openers", "themes": ["dark"], **spec}))
     for group in native.get("set", []):
         for value in group["values"]:
             name = group["name"].replace("@@", value)
             for surface in group["surfaces"]:
-                spec = dict(surfaces[surface])
+                # A table of its own for the variant stands in place of the surface's.
+                spec = dict(surfaces.get(f"{surface}@{name}", surfaces[surface]))
                 spec["more"] = [word.replace("@@", value) for word in group.get("args", [])]
                 spec["env"] = {key: text.replace("@@", value) for key, text in group.get("env", {}).items()}
                 spec["base"] = surface
