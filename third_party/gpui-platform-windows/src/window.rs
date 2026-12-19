@@ -1179,10 +1179,18 @@ impl accesskit::ActionHandler for A11yActionHandler {
 struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
 
 impl WindowsDragDropHandler {
-    fn handle_drag_drop(&self, input: PlatformInput) {
-        if let Some(mut func) = self.0.state.callbacks.input.take() {
-            func(input);
-            self.0.state.callbacks.input.set(Some(func));
+    /// Hands a drag of files to the window and returns what it does with them: nothing when a
+    /// listener prevented the default, otherwise they are copied (Nemora F31).
+    fn handle_drag_drop(&self, input: PlatformInput) -> DROPEFFECT {
+        let Some(mut func) = self.0.state.callbacks.input.take() else {
+            return DROPEFFECT_COPY;
+        };
+        let result = func(input);
+        self.0.state.callbacks.input.set(Some(func));
+        if result.default_prevented {
+            DROPEFFECT_NONE
+        } else {
+            DROPEFFECT_COPY
         }
     }
 }
@@ -1235,7 +1243,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                     ),
                     paths: ExternalPaths(paths),
                 });
-                self.handle_drag_drop(input);
+                *pdweffect = self.handle_drag_drop(input);
             } else {
                 *pdweffect = DROPEFFECT_NONE;
             }
@@ -1255,11 +1263,6 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     ) -> windows::core::Result<()> {
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         unsafe {
-            *pdweffect = DROPEFFECT_COPY;
-            self.0
-                .drop_target_helper
-                .DragOver(&cursor_position, *pdweffect)
-                .log_err();
             ScreenToClient(self.0.hwnd, &mut cursor_position)
                 .ok()
                 .log_err();
@@ -1272,7 +1275,13 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                 scale_factor,
             ),
         });
-        self.handle_drag_drop(input);
+        unsafe {
+            *pdweffect = self.handle_drag_drop(input);
+            self.0
+                .drop_target_helper
+                .DragOver(&POINT { x: pt.x, y: pt.y }, *pdweffect)
+                .log_err();
+        }
 
         Ok(())
     }
