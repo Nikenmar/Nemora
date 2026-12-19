@@ -426,7 +426,8 @@ fn main() {
                 };
                 #[cfg(feature = "parity")]
                 cx.set_global(capture::Stand { deck: shell.deck().clone(), shapes: shell.shapes().clone() });
-                if let Some(page) = open {
+                // As the web stand's `S.go`: the start page is not opened again, which would say so.
+                if let Some(page) = open.filter(|page| shell.navigation().read(cx).page() != page) {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));
                 }
                 shell
