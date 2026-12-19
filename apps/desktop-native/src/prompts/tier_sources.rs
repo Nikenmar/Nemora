@@ -20,7 +20,8 @@ use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
-use crate::primitives::{Button, Size, TextField, Variant, icon, text};
+use crate::primitives::{TextField, icon, text};
+use crate::prompts::confirm::large_button;
 use crate::selection::Kind;
 use crate::shelf;
 use crate::theme::Tokens;
@@ -225,9 +226,7 @@ impl TierSources {
         let is_chosen = chosen.contains(&place.id);
         let id = ElementId::from((kind, at));
         let focus = focus(&id, window, cx);
-        let edge = |width: f32, ink: Rgba| {
-            div().absolute().inset(css(-width)).rounded(css(CARD + width)).border(css(width)).border_color(ink)
-        };
+        let edge = div().absolute().inset(css(-1.0)).rounded(css(CARD + 1.0)).border(css(1.0)).border_color(t.ink);
         let picture = if is_folder {
             div().flex_none().opacity(0.8).child(icon("folder", 24.0, false, t.ink))
         } else {
@@ -267,9 +266,8 @@ impl TierSources {
                 cx.notify();
             }))
             .child(if is_chosen {
-                edge(2.0, t.echo).into_any_element()
+                outline(2.0, Some(CARD), 0.0, window, cx).into_any_element()
             } else {
-                let edge = edge(1.0, t.ink);
                 hover.group_hover(group, |hover| hover.opacity(1.0)).child(edge).into_any_element()
             })
             .child(picture)
@@ -299,13 +297,9 @@ impl Render for TierSources {
         let lists = self.cards(&playlists, false, window, cx);
         (self.folders, self.playlists) = (folders, playlists);
         let title = words.t(if is_new { "tierlistsPage.newTierlist" } else { "tierlistsPage.selectSources" });
-        let button = Button::new("tier-sources-save").variant(Variant::Primary).size(Size::Large);
         // 3.0.5 wrote "Create" on the button that saves the sources of a tierlist there is.
-        let button = if is_new {
-            button.label(words.t("tierlistsPage.create")).icon("add")
-        } else {
-            button.label(words.t("versions.save")).icon("check")
-        };
+        let (says, sign) = if is_new { ("tierlistsPage.create", "add") } else { ("versions.save", "check") };
+        let button = large_button("tier-sources-save", words.t(says)).icon(sign);
         let field = match &self.about {
             About::New(input) => {
                 let field = TextField::new("tierlist-title", input).of_name();

@@ -10,6 +10,7 @@ use gpui_kit::*;
 use nemora_core::lyrics::is_synced;
 use nemora_i18n::{Component, Options, Own, Piece};
 
+use super::confirm::buttons;
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Prompt, Prompts, shadow_float};
@@ -126,13 +127,14 @@ impl Results {
                 .flex()
                 .items_center()
                 .child(text(format!("{} : ", words.t(key)), 13.5, 18.0, 400.0, t.ink).flex_none().mr(tw(2.0)))
-                .child(TextField::new(id, input))
+                .child(div().flex_1().min_w_0().max_w(css(320.0)).child(TextField::new(id, input).query()))
         };
         let search = Button::new("song-metadata-search")
             .label(words.t("common.search"))
             .variant(Variant::Primary)
             .disabled(matches!(self.state, State::UnderWay))
             .pending(true)
+            .label_size(18.0)
             .wide(128.0)
             .on_click(cx.listener(|results, _, _, cx| results.search(cx)));
         div()
@@ -482,12 +484,16 @@ impl Render for Customize {
             .icon("add")
             .label(word("addOnlySelected"))
             .variant(Variant::Primary)
+            .label_size(18.0)
+            .sides(16.0)
             .disabled(selected == Taken::default())
             .on_click(cx.listener(move |dialog, _, window, cx| dialog.finish(selected.clone(), window, cx)));
         let everything = Button::new("take-all")
             .icon("done")
             .label(word("addAll"))
             .variant(Variant::Primary)
+            .label_size(18.0)
+            .sides(16.0)
             .on_click(cx.listener(move |dialog, _, window, cx| dialog.finish(all.clone(), window, cx)));
         div()
             .child(text(title, 20.0, 26.0, 600.0, t.ink).whitespace_normal().mt(tw(1.0)).mb(tw(8.0)).pr(tw(4.0)))
@@ -504,17 +510,7 @@ impl Render for Customize {
                     .child(toggle),
             )
             .child(div().pl(tw(2.0)).children(rows))
-            .child(
-                div()
-                    .mt(tw(10.0))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(tw(4.0))
-                    .child(cancel)
-                    .child(only)
-                    .child(everything),
-            )
+            .child(buttons().mt(tw(10.0)).child(cancel).child(only).child(everything))
     }
 }
 

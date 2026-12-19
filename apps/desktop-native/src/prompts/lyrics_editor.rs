@@ -15,6 +15,7 @@ use crate::data::LyricsTiming;
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::playlists::notice;
+use crate::primitives::scrollbar::scrollbar;
 use crate::primitives::{Button, Checkbox, Rich, TextField, icon, tabular, text};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -247,17 +248,23 @@ pub fn save(lyrics: String, path: PathBuf, parts: &Parts) -> Prompt {
             .child(title("save", word("saveEditedLyrics"), t).w_full())
             .child(
                 div()
-                    .id("edited-text")
+                    .relative()
                     .w_full()
                     .h((window.viewport_size().height * 0.4).max(css(160.0)))
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .p(tw(4.0))
                     .rounded(css(8.0))
                     .bg(t.surface_2)
-                    .text_size(css(16.0))
-                    .line_height(css_line(24.0))
-                    .child(lyrics.clone()),
+                    .child(
+                        div()
+                            .id("edited-text")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .p(tw(4.0))
+                            .text_size(css(13.5))
+                            .line_height(css_line(18.0))
+                            .child(lyrics.clone()),
+                    )
+                    .child(scrollbar("edited-text-scrollbar", &scroll, cx)),
             )
             .child(
                 div()
@@ -265,6 +272,7 @@ pub fn save(lyrics: String, path: PathBuf, parts: &Parts) -> Prompt {
                     .flex()
                     .justify_center()
                     .gap(tw(4.0))
+                    .pr(tw(4.0))
                     .child(Button::new("lyrics-copy").icon("content_copy").label(word("copyLyrics")).on_click(copy))
                     .child(Button::new("lyrics-keep").icon("save").label(word("saveLyricsToSong")).on_click(save)),
             )
@@ -324,11 +332,18 @@ impl Render for Configure {
                 .pl(tw(6.0))
                 .child(
                     item("editNextAndCurrentStartAndEndTagsAutomaticallyDescription")
-                        .child(div().mt(tw(2.0)).flex().child(moves)),
+                        .child(div().mt(tw(4.0)).ml(tw(2.0)).flex().child(moves)),
                 )
-                .child(item("lyricOffsetInputDescription").child(
-                    div().mt(tw(2.0)).w(css(320.0)).max_w_full().child(TextField::new("editor-offset", &self.offset)),
-                )),
+                .child(
+                    item("lyricOffsetInputDescription").child(
+                        div()
+                            .mt(tw(2.0))
+                            .ml(tw(2.0))
+                            .w(css(320.0))
+                            .max_w_full()
+                            .child(TextField::new("editor-offset", &self.offset).number()),
+                    ),
+                ),
         )
     }
 }

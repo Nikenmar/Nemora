@@ -7,7 +7,7 @@ use super::PageView;
 use crate::covers::{MosaicSize, Stock};
 use crate::css::{css, tw};
 use crate::data::Mosaic;
-use crate::layers::{Prompts, Tip};
+use crate::layers::{Prompts, Tip, lifted};
 use crate::navigation::Page;
 use crate::parts::Parts;
 use crate::primitives::focus::{focus, outline};
@@ -221,12 +221,6 @@ impl TierlistsPage {
             .child(glyph("delete", 18.0, false))
             .child(Tip::new(("tierlist-delete-tip", at), words.t("tierlistsPage.deleteTierlist")))
     }
-}
-
-/// A shadow a tenth as strong as the shade: how far it falls, how blurred and how spread it is.
-fn lifted((down, blur, spread): (f32, f32, f32), t: &Tokens) -> BoxShadow {
-    let ink = Rgba { a: 0.1, ..t.shade };
-    BoxShadow::new(px(0.0), css(down), ink.into()).blur_radius(css(blur) / 2.0).spread_radius(css(spread))
 }
 
 /// `shadow-md`.

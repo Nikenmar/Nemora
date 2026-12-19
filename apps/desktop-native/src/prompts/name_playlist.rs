@@ -12,10 +12,11 @@ use nemora_shell::{Host, commands};
 
 use crate::covers::Stock;
 use crate::css::{css, tw};
-use crate::layers::{Prompt, Prompts, shadow_float};
+use crate::layers::{Prompt, Prompts, shadow_lg};
 use crate::parts::Parts;
 use crate::playlists::{self, notice};
-use crate::primitives::{Button, Size, TextField, Variant, text};
+use crate::primitives::{Button, TextField, Variant, text};
+use crate::prompts::confirm::large_button;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -151,8 +152,6 @@ impl Render for NamePlaylist {
         let change = Button::new("playlist-picture")
             .icon("edit")
             .variant(Variant::Primary)
-            .size(Size::Large)
-            .square(40.0)
             .tooltip(words.t("playlist.addArtwork"))
             .on_click(cx.listener(|prompt, _, _, cx| prompt.choose_picture(cx)));
         div()
@@ -167,19 +166,16 @@ impl Render for NamePlaylist {
                     .mb(tw(8.0))
                     .size(css(240.0))
                     .rounded(css(12.0))
-                    .shadow(vec![shadow_float(t)])
+                    .shadow(shadow_lg(t))
                     .child(cover)
                     .when(is_new, |d| d.child(div().absolute().bottom(-tw(4.0)).right(-tw(8.0)).child(change))),
             )
             .child(text(title, 24.0, 32.0, 500.0, t.ink).mb(tw(4.0)).whitespace_normal().text_center())
-            .child(div().w(css(400.0)).max_w_full().child(TextField::new("playlist-name", &self.input)))
+            .child(div().w(css(400.0)).max_w_full().child(TextField::new("playlist-name", &self.input).of_playlist()))
             .child(
                 div().mt(tw(6.0)).child(
-                    Button::new("playlist-save")
-                        .label(label)
+                    large_button("playlist-save", label)
                         .icon(icon)
-                        .variant(Variant::Primary)
-                        .size(Size::Large)
                         .pending(true)
                         .disabled(self.is_under_way)
                         .on_click(cx.listener(|prompt, _, window, cx| prompt.save(window, cx))),

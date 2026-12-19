@@ -39,6 +39,17 @@ pub fn walk_within(inside: &FocusHandle, is_back: bool, window: &mut Window, cx:
     }
 }
 
+/// A shadow a tenth as strong as the shade: how far it falls, how blurred and how spread it is.
+pub fn lifted((down, blur, spread): (f32, f32, f32), t: &Tokens) -> BoxShadow {
+    let ink = Rgba { a: 0.1, ..t.shade };
+    BoxShadow::new(px(0.0), css(down), ink.into()).blur_radius(css(blur) / 2.0).spread_radius(css(spread))
+}
+
+/// `shadow-lg`.
+pub fn shadow_lg(t: &Tokens) -> Vec<BoxShadow> {
+    vec![lifted((10.0, 15.0, -3.0), t), lifted((4.0, 6.0, -4.0), t)]
+}
+
 /// `--shadow-float`: 0 18px 50px, black at 55% dark and 18% light; CSS blurs by half the radius as a
 /// sigma, GPUI takes the sigma.
 pub fn shadow_float(t: &Tokens) -> BoxShadow {
