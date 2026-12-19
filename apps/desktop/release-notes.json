@@ -17,6 +17,9 @@
           "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
         },
         {
+          "note": "Your Discord status shows the cover of the song you play, found on Deezer or iTunes"
+        },
+        {
           "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
         },
         {
@@ -56,6 +59,9 @@
           },
           {
             "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
+          },
+          {
+            "note": "Your Discord status shows the cover of the song you play, found on Deezer or iTunes"
           },
           {
             "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"

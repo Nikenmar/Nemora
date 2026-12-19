@@ -9,6 +9,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them
 - Recently added on Home is one row of large covers, like the shelves around it
 - Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
+- Your Discord status shows the cover of the song you play
 - The equalizer and headphone correction keep the song's level, where they used to turn the whole song down
 - Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC
 - Plays earn duels, and lyrics saved to a file keep their exact times
@@ -40,6 +41,7 @@ Both releases were measured four times on the same PC and the same copy of a lib
 - **Equalizer and headphone correction** no longer turn the song down. The equalizer lowered everything by your largest boost, and a headphone profile by its own preamp, 6.3 dB for a Sennheiser HD 600. Now a boost is heard in full, and only peaks past full scale are cut off, as they already were with a changed speed or reverb. With large boosts on a loud song at full volume those cuts can be heard; a lower volume in Nemora makes room for them.
 - **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files. 3.0 edited only MP3 and FLAC. A save that fails says so.
 - **Ctrl+A** selects every song of the list without a click on the list first.
+- **Discord status** shows the cover of the song. Discord shows only pictures from the internet, so while Discord is running Nemora sends the song's title and artist to Deezer, and to iTunes if Deezer does not have the song, and takes the cover only of the same recording, never of a slowed or live one. A song that neither has keeps Nemora's logo, and the empty square in the corner is gone. The privacy list in Settings says this under what goes over the internet.
 
 ### Fixed
 
