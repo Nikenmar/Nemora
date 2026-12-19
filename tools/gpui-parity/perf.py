@@ -219,6 +219,7 @@ def first_pictures(tree, keep, seconds=90):
 
 
 def copy_profile(source, to):
+    """A copy that makes no sound and tells Discord nothing: a release build carries its application id."""
     shutil.rmtree(to, ignore_errors=True)
     shutil.copytree(source, to)
     db = sqlite3.connect(os.path.join(to, "nemora.db"))
@@ -228,7 +229,8 @@ def copy_profile(source, to):
         value.setdefault("volume", {})["isMuted"] = True
         text = json.dumps(json.dumps(value, ensure_ascii=False, separators=(",", ":")), ensure_ascii=False)
         db.execute("update settings_device set value=? where key='view.playback'", (text,))
-        db.commit()
+    db.execute("update settings_shared set value=replace(value, '\"enableDiscordRPC\":true', '\"enableDiscordRPC\":false') where key='preferences'")
+    db.commit()
     db.close()
 
 
@@ -296,6 +298,9 @@ def main():
         setattr(options, name, os.path.abspath(getattr(options, name)))
     os.chdir(REPO)
     os.makedirs(options.out, exist_ok=True)
+    quiet = os.path.join(options.out, "profile")
+    copy_profile(options.source, quiet)
+    options.source = quiet
     measured = {}
     measured["web"], song = web(options)
     measured["native"] = native(options, song)
@@ -311,7 +316,7 @@ def main():
         ("private bytes playing, MB", lambda m: m["playing"]["private_mb"]),
         ("processes", lambda m: m["rest"]["processes"]),
     ]
-    print(f"| {'':34} | native | 3.0.5 |\n|---|---|---|")
+    print(f"| {'':34} | native | web |\n|---|---|---|")
     for label, read in rows:
         print(f"| {label:34} | {read(measured['native'])} | {read(measured['web'])} |")
 
