@@ -2,9 +2,12 @@
 //! the window says "Drop your song here"; a music file dropped plays as a file opened with Nemora,
 //! another file gets `UnsupportedFileMessagePrompt`. 3.0.5 under WebView2 never had the path of a
 //! dropped file, so it showed that prompt for every file; here the file plays. A dropped folder
-//! opens the prompt that adds music folders with it already chosen, as the plan asks.
+//! opens the prompt that adds music folders with it already chosen, as the plan asks. Nemora's own
+//! files on their way out of the window (`drag.rs`) are not its to take: nothing is said over them, and
+//! let go there they go nowhere.
 
 use gpui_kit::*;
+use nemora_shell::dragout;
 
 use crate::css::css;
 use crate::layers::Prompts;
@@ -32,11 +35,21 @@ pub fn overlay(t: &Tokens) -> Div {
         .text_color(t.on_media)
         .child("Drop your song here")
         .opacity(0.0)
-        .drag_over::<ExternalPaths>(|style, _, _, _| style.opacity(1.0))
+        .drag_over::<ExternalPaths>(|style, _, _, _| if dragout::is_out() { style } else { style.opacity(1.0) })
+}
+
+/// Refuses Nemora's own files, so Windows shows that they cannot be let go here.
+pub fn refuse_own(_: &DragMoveEvent<ExternalPaths>, window: &mut Window, _: &mut App) {
+    if dragout::is_out() {
+        window.prevent_default();
+    }
 }
 
 /// What the dropped paths ask for.
 pub fn dropped(paths: &ExternalPaths, parts: &Parts, window: &mut Window, cx: &mut App) {
+    if dragout::is_out() {
+        return;
+    }
     let folders: Vec<String> =
         paths.paths().iter().filter(|path| path.is_dir()).map(|path| path.display().to_string()).collect();
     if !folders.is_empty() {

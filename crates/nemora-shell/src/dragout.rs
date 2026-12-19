@@ -22,6 +22,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use drag::{DragItem, Image, Options};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage, imageops::FilterType};
@@ -29,6 +30,31 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage, imageops::FilterType};
 /// Edge of the drag ghost, in pixels. Explorer's own drag images sit around
 /// this size, and it is what the cover is scaled to.
 const DRAG_IMAGE_EDGE: u32 = 128;
+
+/// Whether Nemora's own files are on their way out.
+static IS_OUT: AtomicBool = AtomicBool::new(false);
+
+/// Says that Nemora drags its own files out, for as long as it is kept. Windows offers such a drag to
+/// Nemora's own window, too, which must not take it for files from outside.
+pub struct Out(());
+
+impl Out {
+    pub fn begin() -> Self {
+        IS_OUT.store(true, Ordering::Relaxed);
+        Self(())
+    }
+}
+
+impl Drop for Out {
+    fn drop(&mut self) {
+        IS_OUT.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Whether the files over the window are Nemora's own, dragged out of it.
+pub fn is_out() -> bool {
+    IS_OUT.load(Ordering::Relaxed)
+}
 
 /// The ghost shown when a song has no usable cover: the app's own dark square,
 /// rather than nothing at all. `start_drag` has no "no image" option, and a
@@ -93,6 +119,8 @@ pub fn prepare_file_drag<W: raw_window_handle::HasWindowHandle + Send + 'static>
             eprintln!("[nemora] the file drag was not started: the mouse button was already released");
             return;
         }
+        // `DoDragDrop` comes back when the files are dropped or the drag is given up.
+        let _out = Out::begin();
         if let Err(error) =
             drag::start_drag(&window, DragItem::Files(files), image, |_result, _cursor| {}, Options::default())
         {

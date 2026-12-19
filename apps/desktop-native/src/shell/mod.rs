@@ -686,7 +686,8 @@ impl Render for Shell {
                     window.blur(cx);
                 }
             })
-            .on_drag_move(|event: &DragMoveEvent<Dragged>, window, cx| drag::follow(event, window, cx));
+            .on_drag_move(|event: &DragMoveEvent<Dragged>, window, cx| drag::follow(event, window, cx))
+            .on_drag_move(file_drop::refuse_own);
         if self.shape(cx) == Shape::Mini {
             // No room for the dialogs and the notices: those wait for the window.
             return window.child(self.mini_player.clone()).child(self.menus.clone()).child(self.tips.clone());
