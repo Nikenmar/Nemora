@@ -90,6 +90,44 @@ pub fn lifted(
     group(cover).shift(point(px(0.0), css(-3.0 * up))).scale(scale)
 }
 
+/// A picture comes closer in its frame while the mouse is on its card.
+pub fn closer(id: &ElementId, touch: Touch, picture: impl IntoElement, window: &mut Window, cx: &mut App) -> Group {
+    let scale = if touch.is_over { 1.03 } else { 1.0 };
+    group(picture).scale(glide((id.clone(), "closer"), scale, Timing::new(ms(300), Curve::Out), window, cx))
+}
+
+/// A button that lies over a card and is seen while the mouse is on the card.
+pub struct Over {
+    pub is_shown: bool,
+    /// How far below its place it comes from, in CSS pixels.
+    pub from: f32,
+    /// How large it is with the mouse on itself.
+    pub scale: f32,
+    pub timing: Timing,
+}
+
+impl Over {
+    /// The round button of a cover.
+    pub fn cover(is_shown: bool) -> Self {
+        Self { is_shown, from: 4.0, scale: 1.05, timing: Timing::new(ms(200), Curve::Out) }
+    }
+
+    /// `id` is the one its state is kept under.
+    pub fn draw(self, id: ElementId, button: Stateful<Div>, window: &mut Window, cx: &mut App) -> Group {
+        let touch = touch(&id, window, cx);
+        let scale = if touch.read(cx).is_over { self.scale } else { 1.0 };
+        let scale = glide((id.clone(), "grown"), scale, self.timing, window, cx);
+        let shown = if self.is_shown { 1.0 } else { 0.0 };
+        let shown = glide((id, "shown"), shown, self.timing, window, cx);
+        let button = button.touched(&touch);
+        if shown <= 0.0 {
+            // Most buttons of a page are so: this costs no picture of their own.
+            return group(button.opacity(0.0));
+        }
+        group(button).opacity(shown).shift(point(px(0.0), css(self.from * (1.0 - shown)))).scale(scale)
+    }
+}
+
 struct Heart {
     is_liked: bool,
     /// When it became so.

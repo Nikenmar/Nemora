@@ -13,7 +13,7 @@ use crate::layers::Tip;
 use crate::navigation::Page;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link, piece};
-use crate::primitives::touch::{Touched, lifted, popped, touch};
+use crate::primitives::touch::{Over, Touched, closer, lifted, popped, touch};
 use crate::primitives::{Checkbox, glyph, sound_tag, tabular, text};
 use crate::selection::Kind;
 use crate::songs::SongItem;
@@ -108,6 +108,8 @@ impl SongList {
     ) -> Div {
         let selection = self.parts.selection.read(cx);
         let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
+        let key = self.key(at);
+        let on_card = *touch(&key, window, cx).read(cx);
         let button = if is_choosing {
             let (parts, id) = (self.parts.clone(), song.id.clone());
             let check = Checkbox::new(("song-check", at), is_chosen).on_change(move |_, _, cx| {
@@ -117,14 +119,18 @@ impl SongList {
             div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element()
         } else {
             let is_playing = self.is_current(song) && self.shown.is_playing;
-            self.card_button(at, is_playing, t, cx).bottom(tw(button_at)).right(tw(button_at)).into_any_element()
+            let button = self.card_button(at, is_playing, t, cx).bottom(tw(button_at)).right(tw(button_at));
+            let key = (self.key(at), "play").into();
+            Over::cover(is_playing || on_card.is_over).draw(key, button, window, cx).into_any_element()
         };
+        let picture = self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0)));
+        let picture = closer(&key, on_card, picture, window, cx);
         div()
             .relative()
             .flex_none()
             .rounded(css(corner))
             .bg(t.surface_2)
-            .child(self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, css(corner))))
+            .child(div().size_full().rounded(css(corner)).overflow_hidden().child(picture))
             .when(song.is_blocked, |d| {
                 d.child(div().absolute().inset_0().rounded(css(corner)).bg(Rgba { a: 0.5, ..t.shade }))
             })
@@ -278,7 +284,6 @@ impl SongList {
             .bg(t.accent)
             .text_color(t.on_accent)
             .shadow(vec![shadow])
-            .when(!is_playing, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
             .on_click(cx.listener(move |list, _, window, cx| {
                 cx.stop_propagation();
                 list.play(at, window, cx);

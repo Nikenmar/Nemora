@@ -11,12 +11,12 @@ use gpui_kit::*;
 use crate::covers::MosaicSize;
 use crate::css::{css, css_line, tw};
 use crate::layers::{Menus, Tip, shadow_float};
-use crate::motion;
+use crate::motion::{self, Curve, Timing, ms};
 use crate::parts::Parts;
 use crate::player::{Press, Source};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link};
-use crate::primitives::touch::{Touch, Touched, lifted, touch};
+use crate::primitives::touch::{Over, Touch, Touched, closer, lifted, touch};
 use crate::primitives::{Checkbox, glyph, label, text, windowed};
 use crate::selection::Kind;
 use crate::song_list::artist;
@@ -164,7 +164,6 @@ impl Cards {
             .id(id.clone())
             .touched(&touch)
             .debug_selector(|| format!("{}-{at}", kind.noun()))
-            .group(CARD)
             .flex_none()
             .cursor_pointer()
             .on_click(cx.listener(move |cards, event: &ClickEvent, _, cx| {
@@ -226,7 +225,7 @@ impl Cards {
         };
         let corner = match check {
             Some(check) => div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element(),
-            None => self.play_button(at, &t, window, cx).into_any_element(),
+            None => self.play_button(at, (id.clone(), "play").into(), touch, &t, window, cx).into_any_element(),
         };
         let cover = div()
             .relative()
@@ -234,7 +233,15 @@ impl Cards {
             .rounded(css(COVER))
             .bg(t.surface_2)
             .children(is_chosen.then(|| outline(2.0, Some(COVER), 0.0, window, cx)))
-            .child(div().relative().size_full().rounded(css(COVER)).overflow_hidden().child(cover).child(corner));
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .rounded(css(COVER))
+                    .overflow_hidden()
+                    .child(closer(&id, touch, cover, window, cx))
+                    .child(corner),
+            );
         let cover = motion::named_cover(&painted, touch.is_over, lifted(&id, touch, false, cover, window, cx));
         let title = text(thing.title.clone(), 13.5, 18.0, 500.0, t.ink);
         let title = self.title(at, &painted, thing.title.clone(), title, window, cx);
@@ -282,12 +289,20 @@ impl Cards {
     }
 
     /// Plays the whole of it; there while the mouse or the keyboard is on the card.
-    fn play_button(&self, at: usize, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn play_button(
+        &self,
+        at: usize,
+        key: ElementId,
+        card: Touch,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Group {
         let id: ElementId = (names(self.kind).play, at).into();
         let focus = focus(&id, window, cx);
         let name = id.to_string();
         let shadow = BoxShadow::new(px(0.0), css(6.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(18.0) / 2.0);
-        div()
+        let button = div()
             .id(id)
             .debug_selector(|| name)
             .absolute()
@@ -301,7 +316,6 @@ impl Cards {
             .bg(t.accent)
             .text_color(t.on_accent)
             .shadow(vec![shadow])
-            .when(!focus.visible, |d| d.opacity(0.0).group_hover(CARD, |s| s.opacity(1.0)))
             .track_focus(&focus.handle)
             .on_click(cx.listener(move |cards, _, _, cx| {
                 cx.stop_propagation();
@@ -310,7 +324,8 @@ impl Cards {
                 }
             }))
             .child(glyph("play_arrow", 24.0, true))
-            .child(Tip::new((names(self.kind).play_tip, at), cx.global::<Words>().t("common.playAll")))
+            .child(Tip::new((names(self.kind).play_tip, at), cx.global::<Words>().t("common.playAll")));
+        Over::cover(card.is_over || focus.visible).draw(key, button, window, cx)
     }
 
     fn artist(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -367,7 +382,7 @@ impl Cards {
     }
 
     fn genre(&self, blank: Blank, thing: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Blank { at, card, touched: (_, touch), is_chosen, check, cover: painted, t } = blank;
+        let Blank { at, card, touched: (id, touch), is_chosen, check, cover: painted, t } = blank;
         let side = self.side();
         let cover = self.parts.covers.picture(thing.cover.as_deref(), thing.stock, css(COVER));
         let shadow = BoxShadow::new(px(0.0), css(10.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(24.0) / 2.0);
@@ -379,6 +394,9 @@ impl Cards {
         let title = self.title(at, &painted, thing.title.clone(), title, window, cx);
         let count = cx.global::<Words>().count("common.songWithCount", thing.song_count);
         let picture = div().flex_none().size(side).rounded(css(COVER)).shadow(vec![shadow]).child(cover);
+        let turn = if touch.is_over { -2.0 } else { 0.0 };
+        let turn = motion::glide((id.clone(), "turned"), turn, Timing::new(ms(300), Curve::Out), window, cx);
+        let picture = closer(&id, touch, picture, window, cx).turn(Radians(turn.to_radians()));
         let picture = motion::named_cover(&painted, touch.is_over, picture);
         let lines = div()
             .flex_1()
@@ -434,7 +452,6 @@ impl Cards {
     }
 }
 
-const CARD: &str = "card";
 /// `rounded-cover` and `rounded-panel`.
 const COVER: f32 = 8.0;
 const PANEL: f32 = 12.0;
