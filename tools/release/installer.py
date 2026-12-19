@@ -1,7 +1,7 @@
 """Builds the NSIS installer of the native build as tauri-bundler builds the web build's.
 
     python tools/release/installer.py [--exe <nemora-native.exe>] [--mcp <nemora-mcp.exe>]
-                                      [--out <folder>] [--makensis <makensis.exe>]
+                                      [--out <folder>] [--nsis <folder>]
 
 The template in `nsis/` is the one Tauri's CLI 2.12.3 renders (`installer.nsi`, `utils.nsh`,
 `FileAssociation.nsh`, `English.nsh`), copied byte for byte. It is rendered here with the values
@@ -13,12 +13,17 @@ executable name (`nemora.exe`), file associations, pictures, licence and hooks. 
 What differs from the web build's bundle: no WebView2 (the native build does not use it), and the
 version is the native build's (`apps/desktop-native/Cargo.toml`).
 
+NSIS is the one Tauri's CLI has put on this machine (in `tauri/NSIS` of the local application data),
+else the same files from Tauri's releases, checked by their SHA-256 and kept in `target/nsis`.
+
 The updater artifact (`.sig`) is signed when `TAURI_SIGNING_PRIVATE_KEY` is set, with Tauri's CLI,
 as tauri-action signs it.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import re
@@ -26,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +40,43 @@ WEB = ROOT / "apps" / "desktop" / "src-tauri"
 NATIVE = ROOT / "apps" / "desktop-native"
 TEMPLATE = Path(__file__).resolve().parent / "nsis"
 LOCAL = Path(os.environ.get("LOCALAPPDATA", "")) / "tauri" / "NSIS"
+FETCHED = NATIVE / "target" / "nsis"
+PLUGINS = Path("Plugins") / "x86-unicode" / "additional"
+
+# What tauri-bundler downloads for the CLI 2.12.3, and the SHA-256 of each file.
+NSIS = ("https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip",
+        "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8")
+NSIS_UTILS = ("https://github.com/tauri-apps/nsis-tauri-utils/releases/download/"
+              "nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll",
+              "5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709")
+
+
+def fetched(source: tuple[str, str]) -> bytes:
+    url, digest = source
+    with urllib.request.urlopen(url, timeout=120) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise SystemExit(f"{url} is not the file it was")
+    return data
+
+
+def nsis_folder() -> Path:
+    """NSIS with Tauri's plugin: the one on this machine, or one fetched for this build."""
+    for folder in (LOCAL, FETCHED):
+        if (folder / "makensis.exe").is_file() and (folder / PLUGINS / "nsis_tauri_utils.dll").is_file():
+            return folder
+    FETCHED.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(fetched(NSIS))) as archive:
+        # Everything in the archive is in one folder, `nsis-3.13`.
+        for item in archive.infolist():
+            inside = Path(*Path(item.filename).parts[1:])
+            if item.is_dir() or not inside.parts:
+                continue
+            (FETCHED / inside).parent.mkdir(parents=True, exist_ok=True)
+            (FETCHED / inside).write_bytes(archive.read(item))
+    (FETCHED / PLUGINS).mkdir(parents=True, exist_ok=True)
+    (FETCHED / PLUGINS / "nsis_tauri_utils.dll").write_bytes(fetched(NSIS_UTILS))
+    return FETCHED
 
 
 # --- Handlebars, the part of it the template uses ---------------------------------------------
@@ -140,12 +184,11 @@ def render(nodes, scopes: list[dict]) -> str:
 
 # --- The values -----------------------------------------------------------------------------------
 
-def values(exe: Path, mcp: Path | None, out: Path, work: Path) -> dict:
+def values(exe: Path, mcp: Path | None, out: Path, work: Path, plugins: Path) -> dict:
     config = json.loads((WEB / "tauri.conf.json").read_text(encoding="utf8"))
     nsis = config["bundle"]["windows"]["nsis"]
-    native = tomllib.loads((NATIVE / "Cargo.toml").read_text(encoding="utf8"))
-    version = native["package"]["version"]
-    major, minor, patch = re.match(r"(\d+)\.(\d+)\.(\d+)", version).groups()
+    full = version()
+    major, minor, patch = re.match(r"(\d+)\.(\d+)\.(\d+)", full).groups()
     product = config["productName"]
     binary = config["mainBinaryName"]
     identifier = config["identifier"]
@@ -169,7 +212,7 @@ def values(exe: Path, mcp: Path | None, out: Path, work: Path) -> dict:
         "installer_hooks": str(hooks) if hooks else None,
         "manufacturer": config["bundle"].get("publisher") or identifier.split(".")[1],
         "product_name": product,
-        "version": version,
+        "version": full,
         "version_with_build": f"{major}.{minor}.{patch}.0",
         "homepage": config["bundle"].get("homepage", ""),
         "install_mode": nsis["installMode"],
@@ -183,9 +226,9 @@ def values(exe: Path, mcp: Path | None, out: Path, work: Path) -> dict:
         "main_binary_path": str(staged),
         "bundle_id": identifier,
         "copyright": config["bundle"].get("copyright", ""),
-        "out_file": str(out / f"{product}_{version}_x64-setup.exe"),
+        "out_file": str(out / f"{product}_{full}_x64-setup.exe"),
         "arch": "x64",
-        "additional_plugins_path": str(LOCAL / "Plugins" / "x86-unicode" / "additional"),
+        "additional_plugins_path": str(plugins),
         "allow_downgrades": "true",
         "display_language_selector": "true" if nsis.get("displayLanguageSelector") else "false",
         "install_webview2_mode": "skip",
@@ -213,37 +256,38 @@ def main() -> int:
     arguments.add_argument("--mcp", type=Path, default=ROOT / "target" / "release" / "nemora-mcp.exe",
                            help="nemora-mcp.exe to ship beside Nemora; `none` for an installer without it")
     arguments.add_argument("--out", type=Path, default=NATIVE / "target" / "release" / "bundle" / "nsis")
-    arguments.add_argument("--makensis", type=Path, default=LOCAL / "makensis.exe")
+    arguments.add_argument("--nsis", type=Path, help="a folder of NSIS with Tauri's plugin, instead of the usual one")
     options = arguments.parse_args()
 
     mcp = None if str(options.mcp) == "none" else options.mcp
-    for needed in [options.exe, options.makensis] + ([mcp] if mcp else []):
+    for needed in [options.exe] + ([mcp] if mcp else []):
         if not needed.is_file():
             print(f"missing: {needed}", file=sys.stderr)
             return 1
+    nsis = (options.nsis or nsis_folder()).resolve()
     out = options.out.resolve()
     work = out / "work"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
 
     template = (TEMPLATE / "installer.nsi").read_text(encoding="utf8")
-    script = render(parse(template), [values(options.exe.resolve(), mcp and mcp.resolve(), out, work)])
+    script = render(parse(template), [values(options.exe.resolve(), mcp and mcp.resolve(), out, work, nsis / PLUGINS)])
     # makensis reads a script with a byte order mark as UTF-8 (`Unicode true`), as tauri-bundler writes it.
     installer_script = work / "installer.nsi"
     installer_script.write_bytes(b"\xef\xbb\xbf" + script.encode("utf8"))
 
-    built = subprocess.run([str(options.makensis), "-V3", "-INPUTCHARSET", "UTF8", str(installer_script)],
+    built = subprocess.run([str(nsis / "makensis.exe"), "-V3", "-INPUTCHARSET", "UTF8", str(installer_script)],
                            cwd=work, capture_output=True, text=True, encoding="utf8", errors="replace")
     if built.returncode != 0:
         print(built.stdout[-4000:], built.stderr[-2000:], sep="\n", file=sys.stderr)
         return built.returncode
-    installer = next(out.glob("*_x64-setup.exe"))
+    installer = out / f"Nemora_{version()}_x64-setup.exe"
     print(installer)
 
     key = os.environ.get("TAURI_SIGNING_PRIVATE_KEY")
     if key:
         tauri = ROOT / "apps" / "desktop" / "node_modules" / ".bin" / "tauri.cmd"
-        signed = subprocess.run([str(tauri), "signer", "sign", "--app-version", values_version(), str(installer)],
+        signed = subprocess.run([str(tauri), "signer", "sign", "--app-version", version(), str(installer)],
                                 capture_output=True, text=True)
         if signed.returncode != 0:
             print(signed.stdout, signed.stderr, sep="\n", file=sys.stderr)
@@ -252,7 +296,8 @@ def main() -> int:
     return 0
 
 
-def values_version() -> str:
+def version() -> str:
+    """The native build's version, which is the release's."""
     return tomllib.loads((NATIVE / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
 
 
