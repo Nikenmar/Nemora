@@ -132,6 +132,32 @@ pub fn of(thing: &Thing, kind: Kind, parts: &Parts, window: &Window, cx: &App) -
     ))
 }
 
+/// The menu of the most relevant thing of a search (`MostRelevantSearchResultsContainer.tsx`): a short
+/// one of its own.
+pub fn of_best(thing: &Thing, kind: Kind, parts: &Parts, cx: &App) -> Menu {
+    let words = cx.global::<Words>();
+    let ids = vec![thing.id.to_string()];
+    let item = |key: &str, icon: &'static str, act: Act| {
+        let parts = parts.clone();
+        MenuItem::new(words.t(key), move |window, cx| act(&parts, window, cx)).icon(icon)
+    };
+    let play_key = if kind == Kind::Artists { "artist.playAllSongs" } else { "common.play" };
+    let (played, page) = (ids.clone(), kind.page(&thing.id));
+    let play = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
+        play(kind, played.clone(), false, parts, cx);
+    });
+    let menu = Menu::new().item(item(play_key, "play_arrow", play));
+    let queue =
+        item("common.addToQueue", "queue", Box::new(move |parts, _, cx| add_to_queue(kind, ids.clone(), parts, cx)));
+    match kind {
+        Kind::Artists => menu
+            .item(item("common.info", "info", Box::new(move |parts, _, cx| parts.open(page.clone(), cx))))
+            .item(queue),
+        Kind::Albums => menu.item(queue),
+        _ => menu,
+    }
+}
+
 fn head(thing: &Thing, kind: Kind, chosen: Option<usize>, parts: &Parts, window: &Window, words: &Words) -> MenuHead {
     let is_round = kind == Kind::Artists;
     if let Some(count) = chosen {

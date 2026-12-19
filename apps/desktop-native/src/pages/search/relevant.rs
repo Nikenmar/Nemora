@@ -121,21 +121,13 @@ impl Relevant {
     fn show_menu(&self, at: usize, place: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let menu = match self.best.get(at) {
             Some(Best::Song(song)) => {
-                let selection = self.parts.selection.read(cx);
                 let view = cx.weak_entity();
-                let row = song_menu::Row {
-                    chosen: selection.with(Kind::Songs, &song.id),
-                    is_chosen: selection.has(Kind::Songs, &song.id),
-                    is_liked: song.is_liked,
-                    has_reason: false,
-                    extra: Vec::new(),
-                    play: Rc::new(move |_, cx| {
-                        let _ = view.update(cx, |relevant, cx| relevant.play(at, cx));
-                    }),
-                };
-                song_menu::of_song(song, row, &self.parts, window, cx)
+                let play = Rc::new(move |_: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |relevant, cx| relevant.play(at, cx));
+                });
+                song_menu::of_best_song(song, play, &self.parts, cx)
             }
-            Some(Best::Thing(kind, thing)) => cards::menu::of(thing, *kind, &self.parts, window, cx),
+            Some(Best::Thing(kind, thing)) => cards::menu::of_best(thing, *kind, &self.parts, cx),
             None => return,
         };
         Menus::show(menu, place, window, cx);

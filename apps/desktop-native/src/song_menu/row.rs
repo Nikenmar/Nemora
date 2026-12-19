@@ -36,6 +36,52 @@ pub struct Row {
     pub play: Act,
 }
 
+fn play_next(songs: Vec<String>, title: String, is_many: bool) -> Do {
+    Box::new(move |parts, window, cx| {
+        parts.deck.read(cx).press(Press::PlayNext(songs.clone()));
+        crate::motion::fly_to_queue(window, cx);
+        let words = cx.global::<Words>();
+        let said = if is_many {
+            words.count("notifications.playingNextSongsWithCount", songs.len())
+        } else {
+            words.with("notifications.playingNext", &Options::new().text("title", title.clone()))
+        };
+        parts.tell(Notice::new(format!("{title}PlayNext"), said).icon("shortcut"), cx);
+    })
+}
+
+fn add_to_queue(songs: Vec<String>, title: String) -> Do {
+    Box::new(move |parts, window, cx| {
+        parts.deck.read(cx).press(Press::AddToQueue(songs.clone()));
+        crate::motion::fly_to_queue(window, cx);
+        let said = cx.global::<Words>().count("notifications.addedToQueue", songs.len());
+        parts.tell(Notice::new(format!("{title}AddedToQueue"), said).icon("add"), cx);
+    })
+}
+
+/// The menu of the most relevant song of a search (`MostRelevantSearchResultsContainer.tsx`): a short
+/// one of its own.
+pub fn of_best_song(song: &SongItem, play: Act, parts: &Parts, cx: &App) -> Menu {
+    let words = cx.global::<Words>();
+    let (id, title) = (song.id.to_string(), song.title.to_string());
+    let item = |key: &str, icon: &'static str, act: Do| {
+        let parts = parts.clone();
+        MenuItem::new(words.t(key), move |window, cx| act(&parts, window, cx)).icon(icon)
+    };
+    let mut menu = Menu::new()
+        .item(MenuItem::new(words.t("common.play"), move |window, cx| play(window, cx)).icon("play_arrow"))
+        .item(item("common.playNext", "shortcut", play_next(vec![id.clone()], title.clone(), false)))
+        .item(item("common.addToQueue", "queue", add_to_queue(vec![id.clone()], title)));
+    if let Some(path) = song.path.clone() {
+        let file = path.clone();
+        menu = menu
+            .item(item("song.showInFileExplorer", "folder_open", Box::new(move |_, _, _| reveal(&path))))
+            .item(drag_out(file, song.cover.clone(), words));
+    }
+    let page = Page::Song { id };
+    menu.item(item("common.info", "info", Box::new(move |parts, _, cx| parts.open(page.clone(), cx))))
+}
+
 pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &App) -> Menu {
     let words = cx.global::<Words>();
     let bar = parts.deck.read(cx).bar();
@@ -70,33 +116,9 @@ pub fn of_song(song: &SongItem, row: Row, parts: &Parts, window: &Window, cx: &A
         menu.item(MenuItem::new(words.t("common.play"), move |window, cx| play(window, cx)).icon("play_arrow"))
     };
 
-    let (songs, named) = (chosen.clone(), title.clone());
-    menu = menu.item(item(
-        words.t(if is_many { "common.playNextAll" } else { "common.playNext" }),
-        "shortcut",
-        Box::new(move |parts, window, cx| {
-            parts.deck.read(cx).press(Press::PlayNext(songs.clone()));
-            crate::motion::fly_to_queue(window, cx);
-            let words = cx.global::<Words>();
-            let said = if is_many {
-                words.count("notifications.playingNextSongsWithCount", songs.len())
-            } else {
-                words.with("notifications.playingNext", &Options::new().text("title", named.clone()))
-            };
-            parts.tell(Notice::new(format!("{named}PlayNext"), said).icon("shortcut"), cx);
-        }),
-    ));
-    let (songs, named) = (chosen.clone(), title.clone());
-    menu = menu.item(item(
-        words.t("common.addToQueue"),
-        "queue",
-        Box::new(move |parts, window, cx| {
-            parts.deck.read(cx).press(Press::AddToQueue(songs.clone()));
-            crate::motion::fly_to_queue(window, cx);
-            let said = cx.global::<Words>().count("notifications.addedToQueue", songs.len());
-            parts.tell(Notice::new(format!("{named}AddedToQueue"), said).icon("add"), cx);
-        }),
-    ));
+    let next = words.t(if is_many { "common.playNextAll" } else { "common.playNext" });
+    menu = menu.item(item(next, "shortcut", play_next(chosen.clone(), title.clone(), is_many)));
+    menu = menu.item(item(words.t("common.addToQueue"), "queue", add_to_queue(chosen.clone(), title.clone())));
 
     let songs = chosen.clone();
     let like = match (is_many, is_liked) {

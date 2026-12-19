@@ -25,7 +25,7 @@ use crate::words::Words;
 
 mod row;
 
-pub use row::{Row, of_song};
+pub use row::{Row, of_best_song, of_song};
 
 /// What an item does.
 type Do = Box<dyn Fn(&Parts, &mut Window, &mut App)>;
