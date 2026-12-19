@@ -67,7 +67,15 @@ fn discord_presence_matches_oracle() {
                     other => panic!("unknown event {other}"),
                 };
                 if req.as_ref().is_some_and(is_trigger) {
-                    let snapshot = Snapshot { song: &song, duration, position, paused, wall_clock_ms: wall_clock };
+                    let snapshot = Snapshot {
+                        song: &song,
+                        duration,
+                        position,
+                        paused,
+                        wall_clock_ms: wall_clock,
+                        tag: None,
+                        rate: 1.0,
+                    };
                     presence.report(snapshot, now, &labels);
                 }
             }

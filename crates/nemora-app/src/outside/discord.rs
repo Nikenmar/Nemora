@@ -3,7 +3,8 @@
 //! throttle window. Sending over Discord's named pipe stays in `nemora-shell::discord`.
 //!
 //! Since 3.1 the song goes with its activity, for the shell to find its cover on the internet, and an
-//! artist without a picture leaves no stand-in.
+//! artist without a picture leaves no stand-in. The title carries the tag of the sound as the player
+//! bar does (`Song - Sped Up`), and the times run at the speed heard.
 
 use nemora_i18n::{Catalog, Options as Texts};
 use serde::{Deserialize, Serialize};
@@ -120,18 +121,23 @@ pub struct Snapshot<'a> {
     pub position: f64,
     pub paused: bool,
     pub wall_clock_ms: i64,
+    /// The tag of the sound heard, as the player bar shows it beside the title.
+    pub tag: Option<&'a str>,
+    /// How many seconds of the song play in a second.
+    pub rate: f64,
 }
 
 /// Formats one Discord activity from the current song and player state (`App.tsx:880-923` +
 /// `platform/api/player-controls.ts:34-50`). Returns `None` only when `song` is null or undefined.
 pub fn build_activity(snapshot: Snapshot<'_>, labels: &Labels) -> Option<Activity> {
-    let Snapshot { song, duration, position, paused, wall_clock_ms } = snapshot;
+    let Snapshot { song, duration, position, paused, wall_clock_ms, tag, rate } = snapshot;
     if song.is_nullish() {
         return None;
     }
     // `App.tsx` uses `??` for the title (so `""` stays `""`) and `||` for artists.
     let raw_title = text(song, "title").unwrap_or(&labels.untitled_song);
-    let details = truncate_text(raw_title, MAX_TEXT);
+    let titled = tag.map(|tag| format!("{raw_title} - {tag}"));
+    let details = truncate_text(titled.as_deref().unwrap_or(raw_title), MAX_TEXT);
     let raw_artists = artist_line(song, false);
     let state = truncate_text(if raw_artists.is_empty() { &labels.unknown_artist } else { &raw_artists }, MAX_TEXT);
 
@@ -145,8 +151,9 @@ pub fn build_activity(snapshot: Snapshot<'_>, labels: &Labels) -> Option<Activit
         (None, None)
     } else {
         let now = wall_clock_ms as f64;
-        let start = to_millis(now - position * 1000.0);
-        let end = duration.and_then(|d| to_millis(now + (d - position) * 1000.0));
+        let rate = if rate.is_finite() && rate > 0.0 { rate } else { 1.0 };
+        let start = to_millis(now - position * 1000.0 / rate);
+        let end = duration.and_then(|d| to_millis(now + (d - position) * 1000.0 / rate));
         (start, end)
     };
 
@@ -194,6 +201,8 @@ pub struct Presence {
     window_ends: Option<f64>,
     queued: Option<Request>,
     requests: Vec<Request>,
+    /// The tag and the rate of the sound at the last step.
+    heard: Option<(Option<String>, f64)>,
 }
 
 impl Presence {
@@ -206,7 +215,7 @@ impl Presence {
     }
 
     /// Follows one step of [`Playback`]: disconnects if the preference turned off, and sends or
-    /// queues an activity for every `play`, `pause` or `seeked` request.
+    /// queues an activity for every `play`, `pause` or `seeked` request, and when the sound changes.
     pub fn update(
         &mut self,
         playback: &Playback,
@@ -225,18 +234,22 @@ impl Presence {
             }
         }
         let player = playback.player();
-        for request in requests {
-            if is_trigger(request) {
-                let snapshot = Snapshot {
-                    song: model.song(),
-                    duration: player.duration(),
-                    position: player.position(now),
-                    paused: player.paused(),
-                    wall_clock_ms,
-                };
-                self.report(snapshot, now, labels);
-            }
+        let heard = (playback.sound().tag(), player.speed() * player.varispeed());
+        let sound_changed = self.heard.as_ref().is_some_and(|before| *before != heard);
+        let triggers = requests.iter().filter(|request| is_trigger(request)).count();
+        let snapshot = Snapshot {
+            song: model.song(),
+            duration: player.duration(),
+            position: player.position(now),
+            paused: player.paused(),
+            wall_clock_ms,
+            tag: heard.0.as_deref(),
+            rate: heard.1,
+        };
+        for _ in 0..triggers.max(usize::from(sound_changed)) {
+            self.report(snapshot, now, labels);
         }
+        self.heard = Some(heard);
     }
 
     /// Enqueues or immediately sends an activity for a single triggering event.
@@ -273,5 +286,40 @@ impl Presence {
     /// Drains the Discord requests produced since the last call.
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json;
+
+    fn labels() -> Labels {
+        Labels {
+            untitled_song: String::new(),
+            unknown_artist: String::new(),
+            nora_on_github: "Nemora on GitHub".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_title_says_the_sound_and_the_times_run_at_its_speed() {
+        let song = json::parse(r#"{"title": "Song", "artists": [{"name": "Band"}], "duration": 240}"#).unwrap();
+        let snapshot = |tag, rate| Snapshot {
+            song: &song,
+            duration: Some(240.0),
+            position: 60.0,
+            paused: false,
+            wall_clock_ms: 1_000_000,
+            tag,
+            rate,
+        };
+        let plain = build_activity(snapshot(None, 1.0), &labels()).unwrap();
+        assert_eq!(plain.details.as_deref(), Some("Song"));
+        assert_eq!((plain.start_timestamp, plain.end_timestamp), (Some(940_000), Some(1_180_000)));
+        let fast = build_activity(snapshot(Some("Sped Up"), 1.25), &labels()).unwrap();
+        assert_eq!(fast.details.as_deref(), Some("Song - Sped Up"));
+        assert_eq!((fast.start_timestamp, fast.end_timestamp), (Some(952_000), Some(1_144_000)));
+        assert_eq!(build_activity(snapshot(None, f64::NAN), &labels()).unwrap(), plain);
     }
 }
