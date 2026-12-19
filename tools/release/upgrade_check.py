@@ -24,10 +24,18 @@ import time
 import winreg
 from pathlib import Path
 
-RELEASES = ["v3.0.0-stable", "v3.0.1-stable", "v3.0.2-stable", "v3.0.5-stable", "v3.0.6-stable"]
+RELEASES = [
+    "v3.0.0-stable",
+    "v3.0.0-stable.hotfix1",
+    "v3.0.1-stable",
+    "v3.0.2-stable",
+    "v3.0.5-stable",
+    "v3.0.6-stable",
+]
 UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 INSTALLED = Path(os.environ.get("LOCALAPPDATA", "")) / "Nemora"
 PROFILE = Path(os.environ.get("APPDATA", "")) / "Nemora"
+WEBVIEW = Path(os.environ.get("LOCALAPPDATA", "")) / "com.cmrdevs.nemora"
 
 
 def entries() -> list[str]:
@@ -79,9 +87,13 @@ def check(tag: str, new: Path, version: str) -> None:
     subprocess.run([str(INSTALLED / "uninstall.exe"), "/S"], check=True)
     for _ in range(60):
         if not entries():
-            return
+            break
         time.sleep(0.5)
-    raise AssertionError("Nemora is still among the installed programs")
+    assert not entries(), "Nemora is still among the installed programs"
+    # The uninstaller keeps the user's data; it is put aside, so the next release makes its own.
+    for folder in (PROFILE, WEBVIEW):
+        if folder.exists():
+            folder.rename(folder.with_name(f"{folder.name} of {tag}"))
 
 
 def main() -> int:
