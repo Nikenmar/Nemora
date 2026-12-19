@@ -2,6 +2,59 @@
 
 What changed in each Nemora release. The newest is first. Nemora shows the short version of these notes in Settings › About › What's new.
 
+## 3.1.0 · 2026-12-19
+
+- Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page
+- Home with its covers is on screen half a second after you start Nemora, and one process of about 175 MB replaces seven that took 440 MB or more
+- Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them
+- Recently added on Home is one row of large covers, like the shelves around it
+- Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
+- The equalizer and headphone correction keep the song's level, where they used to turn the whole song down
+- Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC
+- Plays earn duels, and lyrics saved to a file keep their exact times
+
+An update on top of any 3.0 release. It installs as an update like any release, and 3.0.6 was the last release of the web build.
+
+### The native app
+
+Until now Nemora's window was a web page shown by Microsoft's WebView2. It is now drawn directly with GPUI, a Rust library for fast interfaces, and every page was compared with the old one side by side. The music engine and the library were already native.
+
+| | 3.1.0 | 3.0.6 |
+|---|---|---|
+| First frame of the window | 0.25-0.28 s | 0.78-0.98 s |
+| Home with its covers | 0.5 s | 1.05-1.46 s |
+| Memory with Home open | 171-175 MB | 440-493 MB |
+| Processes | 1 | 7 |
+
+Both releases were measured four times on the same PC and the same copy of a library. Memory is the private memory of all of Nemora's processes together.
+
+- **What comes over.** The library, playlists, favourites, tierlists, statistics, play queue, sort orders, settings and equalizer, from any 3.0 release. The playback sound, the headphone correction, the point where a song resumes and a saved Song Guessr game come over too. Nothing has to be scanned again.
+- **Going back.** 3.0.6 can be installed over 3.1.0 and starts from what 3.1.0 saved. Earlier releases open the library with the queue and settings they had before.
+- **WebView2** is no longer needed, and the installer no longer fetches it.
+
+### New
+
+- **Recently added** on Home is a line of large cards under their covers, as many as fit the window, instead of three columns of short rows.
+- **Folders from Explorer.** A folder dropped on the window is offered to add to the library.
+- **Pinned playlists** in the sidebar take songs dragged onto them.
+- **Equalizer and headphone correction** no longer turn the song down. The equalizer lowered everything by your largest boost, and a headphone profile by its own preamp, 6.3 dB for a Sennheiser HD 600. Now a boost is heard in full, and only peaks past full scale are cut off, as they already were with a changed speed or reverb. With large boosts on a loud song at full volume those cuts can be heard; a lower volume in Nemora makes room for them.
+- **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files. 3.0 edited only MP3 and FLAC. A save that fails says so.
+- **Ctrl+A** selects every song of the list without a click on the list first.
+
+### Fixed
+
+- **Duels from listening.** Plays were meant to earn duels, but 3.0 never counted them. They are counted now, and the Duel button's tooltip says how many wait.
+- **Lyrics saved to a file.** Fractions of a second were written in the wrong place, so a line at 36.8 seconds was saved as 36.08. Lyrics without times also stay without times when they are translated, and lines that end with a bracket are no longer lost.
+- **Japanese in Latin letters.** 29 sounds from loanwords, such as ヴァ and ティ, are read correctly, and an emoji no longer swallows the letters after it.
+- **Shuffle and the queue.** Turning shuffle off keeps the songs you added while it was on. Blocked songs no longer enter the queue from a card.
+- **Blocking a folder.** The dialog is translated, and its checkbox that did nothing is gone. A subfolder taken off the blacklist no longer turns into a music folder of its own.
+- **Search** shows the right icons on the Albums and Artists filters.
+- **Stats in a narrow window** keeps its buttons and the period in view.
+
+### Known issues
+
+- **Artist biographies, similar artists and album details** stay empty, as in 3.0.6: Last.fm no longer answers Nemora's requests. Artist pictures from Deezer work.
+
 ## 3.0.6 · 2026-12-14
 
 - The playback sound, the headphone correction and the point where a song resumes are kept in your Nemora profile with the rest of your settings, so they come back if the app's own storage is cleared

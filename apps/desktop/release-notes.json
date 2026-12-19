@@ -17,6 +17,9 @@
           "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
         },
         {
+          "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
+        },
+        {
           "note": "Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC"
         }
       ],
@@ -53,6 +56,9 @@
           },
           {
             "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
+          },
+          {
+            "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
           },
           {
             "note": "Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC"
