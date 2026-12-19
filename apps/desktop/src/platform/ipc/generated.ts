@@ -631,19 +631,20 @@ export type Preview = Preview_Serialize | Preview_Deserialize;
 
 export type Preview_Deserialize = {
 	profile: Profile_Deserialize,
-	/**  (Hz, dB) at 96 points from 20 Hz to 20 kHz, preamp included, as run at 48 kHz. */
+	/**  (Hz, dB) at 96 points from 20 Hz to 20 kHz, as run at 48 kHz. */
 	curve: ([number, number])[],
 };
 
 export type Preview_Serialize = {
 	profile: Profile_Serialize,
-	/**  (Hz, dB) at 96 points from 20 Hz to 20 kHz, preamp included, as run at 48 kHz. */
+	/**  (Hz, dB) at 96 points from 20 Hz to 20 kHz, as run at 48 kHz. */
 	curve: ([number, number])[],
 };
 
 export type Profile = Profile_Serialize | Profile_Deserialize;
 
 export type Profile_Deserialize = {
+	/**  As the file has it; what is heard of it is [`Profile::gain_db`]. */
 	preampDb: number,
 	filters: Filter[],
 	/**  Lines the parser did not take (types it does not run, such as LP or HP), for the user to see. */
@@ -651,6 +652,7 @@ export type Profile_Deserialize = {
 };
 
 export type Profile_Serialize = {
+	/**  As the file has it; what is heard of it is [`Profile::gain_db`]. */
 	preampDb: number,
 	filters: Filter[],
 	/**  Lines the parser did not take (types it does not run, such as LP or HP), for the user to see. */

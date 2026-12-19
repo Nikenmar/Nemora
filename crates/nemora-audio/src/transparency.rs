@@ -10,7 +10,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
 use crate::decode::Decoder;
-use crate::output::{Callback, Shared};
+use crate::output::{Callback, Control, Shared};
 use crate::source::Source;
 
 pub(crate) fn ffmpeg(args: &[&str]) -> bool {
@@ -131,6 +131,37 @@ fn the_clipper_holds_processed_sound_at_full_scale_and_leaves_the_file_as_decode
     };
     assert_eq!(run(false), (vec![1.5, -2.0, 0.25, -0.5], false), "as decoded: untouched");
     assert_eq!(run(true), (vec![1.0, -1.0, 0.25, -0.5], true), "processed: held at full scale");
+}
+
+/// A boosted band is heard in full and a headphone profile's preamp turns nothing down; only what
+/// goes past full scale is cut on the way out.
+#[test]
+fn the_equalizer_and_the_correction_keep_the_level_and_the_clipper_takes_the_rest() {
+    let profile = crate::parametric::parse("Preamp: -6 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1").unwrap();
+    let peak = |control: Control, level: f32| {
+        let sine =
+            (0..48_000).map(|i| (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 48_000.0).sin() as f32 * level);
+        let shared = Arc::new(Shared {
+            buffer: Mutex::new(sine.collect()),
+            consumed: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            upstream_processing: AtomicBool::new(false),
+            telemetry: Arc::new(crate::telemetry::Telemetry::new()),
+        });
+        let (tx, rx) = channel();
+        tx.send(control).unwrap();
+        let mut callback = Callback::new(shared, rx, 48_000, 1);
+        let mut period = vec![0.0f32; 48_000];
+        callback.fill(&mut period);
+        period[24_000..].iter().fold(0.0f32, |peak, s| peak.max(s.abs()))
+    };
+    let equalizer = || Control::Equalizer([0.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0]);
+    let correction = || Control::Correction(Some(profile.clone()));
+    for control in [&equalizer as &dyn Fn() -> Control, &correction] {
+        let quiet = peak(control(), 0.25);
+        assert!((quiet - 0.25 * 10f32.powf(0.3)).abs() < 1e-3, "a quiet sound gets its 6 dB: {quiet}");
+        assert_eq!(peak(control(), 1.0), 1.0, "a loud one is held at full scale");
+    }
 }
 
 #[test]

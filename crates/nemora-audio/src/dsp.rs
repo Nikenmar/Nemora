@@ -2,9 +2,10 @@
 //!
 //! Every stage is skipped outright at its neutral setting, so at full volume, a flat equalizer and
 //! no fade the samples leave untouched (the transparency rule). Nothing here lowers or raises the
-//! sound on its own: the only automatic gain is the equalizer's pre-gain, which exists only while
-//! the user has the equalizer on with a boosted band, and equals that boost so it cannot clip.
-//! Processed sound (these stages, a speed, a resampling) goes through `clip_to_full_scale` last.
+//! sound on its own: a boosted band is heard at its full boost and the rest of the song keeps its
+//! level (the user's call, 2026-12-19; before that the whole song went down by the largest boost).
+//! Processed sound (these stages, a speed, a resampling) goes through `clip_to_full_scale` last,
+//! which cuts what a boost takes past 0 dBFS.
 
 /// The clipper (the user's call, 2026-11-07): a sample past 0 dBFS is set to it, every other one
 /// stays exactly as it is. No knee, no limiter, no gain: below full scale nothing changes, and what
@@ -82,7 +83,6 @@ pub struct Equalizer {
     filters: Vec<Biquad>,
     /// Per channel, per active filter.
     history: Vec<History>,
-    pre_gain: f64,
 }
 
 impl Equalizer {
@@ -93,7 +93,6 @@ impl Equalizer {
             channels,
             filters: Vec::new(),
             history: Vec::new(),
-            pre_gain: 1.0,
         }
     }
 
@@ -114,8 +113,6 @@ impl Equalizer {
             .filter_map(|(f, g)| Biquad::peaking(*f, g, self.sample_rate))
             .collect();
         self.history = vec![History::default(); self.filters.len() * self.channels];
-        let boost = gains_db.iter().copied().fold(0.0f64, f64::max);
-        self.pre_gain = 10f64.powf(-boost / 20.0);
     }
 
     fn process(&mut self, samples: &mut [f64]) {
@@ -125,7 +122,7 @@ impl Equalizer {
         let bands = self.filters.len();
         for frame in samples.chunks_exact_mut(self.channels) {
             for (ch, sample) in frame.iter_mut().enumerate() {
-                let mut x = *sample * self.pre_gain;
+                let mut x = *sample;
                 for (band, f) in self.filters.iter().enumerate() {
                     let h = &mut self.history[ch * bands + band];
                     let y = f.b0 * x + f.b1 * h.x1 + f.b2 * h.x2 - f.a1 * h.y1 - f.a2 * h.y2;
@@ -321,16 +318,16 @@ mod tests {
     }
 
     #[test]
-    fn a_boost_never_clips_a_full_scale_sine() {
-        let rate = 48_000.0;
-        let mut chain = Chain::new(48_000, 1);
-        chain.equalizer.set_gains([0.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0]);
-        let mut sine: Vec<f32> =
-            (0..48_000).map(|i| (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / rate).sin() as f32).collect();
-        chain.process(&mut sine);
-        let peak = sine[24_000..].iter().fold(0.0f32, |p, s| p.max(s.abs()));
-        assert!(peak <= 1.0005, "peak {peak}");
-        assert!(peak > 0.95, "the boost is still heard at its frequency: {peak}");
+    fn a_boost_is_heard_in_full_and_the_rest_keeps_its_level() {
+        let boosted = || {
+            let mut chain = Chain::new(48_000, 1);
+            chain.equalizer.set_gains([0.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0]);
+            chain
+        };
+        let at_centre = response_db(&mut boosted(), 1000.0);
+        assert!((at_centre - 6.0).abs() < 0.05, "1 kHz moved by {at_centre:.2} dB");
+        let far = response_db(&mut boosted(), 50.0);
+        assert!(far.abs() < 0.1, "50 Hz moved by {far:.2} dB");
     }
 
     #[test]
@@ -361,8 +358,7 @@ mod tests {
 
     #[test]
     fn a_band_moves_its_own_frequency_by_its_gain_and_leaves_far_ones_alone() {
-        // 1.x: WebAudio peaking filters, Q 1, on these centres. A cut needs no headroom, so the
-        // band's gain is heard as it is set.
+        // 1.x: WebAudio peaking filters, Q 1, on these centres.
         let mut chain = Chain::new(48_000, 1);
         chain.equalizer.set_gains([0.0, 0.0, 0.0, 0.0, 0.0, -6.0, 0.0, 0.0, 0.0, 0.0]);
         let at_centre = response_db(&mut chain, 1000.0);

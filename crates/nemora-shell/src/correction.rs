@@ -47,7 +47,7 @@ pub async fn autoeq_profile(headphone: Headphone) -> Res<String> {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Preview {
     pub profile: Profile,
-    /// (Hz, dB) at 96 points from 20 Hz to 20 kHz, preamp included, as run at 48 kHz.
+    /// (Hz, dB) at 96 points from 20 Hz to 20 kHz, as run at 48 kHz.
     pub curve: Vec<[f64; 2]>,
 }
 

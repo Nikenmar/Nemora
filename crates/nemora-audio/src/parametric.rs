@@ -1,8 +1,9 @@
 //! Headphone correction (PLAN/18 D5): a parametric equalizer read from an AutoEQ / Equalizer APO
-//! `ParametricEQ.txt` - its preamp and up to [`MAX_FILTERS`] biquads (peaking, low shelf, high
-//! shelf; RBJ cookbook, 64-bit) - run before the 10-band equalizer. Off, the stage does nothing at
-//! all. The preamp is the profile's own: part of the correction the user turned on, never an
-//! automatic gain.
+//! `ParametricEQ.txt` - up to [`MAX_FILTERS`] biquads (peaking, low shelf, high shelf; RBJ cookbook,
+//! 64-bit) - run before the 10-band equalizer. Off, the stage does nothing at all. A profile's
+//! preamp turns the whole song down to make room for its boosts; here the song keeps its level
+//! (the user's call, 2026-12-19) and the output's clipper cuts what goes past 0 dBFS
+//! (`dsp::clip_to_full_scale`). Only a preamp that turns the song up is heard.
 
 use std::f64::consts::PI;
 
@@ -31,11 +32,19 @@ pub struct Filter {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Profile {
+    /// As the file has it; what is heard of it is [`Profile::gain_db`].
     pub preamp_db: f64,
     pub filters: Vec<Filter>,
     /// Lines the parser did not take (types it does not run, such as LP or HP), for the user to see.
     #[serde(default)]
     pub skipped: Vec<String>,
+}
+
+impl Profile {
+    /// The gain over the whole song: the preamp, unless it only makes room for the boosts.
+    pub fn gain_db(&self) -> f64 {
+        self.preamp_db.max(0.0)
+    }
 }
 
 /// The Q a shelf gets when the file gives none (Equalizer APO's default 12 dB per octave slope).
@@ -163,9 +172,9 @@ impl Coefficients {
     }
 }
 
-/// The correction's response in dB at `frequency` (preamp included), as the stage runs it at `rate`.
+/// The correction's response in dB at `frequency`, as the stage runs it at `rate`.
 pub fn response_db(profile: &Profile, frequency: f64, rate: u32) -> f64 {
-    profile.preamp_db
+    profile.gain_db()
         + profile
             .filters
             .iter()
@@ -189,19 +198,12 @@ pub struct Correction {
     profile: Option<Profile>,
     filters: Vec<Coefficients>,
     history: Vec<History>,
-    preamp: f64,
+    gain: f64,
 }
 
 impl Correction {
     pub fn new(sample_rate: u32, channels: usize) -> Self {
-        Self {
-            rate: sample_rate as f64,
-            channels,
-            profile: None,
-            filters: Vec::new(),
-            history: Vec::new(),
-            preamp: 1.0,
-        }
+        Self { rate: sample_rate as f64, channels, profile: None, filters: Vec::new(), history: Vec::new(), gain: 1.0 }
     }
 
     pub fn is_off(&self) -> bool {
@@ -216,7 +218,7 @@ impl Correction {
         self.filters =
             profile.iter().flat_map(|p| p.filters.iter().filter_map(|f| Coefficients::of(f, self.rate))).collect();
         self.history = vec![History::default(); self.filters.len() * self.channels];
-        self.preamp = profile.as_ref().map_or(1.0, |p| 10f64.powf(p.preamp_db / 20.0));
+        self.gain = profile.as_ref().map_or(1.0, |p| 10f64.powf(p.gain_db() / 20.0));
         self.profile = profile;
     }
 
@@ -227,7 +229,7 @@ impl Correction {
         let bands = self.filters.len();
         for frame in samples.chunks_exact_mut(self.channels) {
             for (ch, sample) in frame.iter_mut().enumerate() {
-                let mut x = *sample * self.preamp;
+                let mut x = *sample * self.gain;
                 for (band, f) in self.filters.iter().enumerate() {
                     let h = &mut self.history[ch * bands + band];
                     let y = f.b0 * x + f.b1 * h.x1 + f.b2 * h.x2 - f.a1 * h.y1 - f.a2 * h.y2;
@@ -326,11 +328,12 @@ mod tests {
         let high = shelf(Kind::HighShelf);
         assert!((response_db(&high, 20_000.0, rate) - 6.0).abs() < 0.1);
         assert!(response_db(&high, 20.0, rate).abs() < 0.05);
-        let peak = Profile {
-            preamp_db: -2.0,
+        let peak = |preamp_db| Profile {
+            preamp_db,
             filters: vec![Filter { kind: Kind::Peak, frequency: 3000.0, gain_db: -4.0, q: 2.0 }],
             skipped: vec![],
         };
-        assert!((response_db(&peak, 3000.0, rate) + 6.0).abs() < 1e-9);
+        assert!((response_db(&peak(-2.0), 3000.0, rate) + 4.0).abs() < 1e-9, "the song is not turned down");
+        assert!((response_db(&peak(2.0), 3000.0, rate) + 2.0).abs() < 1e-9, "but up, if the file says so");
     }
 }
