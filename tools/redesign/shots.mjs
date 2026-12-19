@@ -6,7 +6,7 @@
  *                                 [--out E:\tmp\nemora-shots] [--exe target\debug\nemora.exe]
  *                                 [--source %APPDATA%\Nemora] [--skip-empty] [--port 9361]
  *                                 [--fixed-now <unix ms>] [--seed <n>] [--dump-layout]
- *                                 [--films-file films.mjs]
+ *                                 [--films-file films.mjs] [--trace trace.mjs]
  *
  * Two runs: `library` starts from a copy of a real profile (the database is copied through SQLite's
  * backup, so the live one is only read; the covers are copied as files), `empty` from nothing, for
@@ -44,7 +44,7 @@ const PORT = Number(option('port', '9361'));
 // The browser itself is started at that scale (0 in the override keeps it): a scale the override only
 // emulates moves composited layers by up to half a pixel at 1.25 and 2.
 const SCALE = Number(option('scale', '1'));
-const SKIP_EMPTY = process.argv.includes('--skip-empty') || Boolean(option('probe', '')) || Boolean(option('film', '')) || Boolean(option('films-file', ''));
+const SKIP_EMPTY = process.argv.includes('--skip-empty') || Boolean(option('probe', '')) || Boolean(option('film', '')) || Boolean(option('films-file', '')) || Boolean(option('trace', ''));
 /** `--probe file.js`: run that script in the app (after the library and queue are up) instead of shooting, and print what it returns, once per `--probe-widths`. */
 const PROBE = option('probe', '');
 /** `--cdp-timeout <s>`: how long one page evaluation may run (a probe that holds the stand open for an agent needs more than 120 s). */
@@ -69,6 +69,11 @@ const FILM = option('film', '');
  * delays included) is shot into `<out>/film/<id>.<ms>.<theme>.png`.
  */
 const FILMS_FILE = option('films-file', '');
+/**
+ * `--trace file.mjs`: walks the steps of that file and writes what the app says of itself after each
+ * to `<out>/trace.json`: the state trace of the parity stand (tools/gpui-parity/trace.mjs).
+ */
+const TRACE = option('trace', '');
 const FILM_NAME = option('film-name', FILM ? FILM.replace(/^.*[\\/]/, '').replace(/\.js$/, '') : '');
 /**
  * `--render-count` (with `--probe`): counts React component renders from outside the product
@@ -543,8 +548,8 @@ class Cdp {
    * own `:hover`, `:active` and `:focus-visible` apply: `{ hover: selector }` moves the mouse to the
    * element's centre, `{ press: selector }` moves there and holds the left button down, `{ tab: n }`
    * presses Tab n times. A step in words is the native build's own (`--input` of the parity stand):
-   * `hover:X,Y`, `click:X,Y`, `menu:X,Y` (the right button) in the window's pixels, `key:Escape`,
-   * `type:TEXT` and `wait:MS`, so one list drives both builds. Returns where the mouse went (the
+   * `hover:X,Y`, `click:X,Y`, `double:X,Y`, `menu:X,Y` (the right button) in the window's pixels,
+   * `key:Escape`, `key:ctrl-shift-a`, `type:TEXT` and `wait:MS`, so one list drives both builds. Returns where the mouse went (the
    * element's box, CSS px) and what has the focus afterwards, for the stand to record next to the shot.
    */
   async input(steps) {
@@ -584,23 +589,38 @@ class Cdp {
     const [, name, value] = /^(\w+):(.*)$/s.exec(step) ?? [];
     if (name === 'wait') return sleep(Number(value));
     if (name === 'type') return this.send('Input.insertText', { text: value });
-    if (name === 'key') {
-      const code = { Escape: 27, Enter: 13, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39 }[value];
-      const key = { key: value, code: value, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
-      await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
-      return this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
-    }
+    if (name === 'key') return this.key(value);
     // The browser takes CSS pixels of a page shown at 95%.
     const zoom = (await this.eval('return devicePixelRatio;')) / SCALE;
     const [x, y] = (value ?? '').split(',').map((at) => Number(at) / zoom);
-    const button = { hover: null, click: 'left', menu: 'right' }[name];
+    const button = { hover: null, click: 'left', double: 'left', menu: 'right' }[name];
     if (button === undefined || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`no input step ${step}`);
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    if (button) {
-      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
-      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
+    for (let clickCount = 1; button && clickCount <= (name === 'double' ? 2 : 1); clickCount++) {
+      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount });
     }
     return sleep(400);
+  }
+  /** A key by its name in the native build (`ctrl-up`) or in the browser (`Escape`), under the US layout. */
+  async key(name) {
+    const words = name.split('-');
+    const held = words.slice(0, -1);
+    const last = words.at(-1);
+    const NAMED = {
+      escape: ['Escape', 27], enter: ['Enter', 13], tab: ['Tab', 9], space: ['Space', 32], home: ['Home', 36], end: ['End', 35],
+      backspace: ['Backspace', 8], delete: ['Delete', 46], up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37],
+      right: ['ArrowRight', 39], '[': ['BracketLeft', 219], ']': ['BracketRight', 221], '\\': ['Backslash', 220], '/': ['Slash', 191]
+    };
+    const named = NAMED[last.toLowerCase().replace(/^arrow/, '')];
+    const [code, windowsVirtualKeyCode] = named ?? [`Key${last.toUpperCase()}`, last.toUpperCase().charCodeAt(0)];
+    const modifiers = (held.includes('alt') ? 1 : 0) + (held.includes('ctrl') ? 2 : 0) + (held.includes('shift') ? 8 : 0);
+    const isSign = last.length === 1;
+    const key = { key: last === 'space' ? ' ' : isSign ? last : code, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers };
+    // Space writes itself where nothing else is held.
+    const writes = last === 'space' && modifiers === 0 ? { type: 'keyDown', text: ' ' } : { type: 'rawKeyDown' };
+    await this.send('Input.dispatchKeyEvent', { ...writes, ...key });
+    return this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   }
   /** Lets go of what `input` held: the button released and the mouse moved off the page. */
   async releaseInput() {
@@ -808,6 +828,21 @@ async function runOne(name, shots, copyFrom) {
     console.log(`[${name}] ${data.songCount} songs; song "${data.song?.title}", album "${data.album?.title}", artist "${data.artist?.name}", lyric lines ${data.lyricLines.length}`);
     if (copyFrom && data.queue.length) {
       await cdp.eval(`S.createQueue(D.queue, 'songs', false, undefined, true); await wait(2500); S.togglePlay(false); await wait(300); S.updateSongPosition(Math.round((D.song?.duration ?? 200) * 0.4));`);
+    }
+    if (TRACE) {
+      const { setup, steps, state } = await import(pathToFileURL(TRACE).href);
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await cdp.eval(setup);
+      const trace = [];
+      const walk = async (step) => {
+        if (step) await cdp.step(step);
+        await sleep(900);
+        trace.push({ step, ...(await cdp.eval(state)) });
+      };
+      for (const step of ['', ...steps]) await walk(step);
+      writeFileSync(join(OUT, 'trace.json'), `[\n${trace.map((at) => `  ${JSON.stringify(at)}`).join(',\n')}\n]\n`);
+      console.log(`[trace] ${steps.length} steps written to ${join(OUT, 'trace.json')}`);
+      return failures;
     }
     if (PROBE) {
       const body = readFileSync(PROBE, 'utf8');
