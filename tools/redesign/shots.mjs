@@ -41,6 +41,8 @@ const SHOTS_FILE = option('shots-file', '');
 const PORT = Number(option('port', '9361'));
 // --scale 2 renders the view at twice its pixel density (the layout stays the same): crisp text for the
 // README pictures, which are cut and scaled down from these shots.
+// The browser itself is started at that scale (0 in the override keeps it): a scale the override only
+// emulates moves composited layers by up to half a pixel at 1.25 and 2.
 const SCALE = Number(option('scale', '1'));
 const SKIP_EMPTY = process.argv.includes('--skip-empty') || Boolean(option('probe', '')) || Boolean(option('film', '')) || Boolean(option('films-file', ''));
 /** `--probe file.js`: run that script in the app (after the library and queue are up) instead of shooting, and print what it returns, once per `--probe-widths`. */
@@ -578,7 +580,7 @@ class Cdp {
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
   async view({ width, height }) {
-    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: SCALE, mobile: false });
+    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: SCALE === 1 ? 1 : 0, mobile: false });
   }
   async shoot(file) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
@@ -734,7 +736,8 @@ async function runOne(name, shots, copyFrom) {
         `--remote-debugging-port=${PORT}`,
         '--disable-features=CalculateNativeWinOcclusion,msWebOOUI,msPdfOOUI,AudioServiceOutOfProcess',
         '--disable-backgrounding-occluded-windows',
-        '--disable-renderer-backgrounding'
+        '--disable-renderer-backgrounding',
+        ...(SCALE === 1 ? [] : ['--force-device-scale-factor=' + SCALE])
       ].join(' ')
     },
     stdio: ['ignore', log, log],
