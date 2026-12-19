@@ -7,6 +7,8 @@ on:
       - 'v*'
   workflow_dispatch:
 
+# Since 3.1.0 the release is the native build (apps/desktop-native, docs/gpui). The web build in
+# apps/desktop is the mock-up of its design and is not published; 3.0.6 was its last release.
 # Windows only: the player renders through WASAPI shared and integrates with the taskbar, the
 # volume mixer and file associations; there is no macOS or Linux build to publish.
 # Bash, which stops at the first failing command. The Windows default, PowerShell, runs on past a
@@ -22,13 +24,15 @@ jobs:
       contents: write
 
     env:
-      # Build-time values baked into the view bundle (apps/desktop/.env.example lists them). A
-      # missing one disables its feature rather than failing the build.
+      # Build-time values baked into the executable (apps/desktop/.env.example lists them;
+      # tools/release/release.py). A missing one disables its feature rather than failing the build.
       MAIN_VITE_DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
       MAIN_VITE_LAST_FM_API_KEY: ${{ secrets.LAST_FM_API_KEY }}
       # Encrypts stored credentials. The same secret as every 1.x release: CHANGING IT MAKES THE
       # LOGINS 1.x SAVED UNREADABLE.
       MAIN_VITE_ENCRYPTION_SECRET: ${{ secrets.ENCRYPTION_SECRET }}
+      # The tests' debug information of the native build would fill the machine's disk.
+      CARGO_PROFILE_DEV_DEBUG: 0
 
     steps:
       - uses: actions/checkout@v4
@@ -45,70 +49,75 @@ jobs:
           toolchain: 1.100.1
 
       - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop-native
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # The view's icon font, Tauri's signer, and what the licences and the fonts are made from.
       - name: Install dependencies
-        working-directory: apps/desktop
-        run: npm ci
+        run: |
+          npm --prefix apps/desktop ci
+          pip install fonttools==4.63.0 brotli==1.2.0
+          python apps/desktop-native/fonts/make_fonts.py
 
       - name: Check and test
         run: |
           cargo test --workspace --locked
-          npx --prefix apps/desktop tsc --noEmit -p apps/desktop
+          cargo test --manifest-path apps/desktop-native/Cargo.toml --locked --features parity
+          node tools/licenses/licenses.mjs --native --check
 
       # The release's text is "## Nemora 3.0.0-stable", as every release before it, then this version's
       # section of CHANGELOG.md (v3.0.0-stable -> "## 3.0.0", a hotfix v3.0.0-stable.hotfix1 ->
       # "## 3.0.0 hotfix1"). It also goes into latest.json, where Nemora's update card shows its first
       # lines (headings left out). The picture comes later.
       - name: Release notes from CHANGELOG.md
-        id: notes
-        shell: bash
         run: |
           full="${GITHUB_REF_NAME#v}"
           version="${full%-stable}"
           version="${version/-stable./ }"
           section="$(awk -v head="## $version · " 'index($0, head) == 1 { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md)"
-          if [ -n "${section//[[:space:]]/}" ]; then
-            {
-              echo 'body<<NEMORA_NOTES_END'
-              printf '## Nemora %s\n%s\n' "$full" "$section"
-              echo 'NEMORA_NOTES_END'
-            } >> "$GITHUB_OUTPUT"
-          fi
+          test -n "${section//[[:space:]]/}" || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          printf '## Nemora %s\n%s\n' "$full" "$section" > release-notes.md
 
-      - uses: tauri-apps/tauri-action@v0
+      # The executables, the installer under the web build's identity, its signature and latest.json,
+      # which every installed Nemora asks for a new version (docs/gpui/06-platform-release.md, 3).
+      - name: Build the installer
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Signs the update. Without these the build still succeeds and produces NO .sig, and
-          # clients reject the update. It must be the key 1.x shipped with (id 1B02376F048B2979),
-          # or no installed 1.x accepts 2.0. Check the release assets for a .sig by eye.
+          # Signs the update: without it there is no latest.json and the step fails. It must be the
+          # key 1.x shipped with (id 1B02376F048B2979), or no installed Nemora takes the update; the
+          # next step checks that with the code the updater uses.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: apps/desktop
-          # Ships nemora-mcp.exe beside nemora.exe (PLAN/22): builds and stages it, then bundles it.
-          args: --config src-tauri/tauri.mcp.json
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Nemora __VERSION__'
-          releaseBody: ${{ steps.notes.outputs.body || 'See the assets below to download and install.' }}
-          # Published by hand after the assets are checked: a draft cannot become the "latest" the
-          # updater points at by accident.
-          releaseDraft: true
-          prerelease: false
-          # latest.json, from the signatures: what the updater endpoint in tauri.conf.json fetches.
-          includeUpdaterJson: true
+        run: python tools/release/release.py --tag "$GITHUB_REF_NAME" --notes release-notes.md --repository "$GITHUB_REPOSITORY"
 
-      # The same installer once more under a name without the version, so the README's download
-      # button can point at releases/latest/download/Nemora_x64-setup.exe and always get the newest.
-      # The updater keeps using the versioned file and its .sig.
-      - name: Installer without the version in its name
-        shell: bash
+      - name: The update as an installed Nemora takes it
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          exe="target/release/bundle/nsis/Nemora_${GITHUB_REF_NAME#v}_x64-setup.exe"
-          test -f "$exe" || { echo "no $exe"; exit 1; }
-          cp "$exe" Nemora_x64-setup.exe
-          gh release upload "$GITHUB_REF_NAME" Nemora_x64-setup.exe --clobber
+          built="$PWD/apps/desktop-native/target/release/bundle/nsis"
+          installer="$built/Nemora_${GITHUB_REF_NAME#v}_x64-setup.exe"
+          (cd apps/desktop-native && cargo run --release --locked --example check_release -- "$built/latest.json" "$installer")
+          python tools/release/upgrade_check.py "$installer"
+
+      # A draft, published by hand after the assets are checked: a draft cannot become the "latest"
+      # the updater points at by accident. Nemora_x64-setup.exe is the same installer once more under
+      # a name without the version, so the README's download button can point at
+      # releases/latest/download/Nemora_x64-setup.exe and always get the newest; the updater keeps
+      # using the versioned file.
+      - name: Draft of the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd apps/desktop-native/target/release/bundle/nsis
+          installer="Nemora_${GITHUB_REF_NAME#v}_x64-setup.exe"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Nemora ${GITHUB_REF_NAME#v}" --notes-file "$GITHUB_WORKSPACE/release-notes.md" \
+            "$installer" "$installer.sig" Nemora_x64-setup.exe latest.json
 
       # The README's hero under the release's heading, as it was at this tag (an older release keeps
       # its own picture). Added after the build, so latest.json's notes stay text: the update card

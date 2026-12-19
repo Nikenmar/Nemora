@@ -77,3 +77,49 @@ jobs:
       # After both: it reads the crates cargo fetched and the packages npm installed.
       - name: Licences list up to date
         run: node tools/licenses/licenses.mjs --check
+
+  # The native build, which is what a release ships (apps/desktop-native, a workspace of its own).
+  native:
+    runs-on: windows-latest
+    env:
+      # The tests' debug information would fill the machine's disk.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      # The version of apps/desktop-native/rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy, rustfmt
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop-native
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # They are cut from the view's own fonts and not committed (apps/desktop-native/fonts).
+      - name: Fonts
+        run: |
+          npm --prefix apps/desktop ci
+          pip install fonttools==4.63.0 brotli==1.2.0
+          python apps/desktop-native/fonts/make_fonts.py
+
+      - name: Rust
+        working-directory: apps/desktop-native
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --features parity --locked -- -D warnings
+          cargo test --features parity --locked
+
+      - name: Licences list up to date
+        run: node tools/licenses/licenses.mjs --native --check
