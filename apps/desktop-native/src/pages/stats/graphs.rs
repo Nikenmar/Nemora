@@ -11,6 +11,7 @@ use nemora_i18n::intl::DateSet;
 use super::{CARDS, card, faded, section};
 use crate::css::{ZOOM, css, tw};
 use crate::layers::Tip;
+use crate::motion::{Curve, Timing, glide, ms};
 use crate::primitives::link::cut;
 use crate::primitives::{icon, text};
 use crate::shell::Size;
@@ -95,10 +96,12 @@ fn timeline(figures: &Dashboard, width: Pixels, t: &Tokens, words: &Words) -> Op
         let full = div()
             .relative()
             .w(css(10.0))
-            .h(css(tall))
             .rounded(css(16.0))
             .bg(t.echo)
             .child(Tip::new(("stats-bar", at), heard).slow());
+        let grows = Timing::new(ms(300), Curve::EaseInOut).after(ms(200));
+        let id = SharedString::from(format!("stats-bar-{}", bar.label)).into();
+        let full = Bar { id, tall, grows, bar: full };
         let track = div().flex().items_end().h(css(TRACK)).rounded(css(16.0)).bg(faded(t.line, 0.2)).child(full);
         let count = text(bar.plays.to_string(), 16.0, 24.0, 100.0, t.ink);
         let name = cut(text(name(bar), 12.0, 16.0, 400.0, t.ink)).max_w_full().px(tw(1.0));
@@ -128,6 +131,23 @@ fn unrecorded(t: &Tokens, words: &Words) -> Div {
         .child(icon("schedule", 36.0, false, faded(t.ink, 0.6)).mb(tw(2.0)))
         .child(text(words.t("statsPage.hourlyActivity"), 16.0, 24.0, 500.0, t.ink))
         .child(about.mt(tw(1.0)).max_w(css(384.0)).whitespace_normal().text_center())
+}
+
+/// A bar that grows or shrinks to another height when what it tells of changes.
+#[derive(IntoElement)]
+struct Bar {
+    id: ElementId,
+    /// In CSS pixels.
+    tall: f32,
+    grows: Timing,
+    bar: Div,
+}
+
+impl RenderOnce for Bar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tall = glide(self.id, self.tall, self.grows, window, cx);
+        self.bar.h(css(tall))
+    }
 }
 
 /// Listens by the parts of something that repeats.
@@ -169,12 +189,12 @@ impl Pattern {
             let group = SharedString::from(format!("{name}-{at}"));
             let echo = t.echo;
             let bar = div()
-                .id(SharedString::from(format!("{group}-bar")))
                 .w_full()
-                .h(css(tall))
                 .rounded(css(8.0))
                 .bg(faded(echo, strong))
                 .group_hover(group.clone(), move |bar| bar.bg(echo));
+            let grows = Timing::new(ms(300), Curve::EaseInOut);
+            let bar = Bar { id: SharedString::from(format!("{group}-bar")).into(), tall, grows, bar };
             let track = div()
                 .size_full()
                 .max_w(css(widest))
