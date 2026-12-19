@@ -7,10 +7,11 @@ use super::order::{self, EVERYTHING};
 use super::{PageView, resync};
 use crate::css::{css, tw};
 use crate::folders;
+use crate::fonts::SANS;
 use crate::layers::Menus;
 use crate::motion;
 use crate::parts::Parts;
-use crate::primitives::link::cut;
+use crate::primitives::balanced::{longest_word, width_of};
 use crate::primitives::scrollbar::Scroller;
 use crate::primitives::{Button, EmptyState, hairline, text, tracked};
 use crate::selection::Kind;
@@ -89,7 +90,7 @@ impl FolderPage {
         cx.notify();
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
         let selection = self.parts.selection.read(cx);
         let (chosen, is_choosing) = (selection.ids(Kind::Songs).len(), selection.is_on(Kind::Songs));
@@ -98,9 +99,16 @@ impl FolderPage {
         let title = format!("'{}' {}", folders::split(&self.path).1, words.t("common.folder_one"));
         let stats = match chosen {
             0 if is_empty => None,
-            0 => Some(text(words.count("common.songWithCount", count), 12.0, 16.0, 600.0, t.ink)),
-            chosen => Some(text(words.count("common.selectionWithCount", chosen), 14.0, 20.0, 600.0, t.echo)),
+            0 => Some((words.count("common.songWithCount", count), 12.0, 16.0, t.ink)),
+            chosen => Some((words.count("common.selectionWithCount", chosen), 14.0, 20.0, t.echo)),
         };
+        // As 3.0.5's title, a text in a flex box: in a narrow window it wraps between its words and
+        // is never narrower than the longest of them; the buttons beside it go past the page's edge.
+        let font = Font { family: SANS.into(), weight: FontWeight::SEMIBOLD, ..window.text_style().font() };
+        let stats_width =
+            stats.as_ref().map_or(px(0.0), |(stats, size, ..)| width_of(stats, css(*size), &font, window) + tw(12.0));
+        let narrowest = longest_word(&title, css(30.0), &font, window) + stats_width;
+        let stats = stats.map(|(stats, size, line, color)| text(stats, size, line, 600.0, color));
         let parts = self.parts.clone();
         let more = Button::new("folder-more")
             .icon("more_horiz")
@@ -140,11 +148,11 @@ impl FolderPage {
             });
         });
         let title = div()
-            .min_w_0()
+            .min_w(narrowest)
             .flex()
             .items_center()
             .gap(tw(12.0))
-            .child(cut(tracked(text(title, 30.0, 34.0, 600.0, t.ink), -0.01)))
+            .child(tracked(text(title, 30.0, 34.0, 600.0, t.ink), -0.01).whitespace_normal().min_w_0())
             .children(stats.map(|stats| tracked(stats, -0.025).flex_none()));
         let buttons = div()
             .flex_none()
@@ -178,7 +186,7 @@ impl PageView for FolderPage {
 }
 
 impl Render for FolderPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.is_stale {
             self.read(cx);
         }
@@ -194,6 +202,6 @@ impl Render for FolderPage {
             body.child(self.scroll.show("folder-scroll", self.list.clone(), cx))
         };
         let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(6.0));
-        page.child(self.header(cx)).child(body)
+        page.child(self.header(window, cx)).child(body)
     }
 }

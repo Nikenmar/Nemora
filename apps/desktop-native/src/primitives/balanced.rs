@@ -15,6 +15,13 @@ pub fn width_of(text: &SharedString, size: Pixels, font: &Font, window: &Window)
     shape(text, size, font, window).width()
 }
 
+/// CSS's min-content width of a text that wraps between its words: the width of its longest word.
+pub fn longest_word(text: &str, size: Pixels, font: &Font, window: &Window) -> Pixels {
+    text.split_whitespace()
+        .map(|word| width_of(&SharedString::from(word.to_owned()), size, font, window))
+        .fold(px(0.0), |longest, width| if width > longest { width } else { longest })
+}
+
 fn shape(text: &SharedString, size: Pixels, font: &Font, window: &Window) -> ShapedLine {
     let run = TextRun {
         len: text.len(),
