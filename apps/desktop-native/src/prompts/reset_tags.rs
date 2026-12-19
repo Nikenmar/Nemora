@@ -16,6 +16,7 @@ pub fn prompt(changed: Vec<&'static str>, reset: impl Fn(&mut App) + 'static) ->
     let reset = Rc::new(reset);
     Prompt::new(move |_, cx| {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
+        // 3.0.5 shows the names its code gives the fields (RELEASEDYEAR), in no language.
         let changes = changed.iter().map(|key| {
             let name = format!("{} :", words.t(key).to_uppercase());
             let is_changed = words.t("resetTagsToDefaultPrompt.changed");
@@ -27,10 +28,12 @@ pub fn prompt(changed: Vec<&'static str>, reset: impl Fn(&mut App) + 'static) ->
         let reset = reset.clone();
         let cancel = Button::new("reset-tags-cancel")
             .label(words.t("common.cancel"))
+            .wide(128.0)
             .on_click(|_, window, cx| Prompts::dismiss(window, cx));
         let reset = Button::new("reset-tags")
             .label(words.t("resetTagsToDefaultPrompt.resetToDefault"))
             .variant(Variant::Primary)
+            .wide(192.0)
             .on_click(move |_, window, cx| {
                 Prompts::dismiss(window, cx);
                 reset(cx);
