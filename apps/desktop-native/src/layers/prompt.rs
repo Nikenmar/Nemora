@@ -302,7 +302,8 @@ impl Render for Prompts {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
-        Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div,
+        Context, Entity, IntoElement, KeyUpEvent, Keystroke, OperatingSystem, ParentElement, Render, Styled,
+        TestAppContext, VisualTestContext, Window, div,
     };
 
     use super::{Prompt, Prompts};
@@ -371,6 +372,21 @@ mod tests {
         walk(false, cx);
         walk(false, cx);
         assert!(on_close(cx), "round and round");
+    }
+
+    /// The close button the dialog opens on is pressed by Space and by Enter, as a `<button>` is.
+    #[gpui_kit::test]
+    fn space_and_enter_press_the_close_button(cx: &mut TestAppContext) {
+        let (prompts, cx) = open(cx);
+        for key in ["space", "enter"] {
+            cx.update(|window, cx| Prompts::show(named("inside"), window, cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes(key);
+            let keystroke = Keystroke::parse_with_os(key, OperatingSystem::Windows).unwrap();
+            cx.simulate_event(KeyUpEvent { keystroke });
+            cx.run_until_parked();
+            assert!(!prompts.read_with(cx, |prompts, _| prompts.is_open()), "{key} closes the dialog");
+        }
     }
 
     #[gpui_kit::test]

@@ -13,8 +13,8 @@ use crate::motion::Clock;
 use gpui_kit::{App, Window};
 #[cfg(feature = "parity")]
 use gpui_kit::{
-    Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, point, px,
+    Bounds, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    OperatingSystem, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, point, px,
 };
 
 /// Input the stand sends before the shot, as its web driver does over CDP
@@ -212,7 +212,9 @@ fn press(button: MouseButton, position: Point<Pixels>, window: &mut Window, cx: 
 fn press_key(name: &str, window: &mut Window, cx: &mut App) {
     match Keystroke::parse_with_os(name, OperatingSystem::Windows) {
         Ok(keystroke) => {
-            window.dispatch_keystroke(keystroke, cx);
+            window.dispatch_keystroke(keystroke.clone(), cx);
+            // Let go of it too: a focused button is pressed by Space and Enter as they come up.
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
         }
         Err(_) => eprintln!("--input key:{name}: GPUI knows no such key"),
     }

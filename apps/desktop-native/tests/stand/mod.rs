@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    Entity, ExternalPaths, FileDropEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use nemora_app::songs::song_sort;
 use nemora_app::user_data;
@@ -243,8 +244,14 @@ impl Stand<'_> {
     }
 
     /// Presses a key by its GPUI name.
+    /// Presses the keys and lets go of each: a focused button is pressed by Space and Enter as they
+    /// come up.
     pub fn key(&mut self, name: &str) {
-        self.cx.simulate_keystrokes(name);
+        for key in name.split(' ') {
+            self.cx.simulate_keystrokes(key);
+            let keystroke = Keystroke::parse_with_os(key, OperatingSystem::Windows).unwrap();
+            self.cx.simulate_event(KeyUpEvent { keystroke });
+        }
         self.cx.run_until_parked();
     }
 
