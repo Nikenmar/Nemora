@@ -370,6 +370,11 @@ impl SongList {
     }
 
     fn click(&mut self, at: usize, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A row of 3.0.5 takes no focus from the mouse: Space after a click is the player's. One that
+        // can be moved keeps it, for Shift with the arrows.
+        if !event.is_keyboard() && self.arrange.is_none() {
+            window.blur(cx);
+        }
         if event.click_count() == 2 || event.is_keyboard() {
             return self.play(at, window, cx);
         }
