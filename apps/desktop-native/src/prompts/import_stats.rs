@@ -126,6 +126,7 @@ impl Render for ImportStats {
             .label(words.t("eloDuels.close"))
             .label_size(if Size::of(window).is_tight() { 16.0 } else { 14.0 })
             .variant(Variant::Primary)
+            .sides(32.0)
             .on_click(|_, window, cx| Prompts::dismiss(window, cx));
         content.child(buttons().mt(tw(6.0)).child(close))
     }

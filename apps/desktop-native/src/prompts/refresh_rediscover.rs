@@ -44,7 +44,7 @@ impl Render for RefreshRediscover {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
         let named = |days: &str| words.t(&format!("playlistsPage.rediscoverThreshold{days}"));
         let prompt = cx.weak_entity();
-        let days = Dropdown::new("rediscover-days", "schedule", named(self.days)).choices(
+        let days = Dropdown::new("rediscover-days", "tune", named(self.days)).choices(
             DAYS.map(|days| (named(days), days)).to_vec(),
             self.days,
             move |days, _, cx| {
@@ -57,6 +57,8 @@ impl Render for RefreshRediscover {
         let refresh = Button::new("rediscover-refresh")
             .label(words.t("playlistsPage.refreshRediscover"))
             .icon("refresh")
+            .tall(40.0)
+            .wide(192.0)
             .on_click(cx.listener(|prompt, _, window, cx| {
                 Prompts::dismiss(window, cx);
                 refresh(prompt.days.parse().ok(), &prompt.parts, cx, |count, parts, cx| {
@@ -67,7 +69,8 @@ impl Render for RefreshRediscover {
         div()
             .child(title(words.t("playlistsPage.refreshRediscoverTitle"), t).mb(tw(4.0)))
             .child(body(words.t("playlistsPage.refreshRediscoverHint"), t).mb(tw(2.0)))
-            .child(div().flex().child(days))
+            // The chip fills its row up to the widest it may be.
+            .child(div().flex().flex_col().pl(tw(2.0)).child(days))
             .child(buttons().mt(tw(8.0)).child(refresh))
     }
 }

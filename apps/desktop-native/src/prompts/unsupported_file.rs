@@ -4,6 +4,7 @@ use gpui_kit::*;
 use nemora_core::scan::SUPPORTED_EXTENSIONS;
 use nemora_i18n::{Component, Options, Own, Piece};
 
+use super::confirm::buttons;
 use crate::css::tw;
 use crate::layers::{Prompt, Prompts};
 use crate::primitives::{Button, Rich, Variant, text};
@@ -48,6 +49,6 @@ pub fn prompt(path: &str) -> Prompt {
             .child(text(words.t("unsupportedFileMessagePrompt.title"), 20.0, 26.0, 600.0, t.ink).mb(tw(4.0)))
             .child(description)
             .child(div().mt(tw(1.0)).flex().flex_wrap().children(formats))
-            .child(div().mt(tw(12.0)).flex().justify_end().child(ok))
+            .child(buttons().mt(tw(12.0)).child(ok))
     })
 }

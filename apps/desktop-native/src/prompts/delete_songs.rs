@@ -7,12 +7,12 @@ use gpui_kit::*;
 use nemora_app::notices::Notice;
 use nemora_i18n::{Options, Value};
 
-use super::confirm::{body, buttons, red_button, title};
+use super::confirm::{body, buttons, listed, red_button, title};
 use crate::css::tw;
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::player::SongFile;
-use crate::primitives::{Checkbox, text};
+use crate::primitives::Checkbox;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -85,20 +85,12 @@ impl Render for DeleteSongs {
             .with("count", Value::Number(self.files.len() as f64))
             .text("title", self.files.first().map_or("", |file| &file.title));
         let say = |key: &str| words.with(&format!("deleteSongFromSystemConfirmPrompt.{key}"), &options);
-        let files = self.files.iter().map(|file| {
-            let path = file.path.to_string_lossy().into_owned();
-            text(format!("•  {path}"), 13.5, 20.0, 300.0, t.ink).whitespace_normal()
-        });
+        let files = self.files.iter().map(|file| listed(file.path.to_string_lossy().into_owned(), t.ink, t));
         div()
             .child(title(say("title"), t))
             // 3.0.5 repeats the title here.
             .child(body(say("message"), t))
-            .child(
-                div()
-                    .mt(tw(4.0))
-                    .child(body(say("modificationNotice"), t))
-                    .child(div().ml(tw(4.0)).mt(tw(1.0)).children(files)),
-            )
+            .child(div().mt(tw(4.0)).child(body(say("modificationNotice"), t)).children(files))
             .child(
                 div().mt(tw(4.0)).flex().child(
                     Checkbox::new("delete-for-good", self.is_for_good)

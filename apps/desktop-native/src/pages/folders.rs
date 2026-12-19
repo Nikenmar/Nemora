@@ -388,7 +388,7 @@ fn remove_prompt(path: &str, name: &str, parts: &Parts, cx: &App) -> Prompt {
     let options = Options::new().text("folderName", name);
     let say = |key: &str| words.with(&format!("removeFolderConfirmationPrompt.{key}"), &options);
     let (parts, path) = (parts.clone(), path.to_owned());
-    confirm::prompt(say("title"), say("message"), say("removeFolder"), move |_, cx| {
+    confirm::question(say("title"), say("message"), (say("removeFolder"), None), 4.0, move |_, cx| {
         folders::remove(path.clone(), &parts, cx);
     })
 }

@@ -5,8 +5,8 @@ use nemora_i18n::{Options, Value};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
 
-use super::confirm::{body, buttons, red_button, title};
-use crate::css::{css, tw};
+use super::confirm::{body, buttons, listed, red_button, title};
+use crate::css::tw;
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::playlists::notice;
@@ -67,15 +67,11 @@ impl Render for DeletePlaylists {
             .with("count", Value::Number(self.ids.len() as f64))
             .text("playlistName", self.names.first().map_or("", |name| name));
         let say = |key: &str| words.with(&format!("confirmDeletePlaylistsPrompt.{key}"), &options);
-        let names =
-            self.names.iter().map(|name| text(format!("•  {name}"), 13.5, 20.0, 300.0, t.ink).whitespace_normal());
-        let content =
-            div().child(title(say("confirmPlaylistDeleteWithCount"), t)).child(body(say("message"), t)).child(
-                div()
-                    .mt(tw(4.0))
-                    .child(body(say("modificationNotice"), t))
-                    .child(div().ml(tw(4.0)).mt(tw(1.0)).children(names)),
-            );
+        let names = self.names.iter().map(|name| listed(name.to_string(), t.ink, t));
+        let content = div()
+            .child(title(say("confirmPlaylistDeleteWithCount"), t))
+            .child(body(say("message"), t))
+            .child(div().mt(tw(4.0)).child(body(say("modificationNotice"), t)).children(names));
         // The application keeps these three itself.
         if self.ids.iter().any(|id| things::is_system(id)) {
             let said = words.t("resetAppConfirmationPrompt.systemPlaylistsRemovalProhibited");
@@ -92,6 +88,6 @@ impl Render for DeletePlaylists {
         }
         let button = red_button("delete-playlists", words.count("playlist.deletePlaylist", self.ids.len()))
             .on_click(cx.listener(|prompt, _, window, cx| prompt.delete(window, cx)));
-        content.child(buttons().mt(tw(8.0)).min_h(css(32.0)).child(button))
+        content.child(buttons().mt(tw(8.0)).child(button))
     }
 }

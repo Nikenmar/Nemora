@@ -9,6 +9,7 @@ use nemora_i18n::{Options, Value};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
 
+use super::confirm::buttons;
 use crate::css::{css, tw};
 use crate::layers::{Prompt, Prompts, Tip};
 use crate::parts::Parts;
@@ -222,12 +223,8 @@ impl Render for AddToPlaylists {
             .children(about)
             .when(!cards.is_empty(), |d| d.child(div().mt(tw(4.0)).flex().flex_wrap().children(cards)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(tw(2.0))
-                    .child(text(chosen, 13.5, 18.0, 400.0, t.echo).mr(tw(10.0)))
+                buttons()
+                    .child(text(chosen, 13.5, 18.0, 400.0, t.echo).mr(tw(8.0)))
                     .child(
                         Button::new("to-playlists-cancel")
                             .label(words.t("common.cancel"))
@@ -240,6 +237,7 @@ impl Render for AddToPlaylists {
                             .label(words.t("song.addToPlaylists"))
                             .icon("playlist_add")
                             .variant(Variant::Primary)
+                            .sides(24.0)
                             .disabled(self.is_under_way)
                             .on_click(cx.listener(|prompt, _, window, cx| prompt.save(window, cx))),
                     ),

@@ -104,6 +104,9 @@ pub struct Button {
     wide: Option<f32>,
     is_filling: bool,
     gap: Option<f32>,
+    sides: Option<f32>,
+    tall: Option<f32>,
+    is_echoing: bool,
     tooltip: Option<SharedString>,
     focus_handle: Option<FocusHandle>,
     on_click: Option<OnClick>,
@@ -131,6 +134,9 @@ impl Button {
             wide: None,
             is_filling: false,
             gap: None,
+            sides: None,
+            tall: None,
+            is_echoing: false,
             tooltip: None,
             focus_handle: None,
             on_click: None,
@@ -228,6 +234,24 @@ impl Button {
     /// The space between its icon and its label where it is not that of its size, in CSS pixels.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = Some(gap);
+        self
+    }
+
+    /// The space at both sides of what it says where it is not that of its size, in CSS pixels.
+    pub fn sides(mut self, space: f32) -> Self {
+        self.sides = Some(space);
+        self
+    }
+
+    /// Its height where it is not that of its size, in CSS pixels.
+    pub fn tall(mut self, height: f32) -> Self {
+        self.tall = Some(height);
+        self
+    }
+
+    /// What it says takes the light accent under the mouse (`hover:text-echo`).
+    pub fn echoing(mut self) -> Self {
+        self.is_echoing = true;
         self
     }
 
@@ -461,7 +485,7 @@ impl RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
-            .h(css(sizing.height))
+            .h(css(self.tall.unwrap_or(sizing.height)))
             .rounded_full()
             .whitespace_nowrap()
             .text_color(colors.ink)
@@ -471,7 +495,7 @@ impl RenderOnce for Button {
         button = if icon_only {
             button.size(css(self.square.unwrap_or(sizing.height))).text_size(css(sizing.icon_text))
         } else {
-            let button = button.gap(css(self.gap.unwrap_or(sizing.gap))).px(css(sizing.padding));
+            let button = button.gap(css(self.gap.unwrap_or(sizing.gap))).px(css(self.sides.unwrap_or(sizing.padding)));
             button.when_some(self.wide, |b, width| b.w(css(width))).when(self.is_filling, |b| b.flex_1().min_w_0())
         };
         let corner = match look {
@@ -487,7 +511,8 @@ impl RenderOnce for Button {
         if self.disabled {
             button = button.opacity(0.4);
         } else {
-            let (hover_fill, hover_ink) = (colors.hover_fill, colors.hover_ink);
+            let hover_ink = if self.is_echoing { t.echo.into() } else { colors.hover_ink };
+            let hover_fill = colors.hover_fill;
             let faint = match look {
                 Variant::Plain => Some(0.8),
                 Variant::Ink => Some(0.9),

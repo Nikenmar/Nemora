@@ -8,12 +8,12 @@ use nemora_i18n::{Component, Options, Own, Piece};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, appdata, commands};
 
-use super::confirm::{self, body, buttons, red_button, title};
+use super::confirm::{self, body, buttons, listed, red_button, title};
 use crate::css::{css, tw};
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::playlists::notice;
-use crate::primitives::{Rich, text};
+use crate::primitives::Rich;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -69,11 +69,7 @@ pub fn clear_settings(parts: &Parts) -> Prompt {
         let effect = words.catalog().trans("clearLocalStoragePrompt.effect", &Options::new(), Some(&own));
         let effect = effect.iter().map(|piece| match piece {
             Piece::Component { name, children: Some(children) } if name == "ul" => {
-                div().ml(tw(4.0)).children(children.iter().map(|line| {
-                    let dot = div().flex_none().mr(css(8.0)).size(css(5.0)).rounded_full().bg(t.echo);
-                    let words = text(line.words(), 14.0, 20.0, 300.0, t.ink).whitespace_normal().min_w_0();
-                    div().flex().items_center().child(dot).child(words)
-                }))
+                div().children(children.iter().map(|line| listed(line.words(), t.echo, t)))
             }
             piece => body(piece.words().into(), t).mb(tw(1.0)),
         });

@@ -5,6 +5,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use nemora_app::notices::Notice;
 
+use super::confirm::buttons;
 use crate::css::tw;
 use crate::layers::{Prompt, Prompts};
 use crate::primitives::{Button, Variant, icon, text};
@@ -34,11 +35,12 @@ pub fn prompt(why: Option<&str>) -> Prompt {
         let ok = Button::new("unplayable-ok")
             .label(words.t("common.ok"))
             .variant(Variant::Primary)
+            .wide(160.0)
             .on_click(|_, window, cx| Prompts::dismiss(window, cx));
         div()
             .child(title)
             .child(text(words.t("songUnplayableErrorPrompt.description"), 13.5, 18.0, 400.0, t.ink).whitespace_normal())
             .child(text(format!("ERROR: {why}"), 13.5, 18.0, 400.0, t.ink).mt(tw(6.0)).whitespace_normal())
-            .child(div().mt(tw(2.0)).flex().justify_end().child(ok))
+            .child(buttons().mt(tw(2.0)).child(ok))
     })
 }

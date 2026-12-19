@@ -6,11 +6,11 @@ use gpui_kit::*;
 use nemora_app::notices::Notice;
 use nemora_i18n::{Component, Options, Own, Piece};
 
-use super::confirm::{body, buttons, title};
+use super::confirm::{body, buttons, large_button, title};
 use crate::css::{css, tw};
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
-use crate::primitives::{Button, Checkbox, Variant, icon, text};
+use crate::primitives::{Checkbox, icon, text};
 use crate::song_menu;
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -18,8 +18,8 @@ use crate::words::Words;
 /// Puts the song in the blacklist: at once when the user asked not to be asked, or else through the
 /// dialog.
 pub fn ask(id: String, title: &str, parts: &Parts, window: &mut Window, cx: &mut App) {
-    let Some(live) = parts.live(cx) else { return };
-    if parts.deck.read(cx).bar().preferences.blocks_at_once {
+    let live = parts.live(cx).filter(|_| parts.deck.read(cx).bar().preferences.blocks_at_once);
+    if let Some(live) = live {
         live.block(vec![id], true);
         let notice = song_menu::told_blocked(title, cx.global::<Words>());
         return parts.tell(notice, cx);
@@ -77,9 +77,7 @@ impl Render for BlockSongs {
             ))
             .child(
                 buttons().mt(tw(4.0)).child(
-                    Button::new("block-songs")
-                        .label(words.count("song.blacklistSong", count))
-                        .variant(Variant::Primary)
+                    large_button("block-songs", words.count("song.blacklistSong", count))
                         .on_click(cx.listener(|prompt, _, window, cx| prompt.block(window, cx))),
                 ),
             )
