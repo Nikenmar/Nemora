@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use gpui_kit::{
     App, AppContext, Bounds, Canvas, Corners, EntityId, Pixels, RenderImage, Styled, Window, canvas, point, px,
@@ -20,6 +21,7 @@ use image::{DynamicImage, ImageReader};
 
 use crate::css::css;
 use crate::gradient::render_image;
+use crate::motion::{Curve, SHORT, Timing, share};
 use crate::online::{Downloads, Online};
 
 mod painting;
@@ -112,6 +114,8 @@ enum State {
 struct Entry {
     state: State,
     bytes: usize,
+    /// When it came to a place that had nothing to show meanwhile.
+    came: Option<Instant>,
     /// When it was asked for last, in questions.
     used: u64,
 }
@@ -124,9 +128,10 @@ struct Kept {
 }
 
 impl Kept {
-    fn put(&mut self, key: Key, image: Option<Arc<RenderImage>>) -> HashSet<EntityId> {
+    fn put(&mut self, key: Key, image: Option<Arc<RenderImage>>, now: Option<Instant>) -> HashSet<EntityId> {
         let bytes = if image.is_some() { (key.1 * key.2 * 4) as usize } else { 0 };
-        let entry = Entry { state: State::Here(image), bytes, used: self.questions };
+        let came = now.filter(|_| self.near(&key).is_none());
+        let entry = Entry { state: State::Here(image), bytes, came, used: self.questions };
         self.bytes += bytes;
         match self.images.insert(key, entry) {
             Some(Entry { state: State::Coming(views), .. }) => views,
@@ -183,6 +188,12 @@ struct Waiting {
     came: async_channel::Sender<()>,
 }
 
+/// A cover in its place, and when it came there if it was waited for.
+pub struct Shown {
+    image: Arc<RenderImage>,
+    came: Option<Instant>,
+}
+
 /// Shrunk pictures by their source and size in device pixels.
 #[derive(Default)]
 pub struct CoverCache {
@@ -219,8 +230,9 @@ impl CoverCache {
             while let Ok(first) = ready.recv().await {
                 let Some(kept) = into.upgrade() else { return };
                 let (mut views, mut next) = (HashSet::new(), Some(first));
+                let now = cx.background_executor().now();
                 while let Some((key, image)) = next {
-                    views.extend(kept.borrow_mut().put(key, image));
+                    views.extend(kept.borrow_mut().put(key, image, Some(now)));
                     next = ready.try_recv().ok();
                 }
                 let gone = kept.borrow_mut().spare();
@@ -250,22 +262,12 @@ impl CoverCache {
     /// The [`cover`](Self::cover) of a row or a card, with rounded corners, filling its place: nothing
     /// while it is on its way, and then the view being drawn is drawn again. A box of one size takes
     /// a pixel more or less depending on where it stands, and the picture is made for exactly those.
-    pub fn picture(
-        self: &Rc<Self>,
-        file: Option<&Path>,
-        or: Stock,
-        corner: Pixels,
-    ) -> Canvas<Option<Arc<RenderImage>>> {
+    pub fn picture(self: &Rc<Self>, file: Option<&Path>, or: Stock, corner: Pixels) -> Canvas<Option<Shown>> {
         self.drawn(None, file, or, corner, false)
     }
 
     /// The [`picture`](Self::picture) without its colours.
-    pub fn grey_picture(
-        self: &Rc<Self>,
-        file: Option<&Path>,
-        or: Stock,
-        corner: Pixels,
-    ) -> Canvas<Option<Arc<RenderImage>>> {
+    pub fn grey_picture(self: &Rc<Self>, file: Option<&Path>, or: Stock, corner: Pixels) -> Canvas<Option<Shown>> {
         self.drawn(None, file, or, corner, true)
     }
 
@@ -276,7 +278,7 @@ impl CoverCache {
         file: Option<&Path>,
         or: Stock,
         corner: Pixels,
-    ) -> Canvas<Option<Arc<RenderImage>>> {
+    ) -> Canvas<Option<Shown>> {
         self.drawn(online, file, or, corner, false)
     }
 
@@ -287,20 +289,27 @@ impl CoverCache {
         or: Stock,
         corner: Pixels,
         is_grey: bool,
-    ) -> Canvas<Option<Arc<RenderImage>>> {
+    ) -> Canvas<Option<Shown>> {
         let (covers, online, file) = (self.clone(), online.cloned(), file.map(Path::to_owned));
         canvas(
             move |bounds, window, _| {
                 let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
-                match covers.file_of(online.as_ref(), file, window) {
-                    Some(file) => covers.ask((Source::File(file), width, height), or, window),
-                    None => covers.get((Source::Stock(or), width, height)),
-                }
+                let Some(file) = covers.file_of(online.as_ref(), file, window) else {
+                    let image = covers.get((Source::Stock(or), width, height))?;
+                    return Some(Shown { image, came: None });
+                };
+                let key = (Source::File(file), width, height);
+                let image = covers.ask(key.clone(), or, window)?;
+                let came = covers.kept.borrow().images.get(&key).and_then(|entry| entry.came);
+                Some(Shown { image, came })
             },
-            move |bounds, image, window, _| {
-                if let Some(image) = image
-                    && let Err(error) = window.paint_image(bounds, bounds, Corners::all(corner), image, 0, is_grey)
-                {
+            move |bounds, shown, window, cx| {
+                let Some(Shown { image, came }) = shown else { return };
+                // `Img.tsx`: a picture that had to be waited for comes softly (`enableImgFadeIns`).
+                let come = came.and_then(|came| share(came, Timing::new(SHORT, Curve::Colour), window, cx));
+                let paint =
+                    |window: &mut Window| window.paint_image(bounds, bounds, Corners::all(corner), image, 0, is_grey);
+                if let Err(error) = window.with_element_opacity(come, paint) {
                     log::warn!("a cover: {error}");
                 }
             },
@@ -430,7 +439,7 @@ impl CoverCache {
             }
         }
         let views = HashSet::from([window.current_view()]);
-        kept.images.insert(key.clone(), Entry { state: State::Coming(views), bytes: 0, used });
+        kept.images.insert(key.clone(), Entry { state: State::Coming(views), bytes: 0, came: None, used });
         let near = kept.near(&key);
         let mut keys = waiting.keys.lock().unwrap_or_else(PoisonError::into_inner);
         keys.push_back(key.clone());
@@ -446,7 +455,7 @@ impl CoverCache {
 
     /// Keeps the picture of `file` made by [`Self::shrunk`], so it is there at once where it is drawn.
     pub fn keep(&self, file: &Path, side: u32, image: Arc<RenderImage>) {
-        self.kept.borrow_mut().put((Source::File(file.to_owned()), side, side), Some(image));
+        self.kept.borrow_mut().put((Source::File(file.to_owned()), side, side), Some(image), None);
     }
 
     /// The cover in `file`, or the application's picture in its place, with sides of this many pixels.
@@ -477,7 +486,7 @@ impl CoverCache {
             return image.clone();
         }
         let image = shrunk(&key);
-        kept.put(key, image.clone());
+        kept.put(key, image.clone(), None);
         image
     }
 }

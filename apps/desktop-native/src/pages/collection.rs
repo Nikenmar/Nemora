@@ -285,9 +285,9 @@ impl CollectionPage {
         let (words, t) = (cx.global::<Words>().clone(), cx.global::<Tokens>().clone());
         let covers = &self.parts.covers;
         let cover = if thing.mosaic.is_empty() {
-            covers.picture(thing.cover.as_deref(), thing.stock, px(0.0))
+            covers.picture(thing.cover.as_deref(), thing.stock, px(0.0)).into_any_element()
         } else {
-            covers.mosaic(&thing.mosaic, MosaicSize::Large)
+            covers.mosaic(&thing.mosaic, MosaicSize::Large).into_any_element()
         };
         let kind = words.t(&format!("common.{}_one", self.kind.noun()));
         let backdrop = covers.backdrop(None, thing.cover.as_deref(), thing.stock);

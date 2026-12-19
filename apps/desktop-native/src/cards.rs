@@ -219,9 +219,9 @@ impl Cards {
         let Blank { at, card, touched: (id, touch), is_chosen, check, cover: painted, t } = blank;
         let side = self.side();
         let cover = if thing.mosaic.is_empty() {
-            self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0))
+            self.parts.covers.picture(thing.cover.as_deref(), thing.stock, px(0.0)).into_any_element()
         } else {
-            self.parts.covers.mosaic(&thing.mosaic, MosaicSize::Small)
+            self.parts.covers.mosaic(&thing.mosaic, MosaicSize::Small).into_any_element()
         };
         let corner = match check {
             Some(check) => div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element(),
