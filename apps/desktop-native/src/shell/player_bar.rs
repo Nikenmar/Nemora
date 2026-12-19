@@ -329,15 +329,15 @@ impl PlayerBar {
         }
         let whole = names.join(", ");
         let links = names.iter().enumerate().flat_map(|(at, name)| {
-            let comma = (at > 0).then(|| line(", ".into(), at).into_any_element());
+            let comma = (at > 0).then(|| line(", ".into(), at * 2 - 1).into_any_element());
             let comma = comma.into_iter();
             if !are_links {
-                return comma.chain([line(name.into(), at).into_any_element()]).collect::<Vec<_>>();
+                return comma.chain([line(name.into(), at * 2).into_any_element()]).collect::<Vec<_>>();
             }
             let words = line(name.into(), 0);
             let id = ElementId::NamedInteger("playing-artist".into(), at as u64);
             let artist = link(id, words, self.open_page(Page::Artist { id: name.clone() }), window, cx);
-            comma.chain([piece(artist, at).into_any_element()]).collect()
+            comma.chain([piece(artist, at * 2).into_any_element()]).collect()
         });
         row.children(links)
             // The tooltip measures the whole line in this font.
