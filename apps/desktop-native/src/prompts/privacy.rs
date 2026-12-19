@@ -16,9 +16,9 @@ const GROUPS: [(&str, &str, &[&str]); 3] = [
     (
         "onlineTitle",
         "online",
-        &["updates", "lyrics", "pages", "tagSearch", "translation", "autoEq", "agents", "spotify"],
+        &["updates", "lyrics", "pages", "tagSearch", "translation", "autoEq", "agents", "spotify", "discord"],
     ),
-    ("localTitle", "local", &["nothingCounted", "discord", "obs", "profile"]),
+    ("localTitle", "local", &["nothingCounted", "obs", "profile"]),
     ("filesTitle", "files", &["tagEditor", "switchVersion", "delete", "chosen"]),
 ];
 

@@ -378,6 +378,10 @@
       "spotify": {
         "name": "Spotify에서 가져오기",
         "what": "Spotify, 재생목록을 가져올 때: 링크만 전송. 트랙은 이 컴퓨터의 라이브러리에서 찾습니다."
+      },
+      "discord": {
+        "name": "Discord 상태",
+        "what": "계정에서 끄지 않으면 켜짐: 재생 중인 노래가 이 컴퓨터의 Discord 앱으로 전달되어 친구에게 표시됩니다. 커버를 찾기 위해 제목과 아티스트가 Deezer로, 거기에 없으면 iTunes로 전송됩니다."
       }
     },
     "localTitle": "이 컴퓨터에 보관",
@@ -385,10 +389,6 @@
       "nothingCounted": {
         "name": "추적 없음",
         "what": "분석, 원격 측정, 계정이 없습니다. 재생, 건너뛰기, 평가는 통계와 Smart Shuffle을 위해 여기에서만 집계됩니다."
-      },
-      "discord": {
-        "name": "Discord 상태",
-        "what": "계정에서 끄지 않으면 켜짐: 재생 중인 노래가 이 컴퓨터의 Discord 앱으로 전달되어 친구에게 표시됩니다."
       },
       "obs": {
         "name": "OBS 위젯",

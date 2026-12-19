@@ -401,6 +401,10 @@
       "spotify": {
         "name": "Import aus Spotify",
         "what": "Spotify, wenn du eine Playlist importierst: nur ihr Link. Ihre Titel werden in deiner Bibliothek auf diesem Computer gesucht."
+      },
+      "discord": {
+        "name": "Discord-Status",
+        "what": "Aktiv, solange du es nicht unter Konten ausschaltest: Der Song geht an die Discord-App auf diesem Computer, die ihn deinen Freunden zeigt. Für das Cover gehen Titel und Interpret an Deezer und, wenn der Song dort fehlt, an iTunes."
       }
     },
     "localTitle": "Bleibt auf diesem Computer",
@@ -408,10 +412,6 @@
       "nothingCounted": {
         "name": "Kein Tracking",
         "what": "Keine Analysen, keine Telemetrie, kein Konto. Was du hörst, überspringst und bewertest, wird nur hier gezählt, für deine Statistiken und Smart Shuffle."
-      },
-      "discord": {
-        "name": "Discord-Status",
-        "what": "Aktiv, solange du es nicht unter Konten ausschaltest: Der Song geht an die Discord-App auf diesem Computer, die ihn deinen Freunden zeigt."
       },
       "obs": {
         "name": "OBS-Widget",

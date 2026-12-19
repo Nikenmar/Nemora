@@ -378,6 +378,10 @@
       "spotify": {
         "name": "从 Spotify 导入",
         "what": "Spotify，当你导入播放列表时：仅其链接。曲目在这台电脑上的音乐库中查找。"
+      },
+      "discord": {
+        "name": "Discord 状态",
+        "what": "默认开启，除非在“账户”中关闭：你播放的歌曲会发送到这台电脑上的 Discord 应用，并显示给你的好友。为了查找封面，歌曲名和艺术家会发送到 Deezer；如果那里没有，则发送到 iTunes。"
       }
     },
     "localTitle": "保留在这台电脑上",
@@ -385,10 +389,6 @@
       "nothingCounted": {
         "name": "无跟踪",
         "what": "无分析、无遥测、无账户。你播放、跳过和评分的内容只在此处统计，用于你的统计和 Smart Shuffle。"
-      },
-      "discord": {
-        "name": "Discord 状态",
-        "what": "默认开启，除非在“账户”中关闭：你播放的歌曲会发送到这台电脑上的 Discord 应用，并显示给你的好友。"
       },
       "obs": {
         "name": "OBS 小组件",

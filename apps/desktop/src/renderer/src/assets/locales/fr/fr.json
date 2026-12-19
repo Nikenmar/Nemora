@@ -424,6 +424,10 @@
       "spotify": {
         "name": "Importer depuis Spotify",
         "what": "Spotify, quand vous importez une playlist : son lien, rien d'autre. Ses morceaux sont recherchés dans votre bibliothèque sur cet ordinateur."
+      },
+      "discord": {
+        "name": "Statut Discord",
+        "what": "Activé sauf si vous le désactivez dans Comptes : le morceau va à l'application Discord de cet ordinateur, qui le montre à vos amis. Pour la pochette, son titre et son artiste vont à Deezer, puis à iTunes si Deezer ne l'a pas."
       }
     },
     "localTitle": "Reste sur cet ordinateur",
@@ -431,10 +435,6 @@
       "nothingCounted": {
         "name": "Aucun suivi",
         "what": "Pas d'analyses, pas de télémétrie, pas de compte. Ce que vous écoutez, passez et notez n'est compté qu'ici, pour vos statistiques et Smart Shuffle."
-      },
-      "discord": {
-        "name": "Statut Discord",
-        "what": "Activé sauf si vous le désactivez dans Comptes : le morceau va à l'application Discord de cet ordinateur, qui le montre à vos amis."
       },
       "obs": {
         "name": "Widget OBS",

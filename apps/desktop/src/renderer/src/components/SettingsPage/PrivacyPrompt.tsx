@@ -13,9 +13,10 @@ const ONLINE = [
   'translation',
   'autoEq',
   'agents',
-  'spotify'
+  'spotify',
+  'discord'
 ] as const;
-const LOCAL = ['nothingCounted', 'discord', 'obs', 'profile'] as const;
+const LOCAL = ['nothingCounted', 'obs', 'profile'] as const;
 const FILES = ['tagEditor', 'switchVersion', 'delete', 'chosen'] as const;
 
 const Group = ({ title, rows }: { title: string; rows: [string, string][] }) => (

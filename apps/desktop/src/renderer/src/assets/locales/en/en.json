@@ -400,6 +400,10 @@
       "spotify": {
         "name": "Import from Spotify",
         "what": "Spotify, when you import a playlist: its link, nothing else. Its tracks are found in your library on this computer."
+      },
+      "discord": {
+        "name": "Discord status",
+        "what": "On unless you turn it off in Accounts: the song you play goes to the Discord app on this computer, which shows it to your friends. For the cover, its title and artist go to Deezer, and to iTunes if Deezer does not have it."
       }
     },
     "localTitle": "Stays on this computer",
@@ -407,10 +411,6 @@
       "nothingCounted": {
         "name": "No tracking",
         "what": "No analytics, no telemetry, no account. What you play, skip and rate is counted only here, for your statistics and Smart Shuffle."
-      },
-      "discord": {
-        "name": "Discord status",
-        "what": "On unless you turn it off in Accounts: the song you play goes to the Discord app on this computer, which shows it to your friends."
       },
       "obs": {
         "name": "OBS widget",
