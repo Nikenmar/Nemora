@@ -1,20 +1,79 @@
 {
   "latestVersion": {
-    "version": "3.0.6-stable",
-    "releaseDate": "2026-12-14T12:00:00.000Z",
+    "version": "3.1.0-stable",
+    "releaseDate": "2026-12-19T18:00:00.000Z",
     "notes": {
       "new": [
         {
-          "note": "The playback sound, the headphone correction and the point where a song resumes are kept in your Nemora profile with the rest of your settings, so they come back if the app's own storage is cleared"
+          "note": "Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page. Home is ready about half a second after you start it"
         },
         {
-          "note": "Ready for the native Nemora: when you come back from it, this version starts from what it saved"
+          "note": "Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them"
+        },
+        {
+          "note": "Recently added on Home is one row of large covers, like the shelves around it"
+        },
+        {
+          "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
+        },
+        {
+          "note": "Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC"
         }
       ],
-      "fixed": []
+      "fixed": [
+        {
+          "note": "Plays earn duels, which 3.0 never counted"
+        },
+        {
+          "note": "Lyrics saved to a file keep their exact times: a line at 36.8 seconds was saved as 36.08"
+        },
+        {
+          "note": "Turning shuffle off keeps the songs you added to the queue while it was on"
+        },
+        {
+          "note": "Japanese loanwords are read correctly in Latin letters"
+        }
+      ]
     }
   },
   "versions": [
+    {
+      "version": "3.1.0-stable",
+      "releaseDate": "2026-12-19T18:00:00.000Z",
+      "notes": {
+        "new": [
+          {
+            "note": "Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page. Home is ready about half a second after you start it"
+          },
+          {
+            "note": "Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them"
+          },
+          {
+            "note": "Recently added on Home is one row of large covers, like the shelves around it"
+          },
+          {
+            "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
+          },
+          {
+            "note": "Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC"
+          }
+        ],
+        "fixed": [
+          {
+            "note": "Plays earn duels, which 3.0 never counted"
+          },
+          {
+            "note": "Lyrics saved to a file keep their exact times: a line at 36.8 seconds was saved as 36.08"
+          },
+          {
+            "note": "Turning shuffle off keeps the songs you added to the queue while it was on"
+          },
+          {
+            "note": "Japanese loanwords are read correctly in Latin letters"
+          }
+        ]
+      }
+    },
     {
       "version": "3.0.6-stable",
       "releaseDate": "2026-12-14T12:00:00.000Z",
