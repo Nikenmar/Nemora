@@ -196,7 +196,10 @@ impl Deck {
     pub fn seek_by(&mut self, seconds: f64, cx: &mut Context<Self>) {
         let Some(song) = &self.bar.song else { return };
         let to = song.position_ms as f64 / 1000.0 + seconds;
-        self.seek(to.clamp(0.0, song.duration_ms as f64 / 1000.0), cx);
+        // As 3.0.5: forward only while that stays in the song, back as far as its start.
+        if to < song.duration_ms as f64 / 1000.0 {
+            self.seek(to.max(0.0), cx);
+        }
     }
 
     /// Plays everything at this speed, from a quarter to four times its own; returns the speed taken.
