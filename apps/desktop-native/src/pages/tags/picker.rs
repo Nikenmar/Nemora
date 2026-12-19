@@ -8,7 +8,9 @@ use gpui_kit::*;
 use nemora_i18n::Options;
 
 use crate::css::{css, css_line, tw};
+use crate::fonts::SANS;
 use crate::parts::Parts;
+use crate::primitives::balanced::longest_word;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
 use crate::primitives::scrollbar::{ROOM, scrollbar};
@@ -207,10 +209,11 @@ impl Picker {
             let place = div().id(SharedString::from(format!("{group}-picture"))).absolute().left(tw(3.0)).size(tw(6.0));
             place.group_hover(group.clone(), |s| s.opacity(0.0)).child(picture)
         });
+        // As 3.0.5's pill (`w-fit`), one that has no room shrinks to its line and wraps its words.
         div()
             .group(group)
             .relative()
-            .flex_none()
+            .min_w_0()
             .max_w_full()
             .mb(tw(2.0))
             .mr(tw(2.0))
@@ -222,11 +225,16 @@ impl Picker {
             .bg(t.accent)
             .children(picture)
             .child(close)
-            .child(cut(text(thing.title.clone(), 16.0, 24.0, 400.0, t.on_accent)))
+            .child(
+                text(thing.title.clone(), 16.0, 24.0, 400.0, t.on_accent)
+                    .whitespace_normal()
+                    .text_center()
+                    .min_w(narrowest(&thing.title, FontWeight::NORMAL, window)),
+            )
     }
 
     /// An album is told of in more words than the others.
-    fn card(&self, album: &Thing, cx: &mut Context<Self>) -> Div {
+    fn card(&self, album: &Thing, window: &Window, cx: &mut Context<Self>) -> Div {
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let artists = match album.artists.as_slice() {
             [] => words.t("common.unknownArtist"),
@@ -252,11 +260,9 @@ impl Picker {
                 div().min_w_0().flex().items_center().child(div().flex_none().size(css(64.0)).child(cover)).child(
                     div()
                         .ml(tw(4.0))
-                        .min_w_0()
-                        // The tails of the letters hang under a line this low.
-                        .child(
-                            cut(text(album.title.clone(), 16.0, 16.0, 500.0, t.on_accent)).h(css(20.0)).mb(css(-4.0)),
-                        )
+                        .min_w(narrowest(&album.title, FontWeight::MEDIUM, window))
+                        // A long name wraps between its words, as in 3.0.5.
+                        .child(text(album.title.clone(), 16.0, 16.0, 500.0, t.on_accent).whitespace_normal())
                         .child(
                             div()
                                 .flex()
@@ -279,7 +285,7 @@ impl Picker {
             [] if warning.is_none() => {
                 chosen.text_center().child(text(self.says.nothing, 16.0, 24.0, 400.0, t.ink_dim).whitespace_normal())
             }
-            [album, ..] if self.kind == Kind::Albums => chosen.child(self.card(album, cx)),
+            [album, ..] if self.kind == Kind::Albums => chosen.child(self.card(album, window, cx)),
             things => {
                 let chips: Vec<Div> = things.iter().map(|thing| self.chip(thing, window, cx)).collect();
                 chosen.flex().flex_wrap().children(chips).children(warning)
@@ -431,6 +437,12 @@ pub fn mismatch(album: Option<&Thing>, chosen: &[Thing], words: &Words) -> Optio
         .text("albumArtists", names(chosen).join(", "))
         .text("songAlbumArtists", artists);
     Some(words.with("songTagsEditingPage.songAlbumArtistMismatch", &options))
+}
+
+/// As CSS's flex item, a name that wraps is never narrower than its longest word: GPUI would break the word.
+fn narrowest(name: &str, weight: FontWeight, window: &Window) -> Pixels {
+    let font = Font { family: SANS.into(), weight, ..window.text_style().font() };
+    longest_word(name, css(16.0), &font, window)
 }
 
 #[cfg(test)]
