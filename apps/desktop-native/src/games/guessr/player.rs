@@ -10,10 +10,11 @@ use nemora_i18n::{Options, Value};
 use super::{Guessr, Tried};
 use crate::css::{css, tw};
 use crate::layers::{Tip, shadow_float};
-use crate::motion::{Curve, Timing, glide, ms, spinning};
+use crate::motion::{Curve, Timing, glide, glide_colour, ms, spinning};
 use crate::player::Press;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
+use crate::primitives::touch::{Touched, sunk, touch};
 use crate::primitives::{Button, Size, Variant, glyph, icon, tabular, text};
 use crate::shell::volume_slider;
 use crate::theme::Tokens;
@@ -128,7 +129,7 @@ impl Guessr {
             )
     }
 
-    fn play_button(&self, t: &Tokens, words: &Words, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn play_button(&self, t: &Tokens, words: &Words, window: &mut Window, cx: &mut Context<Self>) -> Group {
         let is_preparing = self.heard.0 == excerpt::Phase::Preparing;
         let (sign, says) = match self.heard.0 {
             excerpt::Phase::Preparing => ("progress_activity", "songGuessr.preparing"),
@@ -137,9 +138,15 @@ impl Guessr {
             _ => ("play_arrow", "songGuessr.playSnippet"),
         };
         let focus = focus(&"guessr-play".into(), window, cx);
-        let hover = t.accent_hover;
-        div()
-            .id("guessr-play")
+        let id = ElementId::from("guessr-play");
+        let touch = touch(&id, window, cx);
+        let on_it = *touch.read(cx);
+        let fill = if on_it.is_over { t.accent_hover } else { t.accent };
+        let fill = glide_colour("guessr-play-fill", fill, Timing::new(ms(150), Curve::Out), window, cx);
+        let scale = sunk(&id, on_it, (1.05, 0.95), Timing::new(ms(150), Curve::Out), window, cx);
+        let button = div()
+            .id(id)
+            .touched(&touch)
             .debug_selector(|| "guessr-play".into())
             .relative()
             .flex_none()
@@ -149,11 +156,10 @@ impl Guessr {
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(t.accent)
+            .bg(fill)
             .text_color(t.on_accent)
             .shadow(vec![shadow_float(t)])
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
             .track_focus(&focus.handle)
             .on_click(cx.listener(|game, _, _, cx| game.play(cx)))
             .map(|button| match is_preparing {
@@ -161,7 +167,8 @@ impl Guessr {
                 false => button.child(glyph(sign, 30.0, true)),
             })
             .child(Tip::new("guessr-play", words.t(says)).focused(focus.visible))
-            .children(focus.visible.then(|| outline(2.0, None, 0.0, window, cx)))
+            .children(focus.visible.then(|| outline(2.0, None, 0.0, window, cx)));
+        group(button).scale(scale)
     }
 
     /// The player's volume, which is also the game's.

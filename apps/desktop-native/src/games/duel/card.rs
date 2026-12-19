@@ -10,14 +10,15 @@ use crate::css::{css, tw};
 use crate::duels::Contender;
 use crate::games::Key;
 use crate::layers::{Tip, shadow_float};
+use crate::motion::{Curve, Timing, ms};
 use crate::primitives::link::cut;
+use crate::primitives::touch::{Over, Touched, touch};
 use crate::primitives::{glyph, tabular, text};
 use crate::theme::Tokens;
 use crate::words::Words;
 
 /// `rounded-panel`, and `rounded-cover-lg` of the cover in it.
 const CORNER: f32 = 12.0;
-const CARD: &str = "duel-card";
 const SIDES: [Side; 2] = [
     Side { card: "duel-left", button: "duel-left-play", title: "duel-left-title", arrow: "keyboard_arrow_left" },
     Side { card: "duel-right", button: "duel-right-play", title: "duel-right-title", arrow: "keyboard_arrow_right" },
@@ -100,10 +101,11 @@ impl Duel {
         let is_focused = self.cards[side].is_focused(window) && window.last_input_was_keyboard() && is_open;
         let is_ringed = is_focused || is_winner == Some(true);
         let hover = t.glass_hover;
+        let touch = touch(&names.card.into(), window, cx);
         div()
             .id(names.card)
             .debug_selector(|| names.card.into())
-            .group(CARD)
+            .touched(&touch)
             .relative()
             .flex_1()
             .min_w_0()
@@ -120,7 +122,7 @@ impl Duel {
             })
             .when(is_winner == Some(true), |d| d.bg(t.accent_soft))
             .when(is_winner == Some(false), |d| d.opacity(0.45))
-            .child(self.cover(side, song, is_open, t, cx))
+            .child(self.cover(side, song, is_open, t, window, cx))
             .child(title.child(Tip::of_cut_text(names.title, song.title.clone())))
             .child(artists)
             .child(under)
@@ -128,7 +130,15 @@ impl Duel {
     }
 
     /// The cover, with the button that plays the song.
-    fn cover(&self, side: usize, song: &Contender, is_open: bool, t: &Tokens, cx: &mut Context<Self>) -> Div {
+    fn cover(
+        &self,
+        side: usize,
+        song: &Contender,
+        is_open: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let names = &SIDES[side];
         let is_heard = self.heard.as_ref() == Some(&song.id);
         let button = div()
@@ -145,7 +155,6 @@ impl Duel {
             .bg(Rgba { a: 0.55, ..t.shade })
             .backdrop_blur(css(12.0))
             .text_color(t.on_media)
-            .when(!is_heard, |d| d.opacity(0.0).group_hover(CARD, |s| s.opacity(1.0)))
             .when(is_open, |d| d.cursor_pointer())
             .on_click(cx.listener(move |duel, _, _, cx| {
                 cx.stop_propagation();
@@ -153,6 +162,9 @@ impl Duel {
             }))
             .child(glyph(if is_heard { "pause" } else { "play_arrow" }, 22.0, true))
             .child(Tip::new((names.button, 1_usize), cx.global::<Words>().t("eloDuels.preview")));
+        let is_shown = is_heard || touch(&names.card.into(), window, cx).read(cx).is_over;
+        let over = Over { from: 0.0, timing: Timing::new(ms(150), Curve::Colour), ..Over::cover(is_shown) };
+        let button = over.draw(names.button.into(), button, window, cx);
         let picture = self.parts.covers.picture(file_of(song), Stock::Song, css(CORNER));
         let cover = div().relative().flex_none().size(css(COVER)).rounded(css(CORNER));
         cover.shadow(vec![shadow_float(t)]).child(picture.size_full()).child(button)

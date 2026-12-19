@@ -13,15 +13,16 @@ use super::{Held, TierlistPage, Zone};
 use crate::covers::Stock;
 use crate::css::{ZOOM, css, css_line, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
+use crate::motion::{Curve, Timing, glide_colour, ms};
 use crate::navigation::Page;
 use crate::primitives::link::cut;
+use crate::primitives::touch::{Over, Touched, touch};
 use crate::primitives::{Button, Segmented, Variant, glyph, text, text_field, tracked, windowed};
 use crate::prompts::delete_tierlist;
 use crate::theme::Tokens;
 use crate::words::Words;
 
-/// The groups the buttons of a card and of a band appear with.
-const CARD_GROUP: &str = "tier-card";
+/// The group the buttons of a band appear with.
 const BAND_GROUP: &str = "tier-band";
 
 impl TierlistPage {
@@ -278,22 +279,26 @@ impl TierlistPage {
             let (song, words) = (item.clone(), said.clone());
             move || Carried { song: song.clone(), words: words.clone(), covers: covers.clone() }
         };
+        let on_card = touch(&of("tier-card"), window, cx);
         let button = (has_button || is_current).then(|| {
-            let (song, hover) = (id.clone(), t.echo);
-            div()
+            let (song, key) = (id.clone(), of("tier-play"));
+            let is_shown = is_current || on_card.read(cx).is_over;
+            let is_lit = is_current || touch(&key, window, cx).read(cx).is_over;
+            let timing = Timing::new(ms(150), Curve::Colour);
+            let ink = if is_lit { t.echo } else { t.on_media };
+            let ink = glide_colour((key.clone(), "ink"), ink, timing, window, cx);
+            let button = div()
                 .id("play")
                 .debug_selector(|| format!("tier-play-{name}"))
                 .absolute()
                 .top(tw(1.0))
                 .right(tw(1.0))
                 .rounded_full()
-                .text_color(if is_current { t.echo } else { t.on_media })
+                .text_color(ink)
                 .shadow(vec![
                     BoxShadow::new(px(0.0), css(1.0), Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.55 }.into())
                         .blur_radius(css(2.0)),
                 ])
-                .when(!is_current, |button| button.opacity(0.0).group_hover(CARD_GROUP, |button| button.opacity(1.0)))
-                .hover(move |button| button.text_color(hover))
                 // It is pressed, not dragged by.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |page, _, _, cx| {
@@ -301,7 +306,10 @@ impl TierlistPage {
                     page.play(&song, cx);
                 }))
                 .child(glyph(if is_playing { "pause_circle" } else { "play_circle" }, 24.0, false))
-                .child(Tip::new("play-tip", words.t("tierlistsPage.playTrack")))
+                .child(Tip::new("play-tip", words.t("tierlistsPage.playTrack")));
+            // It goes at once, as its `visibility` does.
+            let timing = if is_shown { timing } else { Timing::AT_ONCE };
+            Over { is_shown, from: 0.0, scale: 1.1, timing }.draw(key, button, window, cx)
         });
         let mark = is_out.then(|| {
             div()
@@ -322,7 +330,7 @@ impl TierlistPage {
         let card = face(said.clone(), cover, ZOOM, &t)
             .id(of("tier-card"))
             .debug_selector(|| format!("tier-card-{id}"))
-            .group(CARD_GROUP)
+            .touched(&on_card)
             .relative()
             .shadow(at_rest)
             .when(is_current, |card| card.border_color(t.echo))

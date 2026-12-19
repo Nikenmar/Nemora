@@ -13,8 +13,10 @@ use super::{Saved, check, description, rows};
 use crate::css::{css, tw};
 use crate::layers::Tip;
 use crate::look::{Choice, opaque};
+use crate::motion::{Curve, Timing, ms};
 use crate::outside::is_dark;
 use crate::primitives::focus::{focus, outline};
+use crate::primitives::touch::{Touched, sunk, touch};
 use crate::primitives::{Rich, icon, text};
 use crate::theme::{Appearance, Tokens};
 use crate::words::Words;
@@ -135,13 +137,18 @@ struct Swatch {
 }
 
 impl Swatch {
-    fn disc(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    /// The disc, finished by `with`; it is a little larger under the mouse.
+    fn disc(self, with: impl FnOnce(Stateful<Div>) -> Stateful<Div>, window: &mut Window, cx: &mut App) -> AnyElement {
         let id = ElementId::from(self.id.clone());
+        let touch = touch(&id, window, cx);
+        let timing = Timing::new(ms(150), Curve::Colour);
+        let scale = sunk(&id, *touch.read(cx), (1.1, 1.1), timing, window, cx);
         let focus = focus(&id, window, cx);
         let ring = focus.visible.then(|| outline(2.0, None, 0.0, window, cx));
         let name = self.id.to_string();
-        div()
+        let disc = div()
             .id(id)
+            .touched(&touch)
             .debug_selector(|| name)
             .relative()
             .flex_none()
@@ -155,7 +162,8 @@ impl Swatch {
             .track_focus(&focus.handle)
             .child(Tip::new(SharedString::from(format!("{}-tip", self.id)), self.name))
             .when(self.is_on, |d| d.child(icon("check", 18.0, false, self.mark)))
-            .children(ring)
+            .children(ring);
+        group(with(disc)).scale(scale).into_any_element()
     }
 }
 
@@ -187,12 +195,12 @@ fn accents(chosen: AccentId, saved: &Entity<Saved>, t: &Tokens, window: &mut Win
             mark: t.on_accent,
         };
         let saved = saved.clone();
-        swatch
-            .disc(window, cx)
-            .border(css(3.0))
-            .border_color(shown.echo)
-            .on_click(move |_, _, cx| choose(&saved, "accentColor", name_of(id), cx))
-            .into_any_element()
+        let with = move |disc: Stateful<Div>| {
+            disc.border(css(3.0))
+                .border_color(shown.echo)
+                .on_click(move |_, _, cx| choose(&saved, "accentColor", name_of(id), cx))
+        };
+        swatch.disc(with, window, cx)
     });
     let discs = discs.collect();
     palette(discs, named(chosen), t)
@@ -211,14 +219,15 @@ fn frames(chosen: FrameShadeId, saved: &Entity<Saved>, t: &Tokens, window: &mut 
             mark: t.ink,
         };
         let saved = saved.clone();
-        let ring = || div().absolute().inset(css(-5.0)).rounded_full().border(css(2.0)).border_color(t.ink);
-        swatch
-            .disc(window, cx)
-            .border(px(1.0))
-            .border_color(Rgba { a: 0.5, ..t.ink_faint })
-            .when(is_on, |d| d.child(ring()))
-            .on_click(move |_, _, cx| choose(&saved, "frameShade", name_of(id), cx))
-            .into_any_element()
+        let ring = div().absolute().inset(css(-5.0)).rounded_full().border(css(2.0)).border_color(t.ink);
+        let edge = Rgba { a: 0.5, ..t.ink_faint };
+        let with = move |disc: Stateful<Div>| {
+            disc.border(px(1.0))
+                .border_color(edge)
+                .when(is_on, |d| d.child(ring))
+                .on_click(move |_, _, cx| choose(&saved, "frameShade", name_of(id), cx))
+        };
+        swatch.disc(with, window, cx)
     });
     let discs = discs.collect();
     palette(discs, named(chosen), t)
