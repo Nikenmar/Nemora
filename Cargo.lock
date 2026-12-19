@@ -3151,7 +3151,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-app"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "aes",
  "cbc",
@@ -3174,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-audio"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "cc",
  "cpal",
@@ -3189,7 +3189,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-core"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "any_ascii",
  "blake3",
@@ -3215,7 +3215,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-desktop"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "nemora-core",
  "nemora-shell",
@@ -3242,7 +3242,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-i18n"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "fixed_decimal",
  "icu_locale_core",
@@ -3253,7 +3253,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-mcp"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "nemora-core",
  "rmcp",
@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "nemora-shell"
-version = "3.0.6-stable"
+version = "3.1.0-stable"
 dependencies = [
  "discord-rich-presence",
  "drag",
