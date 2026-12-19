@@ -16,6 +16,7 @@ use crate::layers::{Prompt, Prompts, shadow_float};
 use crate::parts::Parts;
 use crate::primitives::link::cut;
 use crate::primitives::{Button, Checkbox, Rich, TextField, Variant, icon, text};
+use crate::shell::Size;
 use crate::tags::{Candidate, Taken, search_online};
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -448,7 +449,7 @@ impl Customize {
 }
 
 impl Render for Customize {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let word = |key: &str| words.t(&format!("customizeSelectedMetadataPrompt.{key}"));
         let options = Options::new().text("title", self.found.of.title.clone());
@@ -460,12 +461,16 @@ impl Render for Customize {
         let is_everything = self.left.is_empty();
         let (icon, key) =
             if is_everything { ("remove_done", "common.unselectAll") } else { ("checklist", "common.selectAll") };
-        let toggle = Button::new("take-everything").icon(icon).label(words.t(key)).on_click(cx.listener(
-            move |dialog, _, _, cx| {
-                dialog.left = if is_everything { PARTS.to_vec() } else { Vec::new() };
-                cx.notify();
-            },
-        ));
+        let toggle = Button::new("take-everything").icon(icon);
+        // `md`: the label goes, the icon stays.
+        let toggle = match Size::of(window).is_tight() {
+            true => toggle.tooltip(words.t(key)),
+            false => toggle.label(words.t(key)).label_size(14.0),
+        };
+        let toggle = toggle.on_click(cx.listener(move |dialog, _, _, cx| {
+            dialog.left = if is_everything { PARTS.to_vec() } else { Vec::new() };
+            cx.notify();
+        }));
         let rows: Vec<Div> =
             there.into_iter().enumerate().map(|(at, (part, value))| self.row(at, part, value, cx)).collect();
         let selected = without(all.clone(), &self.left);

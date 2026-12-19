@@ -15,6 +15,7 @@ use crate::primitives::{Button, EmptyState, text, tracked};
 use crate::search;
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
+use crate::shell::Size;
 use crate::song_list::{Plays, SongList};
 use crate::songs::SongItem;
 use crate::theme::Tokens;
@@ -111,7 +112,7 @@ impl ResultsPage {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (t, words, kind) = (cx.global::<Tokens>(), cx.global::<Words>(), self.kind);
         let options = Options::new()
             .text("query", &*self.query)
@@ -133,8 +134,14 @@ impl ResultsPage {
             };
         }
         let is_choosing = self.parts.selection.read(cx).is_on(kind);
-        let select = Button::new("results-select")
-            .label(words.t(if is_choosing { "common.unselectAll" } else { "common.select" }))
+        let label = words.t(if is_choosing { "common.unselectAll" } else { "common.select" });
+        let select = Button::new("results-select");
+        // `md`: the label goes, the icon stays.
+        let select = match Size::of(window).is_tight() {
+            true => select.tooltip(label),
+            false => select.label(label).label_size(14.0),
+        };
+        let select = select
             .icon(if is_choosing { "remove_done" } else { "checklist" })
             .active(is_choosing)
             .disabled(self.is_empty(cx))
@@ -155,7 +162,7 @@ impl PageView for ResultsPage {
 }
 
 impl Render for ResultsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.is_stale {
             self.read(cx);
         }
@@ -171,6 +178,6 @@ impl Render for ResultsPage {
             body.child(self.scroll.show("results-scroll", shown, cx))
         };
         let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0));
-        page.child(self.header(cx)).child(body)
+        page.child(self.header(window, cx)).child(body)
     }
 }

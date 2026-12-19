@@ -253,19 +253,24 @@ impl SearchPage {
     }
 
     /// The title of a kind of results, with how many there are.
-    fn title(&self, kind: Kind, total: usize, shown: usize, cx: &mut Context<Self>) -> Div {
+    fn title(&self, kind: Kind, total: usize, shown: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
         let is_choosing = self.parts.selection.read(cx).is_on(kind);
         let options = Options::new().count(total as f64).with("noVisible", Value::Number(shown as f64));
         let key = if total > shown { "searchPage.resultAndVisibleCount" } else { "searchPage.resultCount" };
         let name = search::filter_name(Some(kind));
-        let select = Button::new(ElementId::Name(format!("select-{name}").into()))
-            .label(words.t(if is_choosing { "common.unselectAll" } else { "common.select" }))
-            .icon(if is_choosing { "remove_done" } else { "checklist" })
-            .active(is_choosing)
-            .on_click(cx.listener(move |page, _, _, cx| {
+        let label = words.t(if is_choosing { "common.unselectAll" } else { "common.select" });
+        let select = Button::new(ElementId::Name(format!("select-{name}").into()));
+        // `md`: the label goes, the icon stays.
+        let select = match Size::of(window).is_tight() {
+            true => select.tooltip(label),
+            false => select.label(label).label_size(14.0),
+        };
+        let select = select.icon(if is_choosing { "remove_done" } else { "checklist" }).active(is_choosing).on_click(
+            cx.listener(move |page, _, _, cx| {
                 page.parts.selection.update(cx, |selection, cx| selection.toggle_mode(kind, cx));
-            }));
+            }),
+        );
         let all = (total > shown).then(|| {
             let show = cx.listener(move |page: &mut Self, _, _, cx| {
                 let (keyword, filter) = (page.query.clone(), name.to_owned());
@@ -305,7 +310,7 @@ impl SearchPage {
         }
         if self.found.songs.total > 0 {
             // A row has a part of the margin under it.
-            let title = self.title(Kind::Songs, self.found.songs.total, FIRST_SONGS, cx);
+            let title = self.title(Kind::Songs, self.found.songs.total, FIRST_SONGS, window, cx);
             parts.push((8.0, div().child(title).child(self.songs.clone()), 11.5));
         }
         if !self.found.lines.is_empty() {
@@ -328,7 +333,7 @@ impl SearchPage {
                 most => most,
             };
             cards.update(cx, |cards, cx| cards.show_first(most, cx));
-            parts.push((4.0, div().child(self.title(kind, group.total, most, cx)).child(cards.clone()), 12.0));
+            parts.push((4.0, div().child(self.title(kind, group.total, most, window, cx)).child(cards.clone()), 12.0));
         }
         parts
     }

@@ -18,6 +18,7 @@ use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::playlists::{ask_file, notice};
 use crate::primitives::{Button, Variant, text};
+use crate::shell::Size;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -98,7 +99,7 @@ fn matched(report: &TransferReport, words: &Words) -> SharedString {
 }
 
 impl Render for ImportStats {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, words) = (cx.global::<Tokens>(), cx.global::<Words>());
         let content = div().child(title(words.t("statsImport.title"), t));
         let content =
@@ -123,6 +124,7 @@ impl Render for ImportStats {
             };
         let close = Button::new("import-stats-close")
             .label(words.t("eloDuels.close"))
+            .label_size(if Size::of(window).is_tight() { 16.0 } else { 14.0 })
             .variant(Variant::Primary)
             .on_click(|_, window, cx| Prompts::dismiss(window, cx));
         content.child(buttons().mt(tw(6.0)).child(close))
