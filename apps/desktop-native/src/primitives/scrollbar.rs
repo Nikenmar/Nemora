@@ -168,18 +168,8 @@ impl Scroller {
     }
 
     pub fn show(&self, id: &'static str, content: impl IntoElement, cx: &App) -> Div {
-        let (handle, is_long) = (self.handle.clone(), self.is_long.clone());
-        // Stands after the content, which has its place by then. Content that is short beside the bar
-        // is short without it too, so this turns once at most.
-        let watch = canvas(
-            move |_, window, _| {
-                let is_longer = handle.max_offset().y >= LEAST;
-                if is_long.replace(is_longer) != is_longer {
-                    window.request_animation_frame();
-                }
-            },
-            |_, _, _, _| (),
-        );
+        let handle = self.handle.clone();
+        let watch = watch(move || handle.max_offset().y, &self.is_long);
         let area = div()
             .id(id)
             .size_full()
@@ -187,11 +177,46 @@ impl Scroller {
             .track_scroll(&self.handle)
             .when(self.is_steady || self.is_long.get(), |d| d.pr(px(ROOM)))
             .child(content);
-        div()
-            .relative()
-            .size_full()
-            .child(area)
-            .child(scrollbar("scrollbar", &self.handle, cx))
-            .child(watch.absolute().size_0())
+        div().relative().size_full().child(area).child(scrollbar("scrollbar", &self.handle, cx)).child(watch)
     }
+}
+
+/// A line of things that goes on sideways, with the scrollbar under it while it does.
+#[derive(Default)]
+pub struct Sideways {
+    handle: ScrollHandle,
+    /// The line was longer than the box when last drawn.
+    is_long: Rc<Cell<bool>>,
+}
+
+impl Sideways {
+    pub fn handle(&self) -> &ScrollHandle {
+        &self.handle
+    }
+
+    /// Shows the `line` with this much under it.
+    pub fn show(&self, id: &'static str, line: Div, under: Pixels, cx: &App) -> Div {
+        let handle = self.handle.clone();
+        let watch = watch(move || handle.max_offset().x, &self.is_long);
+        let room = px(if self.is_long.get() { ROOM } else { 0.0 });
+        let line = line.flex().pb(under + room).id(id).overflow_x_scroll().track_scroll(&self.handle);
+        div().relative().child(line).child(sideways("scrollbar", &self.handle, cx)).child(watch)
+    }
+}
+
+/// Draws once more when what sticks out of the box, told by `over`, became something to scroll to or
+/// nothing. It stands after the content, which has its place by then. Content that is short beside the
+/// bar is short without it too, so this turns once at most.
+fn watch(over: impl Fn() -> Pixels + 'static, is_long: &Rc<Cell<bool>>) -> Canvas<()> {
+    let is_long = is_long.clone();
+    let watch = canvas(
+        move |_, window, _| {
+            let is_longer = over() >= LEAST;
+            if is_long.replace(is_longer) != is_longer {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| (),
+    );
+    watch.absolute().size_0()
 }

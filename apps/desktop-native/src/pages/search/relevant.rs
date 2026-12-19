@@ -4,7 +4,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::cards;
@@ -14,6 +13,7 @@ use crate::parts::Parts;
 use crate::player::Press;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
+use crate::primitives::scrollbar::Sideways;
 use crate::primitives::{glyph, text};
 use crate::search::{Found, GATHERED};
 use crate::selection::Kind;
@@ -77,14 +77,14 @@ impl Best {
 pub struct Relevant {
     parts: Parts,
     best: Vec<Best>,
-    scroll: ScrollHandle,
+    scroll: Sideways,
     /// Where the line was when the wheel last turned.
     place: Rc<Cell<Pixels>>,
 }
 
 impl Relevant {
     pub fn new(parts: &Parts) -> Self {
-        Self { parts: parts.clone(), best: Vec::new(), scroll: ScrollHandle::new(), place: Rc::default() }
+        Self { parts: parts.clone(), best: Vec::new(), scroll: Sideways::default(), place: Rc::default() }
     }
 
     pub fn has_some(&self) -> bool {
@@ -99,7 +99,7 @@ impl Relevant {
         let things = GATHERED.into_iter().zip(&found.things);
         let things = things.filter_map(|(kind, group)| Some(Best::Thing(kind, Box::new(group.first.first()?.clone()))));
         self.best = song.into_iter().chain(things).collect();
-        self.scroll.set_offset(Point::default());
+        self.scroll.handle().set_offset(Point::default());
         self.place.set(px(0.0));
         cx.notify();
     }
@@ -171,7 +171,11 @@ impl Relevant {
                 .child(glyph("play_circle", 36.0, false))
                 .child(Tip::new(("relevant-play-tip", at), words.t("common.play")))
         });
-        let cover = div().relative().flex_none().size(side).mr(tw(4.0)).child(picture).children(play);
+        // In a card without room the cover gives way to the words.
+        let mut square = div().w_full().child(picture);
+        square.style().aspect_ratio = Some(1.0);
+        let cover =
+            div().relative().min_w_0().size(side).mr(tw(4.0)).flex().items_center().child(square).children(play);
         let title = best.title(&words);
         let (first, second) = best.about(&words);
         let kind = words.t(&format!("common.{}_one", best.kind().noun()));
@@ -204,7 +208,6 @@ impl Relevant {
             .debug_selector(|| format!("relevant-{at}"))
             .group(CARD)
             .relative()
-            .flex_none()
             .flex()
             .items_center()
             .h(css(160.0))
@@ -237,10 +240,10 @@ impl Render for Relevant {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let best = self.best.clone();
         let cards: Vec<_> = best.iter().enumerate().map(|(at, best)| self.card(at, best, window, cx)).collect();
-        let (scroll, place) = (self.scroll.clone(), self.place.clone());
-        let line = div().id("relevant-line").flex().pb(tw(4.0)).overflow_x_scroll().track_scroll(&self.scroll);
+        let (scroll, place) = (self.scroll.handle().clone(), self.place.clone());
+        let line = (!cards.is_empty()).then(|| self.scroll.show("relevant-line", div().children(cards), tw(4.0), cx));
         // The wheel over the cards moves them as long as they go on, and then the page.
-        div().when(!cards.is_empty(), |d| d.child(line.children(cards))).on_scroll(move |_, _, cx| {
+        div().children(line).on_scroll(move |_, _, cx| {
             let now = scroll.offset().x.clamp(-scroll.max_offset().x, px(0.0));
             if place.replace(now) != now {
                 cx.stop_propagation();
