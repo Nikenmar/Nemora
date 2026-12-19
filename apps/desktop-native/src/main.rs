@@ -387,7 +387,9 @@ fn main() {
         }
 
         let (display_id, bounds) = if capture.is_some() {
-            (None, Bounds::centered(None, size(px(capture_size.0), px(capture_size.1)), cx))
+            // Larger than the screen when it was asked for: `Bounds::centered` would cut it.
+            let middle = cx.primary_display().map(|display| display.visible_bounds().center()).unwrap_or_default();
+            (None, Bounds::centered_at(middle, size(px(capture_size.0), px(capture_size.1))))
         } else {
             geometry::initial(library.places.main, cx)
         };
