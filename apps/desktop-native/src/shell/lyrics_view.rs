@@ -9,7 +9,7 @@ use crate::css::{css, css_line, tw};
 use crate::fonts::SANS;
 use crate::layers::{Menu, MenuItem, Menus, Tip};
 use crate::lyrics::{Credit, Found, Line, Lyrics, Text, Word, is_sung};
-use crate::motion::Scrolling;
+use crate::motion::{Curve, MEDIUM, Scrolling, Timing, glide};
 use crate::parts::Parts;
 use crate::primitives::balanced::{Balanced, balanced, width_of};
 use crate::primitives::scrollbar::{self, scrollbar};
@@ -21,6 +21,8 @@ use crate::words::Words;
 
 /// The lines that are not sung now are drawn this much smaller, in the room of their full size.
 const REST: f32 = 0.86;
+/// How much of the ink they take.
+const REST_INK: f32 = 0.25;
 /// The bar under the line and the room above it, in CSS pixels.
 const BAR: f32 = 4.0;
 /// Between the words of a line whose words have times, in CSS pixels.
@@ -78,8 +80,9 @@ impl Stage {
         }
     }
 
-    fn scale(self) -> f32 {
-        if self == Self::Rest { REST } else { 1.0 }
+    /// How much of a line sung now it is: its size and its ink go with it.
+    fn lit(self) -> f32 {
+        if self == Self::Rest { 0.0 } else { 1.0 }
     }
 }
 
@@ -254,13 +257,26 @@ impl LyricsView {
         self.scrolling.to(&self.scroll, (room.height / 2.0 - middle).round().min(px(0.0)), cx);
     }
 
-    fn line(&self, at: usize, line: &Line, stage: Stage, room: Room, cx: &App) -> Stateful<Div> {
+    fn line(
+        &self,
+        at: usize,
+        line: &Line,
+        stage: Stage,
+        room: Room,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let lit = glide(("lyric-lit", at), stage.lit(), Timing::new(MEDIUM, Curve::Spring), window, cx);
+        // On its way from one size to the other it is a picture of itself in full size.
+        let is_moving = lit != stage.lit();
         let t = cx.global::<Tokens>();
         let laid = &self.lines[at];
         let has_times = stage != Stage::Untimed;
         let setting = Setting::of(self.shape, has_times);
-        let (sung_at, scale) = (stage.sung_at(), stage.scale());
+        let sung_at = stage.sung_at();
         let is_now = sung_at.is_some();
+        let sized = REST + (1.0 - REST) * lit;
+        let scale = if is_moving { 1.0 } else { sized };
         let ink = if self.shape == Shape::Normal { t.ink } else { t.on_media };
         let ink = move |a: f32| Rgba { a, ..ink };
         let has_rows = laid.text.rows() > 1 || laid.above.as_ref().is_some_and(|above| above.rows() > 1);
@@ -277,7 +293,7 @@ impl LyricsView {
                 .child(div().h_full().w(relative(part)).rounded(css(6.0)).bg(Rgba { a: 0.4, ..t.echo }))
         });
         let above = laid.above.as_ref().zip(line.above.as_ref()).map(|(block, text)| {
-            let block = self.block("above", block, text, ABOVE, stage, t);
+            let block = self.block(("above", text), block, ABOVE, stage, scale, t);
             block.when(is_now, |d| d.text_color(Rgba { a: 0.5, ..t.ink }))
         });
         let words = cx.global::<Words>();
@@ -304,7 +320,7 @@ impl LyricsView {
             .justify_center()
             .when(setting.is_centered, |d| d.items_center())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(ink(if stage == Stage::Rest { 0.25 } else { 1.0 }))
+            .text_color(ink((REST_INK + (1.0 - REST_INK) * lit).clamp(0.0, 1.0)))
             .when(stage == Stage::Rest, |d| d.hover(move |s| s.text_color(ink(0.6))))
             .when(has_times, |d| d.cursor_pointer())
             .when(is_whole, |d| d.on_click(move |_, _, cx| deck.update(cx, |deck, cx| deck.seek(start, cx))))
@@ -330,23 +346,29 @@ impl LyricsView {
                 };
                 Menus::show(menu, event.position, window, cx);
             })
-            .children(above)
-            .child(self.block("text", &laid.text, &line.text, setting.line, stage, t))
-            .children(bar)
+            .map(|d| {
+                let text = self.block(("text", &line.text), &laid.text, setting.line, stage, scale, t);
+                if !is_moving {
+                    return d.children(above).child(text).children(bar);
+                }
+                let whole = div().flex().flex_col().when(setting.is_centered, |d| d.items_center());
+                let whole = group(whole.children(above).child(text).children(bar)).scale(sized);
+                d.child(if setting.is_centered { whole } else { whole.origin(0.0, 0.5) })
+            })
             .children(tip.map(|tip| Tip::new(("lyric-tip", at), tip).slow()))
     }
 
     /// A text of a line.
     fn block(
         &self,
-        name: &'static str,
+        (name, text): (&'static str, &Text),
         block: &Block,
-        text: &Text,
         size: Type,
         stage: Stage,
+        scale: f32,
         t: &Tokens,
     ) -> Stateful<Div> {
-        let (sung_at, scale) = (stage.sung_at(), stage.scale());
+        let sung_at = stage.sung_at();
         let is_now = sung_at.is_some();
         let is_centered = self.shape != Shape::Full;
         let row = || div().flex_none().h(css_line(size.line * scale)).flex().whitespace_nowrap();
@@ -479,7 +501,7 @@ impl Render for LyricsView {
             } else if at > top + room.height * 2.0 {
                 behind += height;
             } else {
-                drawn.push(self.line(number, line, stage(number), room, cx));
+                drawn.push(self.line(number, line, stage(number), room, window, cx));
             }
             at += height;
         }
