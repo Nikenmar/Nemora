@@ -79,7 +79,9 @@ pub fn help(is_first: bool, parts: &Parts) -> Prompt {
                 words.catalog().trans("lyricsEditorHelpPrompt.subTitle2Message", &Options::new(), Some(&marks));
             let line = pieces.iter().fold(div().flex().flex_wrap().items_center(), |line, piece| match piece {
                 // On the line of the bigger words beside it.
-                Piece::Text(said) => line.children(words_of(said, t).into_iter().map(|word| word.mt(css(1.3)))),
+                Piece::Text(said) => {
+                    line.children(words_of(said, t).into_iter().map(|word| word.relative().top(css(0.65))))
+                }
                 piece => line.child(
                     div()
                         .id("editor-help-shortcuts")
