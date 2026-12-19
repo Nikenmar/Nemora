@@ -1,26 +1,31 @@
 //! The choice controls: `ui/Segmented.tsx`, `ui/Toggle.tsx`, `Checkbox.tsx`, `Dropdown.tsx` and the
 //! one-line field of `ui/classes.ts` (`fieldClass`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::focus::{Focus, focus, outline};
+use super::touch::{Touched, sunk, touch};
 use super::{glyph, icon, label, text};
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Tip};
+use crate::motion::{Curve, Glide, SHORT, Timing, glide, glide_colour, ms};
 use crate::theme::Tokens;
 
 fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
     Rgba { a: color.a * alpha, ..color }.into()
 }
 
+/// How the colours of a control change (`transition-colors duration-150`).
+const COLOURS: Timing = Timing::new(ms(150), Curve::Colour);
+
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// `Segmented`: two to four options side by side in a bordered pill; the chosen one sits on a
-/// surface-2 thumb.
+/// surface-2 thumb, which slides to another one.
 #[derive(IntoElement)]
 pub struct Segmented {
     id: ElementId,
@@ -61,9 +66,34 @@ impl Segmented {
     }
 }
 
+/// What lies under the chosen option.
+#[derive(Default)]
+struct Thumb {
+    option: Bounds<Pixels>,
+    left: Glide<Pixels>,
+    width: Glide<Pixels>,
+}
+
+impl Thumb {
+    fn draw(thumb: Rc<RefCell<Self>>, color: Rgba) -> impl IntoElement {
+        let paint = move |row: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
+            let Thumb { option, left, width } = &mut *thumb.borrow_mut();
+            let slides = Timing::new(SHORT, Curve::Spring);
+            // Where it is in the row does not change as the page is scrolled.
+            let left = left.to(option.left() - row.left(), slides, window, cx) + row.left();
+            let width = width.to(option.size.width, slides, window, cx);
+            let shown = Bounds { origin: point(left, option.top()), size: size(width, option.size.height) };
+            window.paint_quad(fill(shown, color).corner_radii(option.size.height / 2.0));
+        };
+        canvas(|_, _, _| (), paint).absolute().top_0().left_0()
+    }
+}
+
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
+        let thumb = window.use_keyed_state((self.id.clone(), "thumb"), cx, |_, _| Rc::<RefCell<Thumb>>::default());
+        let thumb = thumb.read(cx).clone();
         // Every option is a button of its own in the Tab order (`focus-visible:outline-offset-1`).
         let focuses: Vec<Focus> = window.with_id(self.id.clone(), |window| {
             self.options.iter().map(|option| focus(&option.clone().into(), window, cx)).collect()
@@ -71,6 +101,12 @@ impl RenderOnce for Segmented {
         let rings: Vec<Option<Canvas<()>>> =
             focuses.iter().map(|focus| focus.visible.then(|| outline(1.0, None, 0.0, window, cx))).collect();
         let group = self.id.to_string();
+        let inks: Vec<Hsla> = (0..self.options.len())
+            .map(|at| {
+                let ink = if at == self.selected { t.ink } else { t.ink_dim };
+                glide_colour((self.id.clone(), format!("ink-{at}")), ink, COLOURS, window, cx)
+            })
+            .collect();
         div()
             .id(self.id)
             .flex_none()
@@ -81,10 +117,11 @@ impl RenderOnce for Segmented {
             .rounded_full()
             .border(css(1.0))
             .border_color(t.line)
+            .child(Thumb::draw(thumb.clone(), t.surface_2))
             .children(self.options.into_iter().zip(focuses.into_iter().zip(rings)).enumerate().map(
                 |(index, (option, (focus, ring)))| {
                     let on = index == self.selected;
-                    let ink: Hsla = if on { t.ink.into() } else { t.ink_dim.into() };
+                    let ink = inks[index];
                     let hover_ink: Hsla = t.ink.into();
                     let on_pick = self.on_pick.clone().filter(|_| !on);
                     let name = format!("{group}: {option}");
@@ -98,7 +135,12 @@ impl RenderOnce for Segmented {
                         .px(tw(3.0))
                         .rounded_full()
                         .text_color(ink)
-                        .when(on, |b| b.bg(t.surface_2))
+                        .when(on, |b| {
+                            let thumb = thumb.clone();
+                            let place =
+                                canvas(move |bounds, _, _| thumb.borrow_mut().option = bounds, |_, (), _, _| ());
+                            b.child(place.absolute().top_0().left_0().size_full())
+                        })
                         .when(!on, |b| b.cursor_pointer().hover(move |s| s.text_color(hover_ink)))
                         .track_focus(&focus.handle)
                         .debug_selector(|| name)
@@ -137,6 +179,10 @@ impl RenderOnce for Toggle {
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
         // Tailwind's `shadow-sm`: 0 1px 2px 0 rgb(0 0 0 / 0.05).
         let knob_shadow = BoxShadow::new(px(0.0), css(1.0), with_alpha(t.shade, 0.05)).blur_radius(css(2.0) / 2.0);
+        let track = if self.on { t.accent } else { t.line };
+        let track = glide_colour((self.id.clone(), "track"), track, COLOURS, window, cx);
+        let way = if self.on { 16.0 } else { 0.0 };
+        let way = glide((self.id.clone(), "knob"), way, Timing::new(ms(200), Curve::Out), window, cx);
         div()
             .id(self.id)
             .flex_none()
@@ -146,7 +192,7 @@ impl RenderOnce for Toggle {
             .w(css(38.0))
             .h(css(22.0))
             .rounded_full()
-            .bg(if self.on { t.accent } else { t.line })
+            .bg(track)
             .when(self.disabled, |b| b.opacity(0.4))
             .when(!self.disabled, |b| b.cursor_pointer())
             .when_some(focus, |b, focus| b.track_focus(&focus.handle))
@@ -154,7 +200,7 @@ impl RenderOnce for Toggle {
             .child(
                 div()
                     .absolute()
-                    .left(css(if self.on { 3.0 + 16.0 } else { 3.0 }))
+                    .left(css(3.0 + way))
                     .size(tw(4.0))
                     .rounded_full()
                     .bg(if self.on { t.on_accent } else { t.ink })
@@ -205,6 +251,10 @@ impl RenderOnce for Checkbox {
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, Some(6.0), 0.0, window, cx));
         let group: SharedString = format!("checkbox-{:?}", self.id).into();
         let hover_border: Hsla = t.ink.into();
+        let edge = if self.checked { t.accent } else { t.ink_dim };
+        let edge = glide_colour((self.id.clone(), "edge"), edge, COLOURS, window, cx);
+        let filled = if self.checked { t.accent } else { Rgba { a: 0.0, ..t.accent } };
+        let filled = glide_colour((self.id.clone(), "filled"), filled, COLOURS, window, cx);
         let mark = div()
             .id((self.id.clone(), "mark"))
             .flex_none()
@@ -214,11 +264,13 @@ impl RenderOnce for Checkbox {
             .size(css(18.0))
             .rounded(css(5.0))
             .border(css(1.5))
+            .border_color(edge)
+            .bg(filled)
             .map(|b| {
                 if self.checked {
-                    b.border_color(t.accent).bg(t.accent).child(icon("check", 14.0, true, t.on_accent))
+                    b.child(icon("check", 14.0, true, t.on_accent))
                 } else {
-                    b.border_color(t.ink_dim).group_hover(group.clone(), move |s| s.border_color(hover_border))
+                    b.group_hover(group.clone(), move |s| s.border_color(hover_border))
                 }
             });
         let (checked, name) = (self.checked, self.id.to_string());
@@ -310,13 +362,21 @@ impl RenderOnce for Dropdown {
         let t = cx.global::<Tokens>().clone();
         let focus = (!self.disabled).then(|| focus(&self.id, window, cx));
         let ring = focus.as_ref().filter(|focus| focus.visible).map(|_| outline(2.0, None, 0.0, window, cx));
-        let hover_fill = with_alpha(t.line, 0.7);
         let name = self.id.to_string();
+        let touch = touch(&self.id, window, cx);
+        let on_it = *touch.read(cx);
+        let changes = Timing::new(ms(150), Curve::Out);
+        let is_lit = on_it.is_over && !self.disabled;
+        let filled = if is_lit { Rgba { a: 0.7 * t.line.a, ..t.line } } else { t.surface_2 };
+        let filled = glide_colour((self.id.clone(), "fill"), filled, changes, window, cx);
+        let pressed = if self.disabled { 1.0 } else { 0.97 };
+        let scale = sunk(&self.id, on_it, (1.0, pressed), changes, window, cx);
         let tip = self.tooltip.map(|words| Tip::new(self.id.clone(), words).slow());
         let place = Rc::new(Cell::new(Bounds::default()));
         let kept = place.clone();
-        div()
+        let button = div()
             .id(self.id)
+            .touched(&touch)
             .debug_selector(|| name)
             .child(canvas(move |bounds, _, _| kept.set(bounds), |_, _, _, _| ()).absolute().inset_0())
             .children(tip)
@@ -331,10 +391,10 @@ impl RenderOnce for Dropdown {
             .pl(tw(3.0))
             .pr(tw(2.0))
             .rounded_full()
-            .bg(t.surface_2)
+            .bg(filled)
             .text_color(t.ink)
             .when(self.disabled, |b| b.opacity(0.4))
-            .when(!self.disabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover_fill)))
+            .when(!self.disabled, |b| b.cursor_pointer())
             .when_some(focus, |b, focus| b.track_focus(&focus.handle))
             .children(ring)
             .child(icon(self.icon, 16.0, false, t.ink_dim))
@@ -344,7 +404,8 @@ impl RenderOnce for Dropdown {
                     .overflow_hidden()
                     .text_ellipsis(),
             )
-            .child(icon("expand_more", 18.0, false, t.ink_dim))
+            .child(icon("expand_more", 18.0, false, t.ink_dim));
+        group(button).scale(scale)
     }
 }
 
