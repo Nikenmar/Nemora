@@ -2,9 +2,11 @@
 //! (docs/gpui/06-platform-release.md, section 3). Since L1 the web view saves its state in the core
 //! too, so this matters to someone who skipped those releases: their settings, queue, sorting and
 //! equalizer are only in WebView2's `localStorage`, in a LevelDB database ([`super::leveldb`]).
+//! The view's own keys came to the core later: 3.0.0 to 3.0.5 kept the sound, the headphone correction
+//! and the resume position only there, and 3.0.6 still keeps Song Guessr so.
 //!
-//! The state is carried once, while the core has none of it, and as the web view would have made
-//! it at its next start (`checkLocalStorage` in `renderer/src/utils/localStorage.ts`): its storage
+//! The state is carried once, while the core has none of it (the own keys each, until the native build
+//! has written anything), and as the web view would have made it at its next start (`checkLocalStorage` in `renderer/src/utils/localStorage.ts`): its storage
 //! version, the migrations newer than it, then every key the defaults have filled in. The view's own
 //! keys the core also keeps (the sound, the headphone correction, the resume position, Song Guessr)
 //! come with it. The WebView2 folder is copied first and the copy read, and it is left in place.
@@ -13,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use nemora_app::json::{self, Json, Object};
-use nemora_app::store::{self, LOCAL_KEYS, Stamp};
+use nemora_app::store::{self, LOCAL_KEYS, Stamp, StoredTexts};
 use nemora_app::view_state::{SLICES, defaults, fill_slice, slice_defaults};
 
 use super::leveldb;
@@ -34,20 +36,22 @@ pub fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(local).join(r"com.cmrdevs.nemora\EBWebView\Default\Local Storage\leveldb"))
 }
 
-/// Carries the web view's state from the database in `leveldb` into the profile, unless the core
-/// already holds some of it. Returns how many texts were written; `None` when there was nothing to
-/// carry.
+/// Carries the web view's state from the database in `leveldb` into the profile: all of it while the
+/// core holds none, else the own keys it lacks, until the native build has written there itself.
+/// Returns how many texts were written; `None` when there was nothing to carry.
 pub fn carry_over(profile: &Path, leveldb: &Path) -> Result<Option<usize>, String> {
     if !leveldb.join("CURRENT").is_file() {
         return Ok(None);
     }
     let app = nemora_shell::app::App::open(profile).map_err(|error| format!("open the profile: {error}"))?;
     let stored = store::read_texts(&app.read()).map_err(|error| format!("read the view's state: {error}"))?;
-    if !stored.slices.is_empty() {
+    let is_saved = !stored.slices.is_empty();
+    if is_saved && stored.written_by.as_deref() == Some(store::NATIVE) {
         return Ok(None);
     }
-    let entries = read_copy(leveldb)?;
-    let Some(texts) = carried(&local_storage(&entries)) else { return Ok(None) };
+    let storage = local_storage(&read_copy(leveldb)?);
+    let found = if is_saved { own_keys_lacked(&storage, &stored) } else { carried(&storage) };
+    let Some(texts) = found else { return Ok(None) };
     let stamp = Stamp { now: nemora_core::time::now_ms() as f64, lib_rev: app.revision(), by: store::NATIVE };
     app.write_quiet(|db| store::write(db, &texts, stamp))
         .map_err(|error| format!("write the view's state: {error}"))?;
@@ -133,6 +137,16 @@ pub fn carried(storage: &HashMap<String, String>) -> Option<HashMap<String, Stri
     Some(texts)
 }
 
+/// The view's own keys that the core does not have yet, beside the slices a web release saved there.
+fn own_keys_lacked(storage: &HashMap<String, String>, stored: &StoredTexts) -> Option<HashMap<String, String>> {
+    let lacked: HashMap<_, _> = LOCAL_KEYS
+        .into_iter()
+        .filter(|key| !stored.local.contains_key(*key))
+        .filter_map(|key| Some((key.to_owned(), storage.get(key)?.clone())))
+        .collect();
+    (!lacked.is_empty()).then_some(lacked)
+}
+
 fn reset_equalizer(saved: &mut Object) {
     if let Some(preset) = defaults().get("equalizerPreset") {
         saved.insert("equalizerPreset", preset.clone());
@@ -206,7 +220,9 @@ mod tests {
     use nemora_app::json::{self, Json};
     use nemora_app::view_state::defaults;
 
-    use super::{carried, is_latest_version, local_storage};
+    use nemora_app::store::StoredTexts;
+
+    use super::{carried, is_latest_version, local_storage, own_keys_lacked};
 
     fn key(origin: &str, name: &str) -> Vec<u8> {
         let mut key = format!("_{origin}\0").into_bytes();
@@ -265,6 +281,21 @@ mod tests {
             storage.insert("version".to_owned(), version.to_owned());
         }
         storage
+    }
+
+    /// 3.0.5 saved its slices in the core, the sound and the rest of its own keys only in the view.
+    #[test]
+    fn the_own_keys_that_an_earlier_release_left_in_the_view() {
+        let mut kept = storage(Some("3.0.5-stable"), "{}");
+        kept.insert("nemora.sound".to_owned(), "{\"semitones\":-2}".to_owned());
+        kept.insert("nemora.correction".to_owned(), "{\"model\":\"old\"}".to_owned());
+        let mut stored = StoredTexts::default();
+        stored.local.insert("nemora.correction".to_owned(), "{\"model\":\"new\"}".to_owned());
+        let lacked = own_keys_lacked(&kept, &stored).unwrap();
+        assert_eq!(lacked, HashMap::from([("nemora.sound".to_owned(), "{\"semitones\":-2}".to_owned())]));
+
+        stored.local.extend(lacked);
+        assert_eq!(own_keys_lacked(&kept, &stored), None);
     }
 
     fn slice(texts: &HashMap<String, String>, name: &str) -> Json {
