@@ -68,7 +68,7 @@ jobs:
       - name: Check and test
         run: |
           cargo test --workspace --locked
-          cargo test --manifest-path apps/desktop-native/Cargo.toml --locked --features parity
+          (cd apps/desktop-native && cargo test --locked --features parity)
           node tools/licenses/licenses.mjs --native --check
 
       # The release's text is "## Nemora 3.0.0-stable", as every release before it, then this version's
