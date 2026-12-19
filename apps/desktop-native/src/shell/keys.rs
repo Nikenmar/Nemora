@@ -167,8 +167,9 @@ fn written(_place: u32) -> Written {
 mod tests {
     use super::*;
 
+    /// On a US keyboard, whatever layout the tests run under.
     fn press(key: &'static str, focus: Focus) -> Option<Shortcut> {
-        shortcut(&Keystroke::parse(key).unwrap(), focus)
+        shortcut_on(&Keystroke::parse(key).unwrap(), focus, ENGLISH)
     }
 
     /// A layout by what its keys write at [`PLACES`].

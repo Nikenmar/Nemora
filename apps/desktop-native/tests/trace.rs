@@ -63,6 +63,15 @@ fn state(stand: &mut Stand) -> Value {
     })
 }
 
+/// What Windows calls the key of `/` under the layout the tests run under: a Russian one writes `.`
+/// there, and `/` on the key of the backslash.
+fn slash_key() -> String {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK, MapVirtualKeyW};
+    // SAFETY: both only read the keyboard layout of this thread.
+    let sign = unsafe { MapVirtualKeyW(MapVirtualKeyW(0x35, MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) };
+    char::from_u32(sign & 0xffff).unwrap_or('/').to_string()
+}
+
 fn walk(stand: &mut Stand, step: &str) {
     let (name, value) = step.split_once(':').unwrap();
     let place = || {
@@ -70,7 +79,7 @@ fn walk(stand: &mut Stand, step: &str) {
         point(px(x.parse().unwrap()), px(y.parse().unwrap()))
     };
     match name {
-        "key" => stand.key(value),
+        "key" => stand.key(&value.replace('/', &slash_key())),
         "type" => stand.cx.simulate_input(value),
         "click" => stand.cx.simulate_click(place(), Modifiers::none()),
         "double" => {
