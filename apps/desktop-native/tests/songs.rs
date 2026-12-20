@@ -4,8 +4,12 @@ mod stand;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
-use gpui_kit::{Modifiers, TestAppContext};
+use gpui_kit::{
+    MiddleClickAutoscroll, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point,
+    px,
+};
 use nemora_desktop_native::navigation::Page;
 use stand::*;
 
@@ -180,5 +184,50 @@ fn the_page_of_a_song_puts_the_artists_of_its_title_right(cx: &mut TestAppContex
     assert!(stand.has("song-detail-0"));
     stand.click("song-artist-1");
     assert_eq!(stand.page(), Page::Artist { id: "Cedar".to_owned() });
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn the_middle_button_scrolls_the_list_from_over_a_row(cx: &mut TestAppContext) {
+    let place = Place::new();
+    for at in 0..40 {
+        place.add(&format!("tone {at:02}"), 40, "Ash");
+    }
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.cx.update(|window, cx| {
+        MiddleClickAutoscroll::init(cx);
+        window.refresh();
+    });
+    stand.wait_for("song-3");
+    stand.move_on(Duration::from_millis(16));
+    let top = |stand: &mut Stand| stand.cx.debug_bounds("song-3").unwrap().top();
+    let before = top(&mut stand);
+    let at = stand.place("song-3", 0.4);
+    let (button, modifiers) = (MouseButton::Middle, Modifiers::default());
+    stand.cx.simulate_event(MouseDownEvent { position: at, button, modifiers, click_count: 1, first_mouse: false });
+    stand.cx.simulate_event(MouseUpEvent { position: at, button, modifiers, click_count: 1 });
+    let down = at + point(px(0.0), px(100.0));
+    stand.cx.simulate_event(MouseMoveEvent { position: down, pressed_button: None, modifiers });
+    for _ in 0..30 {
+        stand.move_on(Duration::from_millis(16));
+    }
+    // About 200 px a second 100 px below where it was pressed.
+    let went = f32::from(before - top(&mut stand));
+    assert!(went > 60.0, "{went}");
+    stand.click("song-6");
+
+    // Pressed in the page's header, which does not scroll, the list goes too.
+    let before = top(&mut stand);
+    let at = stand.place("songs-sort", 0.5);
+    stand.cx.simulate_event(MouseDownEvent { position: at, button, modifiers, click_count: 1, first_mouse: false });
+    stand.cx.simulate_event(MouseUpEvent { position: at, button, modifiers, click_count: 1 });
+    let down = at + point(px(0.0), px(100.0));
+    stand.cx.simulate_event(MouseMoveEvent { position: down, pressed_button: None, modifiers });
+    for _ in 0..30 {
+        stand.move_on(Duration::from_millis(16));
+    }
+    let went = f32::from(before - top(&mut stand));
+    assert!(went > 60.0, "{went}");
     stand.stop();
 }
