@@ -9,6 +9,7 @@ const ONLINE = [
   'updates',
   'lyrics',
   'pages',
+  'artistPictures',
   'tagSearch',
   'translation',
   'autoEq',

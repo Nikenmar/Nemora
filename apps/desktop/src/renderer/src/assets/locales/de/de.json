@@ -380,7 +380,11 @@
       },
       "pages": {
         "name": "Album-, Interpreten- und Songseiten",
-        "what": "Last.fm und Deezer, wenn du eine solche Seite öffnest: Album-, Interpreten- oder Songname, für Beschreibung, Interpretenbilder und ähnliche Titel."
+        "what": "Last.fm, wenn du eine solche Seite öffnest: Album-, Interpreten- oder Songname, für Beschreibung und ähnliche Titel."
+      },
+      "artistPictures": {
+        "name": "Interpretenbilder",
+        "what": "Spotify über Nemoras eigenen Server und Deezer, im Hintergrund und wenn du die Seite eines Interpreten öffnest: die Namen der Interpreten deiner Mediathek, manchmal mit dem Titel eines ihrer Songs, um ihre Bilder zu finden."
       },
       "tagSearch": {
         "name": "Suche im Tag-Editor",

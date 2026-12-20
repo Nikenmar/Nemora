@@ -379,7 +379,11 @@
       },
       "pages": {
         "name": "Album, artist and song pages",
-        "what": "Last.fm and Deezer, when you open such a page: the album, artist or song name, for its description, the artist's pictures and similar tracks."
+        "what": "Last.fm, when you open such a page: the album, artist or song name, for its description and similar tracks."
+      },
+      "artistPictures": {
+        "name": "Artists' pictures",
+        "what": "Spotify, through Nemora's own server, and Deezer, in the background and when you open an artist's page: the names of the artists in your library, sometimes with the title of one of their songs, to find their pictures."
       },
       "tagSearch": {
         "name": "Tag editor search",
