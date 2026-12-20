@@ -19,6 +19,7 @@ pub mod song_cover;
 pub mod song_info_lastfm;
 pub mod song_metadata;
 pub mod spotify_artworks;
+pub mod spotify_page;
 pub mod translate_text;
 
 pub use artist_info::{
@@ -26,7 +27,7 @@ pub use artist_info::{
     build_deezer_artist_search_request, get_artist_info_from_net, parse_deezer_artist_search_response,
     select_artist_artworks, valid_deezer_artist_image,
 };
-pub use artist_pictures::{ArtistPictures, SpotifyRest, find_artist_pictures};
+pub use artist_pictures::{ArtistPictures, SPOTIFY, SpotifyRest, find_artist_pictures};
 pub use build_env::{
     BuildEnv, CompileTimeBuildEnv, MAIN_VITE_DISCORD_CLIENT_ID, MAIN_VITE_ENCRYPTION_SECRET, MAIN_VITE_LAST_FM_API_KEY,
     MAIN_VITE_SENTRY_DSN, MapBuildEnv, compile_time_var,
@@ -72,6 +73,7 @@ pub use spotify_artworks::{
     SpotifyArtworks, SpotifyArtworksError, build_request as build_spotify_artworks_request,
     fetch_song_artworks_from_spotify, parse_response as parse_spotify_artworks_response,
 };
+pub use spotify_page::{SpotifyArtist, SpotifyArtistPage};
 pub use translate_text::{
     RawTranslateResponse, TranslateOutput, TranslatedSentence, TranslationError,
     build_request as build_translate_request, parse_response as parse_translate_response, translate_text,
