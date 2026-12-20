@@ -23,6 +23,9 @@
           "note": "Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none"
         },
         {
+          "note": "An artist's page shows their monthly listeners, header, description, links and similar artists from Spotify, offline too"
+        },
+        {
           "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
         },
         {
@@ -68,6 +71,9 @@
           },
           {
             "note": "Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none"
+          },
+          {
+            "note": "An artist's page shows their monthly listeners, header, description, links and similar artists from Spotify, offline too"
           },
           {
             "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
