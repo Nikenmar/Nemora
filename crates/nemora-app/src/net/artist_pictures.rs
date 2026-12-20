@@ -1,5 +1,6 @@
 //! The pictures of the library's artists. New in 3.1: Spotify's first, as artists dress their profiles
 //! there, asked through art-getter, Nemora's proxy of the Spotify API; Deezer's when Spotify has none.
+//! When art-getter answers that Spotify wants a rest (a 429), Spotify is not asked until it is over.
 //!
 //! Both services answer a name with artists and with songs. An artist counts when a song of theirs
 //! there is one of the artist's songs in the library; the most such songs wins. When the name brings
@@ -9,22 +10,24 @@
 //! down, and "hiræth" with four artists of that name and songs called "Hiraeth" (2026-12-20).
 
 use std::cmp::Reverse;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use nemora_core::playlist_match::{Titles, same_name};
 use serde_json::Value;
 
 use super::artist_info::{DeezerArtistInfo, deezer_pictures};
-use super::client::{
-    HttpRequest, HttpTransport, NetClient, PrivacyEntry, TransportError, build_url_with_query, encode_uri_component,
-};
+use super::client::{HttpRequest, HttpTransport, NetClient, PrivacyEntry, TransportError, build_url_with_query};
 use super::is_online::OnlineCheck;
 use super::repository::OnlineArtistArtworks;
 
-/// art-getter passes `id` on to `https://api.spotify.com/v1/search/` and puts `?market=US` after it,
-/// which the last parameter of the search takes in.
-const ART_GETTER_SEARCH_URL: &str = "https://art-getter-reborncmr.vercel.app/api/apee?inputType=search&id=";
-/// The artists, and the songs, in one answer of Spotify's.
-const SPOTIFY_LIMIT: usize = 10;
+/// art-getter, and its search for an artist's pictures: Spotify's search for ten artists and ten
+/// songs, with no market, cut down to what is read here, in Spotify's own shape.
+const ART_GETTER: &str = "https://art-getter-reborncmr.vercel.app";
+const ART_GETTER_SEARCH: &str = "/api/nemora/search";
+/// A rest art-getter asks for without saying how long, and the longest one believed.
+const SOME_REST: Duration = Duration::from_secs(60);
+const LONGEST_REST: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// [`OnlineArtistArtworks::found_by`] of pictures from Spotify.
 pub const SPOTIFY: &str = "spotify";
@@ -42,6 +45,26 @@ pub enum ArtistPictures {
     Failed(String),
 }
 
+/// Until when Spotify is not asked, after art-getter answered that it wants a rest. One for every
+/// search of the app, so that the background search and an artist's page both keep it.
+#[derive(Debug, Default)]
+pub struct SpotifyRest(Mutex<Option<Instant>>);
+
+impl SpotifyRest {
+    pub const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn is_resting(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|until| Instant::now() < until)
+    }
+
+    fn rest(&self, wait: Option<Duration>) {
+        let wait = wait.unwrap_or(SOME_REST).clamp(Duration::from_secs(1), LONGEST_REST);
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + wait);
+    }
+}
+
 /// An artist as a service has them.
 struct Someone {
     id: String,
@@ -57,26 +80,28 @@ struct Song {
 }
 
 /// Looks for the pictures of the artist `name`, whose songs in the library are `titles`. `known` are
-/// the pictures kept for them before Spotify was asked: they stay when Spotify has none.
+/// the pictures kept for them before Spotify was asked: they stay when Spotify has none. While Spotify
+/// `rest`s, it counts as not answering.
 pub fn find_artist_pictures<T: HttpTransport, O: OnlineCheck, E>(
     client: &NetClient<T, O, E>,
     name: &str,
     titles: &[String],
     known: Option<&OnlineArtistArtworks>,
+    rest: &SpotifyRest,
 ) -> ArtistPictures {
     let known_titles = Titles::new(titles.iter().map(String::as_str));
     let titles = (titles, &known_titles);
     let by = |pictures: &OnlineArtistArtworks, service: Option<&str>| {
         ArtistPictures::Found(OnlineArtistArtworks { found_by: service.map(str::to_owned), ..pictures.clone() })
     };
-    let spotify = Service::Spotify.find(client, name, titles);
+    let spotify = Service::Spotify.find(client, name, titles, rest);
     match (&spotify, known) {
         (Ok(Some(found)), _) => return by(found, Some(SPOTIFY)),
         (Ok(None), Some(known)) => return by(known, Some(DEEZER)),
         (Err(error), Some(_)) => return ArtistPictures::Failed(error.to_string()),
         _ => {}
     }
-    match (Service::Deezer.find(client, name, titles), spotify) {
+    match (Service::Deezer.find(client, name, titles, rest), spotify) {
         // Spotify is asked again later when it did not answer.
         (Ok(Some(found)), spotify) => by(&found, spotify.is_ok().then_some(DEEZER)),
         (Ok(None), Ok(_)) => ArtistPictures::Nothing,
@@ -94,10 +119,7 @@ impl Service {
     fn request(self, name: &str) -> HttpRequest {
         let name = name.trim();
         let url = match self {
-            Self::Spotify => {
-                let search = format!("?q={}&type=artist,track&limit={SPOTIFY_LIMIT}&x=", encode_uri_component(name));
-                format!("{ART_GETTER_SEARCH_URL}{}", encode_uri_component(&search))
-            }
+            Self::Spotify => build_url_with_query(ART_GETTER, Some(ART_GETTER_SEARCH), &[("q", name)]),
             // The name as words: Deezer's `artist:` finds far less (2026-12-19).
             Self::Deezer => build_url_with_query("https://api.deezer.com", Some("/search"), &[("q", name)]),
         };
@@ -111,12 +133,13 @@ impl Service {
         client: &NetClient<T, O, E>,
         name: &str,
         (titles, known): (&[String], &Titles),
+        rest: &SpotifyRest,
     ) -> Result<Option<OnlineArtistArtworks>, TransportError> {
-        let (mut people, mut songs) = self.ask(client, name)?;
+        let (mut people, mut songs) = self.ask(client, name, rest)?;
         let mut chosen = choose(name, known, &people, &songs);
         if chosen.as_ref().is_none_or(|choice| choice.songs == 0)
             && let Some(title) = titles.first()
-            && let Ok((more_people, more_songs)) = self.ask(client, &format!("{title} {name}"))
+            && let Ok((more_people, more_songs)) = self.ask(client, &format!("{title} {name}"), rest)
         {
             for someone in more_people {
                 if !people.iter().any(|known| known.id == someone.id) {
@@ -144,14 +167,23 @@ impl Service {
         self,
         client: &NetClient<T, O, E>,
         words: &str,
+        rest: &SpotifyRest,
     ) -> Result<(Vec<Someone>, Vec<Song>), TransportError> {
+        let is_spotify = matches!(self, Self::Spotify);
+        if is_spotify && rest.is_resting() {
+            return Err(TransportError::Http("Spotify rests, as art-getter asked".to_owned()));
+        }
         let response = client.send(&self.request(words))?;
         let answer: Value = serde_json::from_str(&response.body).unwrap_or_default();
+        // art-getter passes on Spotify's 429 with the seconds to wait.
+        if is_spotify && response.status == 429 {
+            rest.rest(answer["retryAfter"].as_u64().map(Duration::from_secs));
+        }
         let read = match self {
             Self::Spotify => spotify,
             Self::Deezer => deezer,
         };
-        // Deezer says that it was asked too often with a 200 and no list; art-getter fails with a 500.
+        // Deezer says that it was asked too often with a 200 and no list; art-getter with its status.
         read(&answer)
             .filter(|_| response.is_ok())
             .ok_or_else(|| TransportError::Http(format!("status {} and no list of artists", response.status)))
@@ -255,16 +287,18 @@ mod tests {
     use super::*;
     use crate::net::{FixedOnlineCheck, HttpResponse, MapBuildEnv, PrivacyPolicy};
 
-    /// What Spotify (`None` for art-getter's failure) and Deezer answer, and the addresses asked.
+    /// What Spotify (`None` for art-getter's failure, a `retryAfter` for its 429) and Deezer answer,
+    /// and the addresses asked.
     struct Services(Option<Value>, Value, RefCell<Vec<String>>);
 
     impl HttpTransport for Services {
         fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
             assert_eq!(request.privacy, PrivacyEntry::ArtistPictures);
             self.2.borrow_mut().push(request.url.clone());
-            let (status, body) = match (request.url.starts_with(ART_GETTER_SEARCH_URL), &self.0) {
+            let (status, body) = match (request.url.starts_with(ART_GETTER), &self.0) {
+                (true, Some(spotify)) if spotify.get("retryAfter").is_some() => (429, spotify.to_string()),
                 (true, Some(spotify)) => (200, spotify.to_string()),
-                (true, None) => (500, "A server error has occurred".to_owned()),
+                (true, None) => (502, json!({ "error": "spotify_failed" }).to_string()),
                 (false, _) => (200, self.1.to_string()),
             };
             Ok(HttpResponse { status, status_text: String::new(), body })
@@ -301,11 +335,21 @@ mod tests {
         spotify: Option<Value>,
         deezer: Value,
     ) -> (ArtistPictures, Vec<String>) {
+        look_resting(name, titles, known, (spotify, deezer), &SpotifyRest::new())
+    }
+
+    fn look_resting(
+        name: &str,
+        titles: &[&str],
+        known: Option<&OnlineArtistArtworks>,
+        (spotify, deezer): (Option<Value>, Value),
+        rest: &SpotifyRest,
+    ) -> (ArtistPictures, Vec<String>) {
         let services = Services(spotify, deezer, RefCell::new(Vec::new()));
         let client =
             NetClient::with_parts(services, FixedOnlineCheck(true), MapBuildEnv::new(), PrivacyPolicy::allow_all());
         let titles: Vec<String> = titles.iter().map(|title| (*title).to_owned()).collect();
-        let found = find_artist_pictures(&client, name, &titles, known);
+        let found = find_artist_pictures(&client, name, &titles, known, rest);
         (found, client.transport().2.take())
     }
 
@@ -337,9 +381,9 @@ mod tests {
                 found_by: Some(SPOTIFY.into()),
             }
         );
-        // One question, of Spotify, through art-getter's address.
-        let search = "%3Fq%3D%25E7%25B1%25B3%25E6%25B4%25A5%25E7%258E%2584%25E5%25B8%25AB%26type%3Dartist%2Ctrack%26limit%3D10%26x%3D";
-        assert_eq!(asked, [format!("{ART_GETTER_SEARCH_URL}{search}")]);
+        // One question, of Spotify, through art-getter's search.
+        let search = "https://art-getter-reborncmr.vercel.app/api/nemora/search?q=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB";
+        assert_eq!(asked, [search]);
     }
 
     #[test]
@@ -351,7 +395,7 @@ mod tests {
         assert_eq!(medium(&found), Some(("https://i.scdn/band/320", Some(SPOTIFY))));
         // The name brought no song of theirs: asked once more with one.
         assert_eq!(asked.len(), 2);
-        assert!(asked[1].contains("Land%2520of%2520Confusion%2520Genesis"), "{}", asked[1]);
+        assert!(asked[1].ends_with("?q=Land+of+Confusion+Genesis"), "{}", asked[1]);
         // Their song in the library outweighs the name.
         let answer = spotify_answer(artists(), &[("Gold", &["other"])]);
         let (found, asked) = look("Genesis", &["Gold"], None, Some(answer), json!({}));
@@ -412,5 +456,31 @@ mod tests {
         let answer = spotify_answer(vec![spotify_artist("band", "Band", 10, true)], &[]);
         let (found, _) = look("Band", &[], Some(&known), Some(answer), deezer);
         assert_eq!(medium(&found), Some(("https://i.scdn/band/320", Some(SPOTIFY))));
+    }
+
+    #[test]
+    fn spotify_is_not_asked_while_art_getter_asks_for_a_rest() {
+        let deezer = json!({ "data": [deezer_song("Song", 1, "Band", "band")] });
+        let busy = || Some(json!({ "error": "rate_limited", "retryAfter": 600 }));
+        let rest = SpotifyRest::new();
+        // Asked for a rest: Deezer's pictures for now, and Spotify asked again later.
+        let (found, asked) = look_resting("Band", &["Song"], None, (busy(), deezer.clone()), &rest);
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/band/250.jpg", None)));
+        assert_eq!(asked.len(), 2, "Spotify once, Deezer once: {asked:?}");
+        // While it rests, Spotify is not asked at all.
+        let (found, asked) = look_resting("Other", &["Song"], None, (busy(), deezer.clone()), &rest);
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/band/250.jpg", None)));
+        assert!(asked.iter().all(|url| url.starts_with("https://api.deezer.com")), "{asked:?}");
+        let known = OnlineArtistArtworks {
+            picture_small: "s".into(),
+            picture_medium: "m".into(),
+            picture_xl: None,
+            found_by: None,
+        };
+        let (found, asked) = look_resting("Band", &[], Some(&known), (busy(), deezer.clone()), &rest);
+        assert!(matches!(found, ArtistPictures::Failed(_)));
+        assert!(asked.is_empty(), "{asked:?}");
+        // A rest is the app's: another one asks.
+        assert_eq!(look("Band", &[], Some(&known), busy(), deezer).1.len(), 1);
     }
 }

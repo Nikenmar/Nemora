@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use nemora_app::net::{ArtistPictures, NetClient, OnlineCheck, SystemOnlineCheck, find_artist_pictures};
+use nemora_app::net::{ArtistPictures, NetClient, OnlineCheck, SpotifyRest, SystemOnlineCheck, find_artist_pictures};
 use nemora_core::library::{self, NameSort};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
@@ -31,6 +31,8 @@ const NOTHING_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const TITLES: usize = 30;
 /// Failures in a row that end a round: a service is down.
 const FAILURES: usize = 5;
+/// The rest art-getter asks for, kept by the background search and the artists' pages alike.
+static SPOTIFY_REST: SpotifyRest = SpotifyRest::new();
 
 /// Looks for the pictures of the library's artists until Nemora quits.
 pub fn start(host: Native) {
@@ -127,7 +129,7 @@ pub fn look_for(host: &Native, net: &NetClient, name: &str) -> Result<bool, Stri
     {
         return Ok(false);
     }
-    match find_artist_pictures(net, name, &titles, known.as_ref()) {
+    match find_artist_pictures(net, name, &titles, known.as_ref(), &SPOTIFY_REST) {
         ArtistPictures::Found(pictures) => {
             let is_new = known.is_none_or(|known| known.picture_medium != pictures.picture_medium);
             let medium = pictures.picture_medium.clone();
