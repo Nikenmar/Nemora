@@ -186,7 +186,9 @@ impl Edge {
         // The scripts read the page in English.
         self.page("Network.setExtraHTTPHeaders", json!({ "headers": { "Accept-Language": "en-US,en;q=0.9" } }))?;
         self.page("Network.setBlockedURLs", json!({ "urls": BLOCKED }))?;
-        // The player's service worker would keep all of it on the disk, another 50 MB.
+        // The player's service worker would keep all of it on the disk, another 50 MB. Without the Page
+        // domain on, Edge takes the script and never runs it.
+        self.page("Page.enable", json!({}))?;
         self.page(
             "Page.addScriptToEvaluateOnNewDocument",
             json!({ "source": "delete Navigator.prototype.serviceWorker" }),
