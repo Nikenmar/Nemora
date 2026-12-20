@@ -16,6 +16,7 @@ use crate::primitives::link::{cut, link, piece};
 use crate::primitives::touch::{Over, Touched, closer, lifted, popped, touch};
 use crate::primitives::{Checkbox, glyph, sound_tag, tabular, text};
 use crate::selection::Kind;
+use crate::shell::placed;
 use crate::songs::SongItem;
 use crate::theme::Tokens;
 use crate::words::Words;
@@ -52,7 +53,7 @@ impl SongList {
 
     fn lines(&self, columns: usize, gap: Pixels, mut card: impl FnMut(usize) -> AnyElement) -> Div {
         let count = self.songs.len().min(self.most);
-        let mut lines = div().w_full().flex().flex_col();
+        let mut lines = placed(div(), &SongList::outer_box()).flex().flex_col();
         for first in (0..count).step_by(columns) {
             let mut line = div().w_full().flex().gap(gap);
             for at in first..first + columns {

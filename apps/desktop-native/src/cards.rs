@@ -19,6 +19,7 @@ use crate::primitives::link::{cut, link};
 use crate::primitives::touch::{Over, Touch, Touched, closer, lifted, touch};
 use crate::primitives::{Checkbox, glyph, label, text, windowed};
 use crate::selection::Kind;
+use crate::shell::placed;
 use crate::song_list::artist;
 use crate::theme::Tokens;
 use crate::things::{self, Thing};
@@ -61,6 +62,12 @@ struct Blank {
 }
 
 impl Cards {
+    /// Where the cards stand: their own outermost box, and where GPUI keeps them while nothing they
+    /// show changes (Home's shelves).
+    pub fn outer_box() -> StyleRefinement {
+        StyleRefinement::default().w_full()
+    }
+
     pub fn new(parts: &Parts, kind: Kind, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
         Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid, rises: None }
@@ -504,17 +511,17 @@ impl Render for Cards {
                 let grid = windowed::grid("cards", self.things.len(), self.cell(), move |range, window, cx| {
                     cards.update(cx, |cards, cx| cards.cards(range, window, cx))
                 });
-                div().w_full().child(grid)
+                placed(div(), &Self::outer_box()).child(grid)
             }
             Placing::Lines(most) => {
                 let count = self.things.len().min(most);
-                div().w_full().flex().flex_wrap().children(self.cards(0..count, window, cx))
+                placed(div(), &Self::outer_box()).flex().flex_wrap().children(self.cards(0..count, window, cx))
             }
             Placing::Spread(most) => {
                 let count = self.things.len().min(most);
                 let mut cards = self.cards(0..count, window, cx).into_iter();
                 let share = |_| div().flex_1().min_w_0().flex().justify_center().children(cards.next());
-                div().w_full().flex().children((0..most).map(share))
+                placed(div(), &Self::outer_box()).flex().children((0..most).map(share))
             }
         }
     }

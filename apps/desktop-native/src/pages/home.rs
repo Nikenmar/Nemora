@@ -214,11 +214,12 @@ impl HomePage {
         self.newest.update(cx, |list, cx| list.show_columns(room.songs(), 1, cx));
         let songs = |title, list: &Entity<SongList>, id, tip, sort, page| {
             let is_empty = list.read(cx).songs().is_empty();
-            (!is_empty).then(|| shelf(title, Some(self.all(id, tip, sort, page, cx)), list.clone(), room, cx))
+            let list = list.clone().cached_measured(SongList::outer_box());
+            (!is_empty).then(|| shelf(title, Some(self.all(id, tip, sort, page, cx)), list, room, cx))
         };
         let artists = |title, cards: &Entity<Cards>| {
             let is_empty = cards.read(cx).things().is_empty();
-            (!is_empty).then(|| shelf(title, None, cards.clone(), room, cx))
+            (!is_empty).then(|| shelf(title, None, cards.clone().cached_measured(Cards::outer_box()), room, cx))
         };
         let playlist = |id: &str| Page::Playlist { id: id.to_owned() };
         let tip = "homePage.openSongsWithNewestSortOption";

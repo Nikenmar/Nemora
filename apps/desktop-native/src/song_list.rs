@@ -151,6 +151,12 @@ pub struct SongList {
 }
 
 impl SongList {
+    /// Where its cards and tiles stand: their own outermost box, and where GPUI keeps them while
+    /// nothing they show changes (Home's shelves).
+    pub fn outer_box() -> StyleRefinement {
+        StyleRefinement::default().w_full()
+    }
+
     pub fn new(parts: &Parts, plays: Plays, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.deck, |list, deck, cx| {
             let shown = Shown::of(deck.read(cx).bar());

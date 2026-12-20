@@ -196,6 +196,6 @@ impl Render for ForYou {
         div()
             .mb(css(room.under))
             .child(shelf_head(title, Some(all)).when(is_wrapped, |d| d.items_start()))
-            .child(div().pr(tw(4.0)).child(self.list.clone()))
+            .child(div().pr(tw(4.0)).child(self.list.clone().cached_measured(SongList::outer_box())))
     }
 }
