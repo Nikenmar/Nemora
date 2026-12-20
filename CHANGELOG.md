@@ -42,6 +42,7 @@ Both releases were measured four times on the same PC and the same copy of a lib
 - **Equalizer and headphone correction** no longer turn the song down. The equalizer lowered everything by your largest boost, and a headphone profile by its own preamp, 6.3 dB for a Sennheiser HD 600. Now a boost is heard in full, and only peaks past full scale are cut off, as they already were with a changed speed or reverb. With large boosts on a loud song at full volume those cuts can be heard; a lower volume in Nemora makes room for them.
 - **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files. 3.0 edited only MP3 and FLAC. A save that fails says so.
 - **Ctrl+A** selects every song of the list without a click on the list first.
+- **The accent from the cover** changes with the cover light, over 600 ms, instead of at once. So does a newly chosen accent.
 - **Discord status** shows the cover of the song, and its title says the sound you hear, as the player bar does: "Song - Sped Up", or the name of a version. Discord shows only pictures from the internet, so while Discord is running Nemora sends the song's title and artist to Deezer, and to iTunes if Deezer does not have the song. The cover is of the same recording, or of the original song for a slowed or nightcore upload. A song that neither has keeps Nemora's logo, and the empty square in the corner is gone. The privacy list in Settings says this under what goes over the internet.
 - **Artist pictures** are looked for by themselves for every artist in your library, one every two seconds in the background, those with the most songs first. 3.0 looked only when an artist's page was opened, so the lists showed a song's cover for everyone else. The pictures come from Spotify, where artists keep their profiles, through Nemora's own server, and from Deezer when Spotify does not have the artist. An artist is taken only when one of their songs in your library is among their songs there, or, with no such song, when nobody else has their name; this tells apart the four artists Spotify has called hiræth. Pictures that 3.0 took from Deezer give way to Spotify's. The privacy list in Settings has a line of its own for this.
 
@@ -54,6 +55,7 @@ Both releases were measured four times on the same PC and the same copy of a lib
 - **Blocking a folder.** The dialog is translated, and its checkbox that did nothing is gone. A subfolder taken off the blacklist no longer turns into a music folder of its own.
 - **Discord's time bar** runs at the speed you hear. A sped-up song showed more time left than it had, and a change of speed while it played was not passed on.
 - **Search** shows the right icons on the Albums and Artists filters.
+- **Page headers** no longer show a bright rim at their lower corners, where the blurred cover came through.
 - **Stats in a narrow window** keeps its buttons and the period in view.
 
 ### Known issues
