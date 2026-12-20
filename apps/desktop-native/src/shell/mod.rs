@@ -629,6 +629,13 @@ impl Shell {
     }
 }
 
+/// `element` standing at `place`, which is also where GPUI keeps it while it is reused
+/// (third_party/gpui/NEMORA.md, F33): one style for both, so the two never part.
+pub(crate) fn placed<E: Styled>(mut element: E, place: &StyleRefinement) -> E {
+    element.style().refine(place);
+    element
+}
+
 /// Nothing moves when the user prefers so here, or else as Windows says.
 /// The version of the reference (`other/shots.tsx`).
 fn sample_version() -> NewVersion {
@@ -681,6 +688,7 @@ impl Render for Shell {
         }
         self.stop = Some(stop);
         let queue_flight = motion::queue_flight(window, cx);
+        let sidebar_box = sidebar::outer_box(window);
         let window = div()
             .relative()
             .size_full()
@@ -705,7 +713,8 @@ impl Render for Shell {
             Shape::Full => {
                 let place = div().absolute().inset_0().child(self.full_screen.clone());
                 let controls = self.ambient.read(cx).controls(cx);
-                let title_bar = landing("title-bar", "title-bar", self.title_bar.clone());
+                let title_bar =
+                    landing("title-bar", "title-bar", self.title_bar.clone().cached(title_bar::outer_box()));
                 let title_bar = div().flex_none().opacity(controls).child(title_bar);
                 window.child(place).child(title_bar).child(self.notices.clone()).child(motion::flights())
             }
@@ -717,17 +726,17 @@ impl Render for Shell {
                 let page = self.page(&t, cx);
                 window
                     .bg(t.chrome)
-                    .child(landing("title-bar", "title-bar", self.title_bar.clone()))
+                    .child(landing("title-bar", "title-bar", self.title_bar.clone().cached(title_bar::outer_box())))
                     .child(
                         div()
                             .flex_1()
                             .min_h_0()
                             .flex()
-                            .child(landing("sidebar", "sidebar", self.sidebar.clone()))
+                            .child(landing("sidebar", "sidebar", self.sidebar.clone().cached(sidebar_box)))
                             .child(page)
                             .child(self.notices.clone()),
                     )
-                    .child(landing("player-bar", "player-bar", self.player_bar.clone()))
+                    .child(landing("player-bar", "player-bar", self.player_bar.clone().cached(player_bar::outer_box())))
                     .child(self.update.clone())
                     .child(motion::flights())
                     .child(queue_flight)

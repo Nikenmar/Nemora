@@ -101,6 +101,11 @@ impl RenderOnce for Landing {
             flight.news.push((self.name, painted.clone(), self.comes));
         }
         // While it travels it is drawn where it is, unseen, and its picture is put above the rest.
+        // Its view is drawn anew each frame of the way, so the frame after it lands shows it even
+        // where GPUI keeps the view (third_party/gpui/NEMORA.md, F33).
+        if is_flying {
+            window.request_animation_frame();
+        }
         let effect = if is_flying { GroupEffect { opacity: 0.0, ..GroupEffect::default() } } else { super::PLAIN };
         group(self.child).effect(effect).keep(&painted)
     }

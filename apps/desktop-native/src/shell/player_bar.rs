@@ -9,12 +9,12 @@ use nemora_app::smart_shuffle::{Mode, Steer};
 use nemora_app::sound::{Unit, speed_label};
 use nemora_app::view_state::Repeat;
 
-use super::Size;
 use super::controls::{PlayButton, volume_icon, volume_slider};
 use super::faces::faces;
 use super::light::bar_light;
 use super::seek_row::SeekRow;
 use super::up_next;
+use super::{Size, placed};
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
@@ -512,16 +512,19 @@ fn width_of_middle(window: &Window) -> Pixels {
     css(576.0).min(window.viewport_size().width * 0.44).max(css(320.0))
 }
 
+/// Where the bar stands in the window: its own outermost box, and where GPUI keeps it while
+/// nothing it shows changes (`Shell`).
+pub fn outer_box() -> StyleRefinement {
+    StyleRefinement::default().flex_none().h(css(76.0)).w_full()
+}
+
 impl Render for PlayerBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
         let size = Size::of(window);
         let bar = self.parts.deck.read(cx).bar().clone();
-        div()
-            .flex_none()
+        placed(div(), &outer_box())
             .relative()
-            .h(css(76.0))
-            .w_full()
             .bg(t.chrome)
             .children(bar_light(window, cx).map(|light| div().absolute().size_full().bg(light)))
             .child(

@@ -4,6 +4,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::placed;
 use super::search::SearchField;
 use crate::covers::Stock;
 use crate::css::{css, tw};
@@ -117,6 +118,12 @@ fn window_button(t: &Tokens, name: &'static str, size: f32, area: Option<WindowC
         .child(glyph(name, size, false))
 }
 
+/// Where the bar stands in the window: its own outermost box, and where GPUI keeps it while
+/// nothing it shows changes (`Shell`).
+pub fn outer_box() -> StyleRefinement {
+    StyleRefinement::default().flex_none().h(tw(12.0)).w_full()
+}
+
 impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
@@ -150,12 +157,8 @@ impl Render for TitleBar {
                 .tooltip(cx.global::<Words>().t("player.goToMainPlayer"))
                 .on_click(self.leave_full_screen())
         });
-        let bar = div()
-            .id("title-bar")
+        let bar = placed(div().id("title-bar"), &outer_box())
             .relative()
-            .flex_none()
-            .h(tw(12.0))
-            .w_full()
             .flex()
             .when(!is_full, |bar| bar.bg(t.chrome))
             .window_control_area(WindowControlArea::Drag);

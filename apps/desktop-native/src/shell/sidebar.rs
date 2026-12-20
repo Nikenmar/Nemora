@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::Size;
+use super::{Size, placed};
 use crate::css::{css, tw};
 use crate::deck::Deck;
 use crate::drag::Dragged;
@@ -259,6 +259,12 @@ impl Sidebar {
     }
 }
 
+/// Where the sidebar stands in the window: its own outermost box, and where GPUI keeps it while
+/// nothing it shows changes (`Shell`).
+pub fn outer_box(window: &Window) -> StyleRefinement {
+    StyleRefinement::default().flex_none().w(Size::of(window).sidebar()).h_full()
+}
+
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Tokens>().clone();
@@ -326,7 +332,7 @@ impl Render for Sidebar {
         let cell = |button: Option<AnyElement>| div().flex_1().flex().justify_center().children(button);
         let docks = [self.guessr_dock(&t, cx), self.duel_dock(&t, cx), Some(settings.into_any_element())];
 
-        div().flex_none().w(Size::of(window).sidebar()).h_full().flex().flex_col().bg(t.chrome).child(list).child(
+        placed(div(), &outer_box(window)).flex().flex_col().bg(t.chrome).child(list).child(
             div()
                 .flex_none()
                 .w_full()
