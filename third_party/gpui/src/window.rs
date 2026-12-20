@@ -3690,6 +3690,12 @@ impl Window {
         self.active.get()
     }
 
+    /// Nemora (F32): the mouse is over the window, as a test needs it for the cursor to be shown.
+    #[cfg(test)]
+    pub(crate) fn simulate_hovered(&self) {
+        self.hovered.set(true);
+    }
+
     /// Returns whether this window is considered to be the window
     /// that currently owns the mouse cursor.
     /// On mac, this is equivalent to `is_window_active`.

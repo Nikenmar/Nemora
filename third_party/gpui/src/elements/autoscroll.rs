@@ -1,14 +1,15 @@
 //! Nemora (NEMORA.md, F32): the middle button scrolls the way Chromium's autoscroll does on
 //! Windows (`AutoscrollController`, middle click).
 //!
-//! The middle button pressed over a scrolled element that can move starts it there, at the place
-//! pressed, which a round mark shows. The mouse away from that place scrolls towards it, the faster
-//! the farther: nothing within 15 px, then `0.008 * distance^2.2` pixels a second on each side
-//! (Chromium's `-0.000008 * distance^2.2` handed to a fling; the unit is taken as a millisecond,
-//! which is an estimate). On a side the element cannot move, the scrolled element around it moves.
-//! Let go at once, the button leaves it going until any button or key is pressed, and the press
-//! that stops it does nothing else; held while the mouse moved, letting it go stops it. The wheel,
-//! a key, or the window losing its focus stop it too.
+//! The middle button pressed anywhere in the window starts it at the place pressed: the scrolled
+//! element under the mouse that can move takes it, and when there is none, the largest one that can.
+//! The mouse away from that place scrolls towards it, the faster the farther: nothing within 15 px,
+//! then `0.008 * distance^2.2` pixels a second on each side (Chromium's `-0.000008 * distance^2.2`
+//! handed to a fling; the unit is taken as a millisecond, which is an estimate). On a side the
+//! element cannot move, the scrolled element around it moves. The cursor is Chromium's: a circle
+//! while it stands, an arrow the way it goes. Let go at once, the button leaves it going until any
+//! button or key is pressed, and the press that stops it does nothing else; held while the mouse
+//! moved, letting it go stops it. The wheel, a key, or the window losing its focus stop it too.
 
 use std::{
     cell::RefCell,
@@ -18,9 +19,8 @@ use std::{
 
 use super::wheel_motion::{Gliding, Track};
 use crate::{
-    App, BorderStyle, Bounds, CursorStyle, DispatchPhase, Global, Hitbox, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, ScrollEvent, Window, point, px, quad, rgb,
-    size,
+    App, Bounds, CursorStyle, DispatchPhase, Global, Hitbox, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollEvent, Window, point, px,
 };
 
 /// With this global ([`MiddleClickAutoscroll::init`]) the middle button autoscrolls. Without it
@@ -30,6 +30,9 @@ pub struct MiddleClickAutoscroll {
     session: Option<Session>,
     /// The button whose press stopped it: its letting go does nothing either.
     swallows_up: Option<MouseButton>,
+    /// The scrolled elements in the window while a middle press is handed on: the largest that can
+    /// move takes it when none under the mouse did.
+    found: Vec<Found>,
 }
 
 impl Global for MiddleClickAutoscroll {}
@@ -54,8 +57,6 @@ const SPEED: f32 = 0.008;
 const POWER: f32 = 2.2;
 /// The longest step a frame takes, so that a frame late after a pause does not jump.
 const LONGEST_STEP: Duration = Duration::from_millis(50);
-/// The mark at the place pressed.
-const MARK: f32 = 26.0;
 
 /// What letting go of the middle button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +90,10 @@ impl Session {
         })
     }
 
+    fn is_live(&self) -> bool {
+        self.live().next().is_some()
+    }
+
     /// The sides it scrolls on, by all its elements.
     fn sides(&self) -> Point<bool> {
         self.live().fold(point(false, false), |all, (_, panning)| {
@@ -105,6 +110,28 @@ impl Session {
         let away = self.mouse - self.origin;
         point(speed(away.x, sides.x), speed(away.y, sides.y))
     }
+
+    /// Chromium's cursor for it (`EventHandler::SelectAutoscrollCursor`): an arrow the way it goes,
+    /// or where it stands, the sides it can go.
+    fn cursor(&self) -> CursorStyle {
+        let sides = self.sides();
+        let velocity = self.velocity(sides);
+        let (north, south) = (velocity.y < 0.0, velocity.y > 0.0);
+        let (west, east) = (velocity.x < 0.0, velocity.x > 0.0);
+        match (north, south, west, east) {
+            (true, _, _, true) => CursorStyle::PanNorthEast,
+            (true, _, true, _) => CursorStyle::PanNorthWest,
+            (true, ..) => CursorStyle::PanNorth,
+            (_, true, _, true) => CursorStyle::PanSouthEast,
+            (_, true, true, _) => CursorStyle::PanSouthWest,
+            (_, true, ..) => CursorStyle::PanSouth,
+            (.., true) => CursorStyle::PanEast,
+            (_, _, true, _) => CursorStyle::PanWest,
+            _ if !sides.x => CursorStyle::MiddlePanningVertical,
+            _ if !sides.y => CursorStyle::MiddlePanningHorizontal,
+            _ => CursorStyle::MiddlePanning,
+        }
+    }
 }
 
 /// An element in an autoscroll.
@@ -116,12 +143,29 @@ pub(crate) struct Panning {
     moved_at: Option<Instant>,
 }
 
+/// A scrolled element a middle press found in the window.
+struct Found {
+    track: Weak<RefCell<Track>>,
+    scrolls: Point<bool>,
+    /// How much of it is in view.
+    area: f32,
+}
+
 /// Listens for the middle button over an element whose sides `scrolls` (its overflow), and while
 /// something autoscrolls, for what stops it. Once a frame, while it is painted.
 pub(crate) fn listen(gliding: &Gliding, hitbox: &Hitbox, scrolls: Point<bool>, window: &mut Window, cx: &App) {
     let Some(autoscroll) = cx.try_global::<MiddleClickAutoscroll>() else { return };
     let is_going = autoscroll.session.is_some() || autoscroll.swallows_up.is_some();
     let view = window.current_view();
+    let seen = hitbox.bounds.intersect(&hitbox.content_mask.bounds).size;
+    let area = f32::from(seen.width) * f32::from(seen.height);
+    let found = Rc::downgrade(gliding);
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if phase == DispatchPhase::Capture && event.button == MouseButton::Middle {
+            let track = found.clone();
+            pressed_somewhere(Found { track, scrolls, area }, event.position, window, cx);
+        }
+    });
     let (gliding, hitbox) = (gliding.clone(), hitbox.clone());
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble
@@ -161,11 +205,52 @@ pub(crate) fn listen(gliding: &Gliding, hitbox: &Hitbox, scrolls: Point<bool>, w
     });
 }
 
+/// The sides of an element that `scrolls` it can move on now.
+fn can_move(track: &Track, scrolls: Point<bool>) -> Point<bool> {
+    let most = track.most();
+    point(scrolls.x && most.x > px(0.0), scrolls.y && most.y > px(0.0))
+}
+
+/// A middle press at `at`, as one scrolled element in the window hears it before any other element:
+/// the first of them asks for the largest to take it once the press has been handed on.
+fn pressed_somewhere(found: Found, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let autoscroll = cx.global_mut::<MiddleClickAutoscroll>();
+    if autoscroll.session.as_ref().is_some_and(Session::is_live) {
+        return;
+    }
+    if autoscroll.found.is_empty() {
+        window.defer(cx, move |window, cx| take_the_largest(at, window, cx));
+    }
+    cx.global_mut::<MiddleClickAutoscroll>().found.push(found);
+}
+
+/// After a middle press none under the mouse took: the largest scrolled element in view that can
+/// move takes it, as a browser's page does wherever it is pressed.
+fn take_the_largest(at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let found = std::mem::take(&mut cx.global_mut::<MiddleClickAutoscroll>().found);
+    let is_taken = cx.global::<MiddleClickAutoscroll>().session.as_ref().is_some_and(Session::is_live);
+    // Windows tells of presses on the title bar and the frame outside the window's content.
+    if is_taken || !Bounds::new(Point::default(), window.viewport_size()).contains(&at) {
+        return;
+    }
+    let largest = found
+        .iter()
+        .filter_map(|found| {
+            let track = found.track.upgrade()?;
+            let sides = can_move(&track.borrow(), found.scrolls);
+            (sides.x || sides.y).then_some((track, sides, found.area))
+        })
+        .max_by(|one, other| one.2.total_cmp(&other.2));
+    if let Some((track, sides, _)) = largest {
+        begin(&track, at, sides, false, cx);
+        window.refresh();
+    }
+}
+
 /// The middle button pressed at `at` over an element: whether it joins an autoscroll, as it does
 /// when it can move on a side no element within it took.
 fn press(gliding: &Gliding, at: Point<Pixels>, scrolls: Point<bool>, window: &mut Window, cx: &mut App) -> bool {
-    let most = gliding.borrow().most();
-    let can = point(scrolls.x && most.x > px(0.0), scrolls.y && most.y > px(0.0));
+    let can = can_move(&gliding.borrow(), scrolls);
     let joining = cx.global::<MiddleClickAutoscroll>().session.as_ref().filter(|session| session.joining);
     let sides = match joining {
         Some(session) => {
@@ -179,16 +264,28 @@ fn press(gliding: &Gliding, at: Point<Pixels>, scrolls: Point<bool>, window: &mu
         return false;
     }
     if !joins {
-        // One left by elements no longer drawn.
-        stop(cx);
-        cx.global_mut::<MiddleClickAutoscroll>().session =
-            Some(Session { origin: at, mouse: at, mode: Mode::Pressed, tracks: Vec::new(), joining: true });
+        begin(gliding, at, sides, true, cx);
         window.defer(cx, |_, cx| {
             if let Some(session) = cx.global_mut::<MiddleClickAutoscroll>().session.as_mut() {
                 session.joining = false;
             }
         });
+        return true;
     }
+    join(gliding, sides, cx);
+    true
+}
+
+/// Starts an autoscroll at `at` with this element; `joining` lets the elements around it join.
+fn begin(gliding: &Gliding, at: Point<Pixels>, sides: Point<bool>, joining: bool, cx: &mut App) {
+    // One left by elements no longer drawn.
+    stop(cx);
+    cx.global_mut::<MiddleClickAutoscroll>().session =
+        Some(Session { origin: at, mouse: at, mode: Mode::Pressed, tracks: Vec::new(), joining });
+    join(gliding, sides, cx);
+}
+
+fn join(gliding: &Gliding, sides: Point<bool>, cx: &mut App) {
     let mut track = gliding.borrow_mut();
     track.stop_gliding();
     track.panning = Some(Panning { sides, moved_at: None });
@@ -196,7 +293,6 @@ fn press(gliding: &Gliding, at: Point<Pixels>, scrolls: Point<bool>, window: &mu
     if let Some(session) = cx.global_mut::<MiddleClickAutoscroll>().session.as_mut() {
         session.tracks.push(Rc::downgrade(gliding));
     }
-    true
 }
 
 /// The mouse moved to `to`: whether something autoscrolls.
@@ -269,50 +365,13 @@ pub(crate) fn advance(gliding: &Gliding, offset: &mut Point<Pixels>, most: Point
     window.request_animation_frame();
 }
 
-/// Paints the mark at the place pressed, and the cursor, from the innermost element of an
-/// autoscroll.
+/// Shows the autoscroll's cursor over the whole window, from its innermost element.
 pub(crate) fn paint(gliding: &Gliding, window: &mut Window, cx: &App) {
     let Some(session) = cx.try_global::<MiddleClickAutoscroll>().and_then(|autoscroll| autoscroll.session.as_ref())
     else {
         return;
     };
-    if !session.live().next().is_some_and(|(track, _)| Rc::ptr_eq(&track, gliding)) {
-        return;
-    }
-    let sides = session.sides();
-    window.set_window_cursor_style(match (sides.x, sides.y) {
-        (true, false) => CursorStyle::ResizeLeftRight,
-        _ => CursorStyle::ResizeUpDown,
-    });
-    let radius = px(MARK / 2.0);
-    let center = session.origin;
-    let circle = Bounds::new(center - point(radius, radius), size(radius * 2.0, radius * 2.0));
-    window.paint_quad(quad(circle, radius, rgb(0xfafafa), px(1.0), rgb(0x8a8a8a), BorderStyle::Solid));
-    let ink = rgb(0x3c3c3c);
-    let dot = px(1.5);
-    let middle = Bounds::new(center - point(dot, dot), size(dot * 2.0, dot * 2.0));
-    window.paint_quad(quad(middle, dot, ink, px(0.0), ink, BorderStyle::Solid));
-    // A small triangle on each side it scrolls on, pointing out.
-    let arrow = |toward: Point<f32>| {
-        let (tip, base, half) = (MARK / 2.0 - 3.0, MARK / 2.0 - 7.5, 4.0);
-        let at = |along: f32, across: f32| {
-            center + point(px(toward.x * along - toward.y * across), px(toward.y * along + toward.x * across))
-        };
-        let mut path = PathBuilder::fill();
-        path.move_to(at(tip, 0.0));
-        path.line_to(at(base, half));
-        path.line_to(at(base, -half));
-        path.close();
-        path.build().ok()
-    };
-    let mut toward = Vec::new();
-    if sides.y {
-        toward.extend([point(0.0, -1.0), point(0.0, 1.0)]);
-    }
-    if sides.x {
-        toward.extend([point(-1.0, 0.0), point(1.0, 0.0)]);
-    }
-    for path in toward.into_iter().filter_map(arrow) {
-        window.paint_path(path, ink);
+    if session.live().next().is_some_and(|(track, _)| Rc::ptr_eq(&track, gliding)) {
+        window.set_window_cursor_style(session.cursor());
     }
 }

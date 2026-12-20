@@ -4971,8 +4971,8 @@ mod tests {
     #[gpui::test]
     fn the_middle_button_autoscrolls(cx: &mut TestAppContext) {
         use crate::{
-            Keystroke, MiddleClickAutoscroll, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-            PlatformInput, ScrollDelta, ScrollEvent, ScrollHandle, Window,
+            CursorStyle, Keystroke, MiddleClickAutoscroll, MouseButton, MouseDownEvent, MouseMoveEvent,
+            MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, ScrollHandle, Window,
         };
         use std::{cell::Cell, time::Duration};
 
@@ -5042,6 +5042,7 @@ mod tests {
         };
         let to = |x: f32, y: f32| PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), ..Default::default() });
         let near = |(x, y): (f32, f32), (want_x, want_y): (f32, f32)| (x - want_x).abs() <= 3. && (y - want_y).abs() <= 3.;
+        let cursor = |cx: &TestAppContext| cx.test_platform().cursor_style();
         assert_eq!(frames(cx, 1), (0., 0.));
 
         // Upstream, without the global, the middle button does nothing.
@@ -5051,8 +5052,12 @@ mod tests {
         assert_eq!(frames(cx, 20), (0., 0.));
 
         cx.update(MiddleClickAutoscroll::init);
-        // It stops in a window that is not in front.
-        cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
+        // It stops in a window that is not in front, and its cursor shows over the window.
+        cx.update_window(window, |_, window, _| {
+            window.activate_window();
+            window.simulate_hovered();
+        })
+        .unwrap();
         frames(cx, 1);
         // Pressed and let go at once, it goes on: nothing within 15 px of the place, then 0.008 *
         // 100^2.2 = 201 px a second 100 px from it.
@@ -5060,13 +5065,17 @@ mod tests {
         send(cx, up(MouseButton::Middle, 100., 100.));
         send(cx, to(100., 110.));
         assert_eq!(frames(cx, 10), (0., 0.));
+        // Chromium's cursors: where it stands, the sides it can go; then the way it goes.
+        assert_eq!(cursor(cx), CursorStyle::MiddlePanningVertical);
         send(cx, to(100., 200.));
         let went = frames(cx, 50);
         assert!(near(went, (0., 100.5)), "{went:?}");
+        assert_eq!(cursor(cx), CursorStyle::PanSouth);
         // Any press stops it and does nothing else; so does its letting go.
         send(cx, down(MouseButton::Left, 100., 20.));
         send(cx, up(MouseButton::Left, 100., 20.));
         assert_eq!(frames(cx, 10), went);
+        assert_eq!(cursor(cx), CursorStyle::Arrow);
         assert_eq!(clicks.get(), 0);
         send(cx, down(MouseButton::Left, 100., 20.));
         assert_eq!(clicks.get(), 0, "the row is up out of sight");
@@ -5078,9 +5087,14 @@ mod tests {
         send(cx, to(200., 20.));
         let went = frames(cx, 50);
         assert!(near(went, (100.5, 0.)), "{went:?}");
+        assert_eq!(cursor(cx), CursorStyle::PanEast);
         send(cx, to(100., 120.));
         let went = frames(cx, 25);
         assert!(near(went, (100.5, 50.2)), "{went:?}");
+        send(cx, to(110., 25.));
+        frames(cx, 1);
+        assert_eq!(cursor(cx), CursorStyle::MiddlePanning);
+        send(cx, to(100., 120.));
         send(cx, up(MouseButton::Middle, 100., 120.));
         assert_eq!(frames(cx, 10), went);
         send(cx, down(MouseButton::Left, 100., 190.));
@@ -5106,6 +5120,24 @@ mod tests {
         };
         send(cx, wheel.to_platform_input());
         assert_eq!(frames(cx, 10), (went.0, went.1 + 10.));
+
+        // Pressed where nothing scrolls, the largest that can move takes it, as a browser's page.
+        list.set_offset(point(px(0.), px(0.)));
+        let row_x = frames(cx, 1).0;
+        send(cx, down(MouseButton::Middle, 500., 150.));
+        send(cx, up(MouseButton::Middle, 500., 150.));
+        send(cx, to(500., 250.));
+        let went = frames(cx, 50);
+        assert!(near(went, (row_x, 100.5)), "{went:?}");
+        assert_eq!(cursor(cx), CursorStyle::PanSouth);
+        send(cx, down(MouseButton::Left, 500., 150.));
+        send(cx, up(MouseButton::Left, 500., 150.));
+        // Not from the title bar, which Windows tells of outside the window's content.
+        send(cx, down(MouseButton::Middle, 500., -5.));
+        send(cx, up(MouseButton::Middle, 500., -5.));
+        send(cx, to(500., 100.));
+        let still = frames(cx, 1);
+        assert_eq!(frames(cx, 20), still);
     }
 
     struct HoverListenerLayoutTestView {
