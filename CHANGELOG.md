@@ -10,6 +10,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Recently added on Home is one row of large covers, like the shelves around it
 - Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
 - Your Discord status shows the cover of the song you play, and Sped Up or Slowed beside its title
+- Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none
 - The equalizer and headphone correction keep the song's level, where they used to turn the whole song down
 - Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC
 - Plays earn duels, and lyrics saved to a file keep their exact times
@@ -42,6 +43,7 @@ Both releases were measured four times on the same PC and the same copy of a lib
 - **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files. 3.0 edited only MP3 and FLAC. A save that fails says so.
 - **Ctrl+A** selects every song of the list without a click on the list first.
 - **Discord status** shows the cover of the song, and its title says the sound you hear, as the player bar does: "Song - Sped Up", or the name of a version. Discord shows only pictures from the internet, so while Discord is running Nemora sends the song's title and artist to Deezer, and to iTunes if Deezer does not have the song. The cover is of the same recording, or of the original song for a slowed or nightcore upload. A song that neither has keeps Nemora's logo, and the empty square in the corner is gone. The privacy list in Settings says this under what goes over the internet.
+- **Artist pictures** are looked for by themselves for every artist in your library, one every two seconds in the background, those with the most songs first. 3.0 looked only when an artist's page was opened, so the lists showed a song's cover for everyone else. The pictures come from Spotify, where artists keep their profiles, through Nemora's own server, and from Deezer when Spotify does not have the artist. An artist is taken only when one of their songs in your library is among their songs there, or, with no such song, when nobody else has their name; this tells apart the four artists Spotify has called hiræth. Pictures that 3.0 took from Deezer give way to Spotify's. The privacy list in Settings has a line of its own for this.
 
 ### Fixed
 
@@ -56,7 +58,7 @@ Both releases were measured four times on the same PC and the same copy of a lib
 
 ### Known issues
 
-- **Artist biographies, similar artists and album details** stay empty, as in 3.0.6: Last.fm no longer answers Nemora's requests. Artist pictures from Deezer work.
+- **Artist biographies, similar artists and album details** stay empty, as in 3.0.6: Last.fm no longer answers Nemora's requests. Artist pictures come from Spotify and Deezer.
 
 ## 3.0.6 · 2026-12-14
 

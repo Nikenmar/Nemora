@@ -20,6 +20,9 @@
           "note": "Your Discord status shows the cover of the song you play, and Sped Up or Slowed beside its title"
         },
         {
+          "note": "Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none"
+        },
+        {
           "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
         },
         {
@@ -62,6 +65,9 @@
           },
           {
             "note": "Your Discord status shows the cover of the song you play, and Sped Up or Slowed beside its title"
+          },
+          {
+            "note": "Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none"
           },
           {
             "note": "The equalizer and headphone correction keep the song's level, where they used to turn the whole song down"
