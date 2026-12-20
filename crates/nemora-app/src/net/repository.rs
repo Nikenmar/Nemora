@@ -73,6 +73,10 @@ pub struct OnlineArtistArtworks {
     /// what is told of them. None for those kept before 3.1.0 kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spotify_id: Option<String>,
+    /// When Spotify was asked last and had no one, for pictures Deezer found: it is asked again a
+    /// month later. None for those kept before 3.1.0 kept it, which are asked again at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotify_asked_at: Option<i64>,
 }
 
 /// One swatch of a Vibrant palette (`NodeVibrantPaletteSwatch`).

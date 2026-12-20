@@ -4,8 +4,11 @@
 //!
 //! Both services answer a name with artists and with songs. An artist counts when a song of theirs
 //! there is one of the artist's songs in the library; the most such songs wins. When the name brings
-//! none, the service is asked once more by the name and the title of one of the artist's songs. Only
-//! then does the name alone do ("Utada Hikaru" is "Hikaru Utada"), and only when no one else has it.
+//! none, the service is asked once more by the name and the title of one of the artist's songs, without
+//! the words in brackets that a service's own title seldom has: Deezer finds "Charming the Serpent" by
+//! Govinda, and nothing for "Charming the Serpent (Macroblank flip) Govinda" (2026-12-20). Only then
+//! does the name alone do ("Utada Hikaru" is "Hikaru Utada"), and only when no one else has it. When
+//! that second question is not answered, the service did not answer: it is asked again later.
 //! Spotify answers "米津玄師" with "Kenshi Yonezu" first and an empty profile of that very name further
 //! down, and "hiræth" with four artists of that name and songs called "Hiraeth" (2026-12-20).
 
@@ -13,7 +16,7 @@ use std::cmp::Reverse;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use nemora_core::playlist_match::{Titles, same_name};
+use nemora_core::playlist_match::{Titles, same_name, title_without_version};
 use serde_json::Value;
 
 use super::artist_info::{DeezerArtistInfo, deezer_pictures};
@@ -139,8 +142,8 @@ impl Service {
         let mut chosen = choose(name, known, &people, &songs);
         if chosen.as_ref().is_none_or(|choice| choice.songs == 0)
             && let Some(title) = titles.first()
-            && let Ok((more_people, more_songs)) = self.ask(client, &format!("{title} {name}"), rest)
         {
+            let (more_people, more_songs) = self.ask(client, &format!("{} {name}", plain(title)), rest)?;
             for someone in more_people {
                 if !people.iter().any(|known| known.id == someone.id) {
                     people.push(someone);
@@ -190,6 +193,14 @@ impl Service {
     }
 }
 
+/// A title as a service is asked for it: without its versions and credits, and without the words in
+/// brackets after it; as it is when that leaves nothing.
+fn plain(title: &str) -> String {
+    let plain = title_without_version(title);
+    let before = plain.split(['(', '[', '{', '（', '【']).next().unwrap_or_default().trim();
+    if before.chars().count() > 1 { before.to_owned() } else { plain.trim().to_owned() }
+}
+
 fn spotify(answer: &Value) -> Option<(Vec<Someone>, Vec<Song>)> {
     let people = answer["artists"]["items"].as_array()?.iter().filter_map(|artist| {
         let id = artist["id"].as_str()?.to_owned();
@@ -226,6 +237,7 @@ fn spotify_pictures(images: &[Value]) -> Option<OnlineArtistArtworks> {
         picture_xl: Some(largest.to_owned()),
         found_by: None,
         spotify_id: None,
+        spotify_asked_at: None,
     })
 }
 
@@ -283,7 +295,7 @@ fn choose(name: &str, titles: &Titles, people: &[Someone], songs: &[Song]) -> Op
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use serde_json::json;
 
@@ -292,13 +304,19 @@ mod tests {
 
     /// What Spotify (`None` for art-getter's failure, a `retryAfter` for its 429) and Deezer answer,
     /// and the addresses asked.
-    struct Services(Option<Value>, Value, RefCell<Vec<String>>);
+    /// The last: how many questions Spotify answers before it fails.
+    struct Services(Option<Value>, Value, RefCell<Vec<String>>, Cell<usize>);
 
     impl HttpTransport for Services {
         fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
             assert_eq!(request.privacy, PrivacyEntry::ArtistPictures);
             self.2.borrow_mut().push(request.url.clone());
-            let (status, body) = match (request.url.starts_with(ART_GETTER), &self.0) {
+            let is_spotify = request.url.starts_with(ART_GETTER);
+            let answers = self.3.get();
+            if is_spotify {
+                self.3.set(answers.saturating_sub(1));
+            }
+            let (status, body) = match (is_spotify, self.0.as_ref().filter(|_| answers > 0)) {
                 (true, Some(spotify)) if spotify.get("retryAfter").is_some() => (429, spotify.to_string()),
                 (true, Some(spotify)) => (200, spotify.to_string()),
                 (true, None) => (502, json!({ "error": "spotify_failed" }).to_string()),
@@ -348,7 +366,18 @@ mod tests {
         (spotify, deezer): (Option<Value>, Value),
         rest: &SpotifyRest,
     ) -> (ArtistPictures, Vec<String>) {
-        let services = Services(spotify, deezer, RefCell::new(Vec::new()));
+        look_answering(name, titles, known, (spotify, deezer), rest, usize::MAX)
+    }
+
+    fn look_answering(
+        name: &str,
+        titles: &[&str],
+        known: Option<&OnlineArtistArtworks>,
+        (spotify, deezer): (Option<Value>, Value),
+        rest: &SpotifyRest,
+        spotify_answers: usize,
+    ) -> (ArtistPictures, Vec<String>) {
+        let services = Services(spotify, deezer, RefCell::new(Vec::new()), Cell::new(spotify_answers));
         let client =
             NetClient::with_parts(services, FixedOnlineCheck(true), MapBuildEnv::new(), PrivacyPolicy::allow_all());
         let titles: Vec<String> = titles.iter().map(|title| (*title).to_owned()).collect();
@@ -383,6 +412,7 @@ mod tests {
                 picture_xl: Some("https://i.scdn/kenshi/640".into()),
                 found_by: Some(SPOTIFY.into()),
                 spotify_id: Some("kenshi".into()),
+                spotify_asked_at: None,
             }
         );
         // One question, of Spotify, through art-getter's search.
@@ -405,6 +435,47 @@ mod tests {
         let (found, asked) = look("Genesis", &["Gold"], None, Some(answer), json!({}));
         assert_eq!(medium(&found), Some(("https://i.scdn/other/320", Some(SPOTIFY))));
         assert_eq!(asked.len(), 1);
+    }
+
+    #[test]
+    fn a_title_is_asked_for_without_the_words_in_brackets_after_it() {
+        let namesakes = vec![spotify_artist("band", "Govinda", 40, true), spotify_artist("solo", "Govinda", 30, true)];
+        let answer = spotify_answer(namesakes, &[("Charming the Serpent", &["solo"])]);
+        let deezer = json!({});
+        let titles = ["Charming the Serpent (Macroblank flip)"];
+        let (found, asked) = look("Govinda", &titles, None, Some(answer), deezer);
+        assert_eq!(medium(&found), Some(("https://i.scdn/solo/320", Some(SPOTIFY))));
+        assert_eq!(asked.len(), 1, "the name brought their song: {asked:?}");
+        let namesakes = vec![spotify_artist("band", "Govinda", 40, true), spotify_artist("solo", "Govinda", 30, true)];
+        let (_, asked) = look("Govinda", &titles, None, Some(spotify_answer(namesakes, &[])), json!({}));
+        assert!(asked[1].ends_with("?q=Charming+the+Serpent+Govinda"), "{}", asked[1]);
+        assert_eq!(plain("Lemon (Slowed) [feat. A]"), "Lemon");
+        assert_eq!(plain("無職転生 (Jobless Reincarnation)"), "無職転生");
+        assert_eq!(plain("(Intro)"), "(Intro)");
+    }
+
+    #[test]
+    fn a_second_question_left_unanswered_is_no_answer() {
+        let namesakes = || vec![spotify_artist("one", "Kornel", 3, true), spotify_artist("two", "KORNEL", 0, true)];
+        let deezer = json!({ "data": [deezer_song("rebound", 7, "KÓRNEL", "kornel")] });
+        let spotify = || Some(spotify_answer(namesakes(), &[]));
+        // Spotify answered the name and not the name with a song: Deezer's pictures for now, and
+        // Spotify is asked again later, as when it does not answer at all.
+        let (found, asked) =
+            look_answering("KÓRNEL", &["rebound"], None, (spotify(), deezer.clone()), &SpotifyRest::new(), 1);
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/kornel/250.jpg", None)));
+        assert_eq!(asked.len(), 3, "{asked:?}");
+        let known = OnlineArtistArtworks {
+            picture_small: "s".into(),
+            picture_medium: "m".into(),
+            picture_xl: None,
+            found_by: Some(DEEZER.into()),
+            spotify_id: None,
+            spotify_asked_at: Some(1),
+        };
+        let (found, _) =
+            look_answering("KÓRNEL", &["rebound"], Some(&known), (spotify(), deezer), &SpotifyRest::new(), 1);
+        assert!(matches!(found, ArtistPictures::Failed(_)), "{found:?}");
     }
 
     #[test]
@@ -451,6 +522,7 @@ mod tests {
             picture_xl: None,
             found_by: None,
             spotify_id: None,
+            spotify_asked_at: None,
         };
         let (found, asked) = look("Band", &[], Some(&known), Some(nobody), deezer.clone());
         assert_eq!(medium(&found), Some(("m", Some(DEEZER))));
@@ -482,6 +554,7 @@ mod tests {
             picture_xl: None,
             found_by: None,
             spotify_id: None,
+            spotify_asked_at: None,
         };
         let (found, asked) = look_resting("Band", &[], Some(&known), (busy(), deezer.clone()), &rest);
         assert!(matches!(found, ArtistPictures::Failed(_)));

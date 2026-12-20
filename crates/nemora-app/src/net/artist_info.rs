@@ -159,6 +159,7 @@ pub(crate) fn deezer_pictures(closest: &DeezerArtistInfo) -> Option<OnlineArtist
         picture_xl,
         found_by: None,
         spotify_id: None,
+        spotify_asked_at: None,
     })
 }
 
