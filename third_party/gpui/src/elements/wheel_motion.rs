@@ -4,7 +4,8 @@
 //! The curve is `cc::ScrollOffsetAnimationCurve` for a mouse wheel: ease in and out over 12 frames
 //! of a 60th of a second up to 120 px and over 6 from 480 px, in a straight line between. A turn
 //! during the glide goes on from where the scroll is, with the speed it has, to a target that
-//! many lines further (`UpdateTarget`).
+//! many lines further (`UpdateTarget`). The target is kept within the scroll's ends, as Blink's
+//! `ScrollAnimator` keeps it, so the glide is shaped for the way it really goes.
 
 use std::{
     cell::RefCell,
@@ -30,7 +31,14 @@ pub struct WheelMotion {
 impl Global for WheelMotion {}
 
 /// The glide of one scrolled element, kept with its offset.
-pub(crate) type Gliding = Rc<RefCell<Option<Glide>>>;
+pub(crate) type Gliding = Rc<RefCell<Track>>;
+
+/// A scrolled element's glide, and how far it could go when it was laid out last.
+#[derive(Debug, Default)]
+pub(crate) struct Track {
+    glide: Option<Glide>,
+    most: Point<Pixels>,
+}
 
 /// A scroll on its way to where the wheel sent it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,39 +113,50 @@ pub(crate) fn turn(
     motion: &WheelMotion,
     cx: &App,
 ) -> Option<Point<Pixels>> {
-    let going = gliding.borrow().filter(|glide| glide.shown == offset);
+    let mut track = gliding.borrow_mut();
+    let most = track.most;
+    let going = track.glide.filter(|glide| glide.shown == offset);
     let (glide, to) = match going {
+        // Past the end it is on its way to already: it goes on as it goes.
+        Some(glide) if inside(glide.to + by, most) == glide.to => return None,
         Some(glide) => {
-            let to = glide.to + by;
+            let to = inside(glide.to + by, most);
             ((motion.elapsed)(glide.since, cx).and_then(|elapsed| glide.retarget(to, elapsed, now)), to)
         }
         None => {
-            let to = offset + by;
-            ((motion.elapsed)(now, cx).map(|_| Glide::new(offset, to, now)), to)
+            let to = inside(offset + by, most);
+            ((motion.elapsed)(now, cx).filter(|_| to != offset).map(|_| Glide::new(offset, to, now)), to)
         }
     };
     let is_gliding = glide.is_some();
-    *gliding.borrow_mut() = glide;
+    track.glide = glide;
     (!is_gliding).then_some(to)
+}
+
+/// `at` within the ends of a scroll that can go `most` far.
+fn inside(at: Point<Pixels>, most: Point<Pixels>) -> Point<Pixels> {
+    point(at.x.clamp(-most.x, px(0.0)), at.y.clamp(-most.y, px(0.0)))
 }
 
 /// Moves a gliding scroll on before its element is laid out; `most` is how far it can go. A
 /// scroll moved another way since the last frame stops gliding.
 pub(crate) fn advance(gliding: &Gliding, offset: &mut Point<Pixels>, most: Point<Pixels>, window: &Window, cx: &App) {
-    let mut slot = gliding.borrow_mut();
+    let mut track = gliding.borrow_mut();
+    track.most = most;
+    let slot = &mut track.glide;
     let Some(glide) = slot.as_mut() else { return };
     let motion = cx.try_global::<WheelMotion>().copied();
     let (Some(motion), true) = (motion, *offset == glide.shown) else {
         *slot = None;
         return;
     };
-    let inside = |at: Point<Pixels>| point(at.x.clamp(-most.x, px(0.0)), at.y.clamp(-most.y, px(0.0)));
-    glide.to = inside(glide.to);
+    // The end came nearer since the wheel turned (the content got shorter).
+    glide.to = inside(glide.to, most);
     let (here, is_there) = match (motion.elapsed)(glide.since, cx) {
         Some(elapsed) if longer(glide.to - glide.from).abs() >= 0.01 => glide.at(elapsed),
         _ => (glide.to, true),
     };
-    *offset = inside(here);
+    *offset = inside(here, most);
     if is_there {
         *slot = None;
     } else {

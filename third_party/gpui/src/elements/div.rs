@@ -4886,6 +4886,71 @@ mod tests {
         assert_eq!(pass(cx, 1000), 1800.0, "it stops at the end");
     }
 
+    /// Nemora (F26).
+    #[gpui::test]
+    fn the_wheel_does_not_slow_down_at_the_end(cx: &mut TestAppContext) {
+        use crate::{ScrollDelta, ScrollEvent, ScrollHandle, Window, WheelMotion};
+        use std::time::{Duration, Instant};
+
+        fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
+            Some(cx.background_executor().now().saturating_duration_since(since))
+        }
+
+        struct View(ScrollHandle);
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let rows = (0..50).map(|_| div().h(px(40.)).w_full());
+                div().size_full().child(
+                    div().id("list").size(px(200.)).overflow_y_scroll().track_scroll(&self.0).children(rows),
+                )
+            }
+        }
+
+        cx.update(|cx| cx.set_global(WheelMotion { line: px(100. / 3.), elapsed }));
+        let handle = ScrollHandle::new();
+        handle.set_offset(point(px(0.), px(-1500.)));
+        let window = cx.add_window({
+            let handle = handle.clone();
+            move |_, _| View(handle)
+        });
+        let window = AnyWindowHandle::from(window);
+        let frame = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(Duration::from_millis(10));
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            })
+            .unwrap();
+            -f32::from(handle.offset().y)
+        };
+        let wheel = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
+                let event = ScrollEvent {
+                    position: point(px(10.), px(10.)),
+                    delta: ScrollDelta::Lines(point(0., -3.)),
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .unwrap();
+        };
+        assert_eq!(frame(cx), 1500.0);
+        // A notch every 100 ms, 300 px of list left: the last notches would go past its end.
+        let mut seen = Vec::new();
+        for at in 0..60 {
+            if at % 10 == 0 {
+                wheel(cx);
+            }
+            seen.push(frame(cx));
+        }
+        // 300 px in about three notches and their glide, as if the end were not in the way.
+        let at_end = seen.iter().position(|&y| y >= 1800.0);
+        assert!(at_end.is_some_and(|at| at <= 45), "{seen:?}");
+        // It does not crawl up to the end while the wheel turns on: its last 30 px take a glide's end.
+        let near = seen.iter().position(|&y| y >= 1770.0).unwrap();
+        assert!(at_end.unwrap() - near <= 12, "{seen:?}");
+    }
+
     struct HoverListenerLayoutTestView {
         target_left: Pixels,
         hover_transitions: Rc<RefCell<Vec<bool>>>,
