@@ -1,13 +1,14 @@
 //! `Biography.tsx` and the links to what the library does not have (`UnAvailableArtist.tsx`,
 //! `UnAvailableTrack.tsx`): what the internet tells, under the songs of an artist and of an album.
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::net::SpotifyArtistPage;
 use nemora_app::net::spotify_page::site_name;
 use nemora_i18n::{Component, Options, Own, Piece};
 
-use crate::css::{css, tw};
+use crate::css::{css, css_line, tw};
 use crate::online_info::{About, Entry};
 use crate::parts::Parts;
 use crate::primitives::link::link;
@@ -67,12 +68,22 @@ pub fn of_artist(
             let more = link("about-more", text(words, 13.5, 20.0, 500.0, echo), turn, window, cx);
             div().flex().mt(tw(1.0)).child(more)
         });
-        let rich = Rich::new("about-text", 13.5, 20.0);
-        let rich = match beginning.filter(|_| !is_whole) {
-            Some(beginning) => rich.plain(beginning).plain("\u{2026}"),
-            None => rich.plain(whole),
+        let shown = match beginning.filter(|_| !is_whole) {
+            Some(beginning) => format!("{beginning}\u{2026}"),
+            None => whole.clone(),
         };
-        div().child(rich).children(more)
+        // The words can be chosen and copied, as on the web, where `::selection` is `accent-soft`.
+        let t = cx.global::<Tokens>();
+        let shown = SelectableText::new("about-text", shown).selection_color(t.accent_soft.into());
+        let shown = div()
+            .debug_selector(|| "about-text".to_owned())
+            .text_size(css(13.5))
+            .line_height(css_line(20.0))
+            .font_weight(FontWeight::NORMAL)
+            .text_color(t.ink)
+            .whitespace_normal()
+            .child(shown);
+        div().child(shown).children(more)
     });
     let links = page.links.iter().enumerate().map(|(at, url)| {
         let (site, url, parts) = (SharedString::from(site_name(url)), url.clone(), parts.clone());

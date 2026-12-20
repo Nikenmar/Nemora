@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use gpui_kit::base::TextSelection;
 use gpui_kit::{Modifiers, TestAppContext};
 use nemora_app::net::{SpotifyArtist, SpotifyArtistPage};
 use nemora_app::songs::song_sort;
@@ -323,6 +324,10 @@ fn what_is_kept_of_an_artists_page_shows_without_the_internet(cx: &mut TestAppCo
     });
     // The end of the page is under the player bar.
     stand.wheel("like-artist", 3000.0);
+    // Its words can be chosen, as on the web.
+    stand.double_click("about-text");
+    let chosen = stand.cx.update(TextSelection::selected_text);
+    assert!(["They", "sing", "of", "the", "sea"].contains(&chosen.as_str()), "{chosen:?}");
     // A long text shows its beginning, and all of it when it is asked for.
     let links_at = |stand: &mut Stand| stand.cx.debug_bounds("artist-link-0").unwrap().top();
     let more_at = |stand: &mut Stand| stand.cx.debug_bounds("about-more").unwrap().top();
