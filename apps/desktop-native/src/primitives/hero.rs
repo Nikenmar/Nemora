@@ -153,8 +153,10 @@ impl RenderOnce for Hero {
             .rounded(css(RADIUS))
             .overflow_hidden()
             .bg(t.surface_1)
-            // Its `opacity-45` is never seen in 3.0.5: the picture's fade-in ends at full and stays.
-            .child(div().absolute().inset_0().child(self.backdrop))
+            // Its `opacity-45` is never seen in 3.0.5: the picture's fade-in ends at full and stays. It
+            // fades out over its lower half, under the shade that covers it there anyway: else its
+            // light comes through at the edge of the rounded corners below, a bright rim, as in 3.0.5.
+            .child(div().absolute().inset_0().child(edge_fade(0.0, 0.5, div().size_full().child(self.backdrop))))
             .child(div().absolute().inset_0().bg(css_linear_gradient(0.0, &stops)))
             .child(
                 div()
