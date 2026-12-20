@@ -119,15 +119,23 @@ impl RenderOnce for Hero {
         let (side, gap) = if is_narrow { (tw(40.0), tw(5.0)) } else { (css(208.0), tw(7.0)) };
         let fade = |a: f32| Rgba { a: t.surface_1.a * a, ..t.surface_1 }.into();
         let stops = match self.is_banner {
-            true => css_color_stops(&[(fade(0.92), None), (fade(0.55), None), (fade(0.15), None)]),
+            true => css_color_stops(&[(fade(0.9), None), (fade(0.3), None), (fade(0.0), None)]),
             false => css_color_stops(&[(fade(1.0), None), (fade(0.6), None), (fade(0.0), None)]),
         };
         // A banner fades out only at its foot, under the shade that is darkest there.
         let faded = if self.is_banner { 0.15 } else { 0.5 };
+        // Its words stand on a shade of their own, as a picture is bright anywhere, and are darker than
+        // elsewhere, in a light theme, or lighter.
+        let beside = self.is_banner.then(|| {
+            let stops = [(fade(0.88), None), (fade(0.84), Some(0.5)), (fade(0.55), Some(0.74)), (fade(0.0), None)];
+            let shade = css_linear_gradient(90.0, &css_color_stops(&stops));
+            div().absolute().top_0().bottom_0().left_0().w(css(960.0)).max_w_full().bg(shade)
+        });
+        let quiet = if self.is_banner { Rgba { a: t.ink.a * 0.8, ..t.ink } } else { t.ink_dim };
         let shadow = BoxShadow::new(px(0.0), css(18.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(44.0) / 2.0);
         let corner = if self.is_round { side / 2.0 } else { css(RADIUS) };
         let facts = self.facts.into_iter().map(|fact| match fact {
-            Fact::Words(words) => text(words, 12.0, 16.0, 400.0, t.ink_dim).into_any_element(),
+            Fact::Words(words) => text(words, 12.0, 16.0, 400.0, quiet).into_any_element(),
             Fact::Made(made) => made,
         });
         // Where it was laid out last, in what scrolls it.
@@ -152,7 +160,7 @@ impl RenderOnce for Hero {
         let words = div()
             .flex_1()
             .min_w_0()
-            .child(text(self.kind, 12.0, 16.0, 400.0, t.ink_dim))
+            .child(text(self.kind, 12.0, 16.0, 400.0, quiet))
             .child(div().mt(tw(1.0)).child(Headline::new(self.title, 34.0, 38.0)))
             .children(self.subtitle.map(|subtitle| div().mt(tw(2.0)).child(subtitle)))
             .child(div().mt(tw(2.0)).flex().flex_wrap().items_center().gap_x(tw(4.0)).gap_y(tw(1.0)).children(facts))
@@ -173,6 +181,7 @@ impl RenderOnce for Hero {
             // light comes through at the edge of the rounded corners below, a bright rim, as in 3.0.5.
             .child(div().absolute().inset_0().child(edge_fade(0.0, faded, div().size_full().child(self.backdrop))))
             .child(div().absolute().inset_0().bg(css_linear_gradient(0.0, &stops)))
+            .children(beside)
             .child(
                 div()
                     .relative()
