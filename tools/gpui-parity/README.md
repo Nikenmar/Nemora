@@ -45,6 +45,8 @@ target\debug\nemora-native.exe --theme dark --profile E:\tmp\nemora-gpui\native-
 
 `--capture` writes the third finished frame to the file with `Window::render_to_image` and quits. `--profile` opens a profile folder read-only: give it a copy of the reference profile (`E:\tmp\nemora-gpui-golden\profile`), never the real one. The window follows the view's state saved in the profile (the Songs order, the player); the reference run does not, because its web storage is new and keeps the view's defaults over the profile's copy, so `--fresh-view` starts from the defaults too and `--set playback.volume.isMuted=true` mutes the player as the driver does. `--playing` puts that song in the player bar 40% in, as the reference run does. `--snapped-layout` switches off the fork's fractional layout (`third_party/gpui-pre/NEMORA.md`, F1), to measure what it gives.
 
+With `NEMORA_CAPTURE_REUSED=1` the frames before the shot notify the shell instead of drawing everything anew, so every part GPUI keeps between frames (`third_party/gpui/NEMORA.md`, F33) is reused, and the shot shows what reuse draws. Drawn both ways with `sweep.py` into two folders, the shots of a surface match pixel for pixel when reuse draws it right; a part that keeps a stale height or contents shows up as the difference.
+
 ## Build the reference from three passes
 
 ```sh

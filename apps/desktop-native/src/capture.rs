@@ -301,7 +301,14 @@ fn shape_named(name: &str) -> Option<crate::shapes::Shape> {
 fn wait(window: &Window, frames_left: u32, path: PathBuf) {
     window.on_next_frame(move |window, cx| {
         if frames_left > 0 {
-            window.refresh();
+            // `NEMORA_CAPTURE_REUSED`: the frames before the shot draw the shell anew and reuse
+            // every part GPUI keeps (third_party/gpui/NEMORA.md, F33), so the shot shows what reuse
+            // draws; else everything is drawn anew.
+            if std::env::var_os("NEMORA_CAPTURE_REUSED").is_some() {
+                cx.notify(gpui_kit::base::Root::read(window, cx).view().entity_id());
+            } else {
+                window.refresh();
+            }
             wait(window, frames_left - 1, path);
             return;
         }
