@@ -9,6 +9,11 @@
 //! Govinda, and nothing for "Charming the Serpent (Macroblank flip) Govinda" (2026-12-20). Only then
 //! does the name alone do ("Utada Hikaru" is "Hikaru Utada"), and only when no one else has it. When
 //! that second question is not answered, the service did not answer: it is asked again later.
+//!
+//! When Spotify has several of the name and none with a song of the library (the library's is a remix
+//! that is nowhere else), the artist Deezer takes tells which: the one whose songs Deezer has too.
+//! Spotify answers "HELLBLADE" with "HELLBLADE", "Hellblade" and more, and Deezer has one Hellblade,
+//! with four of the first one's songs (2026-12-20).
 //! Spotify answers "米津玄師" with "Kenshi Yonezu" first and an empty profile of that very name further
 //! down, and "hiræth" with four artists of that name and songs called "Hiraeth" (2026-12-20).
 
@@ -98,17 +103,80 @@ pub fn find_artist_pictures<T: HttpTransport, O: OnlineCheck, E>(
         ArtistPictures::Found(OnlineArtistArtworks { found_by: service.map(str::to_owned), ..pictures.clone() })
     };
     let spotify = Service::Spotify.find(client, name, titles, rest);
+    if let Ok(answer) = &spotify
+        && let Some(someone) = answer.chosen()
+    {
+        return by(&someone.pictures, Some(SPOTIFY));
+    }
+    let has_namesakes = spotify.as_ref().is_ok_and(|answer| answer.namesakes(name) > 1);
     match (&spotify, known) {
-        (Ok(Some(found)), _) => return by(found, Some(SPOTIFY)),
-        (Ok(None), Some(known)) => return by(known, Some(DEEZER)),
+        (Ok(_), Some(known)) if !has_namesakes => return by(known, Some(DEEZER)),
         (Err(error), Some(_)) => return ArtistPictures::Failed(error.to_string()),
         _ => {}
     }
-    match (Service::Deezer.find(client, name, titles, rest), spotify) {
-        // Spotify is asked again later when it did not answer.
-        (Ok(Some(found)), spotify) => by(&found, spotify.is_ok().then_some(DEEZER)),
-        (Ok(None), Ok(_)) => ArtistPictures::Nothing,
-        (Ok(None), Err(error)) | (Err(error), _) => ArtistPictures::Failed(error.to_string()),
+    let deezer = Service::Deezer.find(client, name, titles, rest);
+    if let (Ok(spotify), Ok(deezer)) = (&spotify, &deezer)
+        && let Some(someone) = spotify.same_as(name, deezer)
+    {
+        return by(&someone.pictures, Some(SPOTIFY));
+    }
+    match (deezer, spotify, known) {
+        // What was kept stays while Spotify has no one; Deezer was asked only to tell namesakes apart.
+        (_, Ok(_), Some(known)) => by(known, Some(DEEZER)),
+        (Ok(deezer), spotify, _) => match deezer.chosen() {
+            // Spotify is asked again later when it did not answer.
+            Some(someone) => by(&someone.pictures, spotify.is_ok().then_some(DEEZER)),
+            None => match spotify {
+                Ok(_) => ArtistPictures::Nothing,
+                Err(error) => ArtistPictures::Failed(error.to_string()),
+            },
+        },
+        (Err(error), _, _) => ArtistPictures::Failed(error.to_string()),
+    }
+}
+
+/// What a service answered of an artist: the people and songs it named, and whom [`choose`] took.
+struct Answer {
+    people: Vec<Someone>,
+    songs: Vec<Song>,
+    chosen: Option<usize>,
+}
+
+impl Answer {
+    fn chosen(&self) -> Option<&Someone> {
+        self.chosen.map(|at| &self.people[at])
+    }
+
+    fn namesakes(&self, name: &str) -> usize {
+        self.people.iter().filter(|someone| same_name(name, &someone.name)).count()
+    }
+
+    /// The titles of someone's songs in the answer.
+    fn titles_of<'a>(&'a self, someone: &'a Someone) -> impl Iterator<Item = &'a str> {
+        self.songs.iter().filter(|song| song.by.contains(&someone.id)).map(|song| song.title.as_str())
+    }
+
+    /// Of the people of the name here, the one with the most songs of the one `other` took, when no one
+    /// else has as many.
+    fn same_as(&self, name: &str, other: &Answer) -> Option<&Someone> {
+        let theirs = Titles::new(other.titles_of(other.chosen()?));
+        let mut shared: Vec<(usize, &Someone)> = self
+            .people
+            .iter()
+            .filter(|someone| same_name(name, &someone.name))
+            .map(|someone| {
+                let mut titles: Vec<&str> = self.titles_of(someone).filter(|title| theirs.has(title)).collect();
+                titles.sort_unstable();
+                titles.dedup();
+                (titles.len(), someone)
+            })
+            .filter(|(shared, _)| *shared > 0)
+            .collect();
+        shared.sort_by_key(|(shared, _)| Reverse(*shared));
+        match shared.as_slice() {
+            [(most, someone), rest @ ..] if rest.first().is_none_or(|(next, _)| next < most) => Some(*someone),
+            _ => None,
+        }
     }
 }
 
@@ -129,15 +197,15 @@ impl Service {
         HttpRequest::get(url, PrivacyEntry::ArtistPictures)
     }
 
-    /// The artist's pictures: asked by the name, and when that brings no song of theirs, once more by
-    /// the name with the title of their song the library has most of.
+    /// The artist: asked by the name, and when that brings no song of theirs, once more by the name
+    /// with the title of their song the library has most of.
     fn find<T: HttpTransport, O: OnlineCheck, E>(
         self,
         client: &NetClient<T, O, E>,
         name: &str,
         (titles, known): (&[String], &Titles),
         rest: &SpotifyRest,
-    ) -> Result<Option<OnlineArtistArtworks>, TransportError> {
+    ) -> Result<Answer, TransportError> {
         let (mut people, mut songs) = self.ask(client, name, rest)?;
         let mut chosen = choose(name, known, &people, &songs);
         if chosen.as_ref().is_none_or(|choice| choice.songs == 0)
@@ -154,16 +222,15 @@ impl Service {
         }
         // Of several artists of the name, the one whose song the library has, or none.
         let chosen = chosen.filter(|choice| choice.songs > 0 || choice.namesakes == 1);
-        Ok(chosen.map(|choice| {
-            let someone = &people[choice.at];
+        if let Some(choice) = &chosen {
             log::debug!(
                 "the pictures of {name}: {}'s, {} songs of theirs, {} of the same name",
-                someone.name,
+                people[choice.at].name,
                 choice.songs,
                 choice.namesakes
             );
-            someone.pictures.clone()
-        }))
+        }
+        Ok(Answer { people, songs, chosen: chosen.map(|choice| choice.at) })
     }
 
     fn ask<T: HttpTransport, O: OnlineCheck, E>(
@@ -476,6 +543,47 @@ mod tests {
         let (found, _) =
             look_answering("KÓRNEL", &["rebound"], Some(&known), (spotify(), deezer), &SpotifyRest::new(), 1);
         assert!(matches!(found, ArtistPictures::Failed(_)), "{found:?}");
+    }
+
+    #[test]
+    fn of_several_on_spotify_the_one_with_the_songs_of_deezers_artist_is_taken() {
+        let namesakes = || {
+            vec![
+                spotify_artist("one", "ASHBLADE", 40, true),
+                spotify_artist("two", "Ashblade", 10, true),
+                spotify_artist("band", "Ash Band", 5, true),
+            ]
+        };
+        let songs: &[(&str, &[&str])] =
+            &[("Ember", &["one"]), ("Kiln - Slowed", &["one"]), ("Glass", &["orig"]), ("Ashblade", &["band"])];
+        let spotify = || Some(spotify_answer(namesakes(), songs));
+        let deezer = json!({ "data": [
+            deezer_song("Ember (Slowed)", 7, "Ashblade", "ash"),
+            deezer_song("Kiln", 7, "Ashblade", "ash"),
+            deezer_song("Other", 8, "Someone", "someone"),
+        ] });
+        // The library's song is a remix nowhere else: Spotify's namesakes have none of it.
+        let titles = ["Glass (Ashblade Remix)"];
+        let (found, asked) = look("Ashblade", &titles, None, spotify(), deezer.clone());
+        let ArtistPictures::Found(pictures) = found else { panic!("{found:?}") };
+        assert_eq!((pictures.found_by.as_deref(), pictures.spotify_id.as_deref()), (Some(SPOTIFY), Some("one")));
+        assert_eq!(asked.len(), 4, "Spotify twice, Deezer twice: {asked:?}");
+        // So too for pictures Deezer found before.
+        let known = OnlineArtistArtworks {
+            picture_small: "s".into(),
+            picture_medium: "m".into(),
+            picture_xl: None,
+            found_by: Some(DEEZER.into()),
+            spotify_id: None,
+            spotify_asked_at: Some(1),
+        };
+        let (found, _) = look("Ashblade", &titles, Some(&known), spotify(), deezer);
+        assert_eq!(medium(&found), Some(("https://i.scdn/one/320", Some(SPOTIFY))));
+        // When two of the name have as many of those songs, neither is taken.
+        let even = json!({ "data": [deezer_song("Ember", 7, "Ashblade", "ash")] });
+        let songs: &[(&str, &[&str])] = &[("Ember", &["one"]), ("Ember", &["two"])];
+        let (found, _) = look("Ashblade", &titles, Some(&known), Some(spotify_answer(namesakes(), songs)), even);
+        assert_eq!(medium(&found), Some(("m", Some(DEEZER))));
     }
 
     #[test]
