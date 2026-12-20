@@ -1191,7 +1191,7 @@ impl WindowsWindowInner {
         None
     }
 
-    fn handle_cursor_changed(&self, lparam: LPARAM) -> Option<isize> {
+    fn handle_cursor_changed(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         let had_cursor = self.state.current_cursor.get().is_some();
 
         self.state.current_cursor.set(if lparam.0 == 0 {
@@ -1200,7 +1200,9 @@ impl WindowsWindowInner {
             Some(HCURSOR(lparam.0 as _))
         });
 
-        if had_cursor != self.state.current_cursor.get().is_some() {
+        let holds_the_mouse = unsafe { GetCapture() } == handle;
+        let visible = self.state.cursor_visible.load(Ordering::Relaxed);
+        if shows_at_once(had_cursor, self.state.current_cursor.get().is_some(), holds_the_mouse, visible) {
             unsafe { SetCursor(self.state.current_cursor.get()) };
         }
 
@@ -1350,7 +1352,7 @@ impl WindowsWindowInner {
             return None;
         }
         match message {
-            WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
+            WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(handle, lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             #[cfg(feature = "d3d11")]
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
@@ -1865,5 +1867,30 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+/// Whether a window's new cursor is put on the screen at once, rather than when Windows next asks
+/// for it with `WM_SETCURSOR`. Upstream does it only when the cursor is hidden or shown again.
+/// Nemora (F32): also while the window holds the mouse (`SetCapture`, a button pressed in it and
+/// not let go), because Windows sends no `WM_SETCURSOR` then, and the cursor the middle button's
+/// autoscroll sets while it is held would show only after it is let go.
+fn shows_at_once(had_cursor: bool, has_cursor: bool, holds_the_mouse: bool, visible: bool) -> bool {
+    had_cursor != has_cursor || (holds_the_mouse && visible && has_cursor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shows_at_once;
+
+    /// Nemora (F32): held, a new cursor shows at once, unless the cursor is hidden until the mouse
+    /// moves; not held, it waits for `WM_SETCURSOR`, as upstream.
+    #[test]
+    fn a_new_cursor_shows_at_once_while_the_mouse_is_held() {
+        assert!(shows_at_once(true, true, true, true));
+        assert!(!shows_at_once(true, true, true, false));
+        assert!(!shows_at_once(true, true, false, true));
+        assert!(shows_at_once(true, false, false, true));
+        assert!(shows_at_once(false, true, false, true));
     }
 }
