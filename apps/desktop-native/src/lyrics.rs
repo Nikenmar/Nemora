@@ -17,8 +17,9 @@ use crate::shapes::{Shape, Shapes};
 use crate::timing::Ticker;
 use crate::words::Words;
 
-/// How often the place in the song is looked at. The view looks ten times a second.
-const TICK: Duration = Duration::from_millis(50);
+/// How often the place in the song is looked at: on the beat of the other things that move while a
+/// song plays (`timing.rs`), so a new line is drawn in their frame. The view looks ten times a second.
+const TICK: Duration = Duration::from_millis(33);
 /// How much earlier than written a line begins, in seconds. The player stops at a whole sample, so
 /// after a jump to a line it may be a hair before it.
 const EARLY: f64 = 0.01;

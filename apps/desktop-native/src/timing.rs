@@ -4,10 +4,23 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, Context, Task};
+use gpui_kit::{App, Context, Global, Task};
 
 /// The longest step: after a hitch what moves goes on, it does not jump.
 const LONGEST: f64 = 0.25;
+
+/// The moment every ticker counts its steps from: tickers of one pace step together, and the
+/// window draws what they move in one frame instead of one frame each.
+struct Beat(Instant);
+
+impl Global for Beat {}
+
+/// How long from `now` to the next step of a clock that steps every `pace` from `beat`.
+fn until_next_step(beat: Instant, now: Instant, pace: Duration) -> Duration {
+    let pace = pace.as_nanos().max(1);
+    let into = now.saturating_duration_since(beat).as_nanos() % pace;
+    Duration::from_nanos(u64::try_from(pace - into).unwrap_or(u64::MAX))
+}
 
 /// Steps of an entity at a steady pace, while there is something to move.
 #[derive(Default)]
@@ -17,7 +30,7 @@ pub struct Ticker {
 }
 
 impl Ticker {
-    /// Calls `tick` every `pace` while `is_on`.
+    /// Calls `tick` every `pace` while `is_on`, on the beat every ticker keeps.
     pub fn run<T: 'static>(
         &mut self,
         is_on: bool,
@@ -28,9 +41,18 @@ impl Ticker {
         if !is_on {
             *self = Self::default();
         } else if self.task.is_none() {
+            let beat = match cx.try_global::<Beat>() {
+                Some(beat) => beat.0,
+                None => {
+                    let now = cx.background_executor().now();
+                    cx.set_global(Beat(now));
+                    now
+                }
+            };
             self.task = Some(cx.spawn(async move |entity, cx| {
                 loop {
-                    cx.background_executor().timer(pace).await;
+                    let now = cx.background_executor().now();
+                    cx.background_executor().timer(until_next_step(beat, now, pace)).await;
                     if entity.update(cx, tick).is_err() {
                         return;
                     }
@@ -88,7 +110,7 @@ mod tests {
 
     use gpui_kit::{AppContext, Context, TestAppContext};
 
-    use super::{Stillness, Ticker};
+    use super::{Stillness, Ticker, until_next_step};
 
     #[derive(Default)]
     struct Counter {
@@ -126,6 +148,18 @@ mod tests {
         assert_eq!(pass(cx, 60), 1);
         counter.update(cx, Counter::touch);
         assert_eq!(pass(cx, 4), 2);
+    }
+
+    #[test]
+    fn tickers_of_one_pace_step_together() {
+        let beat = std::time::Instant::now();
+        let pace = Duration::from_millis(33);
+        let at = |ms| beat + Duration::from_millis(ms);
+        assert_eq!(until_next_step(beat, at(0), pace), pace);
+        assert_eq!(until_next_step(beat, at(10), pace), Duration::from_millis(23));
+        assert_eq!(until_next_step(beat, at(40), pace), Duration::from_millis(26));
+        // A ticker started between two steps waits for the next one of the others.
+        assert_eq!(at(40) + until_next_step(beat, at(40), pace), at(66));
     }
 
     #[gpui_kit::test]
