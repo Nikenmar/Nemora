@@ -1,13 +1,14 @@
 //! Microsoft Edge without a window, driven over the DevTools protocol, for the pages only a browser
 //! can read (an artist's page on Spotify). New in 3.1.0.
 //!
-//! One Edge at a time, started when a page is wanted and closed after a while without one. It runs
-//! in a job object that ends it with Nemora, crash or not, and with a profile of its own in Nemora's
-//! profile, never the user's. It loads no pictures, fonts or media. Its DevTools listen on a port of
-//! 127.0.0.1 that Edge picks and writes into that profile.
+//! Edge is started for one page and closed once it is read, as it starts in 0.2 s and takes some 400 MB
+//! while it runs. It runs in a job object that ends it with Nemora, crash or not, and with a profile
+//! of its own in Nemora's profile, never the user's: what that keeps is the player's code, so only the
+//! first page loads it. It loads no pictures, fonts, media or trackers. Its DevTools listen on a port
+//! of 127.0.0.1 that Edge picks and writes into that profile.
 //!
-//! Measured on 2026-12-20: Edge ready in 0.3 s, an artist's page read in 0.9 to 1.7 s, some 90 MB
-//! for all of its processes.
+//! Measured on 2026-12-20, three artists twice: a page read 1.4 to 1.9 s after Edge was asked to
+//! start, Edge closed 0.1 s later; 2.6 MB for the first page, 50 KB for each after it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -34,59 +35,43 @@ use windows::core::PCWSTR;
 
 /// The folder of Nemora's profile Edge keeps its own profile in.
 const FOLDER: &str = "spotify-browser";
-/// How long Edge stays without a page to read.
-const IDLE: Duration = Duration::from_secs(120);
 /// How long Edge has to start, and to answer a command.
 const START: Duration = Duration::from_secs(20);
 const ANSWER: Duration = Duration::from_secs(20);
+/// How long it has to close by itself, which keeps what it has loaded for the next page.
+const CLOSE: Duration = Duration::from_secs(2);
 /// The largest message read from Edge: a page's script answers in a few kilobytes.
 const LARGEST: u64 = 64 << 20;
-/// Pictures are not loaded (`imagesEnabled=false`), nor these.
-const BLOCKED: [&str; 7] = ["*.woff", "*.woff2", "*.ttf", "*.otf", "*.mp3", "*.mp4", "*.webm"];
+/// Pictures are not loaded (`imagesEnabled=false`), nor fonts and media, nor those who count the
+/// visitors of Spotify's pages.
+const BLOCKED: [&str; 17] = [
+    "*.woff",
+    "*.woff2",
+    "*.ttf",
+    "*.otf",
+    "*.mp3",
+    "*.mp4",
+    "*.webm",
+    "*googletagmanager.com*",
+    "*google-analytics.com*",
+    "*doubleclick.net*",
+    "*scorecardresearch.com*",
+    "*fastly-insights.com*",
+    "*cookielaw.org*",
+    "*onetrust.com*",
+    "*sentry.io*",
+    "*recaptcha*",
+    "*/gabo-receiver-service/*",
+];
 
-/// The Edge kept between pages, and when it was used last.
-static KEPT: Mutex<Option<(Edge, Instant)>> = Mutex::new(None);
+/// Two Edges cannot share a profile: one page at a time.
+static ONE: Mutex<()> = Mutex::new(());
 
-/// Does `work` with the Edge kept between pages, started first if there is none. An Edge that failed
-/// is closed; the next page starts another.
+/// Does `work` with an Edge of its own, closed afterwards.
 pub fn with<T>(profile: &Path, work: impl FnOnce(&mut Edge) -> Result<T, String>) -> Result<T, String> {
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut edge = match kept.take() {
-        Some((edge, _)) => edge,
-        None => {
-            let edge = Edge::start(&profile.join(FOLDER))?;
-            close_when_idle();
-            edge
-        }
-    };
-    // A page left open goes on working: Edge waits for the next with an empty one.
-    let done = work(&mut edge).and_then(|done| edge.go("about:blank").map(|()| done));
-    if done.is_ok() {
-        *kept = Some((edge, Instant::now()));
-    }
-    done
-}
-
-/// Closes the kept Edge once it has had nothing to do for [`IDLE`].
-fn close_when_idle() {
-    let watch = std::thread::Builder::new().name("nemora-edge-idle".into()).spawn(|| {
-        loop {
-            std::thread::sleep(Duration::from_secs(10));
-            let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-            match &*kept {
-                Some((_, used)) if used.elapsed() < IDLE => {}
-                Some(_) => {
-                    *kept = None;
-                    return;
-                }
-                // It failed and was closed: whoever starts another watches that one.
-                None => return,
-            }
-        }
-    });
-    if let Err(error) = watch {
-        log::warn!("Edge's idle watch: {error}");
-    }
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut edge = Edge::start(&profile.join(FOLDER))?;
+    work(&mut edge)
 }
 
 /// Where Edge is: the address Windows keeps for it, else its usual folders. Chrome does as well.
@@ -118,9 +103,6 @@ pub struct Edge {
     next: u64,
 }
 
-// The job's handle is only closed, on whichever thread drops it.
-unsafe impl Send for Edge {}
-
 impl Edge {
     fn start(profile: &Path) -> Result<Self, String> {
         let exe = browser().ok_or("no Edge on this computer")?;
@@ -139,6 +121,12 @@ impl Edge {
                 "--disable-sync",
                 "--disable-background-networking",
                 "--disable-component-update",
+                // As few processes as a page can do with.
+                "--in-process-gpu",
+                "--renderer-process-limit=1",
+                "--disable-breakpad",
+                "--disable-component-extensions-with-background-pages",
+                "--disable-features=SpareRendererForSitePerProcess,msSmartScreenProtection,OptimizationHints,MediaRouter",
                 "--blink-settings=imagesEnabled=false",
                 "--disk-cache-size=33554432",
                 "--lang=en-US",
@@ -163,7 +151,6 @@ impl Edge {
         };
         let mut edge = Self { child, job, socket: Socket::idle(), session: String::new(), next: 0 };
         edge.connect(&port_file)?;
-        log::info!("Edge started for the pages of artists: {}", exe.display());
         Ok(edge)
     }
 
@@ -185,14 +172,25 @@ impl Edge {
             std::thread::sleep(Duration::from_millis(20));
         };
         self.socket = Socket::open(port, &path)?;
-        let target = self.call("Target.createTarget", json!({ "url": "about:blank" }), false)?;
-        let target = target["targetId"].as_str().ok_or("Edge made no page")?.to_owned();
+        // The empty page Edge starts with, or one more if it is not there yet.
+        let targets = self.call("Target.getTargets", json!({}), false)?;
+        let pages = targets["targetInfos"].as_array().into_iter().flatten();
+        let target = match pages.into_iter().find(|target| target["type"] == "page") {
+            Some(page) => page["targetId"].clone(),
+            None => self.call("Target.createTarget", json!({ "url": "about:blank" }), false)?["targetId"].clone(),
+        };
+        let target = target.as_str().ok_or("Edge made no page")?;
         let attached = self.call("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), false)?;
         self.session = attached["sessionId"].as_str().ok_or("Edge gave no session")?.to_owned();
         self.page("Network.enable", json!({}))?;
         // The scripts read the page in English.
         self.page("Network.setExtraHTTPHeaders", json!({ "headers": { "Accept-Language": "en-US,en;q=0.9" } }))?;
         self.page("Network.setBlockedURLs", json!({ "urls": BLOCKED }))?;
+        // The player's service worker would keep all of it on the disk, another 50 MB.
+        self.page(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": "delete Navigator.prototype.serviceWorker" }),
+        )?;
         Ok(())
     }
 
@@ -245,11 +243,16 @@ impl Edge {
 
 impl Drop for Edge {
     fn drop(&mut self) {
-        // Closing the job ends Edge and every process of it.
+        if self.socket.send(&json!({ "id": self.next + 1, "method": "Browser.close" }).to_string()).is_ok() {
+            let asked = Instant::now();
+            while asked.elapsed() < CLOSE && matches!(self.child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // Closing the job ends what is left of it.
         let _ = unsafe { CloseHandle(self.job) };
         let _ = self.child.kill();
         let _ = self.child.wait();
-        log::info!("Edge closed");
     }
 }
 
