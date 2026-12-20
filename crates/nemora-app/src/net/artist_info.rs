@@ -158,6 +158,7 @@ pub(crate) fn deezer_pictures(closest: &DeezerArtistInfo) -> Option<OnlineArtist
         picture_medium: picture_medium.to_owned(),
         picture_xl,
         found_by: None,
+        spotify_id: None,
     })
 }
 

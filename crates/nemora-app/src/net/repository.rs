@@ -69,6 +69,10 @@ pub struct OnlineArtistArtworks {
     /// those kept before, or while Spotify did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_by: Option<String>,
+    /// The artist's id on Spotify, when these are Spotify's pictures: their page there is read for
+    /// what is told of them. None for those kept before 3.1.0 kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotify_id: Option<String>,
 }
 
 /// One swatch of a Vibrant palette (`NodeVibrantPaletteSwatch`).

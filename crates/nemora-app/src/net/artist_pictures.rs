@@ -192,11 +192,13 @@ impl Service {
 
 fn spotify(answer: &Value) -> Option<(Vec<Someone>, Vec<Song>)> {
     let people = answer["artists"]["items"].as_array()?.iter().filter_map(|artist| {
+        let id = artist["id"].as_str()?.to_owned();
+        let pictures = spotify_pictures(artist["images"].as_array()?)?;
         Some(Someone {
-            id: artist["id"].as_str()?.to_owned(),
             name: artist["name"].as_str()?.to_owned(),
             popularity: artist["popularity"].as_u64().unwrap_or_default(),
-            pictures: spotify_pictures(artist["images"].as_array()?)?,
+            pictures: OnlineArtistArtworks { spotify_id: Some(id.clone()), ..pictures },
+            id,
         })
     });
     let songs = answer["tracks"]["items"].as_array()?.iter().filter_map(|track| {
@@ -223,6 +225,7 @@ fn spotify_pictures(images: &[Value]) -> Option<OnlineArtistArtworks> {
         picture_medium: at_least(250).to_owned(),
         picture_xl: Some(largest.to_owned()),
         found_by: None,
+        spotify_id: None,
     })
 }
 
@@ -379,6 +382,7 @@ mod tests {
                 picture_medium: "https://i.scdn/kenshi/320".into(),
                 picture_xl: Some("https://i.scdn/kenshi/640".into()),
                 found_by: Some(SPOTIFY.into()),
+                spotify_id: Some("kenshi".into()),
             }
         );
         // One question, of Spotify, through art-getter's search.
@@ -446,6 +450,7 @@ mod tests {
             picture_medium: "m".into(),
             picture_xl: None,
             found_by: None,
+            spotify_id: None,
         };
         let (found, asked) = look("Band", &[], Some(&known), Some(nobody), deezer.clone());
         assert_eq!(medium(&found), Some(("m", Some(DEEZER))));
@@ -476,6 +481,7 @@ mod tests {
             picture_medium: "m".into(),
             picture_xl: None,
             found_by: None,
+            spotify_id: None,
         };
         let (found, asked) = look_resting("Band", &[], Some(&known), (busy(), deezer.clone()), &rest);
         assert!(matches!(found, ArtistPictures::Failed(_)));
