@@ -3,13 +3,13 @@
 //!
 //! One artist at a time, those with the most songs first, Spotify first and Deezer after it
 //! ([`find_artist_pictures`]). The medium picture is downloaded too, so the lists show it at once and
-//! without the internet. An artist is not asked of again once Spotify has answered for them, and one
-//! that neither service has is asked of again a month later.
+//! without the internet. An artist is not asked of again once Spotify has their pictures; one that only
+//! Deezer has, or neither service, is asked of again a month later.
 
 use std::time::{Duration, Instant};
 
 use nemora_app::net::{
-    ArtistPictures, NetClient, OnlineArtistArtworks, OnlineCheck, SPOTIFY, SpotifyRest, SystemOnlineCheck,
+    ArtistPictures, DEEZER, NetClient, OnlineArtistArtworks, OnlineCheck, SPOTIFY, SpotifyRest, SystemOnlineCheck,
     find_artist_pictures,
 };
 use nemora_core::library::{self, NameSort};
@@ -28,7 +28,7 @@ const ROUND: Duration = Duration::from_secs(30 * 60);
 const OFFLINE: Duration = Duration::from_secs(60);
 /// The lists are told of new pictures at most this often.
 const TELL: Duration = Duration::from_secs(10);
-/// An artist neither service had is asked of again after this.
+/// An artist neither service had, or only Deezer, is asked of again after this.
 const NOTHING_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// How many of an artist's titles their songs on a service are compared with.
 const TITLES: usize = 30;
@@ -109,7 +109,7 @@ fn wanted(host: &Native) -> Result<Vec<String>, String> {
     let now = nemora_core::time::now_ms();
     let is_wanted = |name: &String| {
         !name.trim().is_empty()
-            && known.get(name).is_none_or(|pictures| pictures.found_by.is_none())
+            && known.get(name).is_none_or(|pictures| pictures.found_by.is_none() || asks_spotify_again(pictures, now))
             && without.get(name).is_none_or(|at| now - at >= NOTHING_FOR_MS)
     };
     Ok(artists.into_iter().map(|row| row.name).filter(is_wanted).collect())
@@ -132,13 +132,17 @@ pub fn look_for(host: &Native, net: &NetClient, name: &str, wants_id: bool) -> R
     let lacks_id = |pictures: &OnlineArtistArtworks| {
         wants_id && pictures.found_by.as_deref() == Some(SPOTIFY) && pictures.spotify_id.is_none()
     };
-    if known.as_ref().is_some_and(|pictures| pictures.found_by.is_some() && !lacks_id(pictures))
-        || known.is_none() && without.get(name).is_some_and(is_recent)
+    if known.as_ref().is_some_and(|pictures| {
+        pictures.found_by.is_some() && !lacks_id(pictures) && !asks_spotify_again(pictures, now)
+    }) || known.is_none() && without.get(name).is_some_and(is_recent)
     {
         return Ok(false);
     }
     match find_artist_pictures(net, name, &titles, known.as_ref(), &SPOTIFY_REST) {
-        ArtistPictures::Found(pictures) => {
+        ArtistPictures::Found(mut pictures) => {
+            if pictures.found_by.as_deref() == Some(DEEZER) {
+                pictures.spotify_asked_at = Some(now);
+            }
             let is_new = known.is_none_or(|known| known.picture_medium != pictures.picture_medium);
             let medium = pictures.picture_medium.clone();
             let pictures = serde_json::to_value(pictures).map_err(|error| error.to_string())?;
@@ -153,5 +157,35 @@ pub fn look_for(host: &Native, net: &NetClient, name: &str, wants_id: bool) -> R
             Ok(false)
         }
         ArtistPictures::Failed(error) => Err(error),
+    }
+}
+
+/// Whether Spotify is asked again for an artist whose pictures Deezer found: a month after it had no
+/// one, or at once when that time was not kept.
+fn asks_spotify_again(pictures: &OnlineArtistArtworks, now: i64) -> bool {
+    pictures.found_by.as_deref() == Some(DEEZER)
+        && pictures.spotify_asked_at.is_none_or(|at| now - at >= NOTHING_FOR_MS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spotify_is_asked_again_a_month_after_only_deezer_had_the_artist() {
+        let deezer = |at: Option<i64>| OnlineArtistArtworks {
+            picture_small: "s".into(),
+            picture_medium: "m".into(),
+            picture_xl: None,
+            found_by: Some(DEEZER.into()),
+            spotify_id: None,
+            spotify_asked_at: at,
+        };
+        let now = 100 * NOTHING_FOR_MS;
+        assert!(asks_spotify_again(&deezer(None), now), "kept before the time was");
+        assert!(!asks_spotify_again(&deezer(Some(now - 1000)), now));
+        assert!(asks_spotify_again(&deezer(Some(now - NOTHING_FOR_MS)), now));
+        let spotify = OnlineArtistArtworks { found_by: Some(SPOTIFY.into()), ..deezer(None) };
+        assert!(!asks_spotify_again(&spotify, now));
     }
 }
