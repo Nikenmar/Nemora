@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use gpui_kit::{BorrowAppContext, TestAppContext};
 use nemora_app::equalizer::PRESETS;
@@ -37,7 +38,17 @@ fn the_look_is_chosen_on_the_page_and_kept(cx: &mut TestAppContext) {
         assert_eq!(dark.appearance, Appearance::Dark);
 
         stand.click("accent-violet");
-        stand.wait_until("the accent is violet", |stand| tokens(stand).accent != dark.accent);
+        // The accent glides to the new one, as the cover's light does.
+        stand.wait_until("the accent is on its way", |stand| {
+            stand.pass(Duration::from_millis(100));
+            tokens(stand).accent != dark.accent
+        });
+        let on_its_way = tokens(&mut stand).accent;
+        stand.pass(Duration::from_millis(600));
+        let violet = tokens(&mut stand).accent;
+        assert_ne!(violet, on_its_way, "it goes on");
+        stand.pass(Duration::from_millis(600));
+        assert_eq!(tokens(&mut stand).accent, violet, "and comes to a stop");
         stand.click("frame-grey");
         stand.wait_until("the frame is grey", |stand| tokens(stand).chrome != dark.chrome);
 

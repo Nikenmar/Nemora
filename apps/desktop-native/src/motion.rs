@@ -158,6 +158,12 @@ pub fn share(since: Instant, timing: Timing, window: &Window, cx: &App) -> Optio
     Some(share)
 }
 
+/// How far what began then has come, for what is not drawn by one window; none once it is over, or
+/// when nothing moves.
+pub fn progress(since: Instant, timing: Timing, cx: &App) -> Option<f32> {
+    timing.at(elapsed(since, cx)?)
+}
+
 /// The time since then by the clock of what moves; none when nothing does.
 pub fn elapsed(since: Instant, cx: &App) -> Option<Duration> {
     match cx.try_global::<Clock>().copied().unwrap_or_default() {

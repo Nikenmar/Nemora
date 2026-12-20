@@ -1,10 +1,13 @@
 //! The window's colours as the profile asks for them (Settings, Appearance): the accent and the
 //! shade of the dark frame, and the playing cover's tones over them (`accentPalette.ts`,
 //! `framePalette.ts`, `coverLight.ts`). The core works the colours out (`nemora_core::color`).
+//!
+//! A new accent glides in as the cover's light does, where the web build changed it at once.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use gpui_kit::{AppContext, BorrowAppContext, Context, Entity, Rgba, Task};
+use gpui_kit::{App, AppContext, BorrowAppContext, Context, Entity, Rgba, Task};
 use nemora_app::json::Json;
 use nemora_core::color::{
     self, AccentId, CoverAccent, CoverTone, DEFAULT_ACCENT, DEFAULT_FRAME_SHADE, FRAME_SHADES, FrameShadeId, Rgb, Theme,
@@ -13,7 +16,13 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::deck::Deck;
+use crate::motion::{self, Clock, Curve, Timing, ms};
 use crate::theme::{Appearance, Tokens};
+
+/// How long the accent takes to become the next one: as long as the cover's light (`shell/light.rs`).
+const ACCENT_CHANGE: Timing = Timing::new(ms(600), Curve::Ease);
+/// How often the accent is drawn on its way.
+const FRAME: Duration = Duration::from_millis(16);
 
 /// What the user chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +97,45 @@ pub fn opaque([r, g, b]: Rgb) -> Rgba {
     Rgba { r: channel(r), g: channel(g), b: channel(b), a: 1.0 }
 }
 
+/// The colours that come from the accent, which glide from one accent to the next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Accents([Rgba; 5]);
+
+impl Accents {
+    fn of(tokens: &Tokens) -> Self {
+        Self([tokens.accent, tokens.accent_hover, tokens.accent_soft, tokens.echo, tokens.cover_echo])
+    }
+
+    /// `tokens` with these colours.
+    fn over(self, tokens: &Tokens) -> Tokens {
+        let [accent, accent_hover, accent_soft, echo, cover_echo] = self.0;
+        Tokens { accent, accent_hover, accent_soft, echo, cover_echo, ..tokens.clone() }
+    }
+
+    /// `share` of the way to `to`, channel by channel, as Chromium mixes `rgb()` colours.
+    fn towards(self, to: Self, share: f32) -> Self {
+        let between = |from: f32, to: f32| from * (1.0 - share) + to * share;
+        Self(std::array::from_fn(|at| {
+            let (from, to) = (self.0[at], to.0[at]);
+            Rgba {
+                r: between(from.r, to.r),
+                g: between(from.g, to.g),
+                b: between(from.b, to.b),
+                a: between(from.a, to.a),
+            }
+        }))
+    }
+}
+
+/// Whether the accent glides from the colours `shown` to those of `next`: within one theme, when the
+/// clock runs (not for the stand, nor with Windows' animations off).
+fn glides(shown: &Tokens, next: &Tokens, cx: &App) -> bool {
+    shown.appearance == next.appearance
+        && Accents::of(shown) != Accents::of(next)
+        && cx.try_global::<Clock>().copied().unwrap_or_default() == Clock::Running
+        && !motion::is_still(cx)
+}
+
 /// Keeps [`Tokens`] in step with the choice, the theme and the playing cover.
 pub struct Look {
     choice: Choice,
@@ -101,6 +149,8 @@ pub struct Look {
     is_over_cover: bool,
     /// Reads the latest cover; a newer one takes its place and drops it.
     reading: Option<Task<()>>,
+    /// Takes the accent to the new one; a newer one takes its place from where it is.
+    gliding: Option<Task<()>>,
 }
 
 impl Look {
@@ -116,8 +166,10 @@ impl Look {
             cover,
             is_over_cover: false,
             reading: None,
+            gliding: None,
         };
-        look.show(cx);
+        let tokens = look.tokens();
+        cx.update_global(|shown: &mut Tokens, _| *shown = tokens);
         look
     }
 
@@ -153,11 +205,40 @@ impl Look {
         }
     }
 
-    fn show(&self, cx: &mut Context<Self>) {
+    fn tokens(&self) -> Tokens {
         let appearance = if self.is_over_cover { Appearance::Dark } else { self.appearance };
-        let tokens = self.choice.tokens(appearance, self.tone.as_ref());
-        cx.update_global(|shown: &mut Tokens, _| *shown = tokens);
+        self.choice.tokens(appearance, self.tone.as_ref())
+    }
+
+    /// The colours, and the accent on its way to them from the one shown.
+    fn show(&mut self, cx: &mut Context<Self>) {
+        let tokens = self.tokens();
+        let shown = cx.global::<Tokens>().clone();
+        if !glides(&shown, &tokens, cx) {
+            self.gliding = None;
+            cx.update_global(|shown: &mut Tokens, _| *shown = tokens);
+            cx.refresh_windows();
+            return;
+        }
+        let (from, to) = (Accents::of(&shown), Accents::of(&tokens));
+        let since = cx.background_executor().now();
+        cx.update_global(|shown: &mut Tokens, _| *shown = from.over(&tokens));
         cx.refresh_windows();
+        self.gliding = Some(cx.spawn(async move |look, cx| {
+            loop {
+                cx.background_executor().timer(FRAME).await;
+                let step = look.update(cx, |_, cx| {
+                    let share = motion::progress(since, ACCENT_CHANGE, cx);
+                    let accents = share.map_or(to, |share| from.towards(to, share));
+                    cx.update_global(|shown: &mut Tokens, _| *shown = accents.over(shown));
+                    cx.refresh_windows();
+                    share
+                });
+                if !matches!(step, Ok(Some(_))) {
+                    return;
+                }
+            }
+        }));
     }
 
     /// The old colours stay until the new cover is read, so a song change never flashes the preset.
@@ -219,6 +300,34 @@ mod tests {
         let choice = choice(r#"{"frameShade":"lightGrey"}"#);
         assert_eq!(choice.tokens(Appearance::Dark, None).chrome, opaque([38, 39, 42]));
         assert_eq!(choice.tokens(Appearance::Light, None).chrome, Tokens::light().chrome);
+    }
+
+    #[test]
+    fn the_accent_glides_channel_by_channel_and_only_its_colours() {
+        let (violet, red) = (Tokens::dark(), choice(r#"{"accentColor":"red"}"#).tokens(Appearance::Dark, None));
+        let (from, to) = (Accents::of(&violet), Accents::of(&red));
+        assert_ne!(from, to);
+        assert_eq!(from.towards(to, 0.0), from);
+        assert_eq!(from.towards(to, 1.0), to);
+        let half = from.towards(to, 0.5).0[0];
+        assert!((half.r - (violet.accent.r + red.accent.r) / 2.0).abs() < 1e-6);
+        // Only the accent's colours are taken over: the rest stays the next theme's.
+        let light = Tokens::light();
+        let over = from.over(&light);
+        assert_eq!((over.accent, over.canvas, over.appearance), (violet.accent, light.canvas, Appearance::Light));
+    }
+
+    #[gpui_kit::test]
+    fn the_accent_glides_within_a_theme_while_the_clock_runs(cx: &mut gpui_kit::TestAppContext) {
+        let (violet, red) = (Tokens::dark(), choice(r#"{"accentColor":"red"}"#).tokens(Appearance::Dark, None));
+        let light_red = choice(r#"{"accentColor":"red"}"#).tokens(Appearance::Light, None);
+        cx.update(|cx| {
+            assert!(glides(&violet, &red, cx));
+            assert!(!glides(&violet, &violet, cx), "nothing to glide to");
+            assert!(!glides(&violet, &light_red, cx), "another theme comes at once");
+            cx.set_global(Clock::Settled);
+            assert!(!glides(&violet, &red, cx), "not for the stand");
+        });
     }
 
     #[test]
