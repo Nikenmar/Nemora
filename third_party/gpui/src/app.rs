@@ -2650,6 +2650,13 @@ impl App {
         &self.background_executor
     }
 
+    /// How long the app's shared animation clock has run: the time a [`crate::QuadMotion`], a
+    /// [`crate::TimedTransformation`] and a synced [`crate::Animation`] take their phase from
+    /// (NEMORA.md, F34).
+    pub fn synced_animation_time(&self) -> Duration {
+        self.background_executor.now() - self.synced_animation_epoch
+    }
+
     /// Whether this app runs on the deterministic test scheduler. See
     /// [`BackgroundExecutor::is_test`].
     pub fn is_test(&self) -> bool {

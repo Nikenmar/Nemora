@@ -8,6 +8,8 @@ use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
     NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
     bounds_tree::BoundsTree,
+    point, size,
+    util::{round_half_toward_zero, round_to_device_pixel},
 };
 use smallvec::SmallVec;
 use std::{
@@ -67,6 +69,8 @@ pub struct Scene {
     pub backdrop_blurs: Vec<BackdropBlur>,
     pub groups: Vec<PaintGroup>,
     animations: Vec<SpriteAnimation>,
+    /// The quads moved before every present (F34), in the order they were painted.
+    moving_quads: Vec<MovingQuad>,
 }
 
 #[expect(missing_docs)]
@@ -88,6 +92,26 @@ impl Scene {
         self.backdrop_blurs.clear();
         self.groups.clear();
         self.animations.clear();
+        self.moving_quads.clear();
+    }
+
+    /// Inserts a quad that [`Self::advance_animations`] keeps moving (F34). Its bounds are all
+    /// the room it moves in, which orders and clips it.
+    pub(crate) fn insert_moving_quad(&mut self, quad: Quad, mut moving: MovingQuad) {
+        moving.operation = self.paint_operations.len();
+        self.moving_quads.push(moving);
+        if !self.try_insert_primitive(quad.into()) {
+            self.moving_quads.pop();
+        }
+    }
+
+    /// The quad moving as the paint operation at `operation`.
+    fn moving_quad(&self, operation: usize) -> Option<&MovingQuad> {
+        let index = self
+            .moving_quads
+            .binary_search_by_key(&operation, |moving| moving.operation)
+            .ok()?;
+        self.moving_quads.get(index)
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
@@ -108,15 +132,17 @@ impl Scene {
     /// its animations need a frame: `None` when nothing in it animates, and
     /// zero when an animation wants every frame.
     pub(crate) fn animation_frame_interval(&self) -> Option<Duration> {
-        self.animations
+        let sprites = self.animations.iter().map(|animation| {
+            animation
+                .transformation
+                .min_frame_interval()
+                .unwrap_or_default()
+        });
+        let quads = self
+            .moving_quads
             .iter()
-            .map(|animation| {
-                animation
-                    .transformation
-                    .min_frame_interval()
-                    .unwrap_or_default()
-            })
-            .min()
+            .map(|moving| moving.motion.min_frame_interval.unwrap_or_default());
+        sprites.chain(quads).min()
     }
 
     /// Moves every animated sprite to its pose at `elapsed` time on the app's
@@ -129,6 +155,11 @@ impl Scene {
             let pose = animation.transformation.at(elapsed);
             sprite.transformation = pose.into_matrix(animation.center, animation.scale_factor);
             sprite.color = animation.base_color.opacity(pose.alpha_factor());
+        }
+        for moving in &self.moving_quads {
+            if let Some(quad) = self.quads.get_mut(moving.quad_index) {
+                quad.bounds = moving.bounds_at(elapsed);
+            }
         }
     }
 
@@ -172,7 +203,7 @@ impl Scene {
         for index in layer.primitives.into_iter().flatten() {
             if let PaintOperation::Primitive(primitive) = &self.paint_operations[index] {
                 let primitive = primitive.clone();
-                self.push_primitive(primitive, order);
+                self.push_primitive(primitive, order, index);
             }
         }
     }
@@ -192,22 +223,23 @@ impl Scene {
             let primitive = primitive.clone();
             if primitive.kind() == PrimitiveKind::NativeView {
                 self.insert_layer_part(std::mem::take(&mut part));
-                self.insert_layer_part(vec![primitive]);
+                self.insert_layer_part(vec![(index, primitive)]);
             } else {
-                part.push(primitive);
+                part.push((index, primitive));
             }
         }
         self.insert_layer_part(part);
     }
 
-    fn insert_layer_part(&mut self, primitives: Vec<Primitive>) {
-        let Some(first) = primitives.first() else {
+    /// Inserts primitives of a layer, each with the paint operation it was painted as.
+    fn insert_layer_part(&mut self, primitives: Vec<(usize, Primitive)>) {
+        let Some((_, first)) = primitives.first() else {
             return;
         };
         let mut bounds = first.clipped_bounds();
         let mut max_kind = PrimitiveKind::Shadow;
         let mut max_shared_kind = PrimitiveKind::NativeView;
-        for primitive in &primitives {
+        for (_, primitive) in &primitives {
             let kind = primitive.kind();
             bounds = bounds.join(&primitive.clipped_bounds());
             max_kind = max_kind.max(kind);
@@ -216,8 +248,8 @@ impl Scene {
         let order = self
             .primitive_bounds
             .insert(bounds, max_kind, max_shared_kind);
-        for primitive in primitives {
-            self.push_primitive(primitive, order);
+        for (operation, primitive) in primitives {
+            self.push_primitive(primitive, order, operation);
         }
     }
 
@@ -249,17 +281,28 @@ impl Scene {
             let order = self
                 .primitive_bounds
                 .insert(clipped_bounds, kind, kind.max_shared_kind());
-            self.push_primitive(primitive.clone(), order);
+            self.push_primitive(primitive.clone(), order, self.paint_operations.len());
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
         true
     }
 
-    fn push_primitive(&mut self, primitive: Primitive, order: DrawOrder) {
+    /// Puts a primitive with the others of its kind; `operation` is the paint operation it was
+    /// painted as, by which a moving quad is found (F34).
+    fn push_primitive(&mut self, primitive: Primitive, order: DrawOrder, operation: usize) {
         match primitive {
             Primitive::Shadow(shadow) => self.shadows.push(Shadow { order, ..shadow }),
-            Primitive::Quad(quad) => self.quads.push(Quad { order, ..quad }),
+            Primitive::Quad(quad) => {
+                if !self.moving_quads.is_empty()
+                    && let Ok(index) = self
+                        .moving_quads
+                        .binary_search_by_key(&operation, |moving| moving.operation)
+                {
+                    self.moving_quads[index].quad_index = self.quads.len();
+                }
+                self.quads.push(Quad { order, ..quad })
+            }
             Primitive::Path(mut path) => {
                 path.order = order;
                 self.paths.push(path);
@@ -292,7 +335,8 @@ impl Scene {
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
-        for operation in &prev_scene.paint_operations[range] {
+        let start = range.start;
+        for (offset, operation) in prev_scene.paint_operations[range].iter().enumerate() {
             match operation {
                 PaintOperation::Primitive(primitive) => {
                     // Animation ids index the scene they were inserted into.
@@ -301,6 +345,10 @@ impl Scene {
                             prev_scene.animations.get(sprite.animation.0 as usize)
                     {
                         self.insert_animated_sprite(*sprite, *animation);
+                    } else if let Primitive::Quad(quad) = primitive
+                        && let Some(moving) = prev_scene.moving_quad(start + offset)
+                    {
+                        self.insert_moving_quad(*quad, *moving);
                     } else {
                         self.insert_primitive(primitive.clone());
                     }
@@ -336,19 +384,37 @@ impl Scene {
     pub fn finish(&mut self) {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
         let keys = &mut Vec::new();
-        sort_in_place(&mut self.shadows, keys, |shadow| (shadow.order, 0));
-        sort_in_place(&mut self.quads, keys, |quad| (quad.order, 0));
+        sort_in_place(&mut self.shadows, keys, |shadow| (shadow.order, 0), &mut []);
+        // Sorting moves the quads, so moving ones learn where theirs ended up (F34).
+        let mut moving: Vec<usize> = self
+            .moving_quads
+            .iter()
+            .map(|moving| moving.quad_index)
+            .collect();
+        sort_in_place(&mut self.quads, keys, |quad| (quad.order, 0), &mut moving);
+        for (moving, index) in self.moving_quads.iter_mut().zip(moving) {
+            moving.quad_index = index;
+        }
         self.paths.sort_by_key(|path| path.order);
-        sort_in_place(&mut self.underlines, keys, |underline| (underline.order, 0));
-        sort_in_place(&mut self.monochrome_sprites, keys, |sprite| {
-            (sprite.order, sprite.tile.texture_id.index)
-        });
-        sort_in_place(&mut self.subpixel_sprites, keys, |sprite| {
-            (sprite.order, sprite.tile.texture_id.index)
-        });
-        sort_in_place(&mut self.polychrome_sprites, keys, |sprite| {
-            (sprite.order, sprite.tile.texture_id.index)
-        });
+        sort_in_place(&mut self.underlines, keys, |underline| (underline.order, 0), &mut []);
+        sort_in_place(
+            &mut self.monochrome_sprites,
+            keys,
+            |sprite| (sprite.order, sprite.tile.texture_id.index),
+            &mut [],
+        );
+        sort_in_place(
+            &mut self.subpixel_sprites,
+            keys,
+            |sprite| (sprite.order, sprite.tile.texture_id.index),
+            &mut [],
+        );
+        sort_in_place(
+            &mut self.polychrome_sprites,
+            keys,
+            |sprite| (sprite.order, sprite.tile.texture_id.index),
+            &mut [],
+        );
         self.surfaces.sort_by_key(|surface| surface.order);
         self.backdrop_blurs.sort_by_key(|blur| blur.order);
         self.groups.sort_by_key(|group| group.order);
@@ -432,11 +498,13 @@ impl Scene {
 /// Sorts small `(key, index)` pairs instead of the primitives themselves, then moves each
 /// primitive into place once. Primitives are large, so a comparison sort that shuffles them
 /// directly spends most of its time copying. Ties keep insertion order, as `sort_by_key`
-/// does, because the index is part of what is sorted.
+/// does, because the index is part of what is sorted. Each index in `follow` becomes where its
+/// primitive ended up (F34).
 fn sort_in_place<T: Copy>(
     primitives: &mut [T],
     keys: &mut Vec<(u64, u32)>,
     key: impl Fn(&T) -> (u32, u32),
+    follow: &mut [usize],
 ) {
     if primitives.is_sorted_by_key(&key) {
         return;
@@ -447,6 +515,17 @@ fn sort_in_place<T: Copy>(
         ((major as u64) << 32 | minor as u64, index as u32)
     }));
     keys.sort_unstable();
+    if !follow.is_empty() {
+        let mut target_of = vec![usize::MAX; primitives.len()];
+        for (target, &(_, source)) in keys.iter().enumerate() {
+            target_of[source as usize] = target;
+        }
+        for index in follow.iter_mut() {
+            if let Some(&target) = target_of.get(*index) {
+                *index = target;
+            }
+        }
+    }
 
     // `keys[target].1` is the source index for `target`. Follow each cycle of that
     // permutation, marking visited slots by pointing them at themselves.
@@ -1311,6 +1390,155 @@ impl SpriteAnimation {
             base_color: Hsla::default(),
             sprite_index: usize::MAX,
         }
+    }
+}
+
+/// How a quad painted with [`crate::Window::paint_moving_quad`] moves, again and again, on the
+/// app's shared animation clock: from the bounds it was painted at towards `to` and, as its easing
+/// says, back (NEMORA.md, F34).
+///
+/// The window puts the quad where it is before every present, so the view that painted it is not
+/// drawn again while it moves, as a [`TimedTransformation`] moves an SVG.
+#[derive(Clone, Copy, Debug)]
+pub struct QuadMotion {
+    period: Duration,
+    ahead: Duration,
+    pub(crate) to: Bounds<Pixels>,
+    easing: fn(f32) -> f32,
+    min_frame_interval: Option<Duration>,
+}
+
+impl QuadMotion {
+    /// A motion from the quad's bounds to `to` over every `period` at an even pace, after which
+    /// it begins again.
+    pub fn new(period: Duration, to: Bounds<Pixels>) -> Self {
+        Self {
+            period,
+            ahead: Duration::ZERO,
+            to,
+            easing: |share| share,
+            min_frame_interval: None,
+        }
+    }
+
+    /// Begin `ahead` into the period, so motions of one period need not move together.
+    pub fn ahead(mut self, ahead: Duration) -> Self {
+        self.ahead = ahead;
+        self
+    }
+
+    /// How far towards `to` the quad is at each share of the period: 0 where it was painted, 1 at
+    /// `to`. A curve that ends at 0 brings it back within the period.
+    pub fn easing(mut self, easing: fn(f32) -> f32) -> Self {
+        self.easing = easing;
+        self
+    }
+
+    /// Present at most `max_fps` frames per second while nothing but motions needs a frame.
+    /// The least restrictive limit in a window wins. Values that are not finite and positive
+    /// are ignored.
+    pub fn with_max_fps(mut self, max_fps: f32) -> Self {
+        if max_fps.is_finite() && max_fps > 0.0 {
+            self.min_frame_interval = Some(Duration::from_secs_f64(1.0 / max_fps as f64));
+        }
+        self
+    }
+
+    /// Where a quad painted at `from` is `elapsed` after the animation clock started, before its
+    /// edges are snapped: [`crate::App::synced_animation_time`] gives the time now.
+    pub fn at(&self, from: Bounds<Pixels>, elapsed: Duration) -> Bounds<Pixels> {
+        let period = self.period.as_nanos();
+        let share = if period == 0 {
+            0.0
+        } else {
+            ((elapsed + self.ahead).as_nanos() % period) as f64 / period as f64
+        };
+        let way = (self.easing)(share as f32);
+        let between = |from: Pixels, to: Pixels| from + (to - from) * way;
+        Bounds {
+            origin: point(
+                between(from.origin.x, self.to.origin.x),
+                between(from.origin.y, self.to.origin.y),
+            ),
+            size: size(
+                between(from.size.width, self.to.size.width),
+                between(from.size.height, self.to.size.height),
+            ),
+        }
+    }
+}
+
+/// A quad the scene moves before every present (F34).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MovingQuad {
+    motion: QuadMotion,
+    /// Where it was painted, before its edges were snapped.
+    from: Bounds<Pixels>,
+    scale_factor: f32,
+    snap: EdgeSnap,
+    /// The paint operation it was painted as.
+    operation: usize,
+    /// Where it is among the scene's quads.
+    quad_index: usize,
+}
+
+impl MovingQuad {
+    pub(crate) fn new(
+        motion: QuadMotion,
+        from: Bounds<Pixels>,
+        scale_factor: f32,
+        snap: EdgeSnap,
+    ) -> Self {
+        Self {
+            motion,
+            from,
+            scale_factor,
+            snap,
+            operation: usize::MAX,
+            quad_index: usize::MAX,
+        }
+    }
+
+    fn bounds_at(&self, elapsed: Duration) -> Bounds<ScaledPixels> {
+        self.snap
+            .bounds(self.motion.at(self.from, elapsed), self.scale_factor)
+    }
+}
+
+/// How the edges of what is painted are put on device pixels where it is painted (F10, F22).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EdgeSnap {
+    /// They stay between the pixels (`Window::with_free_edges`).
+    Free,
+    /// On the window's pixels.
+    Grid,
+    /// On the pixels of a snapping layer that begins at this place, in device pixels.
+    From(Point<f32>),
+}
+
+impl EdgeSnap {
+    #[inline]
+    pub(crate) fn bounds(self, bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixels> {
+        let layer = match self {
+            Self::Free => return bounds.scale(scale_factor),
+            Self::Grid => None,
+            Self::From(at) => Some(at),
+        };
+        // F10: inside a snapping layer, edges snap relative to the layer's origin.
+        let snap = |logical: f32, at: Option<f32>| match at {
+            None => round_to_device_pixel(logical, scale_factor),
+            Some(at) => round_half_toward_zero(logical * scale_factor - at) + at,
+        };
+        let left = snap(bounds.left().0, layer.map(|l| l.x));
+        let top = snap(bounds.top().0, layer.map(|l| l.y));
+        let right = snap(bounds.right().0, layer.map(|l| l.x));
+        let bottom = snap(bounds.bottom().0, layer.map(|l| l.y));
+        let right = right.max(left);
+        let bottom = bottom.max(top);
+        Bounds::from_corners(
+            point(ScaledPixels(left), ScaledPixels(top)),
+            point(ScaledPixels(right), ScaledPixels(bottom)),
+        )
     }
 }
 

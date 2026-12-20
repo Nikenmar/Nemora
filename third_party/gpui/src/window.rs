@@ -70,8 +70,11 @@ use std::{
 };
 use uuid::Uuid;
 
+use crate::scene::EdgeSnap;
+
 pub(crate) mod a11y;
 mod group;
+mod moving;
 mod native_view;
 mod prompts;
 
@@ -4062,26 +4065,19 @@ impl Window {
 
     #[inline]
     fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
-        let scale_factor = self.scale_factor();
+        self.edge_snap().bounds(bounds, self.scale_factor())
+    }
+
+    /// How the edges of what is painted now are put on device pixels.
+    #[inline]
+    fn edge_snap(&self) -> EdgeSnap {
         if self.has_free_edges {
-            return bounds.scale(scale_factor);
+            return EdgeSnap::Free;
         }
-        // F10: inside a snapping layer, edges snap relative to the layer's origin.
-        let layer = self.snapping_layers.last().copied();
-        let snap = |logical: f32, at: Option<f32>| match at {
-            None => round_to_device_pixel(logical, scale_factor),
-            Some(at) => round_half_toward_zero(logical * scale_factor - at) + at,
-        };
-        let left = snap(bounds.left().0, layer.map(|l| l.x));
-        let top = snap(bounds.top().0, layer.map(|l| l.y));
-        let right = snap(bounds.right().0, layer.map(|l| l.x));
-        let bottom = snap(bounds.bottom().0, layer.map(|l| l.y));
-        let right = right.max(left);
-        let bottom = bottom.max(top);
-        Bounds::from_corners(
-            point(ScaledPixels(left), ScaledPixels(top)),
-            point(ScaledPixels(right), ScaledPixels(bottom)),
-        )
+        match self.snapping_layers.last() {
+            Some(&at) => EdgeSnap::From(at),
+            None => EdgeSnap::Grid,
+        }
     }
 
     /// Rounds half-to-zero but clamps any non-zero input up to 1 dp so thin strokes do not disappear.
