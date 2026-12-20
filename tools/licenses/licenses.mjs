@@ -281,6 +281,11 @@ parts.push(
     'SQLite is compiled into Nemora (through the libsqlite3-sys crate, credited below). It is in the public domain: https://sqlite.org/copyright.html'
   )
 );
+if (NATIVE) {
+  // The cursors of the middle button's autoscroll, in the fork of GPUI's Windows platform.
+  const cursors = 'third_party/gpui-platform-windows/resources/cursors/LICENSE';
+  parts.push(block('CHROMIUM', read(join(ROOT, cursors))));
+}
 for (const entry of [...short.values()].sort((a, b) => byText(a.projects[0], b.projects[0]))) {
   parts.push(block(shortName(entry.projects), `${entry.projects.join('\n')}\n\n${entry.text}`));
 }
