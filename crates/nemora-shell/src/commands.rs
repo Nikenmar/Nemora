@@ -576,6 +576,8 @@ fn artists_of_indexed(
 const LIKED_ARTISTS: &str = "artists.liked";
 /// Artist pictures found online, by artist name: this device's cache, not synced.
 const ONLINE_ARTWORKS: &str = "artists.online";
+/// When Spotify and Deezer last had no pictures of an artist, by name, in milliseconds.
+const WITHOUT_PICTURES: &str = "artists.withoutPictures";
 
 pub fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<String>> {
     Ok(playlists::shared_setting(db, LIKED_ARTISTS)?
@@ -639,14 +641,43 @@ pub fn artist_set_online_artworks(
     artist_id: String,
     artworks: Value,
 ) -> Res<()> {
-    app.write(|db| {
-        let mut online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_else(|| json!({}));
-        online[&artist_id] = artworks;
-        nemora_core::settings::set_device(db, ONLINE_ARTWORKS, &online)
-    })
-    .map_err(fail)?;
+    keep_online_artworks(app, &artist_id, artworks).map_err(fail)?;
     notify(&handle, &["artists/artworks"]);
     Ok(())
+}
+
+/// [`artist_set_online_artworks`] without telling the views, for many artists one after another.
+pub fn keep_online_artworks(app: &App, artist_id: &str, artworks: Value) -> nemora_core::Result<()> {
+    // Nothing derived reads them: a quiet write keeps the caches.
+    app.write_quiet(|db| {
+        let mut online = nemora_core::settings::device(db, ONLINE_ARTWORKS)?.unwrap_or_else(|| json!({}));
+        online[artist_id] = artworks;
+        let mut without = nemora_core::settings::device(db, WITHOUT_PICTURES)?.unwrap_or_else(|| json!({}));
+        if let Some(without) = without.as_object_mut()
+            && without.remove(artist_id).is_some()
+        {
+            nemora_core::settings::set_device(db, WITHOUT_PICTURES, &Value::Object(without.clone()))?;
+        }
+        nemora_core::settings::set_device(db, ONLINE_ARTWORKS, &online)
+    })
+}
+
+/// When the network last had no pictures of these artists, in milliseconds.
+pub fn artists_without_pictures(db: &Db) -> nemora_core::Result<HashMap<String, i64>> {
+    let found = match nemora_core::settings::device(db, WITHOUT_PICTURES)? {
+        Some(Value::Object(found)) => found,
+        _ => Default::default(),
+    };
+    Ok(found.into_iter().filter_map(|(name, at)| Some((name, at.as_i64()?))).collect())
+}
+
+/// Notes that the network has no pictures of an artist at `at_ms`.
+pub fn keep_artist_without_pictures(app: &App, artist_id: &str, at_ms: i64) -> nemora_core::Result<()> {
+    app.write_quiet(|db| {
+        let mut without = nemora_core::settings::device(db, WITHOUT_PICTURES)?.unwrap_or_else(|| json!({}));
+        without[artist_id] = json!(at_ms);
+        nemora_core::settings::set_device(db, WITHOUT_PICTURES, &without)
+    })
 }
 
 struct RawAlbums {
@@ -2091,6 +2122,25 @@ pub async fn library_listening(handle: impl crate::Host, song_ids: Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_artist_without_pictures_is_noted_until_some_come() {
+        let dir = std::env::temp_dir().join(format!("nemora-artist-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::open(&dir).unwrap();
+        keep_artist_without_pictures(&app, "Band", 1_000).unwrap();
+        keep_artist_without_pictures(&app, "Other", 2_000).unwrap();
+        assert_eq!(artists_without_pictures(&app.read()).unwrap().get("Band"), Some(&1_000));
+        let before = app.revision();
+        let pictures = json!({ "picture_small": "s", "picture_medium": "m", "found_by": "spotify" });
+        keep_online_artworks(&app, "Band", pictures).unwrap();
+        assert_eq!(online_artists(&app.read()).unwrap()["Band"].found_by.as_deref(), Some("spotify"));
+        let without = artists_without_pictures(&app.read()).unwrap();
+        assert_eq!(without.keys().collect::<Vec<_>>(), ["Other"]);
+        assert_eq!(app.revision(), before, "the lists' caches stay");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn newest_lists_the_newest_songs_first() {
