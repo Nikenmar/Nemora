@@ -787,7 +787,37 @@ pub fn set_fractional_layout(fractional: bool) {
 }
 
 pub(crate) fn fractional_layout() -> bool {
+    #[cfg(test)]
+    if let Some(fractional) = FRACTIONAL_LAYOUT_IN_TEST.with(std::cell::Cell::get) {
+        return fractional;
+    }
     FRACTIONAL_LAYOUT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FRACTIONAL_LAYOUT_IN_TEST: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Fractional layout for the test on this thread while the value lives, without changing it
+/// for the tests that run beside it.
+#[cfg(test)]
+pub(crate) struct FractionalLayoutInTest;
+
+#[cfg(test)]
+impl FractionalLayoutInTest {
+    pub(crate) fn on() -> Self {
+        FRACTIONAL_LAYOUT_IN_TEST.with(|fractional| fractional.set(Some(true)));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for FractionalLayoutInTest {
+    fn drop(&mut self) {
+        FRACTIONAL_LAYOUT_IN_TEST.with(|fractional| fractional.set(None));
+    }
 }
 
 fn snap_measured_size_to_device_pixels(size: Size<Pixels>, scale_factor: f32) -> Size<f32> {

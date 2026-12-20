@@ -4,8 +4,8 @@
 use std::{cell::RefCell, mem, ops::Range, rc::Rc, sync::Arc};
 
 use crate::{
-    BackdropBlur, Bounds, ContentMask, PaintGroup, Pixels, Point, Radians, RenderImageParams, ScaledPixels, Scene,
-    Size, TransformationMatrix, Window, px, scene::Primitive,
+    BackdropBlur, Bounds, ContentMask, PaintGroup, PaintIndex, Pixels, Point, Radians, RenderImageParams,
+    ScaledPixels, Scene, Size, TransformationMatrix, Window, px, scene::Primitive,
 };
 
 /// How a group is put where it was drawn: the `opacity`, `translate`, `rotate`, `scale`,
@@ -93,6 +93,26 @@ impl Painted {
     pub fn bounds(&self) -> Option<Bounds<Pixels>> {
         self.0.borrow().as_ref().map(|kept| kept.bounds)
     }
+
+    /// The element's view reused the paint of the frame before in `frame`, `scene` operations and
+    /// `images` further on: what it kept of that frame is where the reuse put it (NEMORA.md, F33).
+    fn replayed(&self, frame: u64, scene: isize, images: isize) {
+        let mut kept = self.0.borrow_mut();
+        let Some(was) = kept.as_mut().filter(|kept| kept.frame + 1 == frame) else { return };
+        let moved = |range: &Range<usize>, by: isize| {
+            Some(range.start.checked_add_signed(by)?..range.end.checked_add_signed(by)?)
+        };
+        let content = match &was.content {
+            Content::Part(range) => moved(range, scene).map(Content::Part),
+            Content::Apart(scene, backdrop) => Some(Content::Apart(scene.clone(), backdrop.clone())),
+        };
+        match (content, moved(&was.images, images)) {
+            (Some(content), Some(images)) => {
+                *was = Kept { frame, bounds: was.bounds, images, content };
+            }
+            _ => *kept = None,
+        }
+    }
 }
 
 /// What an element looked like in one frame, kept while the window goes on without it: the old
@@ -157,7 +177,30 @@ impl Window {
                 images: images..self.next_frame.painted_images.len(),
                 content,
             });
+            self.next_frame.kept.push(painted.clone());
         }
+    }
+
+    /// How many elements have kept what they painted in this frame so far (F33).
+    pub(crate) fn kept_count(&self) -> usize {
+        self.next_frame.kept.len()
+    }
+
+    /// The elements that have kept what they painted since `start` (F33).
+    pub(crate) fn kept_since(&self, start: usize) -> Vec<Painted> {
+        self.next_frame.kept.get(start..).map(<[Painted]>::to_vec).unwrap_or_default()
+    }
+
+    /// A cached view reused the paint between `from` of the frame before, now at `to`: what the
+    /// elements painted in it kept moves along, and counts as kept in this frame (F33).
+    pub(crate) fn replay_kept(&mut self, kept: &[Painted], from: &PaintIndex, to: &PaintIndex) {
+        let shift = |from: usize, to: usize| to as isize - from as isize;
+        let scene = shift(from.scene_index, to.scene_index);
+        let images = shift(from.painted_images_index, to.painted_images_index);
+        for painted in kept {
+            painted.replayed(self.frame_count, scene, images);
+        }
+        self.next_frame.kept.extend_from_slice(kept);
     }
 
     fn paint_apart(

@@ -1067,6 +1067,12 @@ pub(crate) struct Frame {
     pub(crate) tooltip_requests: Vec<Option<TooltipRequest>>,
     pub(crate) cursor_styles: Vec<CursorStyleRequest>,
     pub(crate) painted_images: Vec<RenderImageParams>,
+    /// For each entity, the cached views that accessed it while they were drawn: they are drawn
+    /// anew when it is notified (NEMORA.md, F33).
+    pub(crate) readers: FxHashMap<EntityId, Vec<EntityId>>,
+    /// What elements kept of themselves for a picture in this frame, in the order they were
+    /// painted (F33).
+    pub(crate) kept: Vec<Painted>,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
     #[cfg(any(test, feature = "test-support"))]
@@ -1125,6 +1131,8 @@ impl Frame {
             tooltip_requests: Vec::new(),
             cursor_styles: Vec::new(),
             painted_images: Vec::new(),
+            readers: FxHashMap::default(),
+            kept: Vec::new(),
 
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds: FxHashMap::default(),
@@ -1150,6 +1158,8 @@ impl Frame {
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
         self.painted_images.clear();
+        self.readers.clear();
+        self.kept.clear();
         self.hitboxes.clear();
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
@@ -4428,8 +4438,22 @@ impl Window {
         let mut views = self.invalidator.take_views();
         for entity in views.drain() {
             self.mark_view_dirty(entity);
+            // A cached view that read the entity shows it: it is drawn anew too (F33).
+            if let Some(readers) = self.rendered_frame.readers.get(&entity).cloned() {
+                for reader in readers {
+                    self.mark_view_dirty(reader);
+                }
+            }
         }
         self.invalidator.replace_views(views);
+    }
+
+    /// The cached view drew what these entities hold: it is drawn anew when one of them is
+    /// notified (F33).
+    pub(crate) fn note_readers(&mut self, view: EntityId, entities: &FxHashSet<EntityId>) {
+        for entity in entities {
+            self.next_frame.readers.entry(*entity).or_default().push(view);
+        }
     }
 
     #[profiling::function]
