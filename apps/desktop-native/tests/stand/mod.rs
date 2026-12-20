@@ -3,13 +3,16 @@
 // Every test uses a part of it.
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use gpui_kit::base::Root;
 use gpui_kit::{
-    Entity, ExternalPaths, FileDropEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    AppContext, Entity, ExternalPaths, FileDropEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
     VisualTestContext, point, px, size,
 };
@@ -427,7 +430,17 @@ pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContex
         cx.set_global(Tokens::for_appearance(Appearance::Dark));
         cx.set_global(Words::saved(Some("en")));
     });
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(library, Some(live), window, cx));
+    // Under the kit's root, as `gpui_kit::open_window` puts it: its layers, the selection of text among them.
+    let made = Rc::new(RefCell::new(None));
+    let (_, cx) = cx.add_window_view({
+        let made = made.clone();
+        move |window, cx| {
+            let shell = cx.new(|cx| Shell::new(library, Some(live), window, cx));
+            *made.borrow_mut() = Some(shell.clone());
+            Root::new(shell, window, cx)
+        }
+    });
+    let shell = made.borrow_mut().take().unwrap();
     cx.simulate_resize(size(px(1600.0), px(900.0)));
     // The focus is told of only in the window the user is in.
     cx.update(|window, _| window.activate_window());
