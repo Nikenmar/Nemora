@@ -352,6 +352,47 @@ fn what_is_kept_of_an_artists_page_shows_without_the_internet(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn the_similar_artists_take_one_line_until_all_are_asked_for(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let trees = ["Alder", "Beech", "Cherry", "Elm", "Hazel", "Larch", "Maple", "Pine", "Rowan", "Yew"];
+    for (at, tree) in trees.iter().enumerate() {
+        place.add(&format!("leaf {at}"), 200 + 10 * at as u32, tree);
+    }
+    let similar =
+        trees.iter().zip('d'..).map(|(tree, id)| SpotifyArtist { id: id.to_string().repeat(22), name: (*tree).into() });
+    let page = SpotifyArtistPage {
+        id: "a".repeat(22),
+        read_at: 0,
+        listeners: None,
+        about: None,
+        is_their_own: false,
+        links: Vec::new(),
+        header: None,
+        similar: similar.collect(),
+    };
+    commands::keep_spotify_artist_page(&App::open(&place.profile()).unwrap(), "Ash", &page).unwrap();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Artist { id: "Ash".into() });
+    stand.wait_for("all-similar");
+    let cards = [
+        "artist-0", "artist-1", "artist-2", "artist-3", "artist-4", "artist-5", "artist-6", "artist-7", "artist-8",
+        "artist-9",
+    ];
+    let shown: Vec<&'static str> = cards.into_iter().filter(|card| stand.has(card)).collect();
+    assert!(!shown.is_empty() && shown.len() < trees.len(), "{shown:?}");
+    let top = |stand: &mut Stand, card: &'static str| stand.cx.debug_bounds(card).unwrap().top();
+    let line = top(&mut stand, cards[0]);
+    assert!(shown.iter().all(|card| top(&mut stand, card) == line));
+    // The end of the page is under the player bar.
+    stand.wheel("like-artist", 3000.0);
+    stand.click("all-similar");
+    assert!(cards.iter().all(|card| stand.has(card)));
+    assert!(!stand.has("all-similar"));
+    stand.stop();
+}
+
+#[gpui_kit::test]
 fn an_artists_page_shows_nothing_of_spotifys_when_the_user_wants_none(cx: &mut TestAppContext) {
     let place = Place::new();
     keep_the_page_of_ash(&place);

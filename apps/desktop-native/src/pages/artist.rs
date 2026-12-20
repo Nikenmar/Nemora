@@ -49,6 +49,8 @@ pub struct ArtistPage {
     shows_all_about: bool,
     /// Those of the similar ones the library has.
     similar: Entity<Cards>,
+    /// All of them are shown, not only one line.
+    shows_all_similar: bool,
     shows_all_albums: bool,
     shows_all_songs: bool,
     sort: &'static str,
@@ -109,6 +111,7 @@ impl ArtistPage {
             header: None,
             shows_all_about: false,
             similar: cx.new(|cx| Cards::new(parts, Kind::Artists, cx)),
+            shows_all_similar: false,
             shows_all_albums: false,
             shows_all_songs: false,
             sort: "aToZ",
@@ -251,6 +254,50 @@ impl ArtistPage {
         Some(section().child(title).child(self.albums.clone()))
     }
 
+    /// The similar artists the library has, as many as one line holds until all are asked for, then
+    /// the pages of the others.
+    fn similar(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+        let count = self.similar.read(cx).things().len();
+        // The line's own width, in the units of the web view; a card takes 160 and its margin.
+        let width = Size::of(window).page() - css(26.0) - tw(4.0) - px(ROOM) - tw(8.0);
+        let fitting = (width / (css(160.0) + tw(2.0))).floor().max(1.0) as usize;
+        let most = if self.shows_all_similar { usize::MAX } else { fitting };
+        self.similar.update(cx, |cards, cx| cards.show_first(most, cx));
+        let words = cx.global::<Words>();
+        let known = self.similar.read(cx).things();
+        let names: HashSet<String> = known.iter().map(|thing| fold::normalize(&thing.title)).collect();
+        let others = self.spotify.iter().flat_map(|page| &page.similar);
+        let others: Vec<_> = others
+            .filter(|one| !names.contains(&fold::normalize(&one.name)))
+            .map(|one| (one.name.clone().into(), Entry { name: one.name.clone(), url: one.url() }))
+            .collect();
+        let part = || div().flex_none().pl(tw(8.0)).mb(tw(6.0));
+        let known = (count > 0).then(|| {
+            let title = SectionTitle::new(words.t("artistInfoPage.similarArtistsInLibrary"));
+            let title = title.when(count > most, |title| {
+                let all = Button::new("all-similar").label(words.t("common.showAll")).icon("apps");
+                let all = all.on_click(cx.listener(|page, _, _, cx| {
+                    page.shows_all_similar = true;
+                    cx.notify();
+                }));
+                title.stacked().meta(count_of(words, "common.artistWithCount", count, most)).control(all)
+            });
+            part().child(title).child(self.similar.clone())
+        });
+        let others = (!others.is_empty()).then(|| {
+            let title = words.t("artistInfoPage.otherSimilarArtists");
+            part().child(about::elsewhere(
+                "similar-artist",
+                title,
+                "artistInfoPage.viewInSpotify",
+                others,
+                &self.parts,
+                cx,
+            ))
+        });
+        known.into_iter().chain(others).collect()
+    }
+
     fn songs(&self, cx: &mut Context<Self>) -> Option<Div> {
         let count = self.songs.read(cx).songs().len();
         if count == 0 {
@@ -308,28 +355,6 @@ impl ArtistPage {
 /// A part of the page (`MainContainer`).
 fn section() -> Div {
     div().flex_none().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0))
-}
-
-/// The similar artists the library has, then the pages of the others.
-fn similar(page: &ArtistPage, cx: &App) -> Vec<Div> {
-    let words = cx.global::<Words>();
-    let known = page.similar.read(cx).things();
-    let names: HashSet<String> = known.iter().map(|thing| fold::normalize(&thing.title)).collect();
-    let others = page.spotify.iter().flat_map(|page| &page.similar);
-    let others: Vec<_> = others
-        .filter(|one| !names.contains(&fold::normalize(&one.name)))
-        .map(|one| (one.name.clone().into(), Entry { name: one.name.clone(), url: one.url() }))
-        .collect();
-    let part = || div().flex_none().pl(tw(8.0)).mb(tw(6.0));
-    let known = (!known.is_empty()).then(|| {
-        let title = SectionTitle::new(words.t("artistInfoPage.similarArtistsInLibrary"));
-        part().child(title).child(page.similar.clone())
-    });
-    let others = (!others.is_empty()).then(|| {
-        let title = words.t("artistInfoPage.otherSimilarArtists");
-        part().child(about::elsewhere("similar-artist", title, "artistInfoPage.viewInSpotify", others, &page.parts, cx))
-    });
-    known.into_iter().chain(others).collect()
 }
 
 /// The largest picture of the artist there is, where the user says.
@@ -401,7 +426,7 @@ impl Render for ArtistPage {
             .child(self.suggestions.clone())
             .children(self.albums(window, cx))
             .children(self.songs(cx))
-            .children(similar(self, cx))
+            .children(self.similar(window, cx))
             .children(self.about(&thing.title, window, cx));
         page.child(self.scroll.show("artist-scroll", content, cx))
     }
