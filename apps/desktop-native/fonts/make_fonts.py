@@ -7,16 +7,26 @@ is cut from the same variable fonts the web build ships:
   instanced per weight and merged back into one file per weight, family "Geologica";
 - Material Symbols Rounded (`apps/desktop/node_modules/material-symbols`): the two instances
   `styles.css` asks for, FILL 0 wght 300 opsz 24 ("Material Symbols Rounded Outline") and
-  FILL 1 wght 400 opsz 24 ("Material Symbols Rounded Filled").
+  FILL 1 wght 400 opsz 24 ("Material Symbols Rounded Filled"), cut down to the icons the sources
+  name. The view writes an icon's name and the font's ligatures turn it into the icon, so the cut
+  keeps the ligatures of every name that stands in quotes in the native app's or the crates' Rust
+  sources, and drops the others with their glyphs: subsetting by the letters alone would keep every
+  icon, as all of them are spelled with the same letters. `icons.txt` beside the fonts lists every
+  name of the font, `+` kept and `-` cut; a test of the native app reads it to find an icon named
+  since the fonts were made.
 
-    python apps/desktop-native/fonts/make_fonts.py
+    python apps/desktop-native/fonts/make_fonts.py [symbols]
 
-Writes `apps/desktop-native/assets/fonts/*.ttf` (not committed: rebuilt from the sources).
+Writes `apps/desktop-native/assets/fonts/*.ttf` (not committed: rebuilt from the sources); with
+`symbols`, only the icon fonts.
 Needs fontTools with brotli (`pip install fonttools brotli`).
 """
 
+import re
+import sys
 from pathlib import Path
 
+from fontTools import subset
 from fontTools.merge import Merger
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
@@ -70,17 +80,89 @@ def geologica() -> None:
         print(f"Geologica {weight}")
 
 
+def ligatures(font: TTFont):
+    """Every ligature subtable of the font, with the letters its glyphs stand for."""
+    letter_of = {glyph: chr(code).lower() for code, glyph in font.getBestCmap().items() if code < 0x80}
+    subtables = []
+    for lookup in font["GSUB"].table.LookupList.Lookup:
+        for table in lookup.SubTable:
+            table = getattr(table, "ExtSubTable", None) or table
+            if getattr(table, "ligatures", None):
+                subtables.append(table)
+    return subtables, letter_of
+
+
+def icon_names(font: TTFont) -> dict[str, str]:
+    """Icon name -> the glyph its ligature makes."""
+    subtables, letter_of = ligatures(font)
+    names = {}
+    for table in subtables:
+        for first, entries in table.ligatures.items():
+            for entry in entries:
+                parts = [first, *entry.Component]
+                if all(part in letter_of for part in parts):
+                    names.setdefault("".join(letter_of[part] for part in parts), entry.LigGlyph)
+    return names
+
+
+def named_in_sources() -> set[str]:
+    """Every lower-case word that stands in quotes in the Rust sources the native app is built from;
+    an icon is always named so, as the view takes icon names as `&'static str`. The same words as the
+    native app's test of the fonts finds: overlapping, so `"a" "b"` gives both."""
+    words = set()
+    roots = [REPO / "apps/desktop-native/src", *(REPO / "crates").glob("*/src")]
+    for root in roots:
+        for path in root.rglob("*.rs"):
+            words |= set(re.findall(r'(?="([a-z0-9_]+)")', path.read_text(encoding="utf-8")))
+    return words
+
+
+def keep_icons(font: TTFont, names: set[str]) -> None:
+    """Cuts the font down to the icons `names`, reached by their ligatures as before."""
+    subtables, letter_of = ligatures(font)
+
+    def name_of(first: str, entry) -> str:
+        return "".join(letter_of.get(part, "?") for part in [first, *entry.Component])
+
+    for table in subtables:
+        for first in list(table.ligatures):
+            kept = [entry for entry in table.ligatures[first] if name_of(first, entry) in names]
+            if kept:
+                table.ligatures[first] = kept
+            else:
+                del table.ligatures[first]
+    options = subset.Options()
+    options.layout_features = ["*"]
+    options.name_IDs = ["*"]
+    options.name_languages = ["*"]
+    options.notdef_outline = True
+    subsetter = subset.Subsetter(options)
+    # The letters the names are written with; the ligatures that are left bring their icons along.
+    subsetter.populate(unicodes=[ord(letter) for letter in set(letter_of.values()) if re.fullmatch(r"[a-z0-9_]", letter)])
+    subsetter.subset(font)
+
+
 def symbols() -> None:
+    wanted = named_in_sources()
     for fill, weight, family in ((0, 300, "Material Symbols Rounded Outline"), (1, 400, "Material Symbols Rounded Filled")):
         font = TTFont(SYMBOLS)
         static = instantiateVariableFont(font, {"FILL": fill, "wght": weight, "opsz": 24, "GRAD": 0}, updateFontNames=False)
         static.flavor = None
+        every = icon_names(static)
+        kept = sorted(name for name in every if name in wanted)
+        keep_icons(static, set(kept))
+        left = icon_names(static)
+        if sorted(left) != kept:
+            raise SystemExit(f"{family}: the cut font spells {len(left)} icons, not the {len(kept)} kept")
         rename(static, family, "Regular", 400)
         static.save(OUT / f"{family.replace(' ', '')}.ttf")
-        print(family)
+        print(f"{family}: {len(kept)} of {len(every)} icons")
+    lines = [f"{'+' if name in wanted else '-'}{name}" for name in sorted(every)]
+    (OUT / "icons.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    geologica()
+    if sys.argv[1:] != ["symbols"]:
+        geologica()
     symbols()

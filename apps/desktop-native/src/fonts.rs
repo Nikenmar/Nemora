@@ -54,3 +54,55 @@ pub fn load(cx: &mut App) -> Result<usize, String> {
     cx.text_system().add_fonts(FONTS.iter().map(|font| Cow::Borrowed(*font)).collect()).map_err(|e| e.to_string())?;
     Ok(FONTS.len())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    /// Every lower-case word in quotes in the Rust files under `dir`, as `make_fonts.py` reads them:
+    /// overlapping, so `"a" "b"` gives both.
+    fn quoted_words(dir: &Path, words: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).expect("a source folder").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                quoted_words(&path, words);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                let bytes = text.as_bytes();
+                for (at, _) in text.match_indices('"') {
+                    let length = bytes[at + 1..]
+                        .iter()
+                        .take_while(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || **byte == b'_')
+                        .count();
+                    if length > 0 && bytes.get(at + 1 + length) == Some(&b'"') {
+                        words.insert(text[at + 1..at + 1 + length].to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The icon fonts keep only the icons the sources name (`make_fonts.py`); an icon named since
+    /// they were made would be drawn as its name.
+    #[test]
+    fn the_icon_fonts_hold_every_icon_the_sources_name() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let list = std::fs::read_to_string(here.join("assets/fonts/icons.txt"))
+            .expect("assets/fonts/icons.txt: run python apps/desktop-native/fonts/make_fonts.py");
+        let cut: BTreeSet<&str> = list.lines().filter_map(|line| line.strip_prefix('-')).collect();
+        assert!(list.lines().any(|line| line == "+play_arrow"), "the list names the kept icons");
+        let mut words = BTreeSet::new();
+        quoted_words(&here.join("src"), &mut words);
+        for crate_dir in std::fs::read_dir(here.join("../../crates")).expect("the crates").flatten() {
+            if crate_dir.path().join("src").is_dir() {
+                quoted_words(&crate_dir.path().join("src"), &mut words);
+            }
+        }
+        let missing: Vec<_> = words.iter().filter(|word| cut.contains(word.as_str())).collect();
+        assert!(
+            missing.is_empty(),
+            "icons named but cut from the fonts, run python apps/desktop-native/fonts/make_fonts.py symbols: {missing:?}"
+        );
+    }
+}

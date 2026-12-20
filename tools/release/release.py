@@ -4,7 +4,8 @@
                                     [--repository Nikenmar/Nemora]
 
 1. The fonts built into the executable (`apps/desktop-native/fonts/make_fonts.py`), when they are not
-   there: they are not committed. Needs `pip install fonttools brotli` and `npm ci` in `apps/desktop`.
+   there: they are not committed. The icon fonts are made again every time, cut down to the icons the
+   sources name now. Needs `pip install fonttools brotli` and `npm ci` in `apps/desktop`.
 2. `nemora-mcp.exe` and `nemora-native.exe`, optimized.
 3. The installer and, with `TAURI_SIGNING_PRIVATE_KEY`, its signature (`installer.py`).
 4. With a signature and `--tag`: `latest.json`, which installed Nemoras, the web builds of 1.x to 3.0.x
@@ -87,6 +88,8 @@ def main() -> int:
     env = environment()
     if not list((NATIVE / "assets" / "fonts").glob("*.ttf")):
         run([sys.executable, str(NATIVE / "fonts" / "make_fonts.py")], ROOT, env)
+    else:
+        run([sys.executable, str(NATIVE / "fonts" / "make_fonts.py"), "symbols"], ROOT, env)
     run(["cargo", "build", "--release", "--locked", "-p", "nemora-mcp"], ROOT, env)
     run(["cargo", "build", "--release", "--locked"], NATIVE, env)
     if options.exe_only:
