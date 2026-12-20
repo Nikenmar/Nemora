@@ -3326,6 +3326,30 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+
+    /// Nemora (F32): the middle button's autoscroll where it began, both ways (Chromium's
+    /// `kMiddlePanning`). Shown on Windows only, the arrow elsewhere.
+    MiddlePanning,
+    /// The autoscroll where it began, up and down only.
+    MiddlePanningVertical,
+    /// The autoscroll where it began, sideways only.
+    MiddlePanningHorizontal,
+    /// The autoscroll going up.
+    PanNorth,
+    /// The autoscroll going up and right.
+    PanNorthEast,
+    /// The autoscroll going right.
+    PanEast,
+    /// The autoscroll going down and right.
+    PanSouthEast,
+    /// The autoscroll going down.
+    PanSouth,
+    /// The autoscroll going down and left.
+    PanSouthWest,
+    /// The autoscroll going left.
+    PanWest,
+    /// The autoscroll going up and left.
+    PanNorthWest,
 }
 
 /// A clipboard item that should be copied to the clipboard

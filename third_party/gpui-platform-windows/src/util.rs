@@ -89,7 +89,47 @@ pub(crate) fn windows_credentials_target_name(url: &str) -> String {
     format!("zed:url={}", url)
 }
 
+/// Nemora (F32): Chromium's cursors of the middle button's autoscroll (`ui/resources/cursors`, its
+/// licence beside them). Windows has none of its own.
+const PANNING: [(CursorStyle, &[u8]); 11] = [
+    (CursorStyle::MiddlePanning, include_bytes!("../resources/cursors/pan_middle.cur")),
+    (CursorStyle::MiddlePanningVertical, include_bytes!("../resources/cursors/pan_middle_vertical.cur")),
+    (CursorStyle::MiddlePanningHorizontal, include_bytes!("../resources/cursors/pan_middle_horizontal.cur")),
+    (CursorStyle::PanNorth, include_bytes!("../resources/cursors/pan_north.cur")),
+    (CursorStyle::PanNorthEast, include_bytes!("../resources/cursors/pan_north_east.cur")),
+    (CursorStyle::PanEast, include_bytes!("../resources/cursors/pan_east.cur")),
+    (CursorStyle::PanSouthEast, include_bytes!("../resources/cursors/pan_south_east.cur")),
+    (CursorStyle::PanSouth, include_bytes!("../resources/cursors/pan_south.cur")),
+    (CursorStyle::PanSouthWest, include_bytes!("../resources/cursors/pan_south_west.cur")),
+    (CursorStyle::PanWest, include_bytes!("../resources/cursors/pan_west.cur")),
+    (CursorStyle::PanNorthWest, include_bytes!("../resources/cursors/pan_north_west.cur")),
+];
+
+/// The cursor of the first image of a `.cur` file, at the system's cursor size, as `LoadCursor`
+/// gives Chromium its own.
+fn cursor_from_file(file: &[u8]) -> Option<HCURSOR> {
+    // After the 6 bytes of the directory, its first entry: the hotspot at 10 and 12, the image's
+    // length at 14 and where it is at 18.
+    let word = |at: usize| u16::from_le_bytes([file[at], file[at + 1]]);
+    let long = |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]) as usize;
+    let (length, at) = (long(14), long(18));
+    // A cursor's resource is its hotspot, then the image.
+    let mut resource = Vec::with_capacity(4 + length);
+    resource.extend_from_slice(&word(10).to_le_bytes());
+    resource.extend_from_slice(&word(12).to_le_bytes());
+    resource.extend_from_slice(file.get(at..at + length)?);
+    let icon = unsafe { CreateIconFromResourceEx(&resource, false, 0x0003_0000, 0, 0, LR_DEFAULTSIZE) }.log_err()?;
+    Some(HCURSOR(icon.0))
+}
+
 pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
+    static PANNED: [OnceLock<SafeCursor>; 11] = [const { OnceLock::new() }; 11];
+    if let Some(at) = PANNING.iter().position(|(panning, _)| *panning == style) {
+        let cursor = PANNED[at].get_or_init(|| cursor_from_file(PANNING[at].1).unwrap_or_default().into());
+        if !cursor.is_invalid() {
+            return Some(**cursor);
+        }
+    }
     static ARROW: OnceLock<SafeCursor> = OnceLock::new();
     static IBEAM: OnceLock<SafeCursor> = OnceLock::new();
     static CROSS: OnceLock<SafeCursor> = OnceLock::new();
@@ -187,4 +227,35 @@ pub(crate) fn windows_build_number() -> u32 {
         return 0;
     }
     version.dwBuildNumber
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::{
+        Graphics::Gdi::DeleteObject,
+        UI::WindowsAndMessaging::{
+            DestroyCursor, GetIconInfo, GetSystemMetrics, HICON, ICONINFO, SM_CXCURSOR, SM_CYCURSOR,
+        },
+    };
+
+    use super::{PANNING, cursor_from_file};
+
+    /// Nemora (F32): every cursor of the middle button's autoscroll is made, at the system's cursor
+    /// size, with its hotspot in the middle as Chromium's files have it.
+    #[test]
+    fn the_cursors_of_the_middle_button_are_made() {
+        let (width, height) = unsafe { (GetSystemMetrics(SM_CXCURSOR), GetSystemMetrics(SM_CYCURSOR)) };
+        for (style, file) in PANNING {
+            let cursor = cursor_from_file(file).unwrap_or_else(|| panic!("{style:?} is not made"));
+            let mut info = ICONINFO::default();
+            unsafe { GetIconInfo(HICON(cursor.0), &mut info) }.expect("its info");
+            assert!(!info.fIcon.as_bool(), "{style:?} is a cursor");
+            assert_eq!((info.xHotspot as i32, info.yHotspot as i32), (width / 2, height / 2), "{style:?}");
+            unsafe {
+                let _ = DeleteObject(info.hbmMask.into());
+                let _ = DeleteObject(info.hbmColor.into());
+                let _ = DestroyCursor(cursor);
+            }
+        }
+    }
 }
