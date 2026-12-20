@@ -30,6 +30,8 @@ pub struct Hero {
     subtitle: Option<AnyElement>,
     facts: Vec<Fact>,
     is_round: bool,
+    /// The backdrop is a picture of its own to be seen, not the cover blurred.
+    is_banner: bool,
     actions: Vec<AnyElement>,
     on_menu: Option<OnMenu>,
     /// What scrolls it.
@@ -52,6 +54,7 @@ impl Hero {
             subtitle: None,
             facts: Vec::new(),
             is_round: false,
+            is_banner: false,
             actions: Vec::new(),
             on_menu: None,
             scroll: None,
@@ -87,6 +90,13 @@ impl Hero {
         self
     }
 
+    /// The backdrop is a wide picture to be seen as it is, an artist's header on Spotify: it is shaded
+    /// only as much as the words over it need.
+    pub fn banner(mut self) -> Self {
+        self.is_banner = true;
+        self
+    }
+
     /// Called with the place of a right click on the cover.
     pub fn on_menu(mut self, handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static) -> Self {
         self.on_menu = Some(Box::new(handler));
@@ -108,7 +118,12 @@ impl RenderOnce for Hero {
         let is_narrow = Size::of(window).is_narrow();
         let (side, gap) = if is_narrow { (tw(40.0), tw(5.0)) } else { (css(208.0), tw(7.0)) };
         let fade = |a: f32| Rgba { a: t.surface_1.a * a, ..t.surface_1 }.into();
-        let stops = css_color_stops(&[(fade(1.0), None), (fade(0.6), None), (fade(0.0), None)]);
+        let stops = match self.is_banner {
+            true => css_color_stops(&[(fade(0.92), None), (fade(0.55), None), (fade(0.15), None)]),
+            false => css_color_stops(&[(fade(1.0), None), (fade(0.6), None), (fade(0.0), None)]),
+        };
+        // A banner fades out only at its foot, under the shade that is darkest there.
+        let faded = if self.is_banner { 0.15 } else { 0.5 };
         let shadow = BoxShadow::new(px(0.0), css(18.0), Rgba { a: 0.4, ..t.shade }.into()).blur_radius(css(44.0) / 2.0);
         let corner = if self.is_round { side / 2.0 } else { css(RADIUS) };
         let facts = self.facts.into_iter().map(|fact| match fact {
@@ -156,7 +171,7 @@ impl RenderOnce for Hero {
             // Its `opacity-45` is never seen in 3.0.5: the picture's fade-in ends at full and stays. It
             // fades out over its lower half, under the shade that covers it there anyway: else its
             // light comes through at the edge of the rounded corners below, a bright rim, as in 3.0.5.
-            .child(div().absolute().inset_0().child(edge_fade(0.0, 0.5, div().size_full().child(self.backdrop))))
+            .child(div().absolute().inset_0().child(edge_fade(0.0, faded, div().size_full().child(self.backdrop))))
             .child(div().absolute().inset_0().bg(css_linear_gradient(0.0, &stops)))
             .child(
                 div()

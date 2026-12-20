@@ -27,7 +27,7 @@ use crate::online::{Downloads, Online};
 mod painting;
 
 pub use painting::{FAN, MosaicSize};
-use painting::{Fan, Mosaic, backdrop, glow, laid, middle, reflection, scaled};
+use painting::{Fan, Mosaic, backdrop, filled, glow, laid, middle, reflection, scaled};
 
 /// The application's own pictures (`assets/images/webp/` of the view).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,6 +75,8 @@ enum Source {
     Mosaic(Mosaic),
     /// A picture blurred behind a page's head: from the file or the application's own, by this much.
     Backdrop(Option<PathBuf>, Stock, u32),
+    /// A picture of any shape, cut from its middle to the shape it is drawn in.
+    Wide(PathBuf),
     /// The light of a song's cover behind its card on Home, blurred by this much.
     Reflection(Option<PathBuf>, u32),
     /// What is left of a cover behind the answer of Song Guessr, blurred by this much.
@@ -87,7 +89,9 @@ impl Source {
     fn open(&self) -> Option<DynamicImage> {
         match self {
             // By what is in the file: one from the internet has no extension.
-            Source::File(path) => ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok(),
+            Source::File(path) | Source::Wide(path) => {
+                ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()
+            }
             Source::Stock(stock) => image::load_from_memory(stock.bytes()).ok(),
             _ => None,
         }
@@ -348,6 +352,21 @@ impl CoverCache {
         })
     }
 
+    /// A picture from the internet filling its place, cut from its middle to the place's shape as
+    /// CSS's `object-fit: cover` cuts it; nothing until it has come.
+    pub fn wide(self: &Rc<Self>, online: &Online) -> Canvas<Option<Arc<RenderImage>>> {
+        let (covers, online) = (self.clone(), online.clone());
+        canvas(
+            move |bounds, window, _| {
+                let (width, height) = (device(bounds.size.width, window), device(bounds.size.height, window));
+                let file = covers.file_of(Some(&online), None, window)?;
+                covers.ask((Source::Wide(file), width, height), Stock::Song, window)
+            },
+            |bounds, image, window, _| paint(image, bounds, window),
+        )
+        .size_full()
+    }
+
     /// The light of a song's cover behind its card on Home.
     pub fn reflection(self: &Rc<Self>, file: Option<&Path>) -> Canvas<Option<Arc<RenderImage>>> {
         let file = file.map(Path::to_owned);
@@ -521,6 +540,7 @@ fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
             glow(&CoverCache::whole(file.as_deref(), Stock::Song)?.into_rgba8(), *width, *height, *blur)
         }
         Source::Fan(fan) => fan.painted(*width),
+        Source::Wide(_) => scaled(filled(source.open()?, *width, *height), *width, *height),
         _ => scaled(middle(source.open()?), *width, *height),
     };
     Some(render_image(picture))

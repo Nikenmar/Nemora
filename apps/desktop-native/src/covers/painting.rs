@@ -292,6 +292,22 @@ pub(super) fn middle(picture: DynamicImage) -> RgbaImage {
     picture.crop_imm((width - side) / 2, (height - side) / 2, side, side).into_rgba8()
 }
 
+/// The middle of a picture in the shape of `width` by `height`: as wide as it is and less high, or
+/// as high and less wide.
+pub(super) fn filled(picture: DynamicImage, width: u32, height: u32) -> RgbaImage {
+    let (across, down) = picture.dimensions();
+    if [width, height, across, down].contains(&0) {
+        return picture.into_rgba8();
+    }
+    let (wide, high) = (u64::from(width), u64::from(height));
+    let (cut_across, cut_down) = if u64::from(across) * high > u64::from(down) * wide {
+        ((u64::from(down) * wide / high).max(1) as u32, down)
+    } else {
+        (across, (u64::from(across) * high / wide).max(1) as u32)
+    };
+    picture.crop_imm((across - cut_across) / 2, (down - cut_down) / 2, cut_across, cut_down).into_rgba8()
+}
+
 /// How far Skia moves from a halved picture towards the sharper one before it.
 const SHARPER: f32 = 0.5;
 
@@ -410,6 +426,10 @@ mod tests {
         assert_eq!(made, grey(175, 174));
         // Larger than it is.
         assert_eq!(scaled(grey(10, 10), 38, 38), grey(38, 38));
+        // A wide picture keeps its middle in the shape it is drawn in.
+        let cut = filled(DynamicImage::ImageRgba8(grey(2660, 1140)), 1000, 250);
+        assert_eq!(cut.dimensions(), (2660, 665));
+        assert_eq!(filled(DynamicImage::ImageRgba8(grey(400, 300)), 100, 100).dimensions(), (300, 300));
 
         // Left half black, right half white: the halves stay where they were.
         let split = RgbaImage::from_fn(128, 128, |x, _| Rgba(if x < 64 { [0, 0, 0, 255] } else { [255; 4] }));
