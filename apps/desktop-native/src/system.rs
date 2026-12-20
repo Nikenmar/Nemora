@@ -9,6 +9,8 @@ pub mod arguments;
 #[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
+pub mod edge;
+#[cfg(windows)]
 pub mod instance;
 pub mod journal;
 pub mod leveldb;
