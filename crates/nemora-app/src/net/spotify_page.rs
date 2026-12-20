@@ -80,8 +80,11 @@ const PAGE: &str = r#"
   const page = document.querySelector('section[data-testid="artist-page"][data-test-uri="spotify:artist:ID"]');
   const words = (element) => (element?.textContent ?? '').trim();
   const name = words(page?.querySelector('[data-testid="entityTitle"]'));
+  // The About card is a button named as the artist, over a picture of theirs. Without such a picture it
+  // has their avatar beside the words.
   const card = page && [...page.querySelectorAll('button[aria-label]')]
-    .find((button) => button.getAttribute('aria-label') === name && button.style.backgroundImage);
+    .find((button) => button.getAttribute('aria-label') === name
+      && (button.style.backgroundImage || button.querySelector('[data-encore-id="text"]')));
 "#;
 
 /// A script that reads the page as JSON, or gives null while it has not loaded. `hasCard` says whether
