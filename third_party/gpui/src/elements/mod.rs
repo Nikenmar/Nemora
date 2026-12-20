@@ -15,6 +15,7 @@ mod surface;
 mod svg;
 mod text;
 mod uniform_list;
+mod autoscroll;
 mod wheel_motion;
 
 pub use anchored::*;
@@ -35,4 +36,5 @@ pub use surface::*;
 pub use svg::*;
 pub use text::*;
 pub use uniform_list::*;
+pub use autoscroll::MiddleClickAutoscroll;
 pub use wheel_motion::WheelMotion;

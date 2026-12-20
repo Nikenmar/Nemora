@@ -2597,6 +2597,8 @@ impl Interactivity {
             let mut scroll_offset = scroll_offset.borrow_mut();
             if let Some(gliding) = self.wheel_glide.as_ref() {
                 super::wheel_motion::advance(gliding, &mut scroll_offset, scroll_max, window, cx);
+                // Nemora (F32): the middle button's autoscroll.
+                super::autoscroll::advance(gliding, &mut scroll_offset, scroll_max, window, cx);
             }
 
             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
@@ -2754,6 +2756,12 @@ impl Interactivity {
                                                 }
 
                                                 f(&style, window, cx);
+
+                                                // Nemora (F32): the autoscroll's mark, over what
+                                                // it scrolls.
+                                                if let Some(gliding) = self.wheel_glide.as_ref() {
+                                                    super::autoscroll::paint(gliding, window, cx);
+                                                }
 
                                                 if let Some(_hitbox) = hitbox {
                                                     #[cfg(any(
@@ -3482,9 +3490,17 @@ impl Interactivity {
         hitbox: &Hitbox,
         style: &Style,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
+            // Nemora (F32): the middle button's autoscroll.
+            if let Some(gliding) = self.wheel_glide.as_ref() {
+                let scrolls = point(
+                    style.overflow.x == Overflow::Scroll,
+                    style.overflow.y == Overflow::Scroll,
+                );
+                super::autoscroll::listen(gliding, hitbox, scrolls, window, cx);
+            }
             let ongoing_scroll = self.ongoing_scroll.clone();
             let wheel_glide = self.wheel_glide.clone();
             let overflow = style.overflow;
@@ -4949,6 +4965,147 @@ mod tests {
         // It does not crawl up to the end while the wheel turns on: its last 30 px take a glide's end.
         let near = seen.iter().position(|&y| y >= 1770.0).unwrap();
         assert!(at_end.unwrap() - near <= 12, "{seen:?}");
+    }
+
+    /// Nemora (F32).
+    #[gpui::test]
+    fn the_middle_button_autoscrolls(cx: &mut TestAppContext) {
+        use crate::{
+            Keystroke, MiddleClickAutoscroll, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+            PlatformInput, ScrollDelta, ScrollEvent, ScrollHandle, Window,
+        };
+        use std::{cell::Cell, time::Duration};
+
+        struct View {
+            list: ScrollHandle,
+            row: ScrollHandle,
+            clicks: Rc<Cell<usize>>,
+        }
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let clicks = self.clicks.clone();
+                // A row that scrolls sideways, first in a list that scrolls down.
+                let row = div()
+                    .id("row")
+                    .h(px(40.))
+                    .w_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.row)
+                    .on_mouse_down(MouseButton::Left, move |_, _, _| clicks.set(clicks.get() + 1))
+                    .child(div().flex_shrink_0().w(px(1000.)).h(px(40.)));
+                let rows = (0..50).map(|_| div().h(px(40.)).w_full());
+                div().size_full().child(
+                    div()
+                        .id("list")
+                        .size(px(200.))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.list)
+                        .child(row)
+                        .children(rows),
+                )
+            }
+        }
+
+        let (list, row, clicks) = (ScrollHandle::new(), ScrollHandle::new(), Rc::new(Cell::new(0)));
+        let window = cx.add_window({
+            let (list, row, clicks) = (list.clone(), row.clone(), clicks.clone());
+            move |_, _| View { list, row, clicks }
+        });
+        let window = AnyWindowHandle::from(window);
+        let frames = |cx: &mut TestAppContext, count: usize| {
+            for _ in 0..count {
+                cx.executor().advance_clock(Duration::from_millis(10));
+                cx.update_window(window, |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx)
+                })
+                .unwrap();
+            }
+            (-f32::from(row.offset().x), -f32::from(list.offset().y))
+        };
+        let send = |cx: &mut TestAppContext, event: PlatformInput| {
+            cx.update_window(window, |_, window, cx| {
+                window.dispatch_event(event, cx);
+            })
+            .unwrap();
+        };
+        let down = |button, x: f32, y: f32| {
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: point(px(x), px(y)),
+                click_count: 1,
+                ..Default::default()
+            })
+        };
+        let up = |button, x: f32, y: f32| {
+            PlatformInput::MouseUp(MouseUpEvent { button, position: point(px(x), px(y)), click_count: 1, ..Default::default() })
+        };
+        let to = |x: f32, y: f32| PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), ..Default::default() });
+        let near = |(x, y): (f32, f32), (want_x, want_y): (f32, f32)| (x - want_x).abs() <= 3. && (y - want_y).abs() <= 3.;
+        assert_eq!(frames(cx, 1), (0., 0.));
+
+        // Upstream, without the global, the middle button does nothing.
+        send(cx, down(MouseButton::Middle, 100., 100.));
+        send(cx, up(MouseButton::Middle, 100., 100.));
+        send(cx, to(100., 200.));
+        assert_eq!(frames(cx, 20), (0., 0.));
+
+        cx.update(MiddleClickAutoscroll::init);
+        // It stops in a window that is not in front.
+        cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
+        frames(cx, 1);
+        // Pressed and let go at once, it goes on: nothing within 15 px of the place, then 0.008 *
+        // 100^2.2 = 201 px a second 100 px from it.
+        send(cx, down(MouseButton::Middle, 100., 100.));
+        send(cx, up(MouseButton::Middle, 100., 100.));
+        send(cx, to(100., 110.));
+        assert_eq!(frames(cx, 10), (0., 0.));
+        send(cx, to(100., 200.));
+        let went = frames(cx, 50);
+        assert!(near(went, (0., 100.5)), "{went:?}");
+        // Any press stops it and does nothing else; so does its letting go.
+        send(cx, down(MouseButton::Left, 100., 20.));
+        send(cx, up(MouseButton::Left, 100., 20.));
+        assert_eq!(frames(cx, 10), went);
+        assert_eq!(clicks.get(), 0);
+        send(cx, down(MouseButton::Left, 100., 20.));
+        assert_eq!(clicks.get(), 0, "the row is up out of sight");
+
+        // Held over the row, sideways moves the row and down the list; let go, it stops.
+        list.set_offset(point(px(0.), px(0.)));
+        frames(cx, 1);
+        send(cx, down(MouseButton::Middle, 100., 20.));
+        send(cx, to(200., 20.));
+        let went = frames(cx, 50);
+        assert!(near(went, (100.5, 0.)), "{went:?}");
+        send(cx, to(100., 120.));
+        let went = frames(cx, 25);
+        assert!(near(went, (100.5, 50.2)), "{went:?}");
+        send(cx, up(MouseButton::Middle, 100., 120.));
+        assert_eq!(frames(cx, 10), went);
+        send(cx, down(MouseButton::Left, 100., 190.));
+        send(cx, up(MouseButton::Left, 100., 190.));
+
+        // A key stops it, and so does the wheel, which scrolls as it would.
+        send(cx, down(MouseButton::Middle, 100., 100.));
+        send(cx, up(MouseButton::Middle, 100., 100.));
+        send(cx, to(100., 200.));
+        let went = frames(cx, 10);
+        assert!(went.1 > 60., "{went:?}");
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("a").unwrap(), cx))
+            .unwrap();
+        assert_eq!(frames(cx, 10), went);
+        send(cx, down(MouseButton::Middle, 100., 100.));
+        send(cx, up(MouseButton::Middle, 100., 100.));
+        send(cx, to(100., 200.));
+        let went = frames(cx, 10);
+        let wheel = ScrollEvent {
+            position: point(px(100.), px(100.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            ..Default::default()
+        };
+        send(cx, wheel.to_platform_input());
+        assert_eq!(frames(cx, 10), (went.0, went.1 + 10.));
     }
 
     struct HoverListenerLayoutTestView {

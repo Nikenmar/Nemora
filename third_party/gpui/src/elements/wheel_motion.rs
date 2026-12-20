@@ -33,11 +33,23 @@ impl Global for WheelMotion {}
 /// The glide of one scrolled element, kept with its offset.
 pub(crate) type Gliding = Rc<RefCell<Track>>;
 
-/// A scrolled element's glide, and how far it could go when it was laid out last.
+/// A scrolled element's glide, how far it could go when it was laid out last, and its autoscroll
+/// (F32), which the middle button starts.
 #[derive(Debug, Default)]
 pub(crate) struct Track {
     glide: Option<Glide>,
     most: Point<Pixels>,
+    pub(crate) panning: Option<super::autoscroll::Panning>,
+}
+
+impl Track {
+    pub(crate) fn most(&self) -> Point<Pixels> {
+        self.most
+    }
+
+    pub(crate) fn stop_gliding(&mut self) {
+        self.glide = None;
+    }
 }
 
 /// A scroll on its way to where the wheel sent it.
