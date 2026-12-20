@@ -48,7 +48,11 @@ pub fn get(db: &Db) -> nemora_core::Result<Value> {
     }
     // The imported 1.x folder tree is history only; queue and import keys are not the view's.
     stored.extend(settings::all_device(db)?.into_iter().filter(|(k, _)| {
-        k != "musicFolders" && !k.starts_with("queue.") && !k.starts_with("import.") && !k.starts_with("rediscover.")
+        k != "musicFolders"
+            && !k.starts_with("queue.")
+            && !k.starts_with("import.")
+            && !k.starts_with("rediscover.")
+            && !k.starts_with(crate::net::spotify_page::KEPT_UNDER)
     }));
     for (key, value) in stored {
         match (map.get_mut(&key), value) {

@@ -10,6 +10,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The device setting an artist's page is kept under, followed by their name. The view's user data
+/// leaves these out: they are long, and only the artist's page reads them.
+pub const KEPT_UNDER: &str = "artistPage.";
 /// How long what was read is shown before the page is read again.
 pub const FRESH_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// The longest text kept. Spotify's longest ran to some 14,000 letters (2026-12-20).

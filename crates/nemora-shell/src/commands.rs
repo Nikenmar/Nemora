@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use nemora_app::net::OnlineArtistArtworks;
+use nemora_app::net::{OnlineArtistArtworks, SpotifyArtistPage, spotify_page};
 use nemora_app::songs::{month_start, song_scope, song_sort};
 use nemora_core::db::Db;
 use nemora_core::library::{self, Group, NameSort, SongRow, SongScope, SongSort};
@@ -677,6 +677,21 @@ pub fn keep_artist_without_pictures(app: &App, artist_id: &str, at_ms: i64) -> n
         let mut without = nemora_core::settings::device(db, WITHOUT_PICTURES)?.unwrap_or_else(|| json!({}));
         without[artist_id] = json!(at_ms);
         nemora_core::settings::set_device(db, WITHOUT_PICTURES, &without)
+    })
+}
+
+/// What was read of an artist's page on Spotify, if it ever was.
+pub fn spotify_artist_page(db: &Db, artist_id: &str) -> nemora_core::Result<Option<SpotifyArtistPage>> {
+    let kept = nemora_core::settings::device(db, &format!("{}{artist_id}", spotify_page::KEPT_UNDER))?;
+    Ok(kept.and_then(|kept| serde_json::from_value(kept).ok()))
+}
+
+/// Keeps what was read of an artist's page on Spotify, in place of what was before.
+pub fn keep_spotify_artist_page(app: &App, artist_id: &str, page: &SpotifyArtistPage) -> nemora_core::Result<()> {
+    let page = serde_json::to_value(page)?;
+    // Nothing derived reads it: a quiet write keeps the caches.
+    app.write_quiet(|db| {
+        nemora_core::settings::set_device(db, &format!("{}{artist_id}", spotify_page::KEPT_UNDER), &page)
     })
 }
 
@@ -2138,6 +2153,25 @@ mod tests {
         let without = artists_without_pictures(&app.read()).unwrap();
         assert_eq!(without.keys().collect::<Vec<_>>(), ["Other"]);
         assert_eq!(app.revision(), before, "the lists' caches stay");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_artists_page_is_kept_apart_from_the_user_data() {
+        let dir = std::env::temp_dir().join(format!("nemora-artist-page-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::open(&dir).unwrap();
+        assert_eq!(spotify_artist_page(&app.read(), "Band").unwrap(), None);
+        let page = json!({ "listeners": "12 monthly listeners", "about": "They play." });
+        let page = SpotifyArtistPage::read("0aBcDeFgHiJkLmNoPqRsTu", &page, None, 7);
+        let before = app.revision();
+        keep_spotify_artist_page(&app, "Band", &page).unwrap();
+        assert_eq!(spotify_artist_page(&app.read(), "Band").unwrap(), Some(page));
+        assert_eq!(spotify_artist_page(&app.read(), "Other").unwrap(), None);
+        assert_eq!(app.revision(), before, "the lists' caches stay");
+        let user = nemora_app::user_data::get(&app.read()).unwrap();
+        assert!(user.as_object().unwrap().keys().all(|key| !key.starts_with("artistPage.")), "{user}");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
