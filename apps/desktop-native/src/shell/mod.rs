@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+use gpui_kit::base::{ReduceMotionPreference, TextSelection, set_reduce_motion_preference};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::notices::{Notice, NoticeButton};
@@ -288,6 +288,14 @@ impl Shell {
         cx.observe_keystrokes(|shell, event, window, cx| {
             shell.ambient.update(cx, Ambient::wake);
             shell.parts.up_next.update(cx, |next, cx| next.on_key(&event.keystroke, cx));
+            // The kit's root copies the chosen text when something under it has the focus; with
+            // nothing focused the key reaches no binding, and the text is copied here.
+            if event.action.is_none() && keys::is_copy(&event.keystroke) {
+                let chosen = TextSelection::selected_text(window, cx);
+                if !chosen.trim().is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(chosen.trim().to_owned()));
+                }
+            }
             if event.keystroke.key == "tab"
                 && matches!(event.keystroke.modifiers, Modifiers { control: false, alt: false, platform: false, .. })
             {

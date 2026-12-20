@@ -328,6 +328,9 @@ fn what_is_kept_of_an_artists_page_shows_without_the_internet(cx: &mut TestAppCo
     stand.double_click("about-text");
     let chosen = stand.cx.update(TextSelection::selected_text);
     assert!(["They", "sing", "of", "the", "sea"].contains(&chosen.as_str()), "{chosen:?}");
+    // The test platform's clipboard, not the system's.
+    stand.key("ctrl-c");
+    assert_eq!(stand.cx.read_from_clipboard().and_then(|item| item.text()), Some(chosen));
     // A long text shows its beginning, and all of it when it is asked for.
     let links_at = |stand: &mut Stand| stand.cx.debug_bounds("artist-link-0").unwrap().top();
     let more_at = |stand: &mut Stand| stand.cx.debug_bounds("about-more").unwrap().top();

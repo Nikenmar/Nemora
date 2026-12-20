@@ -1,7 +1,7 @@
 //! The window's keys (`app/keyboardShortcuts.tsx`, `utils/shortcutKey.ts`): what each of them asks
 //! for. [`Shell`](super::Shell) does it.
 
-use gpui_kit::Keystroke;
+use gpui_kit::{Keystroke, Modifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shortcut {
@@ -54,6 +54,12 @@ pub struct Focus {
 /// With Ctrl, the keys a text field edits with.
 const EDITING: [&str; 14] =
     ["up", "down", "left", "right", "home", "end", "backspace", "delete", "a", "c", "v", "x", "y", "z"];
+
+/// Ctrl+C, which copies the text chosen on a page.
+pub fn is_copy(pressed: &Keystroke) -> bool {
+    let Modifiers { control, alt, shift, platform, .. } = pressed.modifiers;
+    control && !alt && !shift && !platform && pressed.key == "c"
+}
 
 pub fn shortcut(pressed: &Keystroke, focus: Focus) -> Option<Shortcut> {
     shortcut_on(pressed, focus, written)
