@@ -23,11 +23,19 @@ const REST: Duration = Duration::from_secs(60);
 pub struct Online {
     url: String,
     file: PathBuf,
+    /// What it is downloaded for, an artist's picture unless [`under`](Self::under) says otherwise.
+    privacy: PrivacyEntry,
 }
 
 impl Online {
     pub fn new(profile: &Path, url: &str) -> Self {
-        Self { url: url.to_owned(), file: profile.join(FOLDER).join(cover_hash(url.as_bytes())) }
+        let file = profile.join(FOLDER).join(cover_hash(url.as_bytes()));
+        Self { url: url.to_owned(), file, privacy: PrivacyEntry::ArtistPictures }
+    }
+
+    /// The same picture, downloaded for `privacy`.
+    pub fn under(self, privacy: PrivacyEntry) -> Self {
+        Self { privacy, ..self }
     }
 
     /// Its file, if it has been downloaded before.
@@ -45,7 +53,7 @@ impl Online {
 
     /// Downloads it. The file appears whole or not at all, and only with a picture in it.
     fn download(&self, net: &NetClient) -> Result<(), String> {
-        let bytes = net.picture(&self.url, PrivacyEntry::Pages).map_err(|error| error.to_string())?;
+        let bytes = net.picture(&self.url, self.privacy).map_err(|error| error.to_string())?;
         self.keep(&bytes)
     }
 

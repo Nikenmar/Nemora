@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::*;
+use nemora_app::net::PrivacyEntry;
 use nemora_core::playlist_match::library;
 use nemora_core::spotify::Playlist;
 use nemora_i18n::Options;
@@ -161,7 +162,7 @@ impl SpotifyImport {
         let read = move |reader: &Reader| {
             let playlist = fetch(&link)?;
             let preview = matched(reader.db(library)?, playlist);
-            let cover = preview.cover_url.as_deref().map(|url| reader.online(url));
+            let cover = preview.cover_url.as_deref().map(|url| reader.online(url).under(PrivacyEntry::Spotify));
             Ok(Found { preview, cover })
         };
         self.looking = shelf::ask(self, &shelf, cx, read, move |prompt, found, cx| {

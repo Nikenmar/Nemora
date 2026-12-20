@@ -3,6 +3,7 @@
 //! The binary (`main.rs`) only reads its arguments and opens the window; everything it draws
 //! lives here, so tests and the parity stand reach it the same way.
 
+pub mod artist_pictures;
 pub mod capture;
 pub mod cards;
 pub mod covers;

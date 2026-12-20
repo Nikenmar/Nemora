@@ -6,12 +6,12 @@ use std::collections::HashSet;
 
 use nemora_app::net::{
     LastFmTag, MAIN_VITE_LAST_FM_API_KEY, NamedArtistRef, NetClient, RemoteAlbum, SavableAlbum,
-    build_album_info_request, build_deezer_artist_search_request, get_artist_info_from_last_fm,
-    parse_deezer_artist_search_response, read_album_info_response, select_artist_artworks,
+    build_album_info_request, get_artist_info_from_last_fm, read_album_info_response,
 };
 use nemora_core::search::fold;
 use nemora_shell::native::Native;
-use nemora_shell::{Host, commands};
+
+use crate::artist_pictures;
 
 /// A text with what it is filed under.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,12 +64,15 @@ fn without_link(summary: &str) -> (String, Option<String>) {
     (format!("{} {after}", before.trim()).trim().to_owned(), address.filter(|url| !url.is_empty()))
 }
 
-/// Asks of an artist, and keeps their pictures when there are none yet.
+/// Asks of an artist, and looks for their pictures when Spotify has not been asked yet: the artist
+/// whose page opens goes before the others ([`artist_pictures`]).
 pub fn artist(host: &Native, name: &str) -> Result<ArtistInfo, String> {
     let net = NetClient::new();
     // One of the two may answer without the other.
-    if let Err(error) = keep_pictures(host, &net, name) {
-        log::info!("the pictures of an artist: {error}");
+    match artist_pictures::look_for(host, &net, name) {
+        Ok(true) => artist_pictures::tell(host),
+        Ok(false) => {}
+        Err(error) => log::info!("the pictures of an artist: {error}"),
     }
     let answer = get_artist_info_from_last_fm(&net, name).map_err(|error| error.to_string())?;
     let Some(found) = answer.artist.flatten() else { return Ok(ArtistInfo::default()) };
@@ -80,19 +83,6 @@ pub fn artist(host: &Native, name: &str) -> Result<ArtistInfo, String> {
         about: About::new(bio.as_ref().map(|bio| bio.summary.as_str()), tags),
         similar: similar.into_iter().map(|one| Entry { name: one.name, url: one.url }).collect(),
     })
-}
-
-fn keep_pictures(host: &Native, net: &NetClient, name: &str) -> Result<(), String> {
-    let known = commands::online_artists(&host.app().read()).map_err(|error| error.to_string())?;
-    if known.contains_key(name) {
-        return Ok(());
-    }
-    let answer = net.send(&build_deezer_artist_search_request(name)).map_err(|error| error.to_string())?;
-    let Some(pictures) = select_artist_artworks(name, &parse_deezer_artist_search_response(&answer)) else {
-        return Ok(());
-    };
-    let pictures = serde_json::to_value(pictures).map_err(|error| error.to_string())?;
-    commands::artist_set_online_artworks(host.clone(), host.app(), name.to_owned(), pictures)
 }
 
 /// Asks of an album.

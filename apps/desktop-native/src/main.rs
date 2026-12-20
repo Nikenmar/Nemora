@@ -36,6 +36,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use nemora_desktop_native::artist_pictures;
 use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
@@ -314,6 +315,10 @@ fn main() {
                     // The library follows its folders, as the web build's start does.
                     nemora_shell::startup::start_library(live.host().clone());
                     live.rescan();
+                    // The artists' pictures, for a window someone uses: not one the stand photographs.
+                    if capture.is_none() {
+                        artist_pictures::start(live.host().clone());
+                    }
                     Some(live)
                 }
                 Err(message) => {
