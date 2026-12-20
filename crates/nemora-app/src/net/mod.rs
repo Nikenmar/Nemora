@@ -6,6 +6,7 @@
 //! [`OnlineCheck`] gate before touching [`HttpTransport`].
 
 pub mod artist_info;
+pub mod artist_pictures;
 pub mod build_env;
 pub mod client;
 pub mod hash_text;
@@ -25,6 +26,7 @@ pub use artist_info::{
     build_deezer_artist_search_request, get_artist_info_from_net, parse_deezer_artist_search_response,
     select_artist_artworks, valid_deezer_artist_image,
 };
+pub use artist_pictures::{ArtistPictures, find_artist_pictures};
 pub use build_env::{
     BuildEnv, CompileTimeBuildEnv, MAIN_VITE_DISCORD_CLIENT_ID, MAIN_VITE_ENCRYPTION_SECRET, MAIN_VITE_LAST_FM_API_KEY,
     MAIN_VITE_SENTRY_DSN, MapBuildEnv, compile_time_var,

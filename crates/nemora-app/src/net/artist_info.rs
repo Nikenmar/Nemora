@@ -135,6 +135,11 @@ pub fn select_artist_artworks(artist_name: &str, candidates: &[DeezerArtistInfo]
         return None;
     }
     let closest = first_closest_match(artist_name, candidates, |item| Some(item.name.as_str()))?;
+    deezer_pictures(closest)
+}
+
+/// The pictures of a Deezer artist, if there is one that is not Deezer's placeholder.
+pub(crate) fn deezer_pictures(closest: &DeezerArtistInfo) -> Option<OnlineArtistArtworks> {
     let picture_small = first_valid(&[
         closest.picture_small.as_deref(),
         closest.picture_medium.as_deref(),
@@ -152,6 +157,7 @@ pub fn select_artist_artworks(artist_name: &str, candidates: &[DeezerArtistInfo]
         picture_small: picture_small.to_owned(),
         picture_medium: picture_medium.to_owned(),
         picture_xl,
+        found_by: None,
     })
 }
 

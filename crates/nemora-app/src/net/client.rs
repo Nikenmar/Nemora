@@ -37,8 +37,11 @@ pub enum PrivacyEntry {
     Updates,
     /// `privacySettings.online.lyrics` — LRCLIB lookup.
     Lyrics,
-    /// `privacySettings.online.pages` — Last.fm and Deezer for album, artist and song pages.
+    /// `privacySettings.online.pages` — Last.fm for album, artist and song pages.
     Pages,
+    /// `privacySettings.online.artistPictures` — Spotify (through art-getter) and Deezer for the
+    /// pictures of the library's artists.
+    ArtistPictures,
     /// `privacySettings.online.tagSearch` — iTunes, Deezer, Last.fm and Spotify art-getter tag
     /// editor search.
     TagSearch,
@@ -56,10 +59,11 @@ pub enum PrivacyEntry {
 
 impl PrivacyEntry {
     /// All entries in the exact order shown by `PrivacyPrompt.tsx`.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Updates,
         Self::Lyrics,
         Self::Pages,
+        Self::ArtistPictures,
         Self::TagSearch,
         Self::Translation,
         Self::AutoEq,
@@ -74,6 +78,7 @@ impl PrivacyEntry {
             Self::Updates => "updates",
             Self::Lyrics => "lyrics",
             Self::Pages => "pages",
+            Self::ArtistPictures => "artistPictures",
             Self::TagSearch => "tagSearch",
             Self::Translation => "translation",
             Self::AutoEq => "autoEq",
@@ -93,12 +98,13 @@ impl PrivacyEntry {
             Self::Updates => 0,
             Self::Lyrics => 1,
             Self::Pages => 2,
-            Self::TagSearch => 3,
-            Self::Translation => 4,
-            Self::AutoEq => 5,
-            Self::Agents => 6,
-            Self::Spotify => 7,
-            Self::Discord => 8,
+            Self::ArtistPictures => 3,
+            Self::TagSearch => 4,
+            Self::Translation => 5,
+            Self::AutoEq => 6,
+            Self::Agents => 7,
+            Self::Spotify => 8,
+            Self::Discord => 9,
         }
     }
 }
@@ -120,7 +126,7 @@ impl fmt::Display for PrivacyEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivacyPolicy {
     allow_network: bool,
-    allowed_entries: [bool; 9],
+    allowed_entries: [bool; 10],
 }
 
 impl Default for PrivacyPolicy {
@@ -132,12 +138,12 @@ impl Default for PrivacyPolicy {
 impl PrivacyPolicy {
     /// Allows all [`PrivacyEntry`] categories, matching Nemora 3.0.5's current preferences.
     pub const fn allow_all() -> Self {
-        Self { allow_network: true, allowed_entries: [true; 9] }
+        Self { allow_network: true, allowed_entries: [true; 10] }
     }
 
     /// Refuses every outbound network request regardless of category.
     pub const fn deny_all() -> Self {
-        Self { allow_network: false, allowed_entries: [false; 9] }
+        Self { allow_network: false, allowed_entries: [false; 10] }
     }
 
     /// Derives the policy from `UserData` JSON (`nemora_app::user_data`).

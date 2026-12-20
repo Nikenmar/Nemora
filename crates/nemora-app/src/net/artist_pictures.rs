@@ -1,0 +1,416 @@
+//! The pictures of the library's artists. New in 3.1: Spotify's first, as artists dress their profiles
+//! there, asked through art-getter, Nemora's proxy of the Spotify API; Deezer's when Spotify has none.
+//!
+//! Both services answer a name with artists and with songs. An artist counts when a song of theirs
+//! there is one of the artist's songs in the library; the most such songs wins. When the name brings
+//! none, the service is asked once more by the name and the title of one of the artist's songs. Only
+//! then does the name alone do ("Utada Hikaru" is "Hikaru Utada"), and only when no one else has it.
+//! Spotify answers "米津玄師" with "Kenshi Yonezu" first and an empty profile of that very name further
+//! down, and "hiræth" with four artists of that name and songs called "Hiraeth" (2026-12-20).
+
+use std::cmp::Reverse;
+
+use nemora_core::playlist_match::{Titles, same_name};
+use serde_json::Value;
+
+use super::artist_info::{DeezerArtistInfo, deezer_pictures};
+use super::client::{
+    HttpRequest, HttpTransport, NetClient, PrivacyEntry, TransportError, build_url_with_query, encode_uri_component,
+};
+use super::is_online::OnlineCheck;
+use super::repository::OnlineArtistArtworks;
+
+/// art-getter passes `id` on to `https://api.spotify.com/v1/search/` and puts `?market=US` after it,
+/// which the last parameter of the search takes in.
+const ART_GETTER_SEARCH_URL: &str = "https://art-getter-reborncmr.vercel.app/api/apee?inputType=search&id=";
+/// The artists, and the songs, in one answer of Spotify's.
+const SPOTIFY_LIMIT: usize = 10;
+
+/// [`OnlineArtistArtworks::found_by`] of pictures from Spotify.
+pub const SPOTIFY: &str = "spotify";
+/// [`OnlineArtistArtworks::found_by`] of pictures from Deezer, once Spotify said it has none.
+pub const DEEZER: &str = "deezer";
+
+/// What looking for an artist's pictures came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistPictures {
+    /// The pictures to keep, with [`OnlineArtistArtworks::found_by`] saying whose they are.
+    Found(OnlineArtistArtworks),
+    /// Neither service has the artist.
+    Nothing,
+    /// A service did not answer: the artist is asked of again later.
+    Failed(String),
+}
+
+/// An artist as a service has them.
+struct Someone {
+    id: String,
+    name: String,
+    popularity: u64,
+    pictures: OnlineArtistArtworks,
+}
+
+/// A song a service found for the name, and the ids of its artists.
+struct Song {
+    title: String,
+    by: Vec<String>,
+}
+
+/// Looks for the pictures of the artist `name`, whose songs in the library are `titles`. `known` are
+/// the pictures kept for them before Spotify was asked: they stay when Spotify has none.
+pub fn find_artist_pictures<T: HttpTransport, O: OnlineCheck, E>(
+    client: &NetClient<T, O, E>,
+    name: &str,
+    titles: &[String],
+    known: Option<&OnlineArtistArtworks>,
+) -> ArtistPictures {
+    let known_titles = Titles::new(titles.iter().map(String::as_str));
+    let titles = (titles, &known_titles);
+    let by = |pictures: &OnlineArtistArtworks, service: Option<&str>| {
+        ArtistPictures::Found(OnlineArtistArtworks { found_by: service.map(str::to_owned), ..pictures.clone() })
+    };
+    let spotify = Service::Spotify.find(client, name, titles);
+    match (&spotify, known) {
+        (Ok(Some(found)), _) => return by(found, Some(SPOTIFY)),
+        (Ok(None), Some(known)) => return by(known, Some(DEEZER)),
+        (Err(error), Some(_)) => return ArtistPictures::Failed(error.to_string()),
+        _ => {}
+    }
+    match (Service::Deezer.find(client, name, titles), spotify) {
+        // Spotify is asked again later when it did not answer.
+        (Ok(Some(found)), spotify) => by(&found, spotify.is_ok().then_some(DEEZER)),
+        (Ok(None), Ok(_)) => ArtistPictures::Nothing,
+        (Ok(None), Err(error)) | (Err(error), _) => ArtistPictures::Failed(error.to_string()),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Service {
+    Spotify,
+    Deezer,
+}
+
+impl Service {
+    fn request(self, name: &str) -> HttpRequest {
+        let name = name.trim();
+        let url = match self {
+            Self::Spotify => {
+                let search = format!("?q={}&type=artist,track&limit={SPOTIFY_LIMIT}&x=", encode_uri_component(name));
+                format!("{ART_GETTER_SEARCH_URL}{}", encode_uri_component(&search))
+            }
+            // The name as words: Deezer's `artist:` finds far less (2026-12-19).
+            Self::Deezer => build_url_with_query("https://api.deezer.com", Some("/search"), &[("q", name)]),
+        };
+        HttpRequest::get(url, PrivacyEntry::ArtistPictures)
+    }
+
+    /// The artist's pictures: asked by the name, and when that brings no song of theirs, once more by
+    /// the name with the title of their song the library has most of.
+    fn find<T: HttpTransport, O: OnlineCheck, E>(
+        self,
+        client: &NetClient<T, O, E>,
+        name: &str,
+        (titles, known): (&[String], &Titles),
+    ) -> Result<Option<OnlineArtistArtworks>, TransportError> {
+        let (mut people, mut songs) = self.ask(client, name)?;
+        let mut chosen = choose(name, known, &people, &songs);
+        if chosen.as_ref().is_none_or(|choice| choice.songs == 0)
+            && let Some(title) = titles.first()
+            && let Ok((more_people, more_songs)) = self.ask(client, &format!("{title} {name}"))
+        {
+            for someone in more_people {
+                if !people.iter().any(|known| known.id == someone.id) {
+                    people.push(someone);
+                }
+            }
+            songs.extend(more_songs);
+            chosen = choose(name, known, &people, &songs);
+        }
+        // Of several artists of the name, the one whose song the library has, or none.
+        let chosen = chosen.filter(|choice| choice.songs > 0 || choice.namesakes == 1);
+        Ok(chosen.map(|choice| {
+            let someone = &people[choice.at];
+            log::debug!(
+                "the pictures of {name}: {}'s, {} songs of theirs, {} of the same name",
+                someone.name,
+                choice.songs,
+                choice.namesakes
+            );
+            someone.pictures.clone()
+        }))
+    }
+
+    fn ask<T: HttpTransport, O: OnlineCheck, E>(
+        self,
+        client: &NetClient<T, O, E>,
+        words: &str,
+    ) -> Result<(Vec<Someone>, Vec<Song>), TransportError> {
+        let response = client.send(&self.request(words))?;
+        let answer: Value = serde_json::from_str(&response.body).unwrap_or_default();
+        let read = match self {
+            Self::Spotify => spotify,
+            Self::Deezer => deezer,
+        };
+        // Deezer says that it was asked too often with a 200 and no list; art-getter fails with a 500.
+        read(&answer)
+            .filter(|_| response.is_ok())
+            .ok_or_else(|| TransportError::Http(format!("status {} and no list of artists", response.status)))
+    }
+}
+
+fn spotify(answer: &Value) -> Option<(Vec<Someone>, Vec<Song>)> {
+    let people = answer["artists"]["items"].as_array()?.iter().filter_map(|artist| {
+        Some(Someone {
+            id: artist["id"].as_str()?.to_owned(),
+            name: artist["name"].as_str()?.to_owned(),
+            popularity: artist["popularity"].as_u64().unwrap_or_default(),
+            pictures: spotify_pictures(artist["images"].as_array()?)?,
+        })
+    });
+    let songs = answer["tracks"]["items"].as_array()?.iter().filter_map(|track| {
+        let by = track["artists"].as_array()?.iter().filter_map(|artist| artist["id"].as_str().map(str::to_owned));
+        Some(Song { title: track["name"].as_str()?.to_owned(), by: by.collect() })
+    });
+    Some((people.collect(), songs.collect()))
+}
+
+/// Spotify's sizes of a picture (640, 320 and 160 pixels mostly) as the three Nemora shows.
+fn spotify_pictures(images: &[Value]) -> Option<OnlineArtistArtworks> {
+    let mut sizes: Vec<(u64, &str)> = images
+        .iter()
+        .filter_map(|image| {
+            let url = image["url"].as_str().filter(|url| url.starts_with("https://"))?;
+            Some((image["width"].as_u64().unwrap_or_default(), url))
+        })
+        .collect();
+    sizes.sort_by_key(|(width, _)| *width);
+    let largest = sizes.last()?.1;
+    let at_least = |width: u64| sizes.iter().find(|(size, _)| *size >= width).map_or(largest, |(_, url)| *url);
+    Some(OnlineArtistArtworks {
+        picture_small: at_least(100).to_owned(),
+        picture_medium: at_least(250).to_owned(),
+        picture_xl: Some(largest.to_owned()),
+        found_by: None,
+    })
+}
+
+/// Deezer's songs carry their artist and the artist's pictures.
+fn deezer(answer: &Value) -> Option<(Vec<Someone>, Vec<Song>)> {
+    let mut people: Vec<Someone> = Vec::new();
+    let mut songs = Vec::new();
+    for track in answer["data"].as_array()? {
+        let artist = &track["artist"];
+        let (Some(id), Some(title)) = (artist["id"].as_u64(), track["title"].as_str()) else { continue };
+        let id = id.to_string();
+        songs.push(Song { title: title.to_owned(), by: vec![id.clone()] });
+        if people.iter().any(|someone| someone.id == id) {
+            continue;
+        }
+        let Ok(info) = serde_json::from_value::<DeezerArtistInfo>(artist.clone()) else { continue };
+        if let Some(pictures) = deezer_pictures(&info) {
+            people.push(Someone { id, name: info.name, popularity: 0, pictures });
+        }
+    }
+    Some((people, songs))
+}
+
+/// Who [`choose`] took.
+struct Choice {
+    /// Their place among the people.
+    at: usize,
+    /// Their songs that the library has.
+    songs: usize,
+    /// The people of the artist's name.
+    namesakes: usize,
+}
+
+/// The artist with the most of `titles` among their songs, or of the same name, as said above.
+fn choose(name: &str, titles: &Titles, people: &[Someone], songs: &[Song]) -> Option<Choice> {
+    let named: Vec<bool> = people.iter().map(|someone| same_name(name, &someone.name)).collect();
+    let namesakes = named.iter().filter(|is_named| **is_named).count();
+    people
+        .iter()
+        .enumerate()
+        .filter_map(|(at, someone)| {
+            let mut theirs: Vec<&str> = songs
+                .iter()
+                .filter(|song| song.by.contains(&someone.id) && titles.has(&song.title))
+                .map(|song| song.title.as_str())
+                .collect();
+            theirs.sort_unstable();
+            theirs.dedup();
+            let rank = (theirs.len(), named[at], someone.popularity, Reverse(at));
+            (!theirs.is_empty() || named[at]).then_some((rank, Choice { at, songs: theirs.len(), namesakes }))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, choice)| choice)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::net::{FixedOnlineCheck, HttpResponse, MapBuildEnv, PrivacyPolicy};
+
+    /// What Spotify (`None` for art-getter's failure) and Deezer answer, and the addresses asked.
+    struct Services(Option<Value>, Value, RefCell<Vec<String>>);
+
+    impl HttpTransport for Services {
+        fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
+            assert_eq!(request.privacy, PrivacyEntry::ArtistPictures);
+            self.2.borrow_mut().push(request.url.clone());
+            let (status, body) = match (request.url.starts_with(ART_GETTER_SEARCH_URL), &self.0) {
+                (true, Some(spotify)) => (200, spotify.to_string()),
+                (true, None) => (500, "A server error has occurred".to_owned()),
+                (false, _) => (200, self.1.to_string()),
+            };
+            Ok(HttpResponse { status, status_text: String::new(), body })
+        }
+    }
+
+    fn images(id: &str) -> Value {
+        json!([640, 320, 160].map(|width| json!({ "url": format!("https://i.scdn/{id}/{width}"), "width": width })))
+    }
+
+    fn spotify_artist(id: &str, name: &str, popularity: u64, has_images: bool) -> Value {
+        let images = if has_images { images(id) } else { json!([]) };
+        json!({ "id": id, "name": name, "popularity": popularity, "images": images })
+    }
+
+    fn spotify_answer(artists: Vec<Value>, songs: &[(&str, &[&str])]) -> Value {
+        let songs: Vec<Value> = songs
+            .iter()
+            .map(|(title, by)| json!({ "name": title, "artists": by.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() }))
+            .collect();
+        json!({ "artists": { "items": artists }, "tracks": { "items": songs } })
+    }
+
+    fn deezer_song(title: &str, id: u64, name: &str, picture: &str) -> Value {
+        let at = |size: &str| format!("https://dzcdn/images/artist/{picture}/{size}.jpg");
+        json!({ "title": title, "artist": { "id": id, "name": name, "picture_small": at("56"),
+                "picture_medium": at("250"), "picture_big": at("500"), "picture_xl": at("1000") } })
+    }
+
+    fn look(
+        name: &str,
+        titles: &[&str],
+        known: Option<&OnlineArtistArtworks>,
+        spotify: Option<Value>,
+        deezer: Value,
+    ) -> (ArtistPictures, Vec<String>) {
+        let services = Services(spotify, deezer, RefCell::new(Vec::new()));
+        let client =
+            NetClient::with_parts(services, FixedOnlineCheck(true), MapBuildEnv::new(), PrivacyPolicy::allow_all());
+        let titles: Vec<String> = titles.iter().map(|title| (*title).to_owned()).collect();
+        let found = find_artist_pictures(&client, name, &titles, known);
+        (found, client.transport().2.take())
+    }
+
+    fn medium(found: &ArtistPictures) -> Option<(&str, Option<&str>)> {
+        match found {
+            ArtistPictures::Found(pictures) => Some((&pictures.picture_medium, pictures.found_by.as_deref())),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn spotify_knows_the_artist_by_a_song_of_theirs_under_another_name() {
+        let answer = spotify_answer(
+            vec![
+                spotify_artist("kenshi", "Kenshi Yonezu", 78, true),
+                spotify_artist("ado", "Ado", 80, true),
+                spotify_artist("empty", "米津玄師", 0, false),
+            ],
+            &[("IRIS OUT", &["kenshi"]), ("Lemon", &["kenshi"]), ("唱", &["ado"])],
+        );
+        let (found, asked) = look("米津玄師", &["Lemon (Slowed)", "Flamingo"], None, Some(answer), json!({}));
+        let ArtistPictures::Found(pictures) = found else { panic!("{found:?}") };
+        assert_eq!(
+            pictures,
+            OnlineArtistArtworks {
+                picture_small: "https://i.scdn/kenshi/160".into(),
+                picture_medium: "https://i.scdn/kenshi/320".into(),
+                picture_xl: Some("https://i.scdn/kenshi/640".into()),
+                found_by: Some(SPOTIFY.into()),
+            }
+        );
+        // One question, of Spotify, through art-getter's address.
+        let search = "%3Fq%3D%25E7%25B1%25B3%25E6%25B4%25A5%25E7%258E%2584%25E5%25B8%25AB%26type%3Dartist%2Ctrack%26limit%3D10%26x%3D";
+        assert_eq!(asked, [format!("{ART_GETTER_SEARCH_URL}{search}")]);
+    }
+
+    #[test]
+    fn the_same_name_is_enough_and_a_song_counts_for_more() {
+        let artists =
+            || vec![spotify_artist("other", "Genesis Owusu", 56, true), spotify_artist("band", "Genesis", 72, true)];
+        let answer = spotify_answer(artists(), &[("Genesis", &["grimes"])]);
+        let (found, asked) = look("Genesis", &["Land of Confusion"], None, Some(answer), json!({}));
+        assert_eq!(medium(&found), Some(("https://i.scdn/band/320", Some(SPOTIFY))));
+        // The name brought no song of theirs: asked once more with one.
+        assert_eq!(asked.len(), 2);
+        assert!(asked[1].contains("Land%2520of%2520Confusion%2520Genesis"), "{}", asked[1]);
+        // Their song in the library outweighs the name.
+        let answer = spotify_answer(artists(), &[("Gold", &["other"])]);
+        let (found, asked) = look("Genesis", &["Gold"], None, Some(answer), json!({}));
+        assert_eq!(medium(&found), Some(("https://i.scdn/other/320", Some(SPOTIFY))));
+        assert_eq!(asked.len(), 1);
+    }
+
+    #[test]
+    fn of_several_artists_of_the_name_none_is_taken_without_a_song() {
+        let namesakes = vec![spotify_artist("one", "Kornel", 3, true), spotify_artist("two", "KORNEL", 0, true)];
+        let deezer = json!({ "data": [deezer_song("rebound", 7, "KÓRNEL", "kornel")] });
+        let (found, asked) = look("KÓRNEL", &["rebound"], None, Some(spotify_answer(namesakes, &[])), deezer);
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/kornel/250.jpg", Some(DEEZER))));
+        assert_eq!(asked.len(), 3, "Spotify twice, Deezer once: {asked:?}");
+    }
+
+    #[test]
+    fn deezer_is_asked_when_spotify_has_no_one_and_checked_the_same_way() {
+        let nobody = spotify_answer(vec![spotify_artist("z", "Z3ak", 41, true)], &[]);
+        let deezer = json!({ "data": [
+            deezer_song("Genesis", 6404, "Justice", "justice"),
+            deezer_song("Invisible Touch (2007 Remaster)", 3037, "Genesis", "band"),
+            deezer_song("Land of Confusion", 99, "Cover Band", ""),
+        ] });
+        let (found, asked) = look("Genesis", &["Invisible Touch"], None, Some(nobody.clone()), deezer);
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/band/250.jpg", Some(DEEZER))));
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[2], "https://api.deezer.com/search?q=Genesis");
+        // Nobody of the name, nor with a song of the library.
+        let deezer = json!({ "data": [deezer_song("Genesis", 6404, "Justice", "justice")] });
+        assert_eq!(look("Genesis", &["Invisible Touch"], None, Some(nobody), deezer).0, ArtistPictures::Nothing);
+    }
+
+    #[test]
+    fn a_service_that_does_not_answer_is_asked_again_later() {
+        let deezer = json!({ "data": [deezer_song("Song", 1, "Band", "band")] });
+        // Spotify failed: Deezer's pictures, and Spotify is asked again later.
+        let (found, _) = look("Band", &[], None, None, deezer.clone());
+        assert_eq!(medium(&found), Some(("https://dzcdn/images/artist/band/250.jpg", None)));
+        let quota = json!({ "error": { "code": 4, "message": "Quota limit exceeded" } });
+        assert!(matches!(look("Band", &[], None, None, quota.clone()).0, ArtistPictures::Failed(_)));
+        let nobody = spotify_answer(Vec::new(), &[]);
+        assert!(matches!(look("Band", &[], None, Some(nobody.clone()), quota).0, ArtistPictures::Failed(_)));
+
+        // Pictures kept before: Spotify's replace them, else they stay, and Deezer is not asked.
+        let known = OnlineArtistArtworks {
+            picture_small: "s".into(),
+            picture_medium: "m".into(),
+            picture_xl: None,
+            found_by: None,
+        };
+        let (found, asked) = look("Band", &[], Some(&known), Some(nobody), deezer.clone());
+        assert_eq!(medium(&found), Some(("m", Some(DEEZER))));
+        assert_eq!(asked.len(), 1);
+        let (found, asked) = look("Band", &[], Some(&known), None, deezer.clone());
+        assert!(matches!(found, ArtistPictures::Failed(_)));
+        assert_eq!(asked.len(), 1);
+        let answer = spotify_answer(vec![spotify_artist("band", "Band", 10, true)], &[]);
+        let (found, _) = look("Band", &[], Some(&known), Some(answer), deezer);
+        assert_eq!(medium(&found), Some(("https://i.scdn/band/320", Some(SPOTIFY))));
+    }
+}

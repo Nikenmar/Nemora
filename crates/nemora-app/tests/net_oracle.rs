@@ -731,7 +731,18 @@ fn privacy_entry_list_matches_settings_privacy_prompt() {
     let keys: Vec<&str> = PrivacyEntry::ALL.into_iter().map(PrivacyEntry::key).collect();
     assert_eq!(
         keys,
-        ["updates", "lyrics", "pages", "tagSearch", "translation", "autoEq", "agents", "spotify", "discord"]
+        [
+            "updates",
+            "lyrics",
+            "pages",
+            "artistPictures",
+            "tagSearch",
+            "translation",
+            "autoEq",
+            "agents",
+            "spotify",
+            "discord"
+        ]
     );
     for entry in PrivacyEntry::ALL {
         assert_eq!(PrivacyEntry::from_key(entry.key()), Some(entry));

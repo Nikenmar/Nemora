@@ -65,6 +65,10 @@ pub struct OnlineArtistArtworks {
     pub picture_medium: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_xl: Option<String>,
+    /// The service whose pictures these are after Spotify was asked (`spotify` or `deezer`); none for
+    /// those kept before, or while Spotify did not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_by: Option<String>,
 }
 
 /// One swatch of a Vibrant palette (`NodeVibrantPaletteSwatch`).
