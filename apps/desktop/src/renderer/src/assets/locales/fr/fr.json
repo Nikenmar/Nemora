@@ -403,7 +403,7 @@
       },
       "pages": {
         "name": "Pages d'album, d'artiste et de morceau",
-        "what": "Last.fm, quand vous ouvrez une telle page : le nom de l'album, de l'artiste ou du morceau, pour la description et les morceaux similaires."
+        "what": "Last.fm, quand vous ouvrez un album ou un morceau : son nom, pour la description et les morceaux similaires. Spotify, quand vous ouvrez un artiste : sa page sur open.spotify.com, lue dans Microsoft Edge sans fenêtre et au plus une fois par semaine, pour sa description, ses liens, ses auditeurs, son en-tête et les artistes similaires. Cette lecture peut être désactivée dans les paramètres."
       },
       "artistPictures": {
         "name": "Images des artistes",
@@ -618,6 +618,8 @@
     "showTrackNumberAsSongIndex": "Afficher le numéro de piste comme index",
     "showArtistArtworkNearSongControlsDescription": "Affiche les images des artistes à côté de leur nom, sous le titre, dans le panneau de commandes.",
     "showArtistArtworkNearSongControls": "Afficher les images des artistes à côté de leur nom (en bas à gauche).",
+    "readSpotifyArtistPagesDescription": "Sa description, ses liens, ses auditeurs mensuels, son image d'en-tête et les artistes similaires. Quand vous ouvrez un artiste, Nemora lit sa page Spotify dans Microsoft Edge, sans fenêtre et au plus une fois par semaine. Ce qui a été lu reste dans Nemora et s'affiche sans internet.",
+    "readSpotifyArtistPages": "Afficher sur la page d'un artiste ce que Spotify raconte de lui.",
     "disableBackgroundArtworksDescription": "Désactive les grandes pochettes en arrière-plan de certaines pages.",
     "disableBackgroundArtworks": "Désactiver les pochettes d'arrière-plan",
     "playlistArtworksDescription": "Changez le comportement des images créées à partir des pochettes.",
@@ -708,7 +710,11 @@
     "appearsInSongs": "Présent dans les morceaux",
     "similarArtistsInLibrary": "Artistes similaires dans la bibliothèque",
     "otherSimilarArtists": "Autres artistes similaires",
-    "viewInLastFm": "Voir `{{name}}` sur Last.fm"
+    "viewInLastFm": "Voir `{{name}}` sur Last.fm",
+    "viewInSpotify": "Voir `{{name}}` sur Spotify",
+    "monthlyListeners_one": "{{listeners}} auditeur par mois",
+    "monthlyListeners_many": "{{listeners}} d'auditeurs par mois",
+    "monthlyListeners_other": "{{listeners}} auditeurs par mois"
   },
   "albumInfoPage": {
     "unavailableTracks": "Morceaux indisponibles de cet album"
@@ -1482,6 +1488,7 @@
   "biography": {
     "readMore": "Lire la suite...",
     "readMoreInLastFm": "Lire la suite sur Last.fm",
+    "showLess": "Afficher moins",
     "aboutName": "À propos de <span/>",
     "goToTagInLastFm": "Aller au tag {{name}} sur Last.fm"
   },

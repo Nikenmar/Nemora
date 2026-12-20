@@ -379,7 +379,7 @@
       },
       "pages": {
         "name": "Album, artist and song pages",
-        "what": "Last.fm, when you open such a page: the album, artist or song name, for its description and similar tracks."
+        "what": "Last.fm, when you open an album or a song: its name, for its description and similar tracks. Spotify, when you open an artist: their page on open.spotify.com, read in Microsoft Edge without a window at most once a week, for their description, links, listeners, header and similar artists. You can turn the latter off in the settings."
       },
       "artistPictures": {
         "name": "Artists' pictures",
@@ -586,6 +586,8 @@
     "showTrackNumberAsSongIndex": "Show track number as song index",
     "showArtistArtworkNearSongControlsDescription": "Shows artist artworks next to the artist names near the title of the song on the song controls panel.",
     "showArtistArtworkNearSongControls": "Show available artist artworks next to their name (bottom left).",
+    "readSpotifyArtistPagesDescription": "Their description, links, monthly listeners, header picture and similar artists. When you open an artist, Nemora reads their page on Spotify in Microsoft Edge, without a window, at most once a week. What it read stays in Nemora and shows without the internet.",
+    "readSpotifyArtistPages": "Show what Spotify tells of an artist on their page.",
     "disableBackgroundArtworksDescription": "Disables the large artworks shown on the background of some pages.",
     "disableBackgroundArtworks": "Disable background artworks",
     "playlistArtworksDescription": "Change the behavior of artworks made from song covers.",
@@ -676,7 +678,10 @@
     "appearsInSongs": "Appears in songs",
     "similarArtistsInLibrary": "Similar artists in the library",
     "otherSimilarArtists": "Other similar artists",
-    "viewInLastFm": "View `{{name}}` in Last.fm"
+    "viewInLastFm": "View `{{name}}` in Last.fm",
+    "viewInSpotify": "View `{{name}}` on Spotify",
+    "monthlyListeners_one": "{{listeners}} monthly listener",
+    "monthlyListeners_other": "{{listeners}} monthly listeners"
   },
   "albumInfoPage": {
     "unavailableTracks": "Unavailable Tracks of this Album"
@@ -1415,6 +1420,7 @@
   "biography": {
     "readMore": "Read more...",
     "readMoreInLastFm": "Read more in LastFM",
+    "showLess": "Show less",
     "aboutName": "About <span/>",
     "goToTagInLastFm": "Go to {{name}} tag in LastFM"
   },

@@ -380,7 +380,7 @@
       },
       "pages": {
         "name": "एल्बम, कलाकार और गाने के पेज",
-        "what": "Last.fm, जब आप ऐसा पेज खोलें: एल्बम, कलाकार या गाने का नाम, विवरण और मिलते-जुलते ट्रैक के लिए।"
+        "what": "Last.fm, जब आप कोई एल्बम या गाना खोलें: उसका नाम, विवरण और मिलते-जुलते ट्रैक के लिए। Spotify, जब आप कोई कलाकार खोलें: open.spotify.com पर उनका पेज, जो बिना विंडो के Microsoft Edge में हफ़्ते में ज़्यादा से ज़्यादा एक बार पढ़ा जाता है, विवरण, लिंक, श्रोता, हेडर और मिलते-जुलते कलाकारों के लिए। दूसरे को सेटिंग्स में बंद किया जा सकता है।"
       },
       "artistPictures": {
         "name": "कलाकारों की तस्वीरें",
@@ -588,6 +588,8 @@
     "showTrackNumberAsSongIndex": "ट्रैक नंबर को गाना क्रमांक के रूप में दिखाएँ",
     "showArtistArtworkNearSongControlsDescription": "नियंत्रण पैनल पर गाने के शीर्षक के नीचे कलाकार के नाम के पास तस्वीरें दिखाता है।",
     "showArtistArtworkNearSongControls": "कलाकार के नाम के पास उपलब्ध तस्वीरें दिखाएँ (नीचे बाएँ)।",
+    "readSpotifyArtistPagesDescription": "विवरण, लिंक, मासिक श्रोता, हेडर तस्वीर और मिलते-जुलते कलाकार। जब आप किसी कलाकार को खोलते हैं, Nemora बिना विंडो के Microsoft Edge में उनका Spotify पेज पढ़ता है, हफ़्ते में ज़्यादा से ज़्यादा एक बार। पढ़ी हुई जानकारी Nemora में रहती है और बिना इंटरनेट के दिखती है।",
+    "readSpotifyArtistPages": "कलाकार के पेज पर वह दिखाएँ जो Spotify उनके बारे में बताता है।",
     "disableBackgroundArtworksDescription": "कुछ पेजों की पृष्ठभूमि के बड़े कवर बंद करता है।",
     "disableBackgroundArtworks": "पृष्ठभूमि कवर बंद करें",
     "playlistArtworksDescription": "गाने के कवर से बने चित्रों का व्यवहार बदलें।",
@@ -678,7 +680,10 @@
     "appearsInSongs": "इन गानों में",
     "similarArtistsInLibrary": "लाइब्रेरी में मिलते-जुलते कलाकार",
     "otherSimilarArtists": "अन्य मिलते-जुलते कलाकार",
-    "viewInLastFm": "Last.fm पर `{{name}}` देखें"
+    "viewInLastFm": "Last.fm पर `{{name}}` देखें",
+    "viewInSpotify": "Spotify पर `{{name}}` देखें",
+    "monthlyListeners_one": "{{listeners}} मासिक श्रोता",
+    "monthlyListeners_other": "{{listeners}} मासिक श्रोता"
   },
   "albumInfoPage": {
     "unavailableTracks": "इस एल्बम के अनुपलब्ध ट्रैक"
@@ -1417,6 +1422,7 @@
   "biography": {
     "readMore": "और पढ़ें...",
     "readMoreInLastFm": "Last.fm पर और पढ़ें",
+    "showLess": "कम दिखाएँ",
     "aboutName": "<span/> के बारे में",
     "goToTagInLastFm": "Last.fm पर {{name}} टैग पर जाएँ"
   },

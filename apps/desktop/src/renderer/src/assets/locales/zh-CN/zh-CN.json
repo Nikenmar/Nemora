@@ -357,7 +357,7 @@
       },
       "pages": {
         "name": "专辑、艺术家和歌曲页面",
-        "what": "Last.fm，当你打开此类页面时：专辑、艺术家或歌曲名称，用于获取简介和相似曲目。"
+        "what": "Last.fm，当你打开专辑或歌曲时：其名称，用于获取简介和相似曲目。Spotify，当你打开艺术家时：通过 Microsoft Edge 在无窗口的情况下读取其在 open.spotify.com 上的页面，每周最多一次，用于获取简介、链接、听众数、页眉和相似艺术家。后者可在设置中关闭。"
       },
       "artistPictures": {
         "name": "艺术家图片",
@@ -558,6 +558,8 @@
     "showTrackNumberAsSongIndex": "将曲目编号显示为歌曲序号",
     "showArtistArtworkNearSongControlsDescription": "在控制面板的歌曲标题下，于艺术家名称旁显示其图片。",
     "showArtistArtworkNearSongControls": "在艺术家名称旁显示可用图片 (左下角)。",
+    "readSpotifyArtistPagesDescription": "简介、链接、每月听众数、页眉图片和相似艺术家。打开艺术家时，Nemora 会通过 Microsoft Edge 在无窗口的情况下读取其 Spotify 页面，每周最多一次。读取的内容保存在 Nemora 中，没有网络也能显示。",
+    "readSpotifyArtistPages": "在艺术家页面显示 Spotify 上的介绍。",
     "disableBackgroundArtworksDescription": "禁用部分页面背景中显示的大幅封面。",
     "disableBackgroundArtworks": "禁用背景封面",
     "playlistArtworksDescription": "更改由歌曲封面生成的图片的行为。",
@@ -648,7 +650,9 @@
     "appearsInSongs": "出现在这些歌曲中",
     "similarArtistsInLibrary": "音乐库中的相似艺术家",
     "otherSimilarArtists": "其他相似艺术家",
-    "viewInLastFm": "在 Last.fm 上查看 `{{name}}`"
+    "viewInLastFm": "在 Last.fm 上查看 `{{name}}`",
+    "viewInSpotify": "在 Spotify 上查看 `{{name}}`",
+    "monthlyListeners_other": "每月 {{listeners}} 位听众"
   },
   "albumInfoPage": {
     "unavailableTracks": "此专辑不可用的曲目"
@@ -1352,6 +1356,7 @@
   "biography": {
     "readMore": "阅读更多...",
     "readMoreInLastFm": "在 Last.fm 上阅读更多",
+    "showLess": "收起",
     "aboutName": "关于 <span/>",
     "goToTagInLastFm": "前往 Last.fm 上的 {{name}} 标签"
   },

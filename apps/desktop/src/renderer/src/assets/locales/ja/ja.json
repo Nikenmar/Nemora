@@ -357,7 +357,7 @@
       },
       "pages": {
         "name": "アルバム、アーティスト、曲のページ",
-        "what": "Last.fm、これらのページを開いたとき: 説明と類似曲のためのアルバム名、アーティスト名、曲名。"
+        "what": "Last.fm、アルバムや曲を開いたとき: 説明と類似曲のための名前。Spotify、アーティストを開いたとき: open.spotify.com のページを Microsoft Edge でウィンドウを出さずに読み取ります (最大で週 1 回)。紹介文、リンク、リスナー数、ヘッダー、似ているアーティストのためです。後者は設定でオフにできます。"
       },
       "artistPictures": {
         "name": "アーティスト画像",
@@ -558,6 +558,8 @@
     "showTrackNumberAsSongIndex": "トラック番号を曲番号として表示",
     "showArtistArtworkNearSongControlsDescription": "操作パネルの曲名の下のアーティスト名の横に画像を表示します。",
     "showArtistArtworkNearSongControls": "アーティスト名の横に画像を表示 (左下)。",
+    "readSpotifyArtistPagesDescription": "紹介文、リンク、月間リスナー数、ヘッダー画像、似ているアーティスト。アーティストを開くと、Nemora が Microsoft Edge でウィンドウを出さずに Spotify のページを読み取ります (最大で週 1 回)。読み取った内容は Nemora に残り、インターネットなしでも表示されます。",
+    "readSpotifyArtistPages": "アーティストのページに Spotify の情報を表示。",
     "disableBackgroundArtworksDescription": "一部のページの背景に表示される大きなアートワークを無効にします。",
     "disableBackgroundArtworks": "背景アートワークを無効にする",
     "playlistArtworksDescription": "曲のカバーから作られるアートワークの動作を変更します。",
@@ -648,7 +650,9 @@
     "appearsInSongs": "参加曲",
     "similarArtistsInLibrary": "ライブラリ内の類似アーティスト",
     "otherSimilarArtists": "その他の類似アーティスト",
-    "viewInLastFm": "Last.fm で `{{name}}` を見る"
+    "viewInLastFm": "Last.fm で `{{name}}` を見る",
+    "viewInSpotify": "Spotify で `{{name}}` を見る",
+    "monthlyListeners_other": "月間リスナー {{listeners}} 人"
   },
   "albumInfoPage": {
     "unavailableTracks": "このアルバムの利用できない曲"
@@ -1352,6 +1356,7 @@
   "biography": {
     "readMore": "続きを読む...",
     "readMoreInLastFm": "Last.fm で続きを読む",
+    "showLess": "折りたたむ",
     "aboutName": "<span/> について",
     "goToTagInLastFm": "Last.fm の {{name}} タグへ移動"
   },

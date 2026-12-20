@@ -426,7 +426,7 @@
       },
       "pages": {
         "name": "Сторінки альбомів, виконавців і пісень",
-        "what": "Last.fm, коли ви відкриваєте таку сторінку: назва альбому, пісні чи ім'я виконавця — для опису та схожих треків."
+        "what": "Last.fm, коли ви відкриваєте альбом або пісню: назва — для опису та схожих треків. Spotify, коли ви відкриваєте виконавця: його сторінка на open.spotify.com читається через Microsoft Edge, без вікна і не частіше ніж раз на тиждень, — для опису, посилань, кількості слухачів, шапки та схожих виконавців. Друге можна вимкнути в налаштуваннях."
       },
       "artistPictures": {
         "name": "Фото виконавців",
@@ -648,6 +648,8 @@
     "showTrackNumberAsSongIndex": "Показувати номер треку замість порядкового",
     "showArtistArtworkNearSongControlsDescription": "Показує фото виконавців поруч із їхніми іменами під назвою пісні на панелі керування.",
     "showArtistArtworkNearSongControls": "Показувати фото виконавців поруч з іменами (внизу ліворуч).",
+    "readSpotifyArtistPagesDescription": "Опис, посилання, слухачі на місяць, зображення в шапці та схожі виконавці. Коли ви відкриваєте виконавця, Nemora читає його сторінку в Spotify через Microsoft Edge, без вікна і не частіше ніж раз на тиждень. Прочитане залишається в Nemora і видно без інтернету.",
+    "readSpotifyArtistPages": "Показувати на сторінці виконавця те, що розповідає про нього Spotify.",
     "disableBackgroundArtworksDescription": "Вимикає великі обкладинки на тлі деяких сторінок.",
     "disableBackgroundArtworks": "Вимкнути фонові обкладинки",
     "playlistArtworksDescription": "Налаштуйте поведінку обкладинок, складених з обкладинок пісень.",
@@ -738,7 +740,12 @@
     "appearsInSongs": "Зустрічається в піснях",
     "similarArtistsInLibrary": "Схожі виконавці в бібліотеці",
     "otherSimilarArtists": "Інші схожі виконавці",
-    "viewInLastFm": "Відкрити `{{name}}` на Last.fm"
+    "viewInLastFm": "Відкрити `{{name}}` на Last.fm",
+    "viewInSpotify": "Відкрити `{{name}}` у Spotify",
+    "monthlyListeners_one": "{{listeners}} слухач на місяць",
+    "monthlyListeners_few": "{{listeners}} слухачі на місяць",
+    "monthlyListeners_many": "{{listeners}} слухачів на місяць",
+    "monthlyListeners_other": "{{listeners}} слухача на місяць"
   },
   "albumInfoPage": {
     "unavailableTracks": "Недоступні треки цього альбому"
@@ -1547,6 +1554,7 @@
   "biography": {
     "readMore": "Докладніше...",
     "readMoreInLastFm": "Докладніше на Last.fm",
+    "showLess": "Згорнути",
     "aboutName": "Про <span/>",
     "goToTagInLastFm": "Відкрити тег {{name}} на Last.fm"
   },

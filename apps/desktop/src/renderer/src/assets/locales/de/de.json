@@ -380,7 +380,7 @@
       },
       "pages": {
         "name": "Album-, Interpreten- und Songseiten",
-        "what": "Last.fm, wenn du eine solche Seite öffnest: Album-, Interpreten- oder Songname, für Beschreibung und ähnliche Titel."
+        "what": "Last.fm, wenn du ein Album oder einen Song öffnest: der Name, für Beschreibung und ähnliche Titel. Spotify, wenn du einen Interpreten öffnest: dessen Seite auf open.spotify.com, gelesen in Microsoft Edge ohne Fenster und höchstens einmal pro Woche, für Beschreibung, Links, Hörerzahl, Titelbild und ähnliche Interpreten. Letzteres lässt sich in den Einstellungen abschalten."
       },
       "artistPictures": {
         "name": "Interpretenbilder",
@@ -588,6 +588,8 @@
     "showTrackNumberAsSongIndex": "Titelnummer als Song-Index anzeigen",
     "showArtistArtworkNearSongControlsDescription": "Zeigt Interpretenbilder neben den Namen unter dem Songtitel in der Steuerleiste.",
     "showArtistArtworkNearSongControls": "Verfügbare Interpretenbilder neben dem Namen anzeigen (unten links).",
+    "readSpotifyArtistPagesDescription": "Beschreibung, Links, monatliche Hörer, Titelbild und ähnliche Interpreten. Wenn du einen Interpreten öffnest, liest Nemora dessen Spotify-Seite in Microsoft Edge, ohne Fenster und höchstens einmal pro Woche. Das Gelesene bleibt in Nemora und ist auch ohne Internet zu sehen.",
+    "readSpotifyArtistPages": "Auf der Seite eines Interpreten zeigen, was Spotify über ihn erzählt.",
     "disableBackgroundArtworksDescription": "Deaktiviert die großen Cover im Hintergrund mancher Seiten.",
     "disableBackgroundArtworks": "Hintergrund-Cover deaktivieren",
     "playlistArtworksDescription": "Ändere das Verhalten von Covern, die aus Song-Covern erstellt werden.",
@@ -678,7 +680,10 @@
     "appearsInSongs": "Erscheint in Songs",
     "similarArtistsInLibrary": "Ähnliche Interpreten in der Bibliothek",
     "otherSimilarArtists": "Weitere ähnliche Interpreten",
-    "viewInLastFm": "`{{name}}` auf Last.fm ansehen"
+    "viewInLastFm": "`{{name}}` auf Last.fm ansehen",
+    "viewInSpotify": "`{{name}}` auf Spotify ansehen",
+    "monthlyListeners_one": "{{listeners}} Hörer im Monat",
+    "monthlyListeners_other": "{{listeners}} Hörer im Monat"
   },
   "albumInfoPage": {
     "unavailableTracks": "Nicht verfügbare Titel dieses Albums"
@@ -1417,6 +1422,7 @@
   "biography": {
     "readMore": "Mehr lesen...",
     "readMoreInLastFm": "Mehr auf Last.fm lesen",
+    "showLess": "Weniger anzeigen",
     "aboutName": "Über <span/>",
     "goToTagInLastFm": "Zum Tag {{name}} auf Last.fm"
   },

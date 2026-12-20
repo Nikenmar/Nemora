@@ -403,7 +403,7 @@
       },
       "pages": {
         "name": "Páginas de álbum, artista e música",
-        "what": "Last.fm, quando você abre uma dessas páginas: o nome do álbum, artista ou música, para a descrição e faixas parecidas."
+        "what": "Last.fm, quando você abre um álbum ou uma música: o nome, para a descrição e faixas parecidas. Spotify, quando você abre um artista: a página dele em open.spotify.com, lida pelo Microsoft Edge sem janela e no máximo uma vez por semana, para a descrição, links, ouvintes, capa e artistas parecidos. Isso pode ser desativado nas configurações."
       },
       "artistPictures": {
         "name": "Imagens dos artistas",
@@ -618,6 +618,8 @@
     "showTrackNumberAsSongIndex": "Mostrar número da faixa como índice",
     "showArtistArtworkNearSongControlsDescription": "Mostra imagens dos artistas ao lado dos nomes, sob o título, no painel de controles.",
     "showArtistArtworkNearSongControls": "Mostrar imagens dos artistas ao lado do nome (inferior esquerdo).",
+    "readSpotifyArtistPagesDescription": "Descrição, links, ouvintes mensais, imagem de capa e artistas parecidos. Quando você abre um artista, o Nemora lê a página dele no Spotify pelo Microsoft Edge, sem janela e no máximo uma vez por semana. O que foi lido fica no Nemora e aparece sem internet.",
+    "readSpotifyArtistPages": "Mostrar na página de um artista o que o Spotify conta sobre ele.",
     "disableBackgroundArtworksDescription": "Desativa as capas grandes no fundo de algumas páginas.",
     "disableBackgroundArtworks": "Desativar capas de fundo",
     "playlistArtworksDescription": "Altere o comportamento das imagens feitas a partir das capas das músicas.",
@@ -708,7 +710,11 @@
     "appearsInSongs": "Aparece em músicas",
     "similarArtistsInLibrary": "Artistas parecidos na biblioteca",
     "otherSimilarArtists": "Outros artistas parecidos",
-    "viewInLastFm": "Ver `{{name}}` no Last.fm"
+    "viewInLastFm": "Ver `{{name}}` no Last.fm",
+    "viewInSpotify": "Ver `{{name}}` no Spotify",
+    "monthlyListeners_one": "{{listeners}} ouvinte mensal",
+    "monthlyListeners_many": "{{listeners}} de ouvintes mensais",
+    "monthlyListeners_other": "{{listeners}} ouvintes mensais"
   },
   "albumInfoPage": {
     "unavailableTracks": "Faixas indisponíveis deste álbum"
@@ -1482,6 +1488,7 @@
   "biography": {
     "readMore": "Leia mais...",
     "readMoreInLastFm": "Leia mais no Last.fm",
+    "showLess": "Mostrar menos",
     "aboutName": "Sobre <span/>",
     "goToTagInLastFm": "Ir para a tag {{name}} no Last.fm"
   },

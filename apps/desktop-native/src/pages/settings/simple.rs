@@ -6,7 +6,7 @@ use nemora_app::json::Json;
 use nemora_i18n::Options;
 
 use super::jobs::{Job, aside};
-use super::saved::Setting::{Own, User};
+use super::saved::Setting::{Not, Own, User};
 use super::{Saved, check, check_if, check_with, description, rows};
 use crate::css::tw;
 use crate::layers::Tip;
@@ -150,25 +150,30 @@ pub fn default_page(saved: &Entity<Saved>, _: &mut Window, cx: &mut App) -> Div 
 pub fn preferences(saved: &Entity<Saved>, _: &mut Window, cx: &mut App) -> Div {
     let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
     let plain = [
-        ("isSongIndexingEnabled", "settingsPage.songIndexingDescription", "settingsPage.enableSongIndexing"),
+        (Own("isSongIndexingEnabled"), "settingsPage.songIndexingDescription", "settingsPage.enableSongIndexing"),
         (
-            "showTrackNumberAsSongIndex",
+            Own("showTrackNumberAsSongIndex"),
             "settingsPage.showTrackNumberAsSongIndexDescription",
             "settingsPage.showTrackNumberAsSongIndex",
         ),
         (
-            "showArtistArtworkNearSongControls",
+            Own("showArtistArtworkNearSongControls"),
             "settingsPage.showArtistArtworkNearSongControlsDescription",
             "settingsPage.showArtistArtworkNearSongControls",
         ),
         (
-            "disableBackgroundArtworks",
+            Not("isSpotifyArtistPageDisabled"),
+            "settingsPage.readSpotifyArtistPagesDescription",
+            "settingsPage.readSpotifyArtistPages",
+        ),
+        (
+            Own("disableBackgroundArtworks"),
             "settingsPage.disableBackgroundArtworksDescription",
             "settingsPage.disableBackgroundArtworks",
         ),
     ];
     // Each has a margin under it inside its row, as in the view.
-    let plain = plain.map(|(key, about, words)| one(Own(key), about, words, saved, cx).child(div().h(tw(4.0))));
+    let plain = plain.map(|(setting, about, words)| one(setting, about, words, saved, cx).child(div().h(tw(4.0))));
 
     let mosaics = Own("enableArtworkFromSongCovers");
     let has_mosaics = saved.read(cx).is_on(mosaics);

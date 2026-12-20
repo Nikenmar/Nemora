@@ -1,17 +1,44 @@
 //! What the internet tells of an artist and of an album (`getArtistInfoFromNet.ts`,
-//! `getAlbumInfoFromLastFM.ts`). It is asked when their page opens and kept only while it is open;
-//! the artist's pictures stay in the profile.
+//! `getAlbumInfoFromLastFM.ts`), asked when their page opens.
+//!
+//! An album's is Last.fm's, kept only while its page is open. An artist's is their page on Spotify,
+//! read in Edge without a window since 3.1.0, as Last.fm's needs a paid key: it is kept in the
+//! profile, with its header picture, so that their page shows it at once and without the internet,
+//! and read again a week later ([`FRESH_FOR_MS`](nemora_app::net::spotify_page::FRESH_FOR_MS)).
 
 use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use nemora_app::net::spotify_page::{self, SpotifyArtistPage};
 use nemora_app::net::{
-    LastFmTag, MAIN_VITE_LAST_FM_API_KEY, NamedArtistRef, NetClient, RemoteAlbum, SavableAlbum,
-    build_album_info_request, get_artist_info_from_last_fm, read_album_info_response,
+    LastFmTag, MAIN_VITE_LAST_FM_API_KEY, NamedArtistRef, NetClient, PrivacyEntry, RemoteAlbum, SavableAlbum,
+    build_album_info_request, read_album_info_response,
 };
 use nemora_core::search::fold;
 use nemora_shell::native::Native;
+use nemora_shell::{Host, commands};
+use serde_json::Value;
 
 use crate::artist_pictures;
+use crate::online::Online;
+#[cfg(windows)]
+use crate::system::edge;
+
+/// An artist whose page could not be read is not tried again for this long.
+const AFTER_FAILING: Duration = Duration::from_secs(60 * 60);
+/// How long a page has to load, and its About dialog to open.
+const PAGE_TIME: Duration = Duration::from_secs(15);
+const ABOUT_TIME: Duration = Duration::from_secs(3);
+/// Once the page is there, how long its later parts (the header, the similar artists) are waited for.
+const LATER_PARTS: Duration = Duration::from_millis(2500);
+/// Once the dialog is open, how long its links are waited for.
+const LATER_LINKS: Duration = Duration::from_millis(1500);
+const POLL: Duration = Duration::from_millis(100);
+
+/// The artists whose page failed lately, and when.
+static FAILED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 
 /// A text with what it is filed under.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -29,17 +56,11 @@ impl About {
     }
 }
 
-/// Something with a page of its own on Last.fm.
+/// Something with a page of its own elsewhere: on Last.fm, or an artist's on Spotify.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub name: String,
     pub url: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ArtistInfo {
-    pub about: Option<About>,
-    pub similar: Vec<Entry>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,25 +85,105 @@ fn without_link(summary: &str) -> (String, Option<String>) {
     (format!("{} {after}", before.trim()).trim().to_owned(), address.filter(|url| !url.is_empty()))
 }
 
-/// Asks of an artist, and looks for their pictures when Spotify has not been asked yet: the artist
-/// whose page opens goes before the others ([`artist_pictures`]).
-pub fn artist(host: &Native, name: &str) -> Result<ArtistInfo, String> {
+/// Looks for the artist's pictures when Spotify has not been asked yet: the artist whose page opens
+/// goes before the others ([`artist_pictures`]). Then, when `reads_spotify` and what is kept of their
+/// page on Spotify is a week old, or there is none, reads it again. Whether it was: the profile keeps
+/// it ([`commands::spotify_artist_page`]).
+pub fn artist(host: &Native, name: &str, reads_spotify: bool) -> Result<bool, String> {
     let net = NetClient::new();
-    // One of the two may answer without the other.
-    match artist_pictures::look_for(host, &net, name) {
+    match artist_pictures::look_for(host, &net, name, reads_spotify) {
         Ok(true) => artist_pictures::tell(host),
         Ok(false) => {}
         Err(error) => log::info!("the pictures of an artist: {error}"),
     }
-    let answer = get_artist_info_from_last_fm(&net, name).map_err(|error| error.to_string())?;
-    let Some(found) = answer.artist.flatten() else { return Ok(ArtistInfo::default()) };
-    let tags = found.tags.flatten().and_then(|tags| tags.tag.flatten()).unwrap_or_default();
-    let bio = found.bio.flatten();
-    let similar = found.similar.flatten().and_then(|similar| similar.artist.flatten()).unwrap_or_default();
-    Ok(ArtistInfo {
-        about: About::new(bio.as_ref().map(|bio| bio.summary.as_str()), tags),
-        similar: similar.into_iter().map(|one| Entry { name: one.name, url: one.url }).collect(),
+    if !reads_spotify {
+        return Ok(false);
+    }
+    let kept = commands::spotify_artist_page(&host.app().read(), name).map_err(|error| error.to_string())?;
+    let now = nemora_core::time::now_ms();
+    if kept.as_ref().is_some_and(|kept| kept.is_fresh(now)) || has_failed(name) {
+        return Ok(false);
+    }
+    let known = commands::online_artists(&host.app().read()).map_err(|error| error.to_string())?.remove(name);
+    let id = known.and_then(|pictures| pictures.spotify_id).or_else(|| kept.map(|kept| kept.id));
+    let Some(id) = id else { return Ok(false) };
+    net.check_gate(PrivacyEntry::Pages).map_err(|error| error.to_string())?;
+    let profile = &host.app().profile;
+    match read_page(profile, &id) {
+        Ok(page) => {
+            if let Some(header) = &page.header
+                && let Err(error) = Online::new(profile, header).under(PrivacyEntry::Pages).fetched()
+            {
+                log::info!("the header of an artist's page: {error}");
+            }
+            commands::keep_spotify_artist_page(host.app(), name, &page).map_err(|error| error.to_string())?;
+            Ok(true)
+        }
+        Err(error) => {
+            log::info!("the page of an artist on Spotify: {error}");
+            FAILED.lock().unwrap_or_else(PoisonError::into_inner).push((name.to_owned(), Instant::now()));
+            Ok(false)
+        }
+    }
+}
+
+/// Whether the artist's page failed lately.
+fn has_failed(name: &str) -> bool {
+    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed.retain(|(_, at)| at.elapsed() < AFTER_FAILING);
+    failed.iter().any(|(who, _)| who == name)
+}
+
+/// Reads the artist's page on Spotify in Edge: the page once its About card is there and its later
+/// parts have come or had their time, then the About dialog the card opens.
+#[cfg(windows)]
+fn read_page(profile: &Path, id: &str) -> Result<SpotifyArtistPage, String> {
+    let read = spotify_page::read_script(id).ok_or("not an id of Spotify")?;
+    let (open, about) = (spotify_page::open_about_script(id), spotify_page::about_script(id));
+    let (open, about) = open.zip(about).ok_or("not an id of Spotify")?;
+    edge::with(profile, |edge| {
+        edge.go(&spotify_page::page_url(id))?;
+        let asked = Instant::now();
+        let (mut page, mut came) = (None::<Value>, None::<Instant>);
+        while asked.elapsed() < PAGE_TIME {
+            std::thread::sleep(POLL);
+            let Some(found) = parsed(&edge.evaluate(&read)?)? else { continue };
+            let came = *came.get_or_insert_with(Instant::now);
+            let is_whole = found["hasCard"] == true
+                && found["header"].is_string()
+                && found["similar"].as_array().is_some_and(|similar| !similar.is_empty());
+            page = Some(found);
+            if is_whole || came.elapsed() > LATER_PARTS {
+                break;
+            }
+        }
+        let page = page.ok_or("the page did not load")?;
+        let mut dialog = None;
+        if edge.evaluate(&open)? == true {
+            let opened = Instant::now();
+            while opened.elapsed() < ABOUT_TIME {
+                std::thread::sleep(POLL);
+                let Some(found) = parsed(&edge.evaluate(&about)?)? else { continue };
+                let has_links = found["links"].as_array().is_some_and(|links| !links.is_empty());
+                dialog = Some(found);
+                if has_links || opened.elapsed() > LATER_LINKS {
+                    break;
+                }
+            }
+        }
+        Ok(SpotifyArtistPage::read(id, &page, dialog.as_ref(), nemora_core::time::now_ms()))
     })
+}
+
+#[cfg(not(windows))]
+fn read_page(_: &Path, _: &str) -> Result<SpotifyArtistPage, String> {
+    Err("Spotify's pages are read in Edge, on Windows".to_owned())
+}
+
+/// The JSON a script gave as its text, or none while it gave null.
+#[cfg(windows)]
+fn parsed(given: &Value) -> Result<Option<Value>, String> {
+    given.as_str().map(|text| serde_json::from_str(text).map_err(|error| error.to_string())).transpose()
 }
 
 /// Asks of an album.
@@ -143,5 +244,17 @@ mod tests {
         let tracks = [track("First Light"), track("Second")];
         let names: Vec<&str> = missing(&tracks, ["first light"].into_iter()).iter().map(|t| &*t.title).collect();
         assert_eq!(names, ["Second"]);
+    }
+
+    #[test]
+    fn a_failed_page_is_left_alone_for_a_while() {
+        assert!(!has_failed("Nobody Ever"));
+        FAILED.lock().unwrap().push(("Nobody Ever".to_owned(), Instant::now()));
+        assert!(has_failed("Nobody Ever"));
+        // A computer started less than an hour ago has no such moment.
+        if let Some(long_ago) = Instant::now().checked_sub(AFTER_FAILING) {
+            FAILED.lock().unwrap().push(("Long Ago".to_owned(), long_ago));
+            assert!(!has_failed("Long Ago"));
+        }
     }
 }

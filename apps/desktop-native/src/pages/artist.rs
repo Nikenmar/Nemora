@@ -5,7 +5,9 @@ use std::collections::HashSet;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::events::Batch;
+use nemora_app::net::{PrivacyEntry, SpotifyArtistPage};
 use nemora_core::search::fold;
+use nemora_i18n::Options;
 use nemora_shell::{Host, commands, tags_cmd};
 
 use super::suggestions::Suggestions;
@@ -14,7 +16,7 @@ use crate::cards::Cards;
 use crate::css::{css, tw};
 use crate::layers::{Menu, MenuItem, Menus};
 use crate::online::Online;
-use crate::online_info::{self, ArtistInfo};
+use crate::online_info::{self, Entry};
 use crate::parts::Parts;
 use crate::primitives::scrollbar::{ROOM, Scroller};
 use crate::primitives::{Button, Dropdown, Hero, SectionTitle};
@@ -39,8 +41,12 @@ pub struct ArtistPage {
     albums: Entity<Cards>,
     songs: Entity<SongList>,
     suggestions: Entity<Suggestions>,
-    /// What the internet tells, once it has.
-    info: ArtistInfo,
+    /// What is kept of their page on Spotify, unless the user wants nothing of it.
+    spotify: Option<SpotifyArtistPage>,
+    /// The picture at the top of that page.
+    header: Option<Online>,
+    /// The whole of a long text of theirs is shown.
+    shows_all_about: bool,
     /// Those of the similar ones the library has.
     similar: Entity<Cards>,
     shows_all_albums: bool,
@@ -53,25 +59,33 @@ pub struct ArtistPage {
     scroll: Scroller,
 }
 
-/// Asks the internet of the artist.
+/// Asks the internet of the artist. What it tells is kept in the profile, where
+/// [`read`](ArtistPage::read) finds it.
 fn ask(id: &str, parts: &Parts, cx: &mut Context<ArtistPage>) -> Task<()> {
     let name = id.to_owned();
+    let reads_spotify = parts.deck.read(cx).bar().preferences.reads_spotify_pages;
     let asked = parts.live(cx).filter(|_| !name.is_empty()).and_then(|live| {
-        live.ask_internet("what is told of an artist", cx, move |host| online_info::artist(host, &name))
+        live.ask_internet("what is told of an artist", cx, move |host| online_info::artist(host, &name, reads_spotify))
     });
     let Some(asked) = asked else { return Task::ready(()) };
     cx.spawn(async move |page, cx| {
-        let Ok(info) = asked.await else { return };
+        let Ok(true) = asked.await else { return };
         let _ = page.update(cx, |page, cx| {
-            page.info = info;
             page.is_stale = true;
             cx.notify();
         });
     })
 }
 
-/// The artist, their albums and their songs, and the artists similar to them.
-type Found = (Option<Thing>, Vec<Thing>, Vec<SongItem>, Vec<Thing>);
+/// What the profile has of the artist.
+struct Found {
+    thing: Option<Thing>,
+    albums: Vec<Thing>,
+    songs: Vec<SongItem>,
+    spotify: Option<SpotifyArtistPage>,
+    similar: Vec<Thing>,
+    header: Option<Online>,
+}
 
 impl ArtistPage {
     pub fn new(id: &str, parts: &Parts, cx: &mut Context<Self>) -> Self {
@@ -91,7 +105,9 @@ impl ArtistPage {
             albums: cx.new(|cx| Cards::new(parts, Kind::Albums, cx)),
             songs: cx.new(|cx| SongList::new(parts, Plays::List(Kind::Artists.source(id)), cx)),
             suggestions: cx.new(|cx| Suggestions::new(id, parts, cx)),
-            info: ArtistInfo::default(),
+            spotify: None,
+            header: None,
+            shows_all_about: false,
             similar: cx.new(|cx| Cards::new(parts, Kind::Artists, cx)),
             shows_all_albums: false,
             shows_all_songs: false,
@@ -111,7 +127,7 @@ impl ArtistPage {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.is_stale = false;
         let (id, sort) = (self.id.clone(), self.sort);
-        let similar: Vec<String> = self.info.similar.iter().map(|one| one.name.clone()).collect();
+        let reads_spotify = self.parts.deck.read(cx).bar().preferences.reads_spotify_pages;
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
@@ -122,15 +138,29 @@ impl ArtistPage {
                 let thing = things::by_ids(reader, Kind::Artists, &ids)?.into_iter().next();
                 let songs = things::songs_of(reader, Kind::Artists, &ids)?;
                 let songs = songs::arranged(reader, &songs, "notSelected", sort)?;
-                Ok((thing, things::albums_of(reader, &ids[0])?, songs, things::artists_of(reader, &similar)?))
+                let spotify = match reads_spotify {
+                    true => reader.db(|db| commands::spotify_artist_page(db, &ids[0]))?,
+                    false => None,
+                };
+                let similar: Vec<String> =
+                    spotify.iter().flat_map(|page| &page.similar).map(|one| one.name.clone()).collect();
+                let header = spotify.as_ref().and_then(|page| page.header.as_deref());
+                Ok(Found {
+                    thing,
+                    albums: things::albums_of(reader, &ids[0])?,
+                    songs,
+                    similar: things::artists_of(reader, &similar)?,
+                    header: header.map(|url| reader.online(url).under(PrivacyEntry::Pages)),
+                    spotify,
+                })
             },
             |page, found: Result<Found, String>, cx| {
                 match found {
-                    Ok((thing, albums, songs, similar)) => {
-                        page.thing = thing;
-                        page.albums.update(cx, |cards, cx| cards.show(albums, cx));
-                        page.songs.update(cx, |list, cx| list.show(songs, cx));
-                        page.similar.update(cx, |cards, cx| cards.show(similar, cx));
+                    Ok(found) => {
+                        (page.thing, page.spotify, page.header) = (found.thing, found.spotify, found.header);
+                        page.albums.update(cx, |cards, cx| cards.show(found.albums, cx));
+                        page.songs.update(cx, |list, cx| list.show(found.songs, cx));
+                        page.similar.update(cx, |cards, cx| cards.show(found.similar, cx));
                     }
                     Err(error) => log::warn!("the artist: {error}"),
                 }
@@ -149,9 +179,17 @@ impl ArtistPage {
         let (online, file) = (thing.online.as_ref(), thing.cover.as_deref());
         // The picture is round with the box it fills.
         let cover = covers.online_picture(online, file, thing.stock, css(1000.0));
-        let backdrop = covers.backdrop(online, file, thing.stock);
+        let backdrop = match &self.header {
+            Some(header) => covers.wide(header),
+            None => covers.backdrop(online, file, thing.stock),
+        };
         let like = if thing.is_liked { "dislikeArtist" } else { "likeArtist" };
-        let like = words.with(&format!("artistInfoPage.{like}"), &nemora_i18n::Options::new().text("name", &*name));
+        let like = words.with(&format!("artistInfoPage.{like}"), &Options::new().text("name", &*name));
+        let listeners = self.spotify.as_ref().and_then(|page| page.listeners).map(|listeners| {
+            let listeners = listeners as f64;
+            let options = Options::new().count(listeners).text("listeners", &*words.number(listeners));
+            words.with("artistInfoPage.monthlyListeners", &options)
+        });
         let length: i64 = self.songs.read(cx).songs().iter().map(|song| song.duration_ms).sum();
         let menu = online.map(|_| {
             let (parts, artist) = (self.parts.clone(), thing.id.to_string());
@@ -165,10 +203,12 @@ impl ArtistPage {
         let hero = Hero::new(words.t("common.artist_one"), name, cover, backdrop)
             .scrolled_by(self.scroll.handle())
             .round()
+            .when(self.header.is_some(), Hero::banner)
             .when_some(menu, Hero::on_menu)
             .fact(words.count("common.albumWithCount", self.albums.read(cx).things().len()))
             .fact(words.count("common.songWithCount", thing.song_count))
-            .when(length > 0, |hero| hero.fact(words.length(length)));
+            .when(length > 0, |hero| hero.fact(words.length(length)))
+            .when_some(listeners, Hero::fact);
         let (artist, is_liked) = (thing.id.to_string(), thing.is_liked);
         hero.action(Button::new("like-artist").label(like).icon("favorite").active(is_liked).on_click(cx.listener(
             move |page, _, _, cx| {
@@ -251,6 +291,18 @@ impl ArtistPage {
         );
         Some(section().child(title.control(more).control(sort)).child(self.songs.clone()))
     }
+
+    /// What is written of them, and their pages elsewhere.
+    fn about(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let page = cx.weak_entity();
+        let turn = move |_: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |page, cx| {
+                page.shows_all_about = !page.shows_all_about;
+                cx.notify();
+            });
+        };
+        about::of_artist(name, self.spotify.as_ref()?, self.shows_all_about, turn, &self.parts, window, cx)
+    }
 }
 
 /// A part of the page (`MainContainer`).
@@ -263,8 +315,11 @@ fn similar(page: &ArtistPage, cx: &App) -> Vec<Div> {
     let words = cx.global::<Words>();
     let known = page.similar.read(cx).things();
     let names: HashSet<String> = known.iter().map(|thing| fold::normalize(&thing.title)).collect();
-    let others = page.info.similar.iter().filter(|one| !names.contains(&fold::normalize(&one.name)));
-    let others: Vec<_> = others.map(|one| (one.name.clone().into(), one.clone())).collect();
+    let others = page.spotify.iter().flat_map(|page| &page.similar);
+    let others: Vec<_> = others
+        .filter(|one| !names.contains(&fold::normalize(&one.name)))
+        .map(|one| (one.name.clone().into(), Entry { name: one.name.clone(), url: one.url() }))
+        .collect();
     let part = || div().flex_none().pl(tw(8.0)).mb(tw(6.0));
     let known = (!known.is_empty()).then(|| {
         let title = SectionTitle::new(words.t("artistInfoPage.similarArtistsInLibrary"));
@@ -272,7 +327,7 @@ fn similar(page: &ArtistPage, cx: &App) -> Vec<Div> {
     });
     let others = (!others.is_empty()).then(|| {
         let title = words.t("artistInfoPage.otherSimilarArtists");
-        part().child(about::elsewhere("similar-artist", title, others, &page.parts, cx))
+        part().child(about::elsewhere("similar-artist", title, "artistInfoPage.viewInSpotify", others, &page.parts, cx))
     });
     known.into_iter().chain(others).collect()
 }
@@ -347,7 +402,7 @@ impl Render for ArtistPage {
             .children(self.albums(window, cx))
             .children(self.songs(cx))
             .children(similar(self, cx))
-            .children(self.info.about.as_ref().map(|said| about::about(&thing.title, said, &self.parts, cx)));
+            .children(self.about(&thing.title, window, cx));
         page.child(self.scroll.show("artist-scroll", content, cx))
     }
 }

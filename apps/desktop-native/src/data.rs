@@ -84,6 +84,8 @@ pub struct Preferences {
     pub numbers_by_track: bool,
     /// The playing cover's light lies over the pages.
     pub has_cover_light: bool,
+    /// An artist's page shows what their page on Spotify tells, read in Edge without a window.
+    pub reads_spotify_pages: bool,
     /// Nothing moves that can stand still: always, or while the battery is the only power.
     pub reduces_motion: bool,
     pub reduces_motion_on_battery: bool,
@@ -121,6 +123,7 @@ impl Preferences {
             numbers_songs: is_on("isSongIndexingEnabled"),
             numbers_by_track: is_on("showTrackNumberAsSongIndex"),
             has_cover_light: !is_on("isCoverLightDisabled"),
+            reads_spotify_pages: !is_on("isSpotifyArtistPageDisabled"),
             reduces_motion: is_on("isReducedMotion"),
             reduces_motion_on_battery: is_on("removeAnimationsOnBatteryPower"),
         }

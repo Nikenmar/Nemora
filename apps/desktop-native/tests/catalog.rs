@@ -7,10 +7,12 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui_kit::{Modifiers, TestAppContext};
+use nemora_app::net::{SpotifyArtist, SpotifyArtistPage};
 use nemora_app::songs::song_sort;
 use nemora_core::library::{self, SongScope};
 use nemora_desktop_native::navigation::Page;
 use nemora_shell::app::App;
+use nemora_shell::commands;
 use stand::*;
 
 #[gpui_kit::test]
@@ -286,6 +288,85 @@ fn the_page_of_an_artist_plays_and_likes_them(cx: &mut TestAppContext) {
     });
     stand.open(Page::Artists);
     stand.wait_for("artist-liked-0");
+    stand.stop();
+}
+
+/// What was read of Ash's page on Spotify, as the profile keeps it.
+fn keep_the_page_of_ash(place: &Place) {
+    let someone = |id: &str, name: &str| SpotifyArtist { id: id.repeat(22), name: name.into() };
+    let page = SpotifyArtistPage {
+        id: "a".repeat(22),
+        read_at: 0,
+        listeners: Some(15_522),
+        about: Some("They sing of the sea. ".repeat(60)),
+        is_their_own: true,
+        links: vec!["https://www.instagram.com/ash".into(), "https://ash.example".into()],
+        header: None,
+        similar: vec![someone("b", "BIRCH"), someone("c", "Cedar")],
+    };
+    commands::keep_spotify_artist_page(&App::open(&place.profile()).unwrap(), "Ash", &page).unwrap();
+}
+
+#[gpui_kit::test]
+fn what_is_kept_of_an_artists_page_shows_without_the_internet(cx: &mut TestAppContext) {
+    let place = Place::new();
+    keep_the_page_of_ash(&place);
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Artist { id: "Ash".into() });
+    stand.wait_for("artist-link-1");
+    assert!(!stand.has("artist-link-2"));
+    // Birch is in the library, Cedar is not.
+    stand.wait_for("artist-0");
+    stand.wait_until("only the others lead to Spotify", |stand| {
+        stand.has("similar-artist-0") && !stand.has("similar-artist-1")
+    });
+    // The end of the page is under the player bar.
+    stand.wheel("like-artist", 3000.0);
+    // A long text shows its beginning, and all of it when it is asked for.
+    let links_at = |stand: &mut Stand| stand.cx.debug_bounds("artist-link-0").unwrap().top();
+    let more_at = |stand: &mut Stand| stand.cx.debug_bounds("about-more").unwrap().top();
+    let height = |stand: &mut Stand| more_at(stand) - stand.cx.debug_bounds("similar-artist-0").unwrap().top();
+    let short = height(&mut stand);
+    assert!(links_at(&mut stand) > more_at(&mut stand));
+    stand.click("about-more");
+    stand.has("about-more");
+    assert!(height(&mut stand) > short);
+    stand.wheel("like-artist", 3000.0);
+    stand.has("about-more");
+    stand.click("about-more");
+    stand.has("about-more");
+    assert_eq!(height(&mut stand), short);
+    stand.wheel("like-artist", 3000.0);
+    stand.click("similar-artist-0");
+    stand.wait_for("link-open");
+    stand.click("link-cancel");
+    stand.click("artist-link-1");
+    stand.wait_for("link-open");
+    stand.click("link-cancel");
+    stand.click("artist-0");
+    assert_eq!(stand.page(), Page::Artist { id: "Birch".into() });
+    stand.wait_for("song-0");
+    assert!(!stand.has("artist-link-0") && !stand.has("similar-artist-0"));
+    stand.stop();
+}
+
+#[gpui_kit::test]
+fn an_artists_page_shows_nothing_of_spotifys_when_the_user_wants_none(cx: &mut TestAppContext) {
+    let place = Place::new();
+    keep_the_page_of_ash(&place);
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.prefer("isSpotifyArtistPageDisabled");
+    stand.wait("the setting is heard", |bar| !bar.preferences.reads_spotify_pages);
+    stand.open(Page::Artist { id: "Ash".into() });
+    stand.wait_for("song-1");
+    // What is kept would have come by now, as it does in the test above.
+    for _ in 0..20 {
+        stand.bar();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!stand.has("artist-link-0") && !stand.has("similar-artist-0"));
     stand.stop();
 }
 

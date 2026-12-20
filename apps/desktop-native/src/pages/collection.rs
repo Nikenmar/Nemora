@@ -196,7 +196,7 @@ impl CollectionPage {
         let has_none = entries.is_empty();
         let missing = (!has_none).then(|| {
             let title = words.t("albumInfoPage.unavailableTracks");
-            about::elsewhere("missing-track", title, entries, &self.parts, cx)
+            about::elsewhere("missing-track", title, "artistInfoPage.viewInLastFm", entries, &self.parts, cx)
         });
         let said = self.info.about.as_ref().map(|said| about::about(&album.title, said, &self.parts, cx));
         (!has_none || said.is_some())

@@ -8,7 +8,10 @@
 
 use std::time::{Duration, Instant};
 
-use nemora_app::net::{ArtistPictures, NetClient, OnlineCheck, SpotifyRest, SystemOnlineCheck, find_artist_pictures};
+use nemora_app::net::{
+    ArtistPictures, NetClient, OnlineArtistArtworks, OnlineCheck, SPOTIFY, SpotifyRest, SystemOnlineCheck,
+    find_artist_pictures,
+};
 use nemora_core::library::{self, NameSort};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
@@ -66,7 +69,7 @@ fn round(host: &Native) {
         while !SystemOnlineCheck.is_online() {
             std::thread::sleep(OFFLINE);
         }
-        match look_for(host, &net, &name) {
+        match look_for(host, &net, &name, false) {
             Ok(is_new) => {
                 failures = 0;
                 untold |= is_new;
@@ -113,8 +116,10 @@ fn wanted(host: &Native) -> Result<Vec<String>, String> {
 }
 
 /// Looks for the pictures of one artist, unless Spotify has answered for them or nothing was found a
-/// short while ago. Whether there are new pictures to show; the caller tells the views.
-pub fn look_for(host: &Native, net: &NetClient, name: &str) -> Result<bool, String> {
+/// short while ago. With `wants_id`, also when Spotify answered before 3.1.0 kept the artist's id
+/// there, which their page on Spotify is read by. Whether there are new pictures to show; the caller
+/// tells the views.
+pub fn look_for(host: &Native, net: &NetClient, name: &str, wants_id: bool) -> Result<bool, String> {
     let (titles, mut known, without) = {
         let db = host.app().read();
         let titles = library::titles_by_artist(&db, name, TITLES).map_err(|error| error.to_string())?;
@@ -124,7 +129,10 @@ pub fn look_for(host: &Native, net: &NetClient, name: &str) -> Result<bool, Stri
     let known = known.remove(name);
     let now = nemora_core::time::now_ms();
     let is_recent = |at: &i64| now - at < NOTHING_FOR_MS;
-    if known.as_ref().is_some_and(|pictures| pictures.found_by.is_some())
+    let lacks_id = |pictures: &OnlineArtistArtworks| {
+        wants_id && pictures.found_by.as_deref() == Some(SPOTIFY) && pictures.spotify_id.is_none()
+    };
+    if known.as_ref().is_some_and(|pictures| pictures.found_by.is_some() && !lacks_id(pictures))
         || known.is_none() && without.get(name).is_some_and(is_recent)
     {
         return Ok(false);

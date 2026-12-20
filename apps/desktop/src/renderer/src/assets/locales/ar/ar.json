@@ -472,7 +472,7 @@
       },
       "pages": {
         "name": "صفحات الألبوم والفنان والأغنية",
-        "what": "Last.fm، عند فتح صفحة كهذه: اسم الألبوم أو الفنان أو الأغنية، للوصف والمقطوعات المشابهة."
+        "what": "Last.fm، عند فتح ألبوم أو أغنية: الاسم، للوصف والمقطوعات المشابهة. Spotify، عند فتح فنان: صفحته على open.spotify.com، تُقرأ عبر Microsoft Edge دون نافذة ومرة واحدة في الأسبوع على الأكثر، لوصفه وروابطه وعدد مستمعيه وترويسته والفنانين المشابهين. يمكن إيقاف الأخير من الإعدادات."
       },
       "artistPictures": {
         "name": "صور الفنانين",
@@ -708,6 +708,8 @@
     "showTrackNumberAsSongIndex": "إظهار رقم المقطوعة كرقم الأغنية",
     "showArtistArtworkNearSongControlsDescription": "يعرض صور الفنانين بجانب أسمائهم تحت العنوان في لوحة التحكم.",
     "showArtistArtworkNearSongControls": "إظهار صور الفنانين بجانب أسمائهم (أسفل اليسار).",
+    "readSpotifyArtistPagesDescription": "وصفه وروابطه وعدد المستمعين شهريًا وصورة الترويسة والفنانون المشابهون. عند فتح فنان، يقرأ Nemora صفحته على Spotify عبر Microsoft Edge دون نافذة، مرة واحدة في الأسبوع على الأكثر. ما قُرئ يبقى في Nemora ويظهر دون إنترنت.",
+    "readSpotifyArtistPages": "إظهار ما يرويه Spotify عن الفنان في صفحته.",
     "disableBackgroundArtworksDescription": "يعطل الأغلفة الكبيرة المعروضة في خلفية بعض الصفحات.",
     "disableBackgroundArtworks": "تعطيل أغلفة الخلفية",
     "playlistArtworksDescription": "غيّر سلوك الصور المصنوعة من أغلفة الأغاني.",
@@ -798,7 +800,14 @@
     "appearsInSongs": "يظهر في الأغاني",
     "similarArtistsInLibrary": "فنانون مشابهون في المكتبة",
     "otherSimilarArtists": "فنانون مشابهون آخرون",
-    "viewInLastFm": "عرض `{{name}}` على Last.fm"
+    "viewInLastFm": "عرض `{{name}}` على Last.fm",
+    "viewInSpotify": "عرض `{{name}}` على Spotify",
+    "monthlyListeners_zero": "{{listeners}} مستمع شهريًا",
+    "monthlyListeners_one": "{{listeners}} مستمع شهريًا",
+    "monthlyListeners_two": "{{listeners}} مستمع شهريًا",
+    "monthlyListeners_few": "{{listeners}} مستمعين شهريًا",
+    "monthlyListeners_many": "{{listeners}} مستمعًا شهريًا",
+    "monthlyListeners_other": "{{listeners}} مستمع شهريًا"
   },
   "albumInfoPage": {
     "unavailableTracks": "المقطوعات غير المتاحة من هذا الألبوم"
@@ -1677,6 +1686,7 @@
   "biography": {
     "readMore": "اقرأ المزيد...",
     "readMoreInLastFm": "اقرأ المزيد على Last.fm",
+    "showLess": "عرض أقل",
     "aboutName": "حول <span/>",
     "goToTagInLastFm": "الانتقال إلى وسم {{name}} على Last.fm"
   },
