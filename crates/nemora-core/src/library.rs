@@ -798,6 +798,17 @@ pub fn artists_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
     )
 }
 
+/// The titles of an artist's present songs, at most `most` of them, those of the most files first.
+pub fn titles_by_artist(db: &Db, name: &str, most: usize) -> Result<Vec<String>> {
+    let mut stmt = db.conn().prepare(&format!(
+        "SELECT v.title FROM variant_artists a JOIN track_variants v USING (variant_id)
+         WHERE a.name = ?1 AND {PRESENT} GROUP BY v.title ORDER BY count(*) DESC, v.title LIMIT ?2"
+    ))?;
+    let most = i64::try_from(most).unwrap_or(i64::MAX);
+    let titles = stmt.query_map(rusqlite::params![name, most], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(titles)
+}
+
 /// Genres matching only the requested names, batched in SQL without reading the full catalog.
 pub fn genres_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
     named_rows_for_keys(

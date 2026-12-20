@@ -310,6 +310,46 @@ fn artist_keys(artists: &[String]) -> HashSet<String> {
         .collect()
 }
 
+/// The keys of a name with its words in order, so that "Utada Hikaru" is "Hikaru Utada".
+fn sorted_keys(name: &str) -> HashSet<String> {
+    keys_of(name)
+        .into_iter()
+        .map(|key| {
+            let mut words: Vec<&str> = key.split_whitespace().collect();
+            words.sort_unstable();
+            words.join(" ")
+        })
+        .filter(|key| key.chars().count() > 1)
+        .collect()
+}
+
+/// Whether two names are one: under any key the search has, or with their words in another order
+/// (a Japanese name written family name first).
+pub fn same_name(a: &str, b: &str) -> bool {
+    !sorted_keys(a).is_disjoint(&sorted_keys(b))
+}
+
+/// The titles of some songs, to tell whether a title from elsewhere is one of them, in any of its
+/// versions: "Lemon - Slowed" is "Lemon".
+#[derive(Debug, Clone, Default)]
+pub struct Titles {
+    keys: HashSet<String>,
+}
+
+impl Titles {
+    pub fn new<'a>(titles: impl IntoIterator<Item = &'a str>) -> Self {
+        Self { keys: titles.into_iter().flat_map(Self::keys).collect() }
+    }
+
+    fn keys(title: &str) -> impl Iterator<Item = String> {
+        read_title(title).keys.into_iter().filter(|key| key.chars().count() > 1)
+    }
+
+    pub fn has(&self, title: &str) -> bool {
+        Self::keys(title).any(|key| self.keys.contains(&key))
+    }
+}
+
 /// Edit-distance similarity, 0..1.
 fn similarity(a: &str, b: &str) -> f64 {
     let a: Vec<char> = a.chars().collect();
@@ -582,6 +622,23 @@ mod tests {
         assert_eq!(title_without_version("Wasted (Nightcore) [Bass Boosted]"), "Wasted");
         assert_eq!(title_without_version("Song - Remastered 2011 (feat. A)"), "Song");
         assert_eq!(title_without_version("無職転生 (Jobless Reincarnation)"), "無職転生 (Jobless Reincarnation)");
+    }
+
+    #[test]
+    fn a_name_is_the_same_in_another_order_and_script_and_a_title_in_any_version() {
+        assert!(same_name("Hikaru Utada", "Utada Hikaru"));
+        assert!(same_name("hiræth", "Hiraeth"));
+        assert!(same_name("Кино", "Kino"));
+        assert!(!same_name("Genesis", "Genesis Owusu"));
+        assert!(!same_name("Radiohead", "Muse"));
+        let titles = Titles::new(["Fortuna (slowed)", "祈り、終われば", "Бродяга", "茜"]);
+        assert!(titles.has("Fortuna"));
+        assert!(titles.has("FORTUNA - Sped Up"));
+        assert!(titles.has("Inori, Owareba"));
+        assert!(titles.has("Brodyaga"));
+        assert!(titles.has("茜"));
+        assert!(!titles.has("Lamp"));
+        assert!(!Titles::default().has("Fortuna"));
     }
 
     #[test]

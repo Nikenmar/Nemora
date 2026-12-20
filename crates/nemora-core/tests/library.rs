@@ -121,6 +121,10 @@ fn lists_sort_scope_and_group_the_present_library() {
     assert_eq!(artists[0].name, "Team R2R");
     assert_eq!(artists[0].song_count, 2);
     assert_eq!(titles(&db, &SongScope::Artist("Кино".into()), &SongSort::TitleAsc), ["Звезда"]);
+    // An artist's titles, album artists' too, to tell their songs on another service.
+    assert_eq!(library::titles_by_artist(&db, "Team R2R", 5).unwrap(), ["Keygen 1", "Keygen 2"]);
+    assert_eq!(library::titles_by_artist(&db, "Team R2R", 1).unwrap(), ["Keygen 1"]);
+    assert!(library::titles_by_artist(&db, "Nobody", 5).unwrap().is_empty());
     let genres = library::genres(&db, NameSort::NameAsc).unwrap();
     assert_eq!(genres.iter().map(|g| (g.name.as_str(), g.song_count)).collect::<Vec<_>>(), [("Phonk", 2), ("Rock", 1)]);
     assert_eq!(titles(&db, &SongScope::Genre("Phonk".into()), &SongSort::TitleAsc), ["Crystals", "Crystals (slowed)"]);
