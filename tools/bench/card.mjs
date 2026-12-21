@@ -10,9 +10,10 @@
  * No number is typed by hand: every value is the median of the good runs in raw.json, as in the
  * report, so the card cannot drift from the measurement.
  *
- * Styled from the app's dark tokens and set in Poppins, so it looks like a page of the player.
- * Satori reads ttf but not woff2, so the app's fonts are converted once (Python fontTools) into
- * <root>/card-fonts. Satori implements flexbox only: every box declares `display: flex`.
+ * Styled from the app's dark tokens and set in Geologica, so it looks like a page of the player.
+ * Satori reads ttf but not woff2, and no variable font, so the app's Geologica is cut once into
+ * three static weights (Python fontTools) in <root>/card-fonts. Satori implements flexbox only:
+ * every box declares `display: flex`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -49,14 +50,24 @@ const fmt = {
   mb: (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1048576)} MB`),
   seconds: (ms) => `${(ms / 1000).toFixed(ms >= 10_000 ? 1 : 2)} s`,
   percent: (value) => `${value.toFixed(2)} %`,
-  gap: (ms) => (ms === 0 ? 'none' : `${Math.round(ms)} ms`)
+  ms: (ms) => `${Math.round(ms)} ms`
 };
+
+/** A page opened the first time in a session: the median over the pages, then over the runs. */
+const firstOpen = (m) =>
+  median(
+    Object.entries(m.pages)
+      .filter(([label]) => label.endsWith('(first)'))
+      .map(([, ms]) => ms)
+  );
 
 const row = (label, [a, b], format) => a != null && b != null && { label, a, b, format };
 const rows = [
-  // The installer is left out: its size tells the same story as the installed size.
-  row('Installed on disk', [raw.apps[A].installedBytes, raw.apps[B].installedBytes], fmt.mb),
+  // The download rather than the program on disk: the program is one binary of about the same size
+  // in both, and the installers are not (both built without the MCP server).
+  row('Download size', [raw.apps[A].installerBytes, raw.apps[B].installerBytes], fmt.mb),
   row('Window on screen', both('session', (m) => m.windowMs), fmt.seconds),
+  row('Opening a page the first time', both('session', firstOpen), fmt.ms),
   row('RAM at rest', both('session', (m) => m.rest.privateWorkingSet), fmt.mb),
   row('RAM after using every page', both('session', (m) => m.browse?.peakPrivateWorkingSet), fmt.mb),
   row('CPU while a track plays', both('session', (m) => m.open?.cpuPercent), fmt.percent),
@@ -65,17 +76,17 @@ const rows = [
   row(`Building a ${raw.library.tracks}-track library`, both('scan', (m) => m.finishedMs), fmt.seconds)
 ].filter(Boolean);
 
-// The app's dark theme, verbatim.
+// The app's dark theme, verbatim (`Tokens::dark` in apps/desktop-native/src/theme.rs).
 const COLORS = {
-  bg: 'hsl(228, 7%, 14%)', // --dark-background-color-1
-  surface: 'hsl(225, 8%, 20%)', // --dark-background-color-2
-  line: 'hsl(225, 8%, 24%)',
-  text: 'hsl(0, 0%, 100%)', // --dark-text-color
-  muted: 'hsl(225, 8%, 62%)',
-  nora: 'hsl(225, 8%, 42%)',
-  nemora: 'hsl(213, 80%, 78%)', // --dark-text-color-highlight
-  win: 'hsl(151, 55%, 62%)',
-  loss: 'hsl(354, 78%, 72%)'
+  bg: 'rgb(17, 18, 22)', // canvas
+  surface: 'rgb(24, 25, 31)', // surface_1
+  line: 'rgb(44, 45, 54)',
+  text: 'rgb(239, 240, 243)', // ink
+  muted: 'rgb(148, 150, 160)', // ink_dim
+  first: 'rgb(98, 100, 110)', // ink_faint: the side compared against
+  second: 'rgb(99, 151, 241)', // echo: the side measured
+  win: 'rgb(46, 165, 92)', // success
+  loss: 'rgb(210, 84, 80)' // danger
 };
 
 /**
@@ -139,8 +150,8 @@ const metricRow = (row, index) => {
     h(
       'div',
       { style: { display: 'flex', flexDirection: 'column', width: '432px', gap: '8px' } },
-      line(row.a, COLORS.nora, { color: COLORS.muted }),
-      line(row.b, COLORS.nemora, { color: COLORS.text, fontWeight: 500 })
+      line(row.a, COLORS.first, { color: COLORS.muted }),
+      line(row.b, COLORS.second, { color: COLORS.text, fontWeight: 500 })
     ),
     h(
       'div',
@@ -177,7 +188,7 @@ const card = h(
       width: '940px',
       padding: '26px',
       background: COLORS.bg,
-      fontFamily: 'Poppins',
+      fontFamily: 'Geologica',
       color: COLORS.text
     }
   },
@@ -185,38 +196,36 @@ const card = h(
   h(
     'div',
     { style: { display: 'flex', gap: '26px', padding: '18px 30px 4px 30px' } },
-    legendDot(COLORS.nora, legendName(A)),
-    legendDot(COLORS.nemora, legendName(B))
+    legendDot(COLORS.first, legendName(A)),
+    legendDot(COLORS.second, legendName(B))
   )
 );
 
-const FACES = ['Poppins-Regular', 'Poppins-Medium', 'Poppins-SemiBold'];
+const WEIGHTS = [400, 500, 600];
 const fontDir = join(ROOT, 'card-fonts');
-if (FACES.some((face) => !existsSync(join(fontDir, `${face}.ttf`)))) {
+if (WEIGHTS.some((weight) => !existsSync(join(fontDir, `Geologica-${weight}.ttf`)))) {
   mkdirSync(fontDir, { recursive: true });
-  const source = resolve(here, '../../apps/desktop/src/renderer/src/assets/fonts');
-  const convert = spawnSync(
-    'python',
-    [
-      '-c',
-      'import sys\nfrom fontTools.ttLib import TTFont\nfor face in sys.argv[3:]:\n f = TTFont(f"{sys.argv[1]}/{face}.woff2"); f.flavor = None; f.save(f"{sys.argv[2]}/{face}.ttf")',
-      source,
-      fontDir,
-      ...FACES
-    ],
-    { encoding: 'utf8' }
-  );
-  if (convert.status !== 0) throw new Error(`converting the fonts needs Python with fontTools:\n${convert.stderr}`);
+  const source = resolve(here, '../../apps/desktop/src/renderer/src/assets/fonts/Geologica-latin.woff2');
+  const cut = [
+    'import sys',
+    'from fontTools.ttLib import TTFont',
+    'from fontTools.varLib.instancer import instantiateVariableFont',
+    'for weight in sys.argv[3:]:',
+    ' f = instantiateVariableFont(TTFont(sys.argv[1]), {"wght": int(weight)}); f.flavor = None',
+    ' f.save(f"{sys.argv[2]}/Geologica-{weight}.ttf")'
+  ].join('\n');
+  const convert = spawnSync('python', ['-c', cut, source, fontDir, ...WEIGHTS.map(String)], { encoding: 'utf8' });
+  if (convert.status !== 0) throw new Error(`cutting the font needs Python with fontTools:\n${convert.stderr}`);
 }
-const font = (face) => readFileSync(join(fontDir, `${face}.ttf`));
 
 const svg = await satori(card, {
   width: 940,
-  fonts: [
-    { name: 'Poppins', data: font('Poppins-Regular'), weight: 400, style: 'normal' },
-    { name: 'Poppins', data: font('Poppins-Medium'), weight: 500, style: 'normal' },
-    { name: 'Poppins', data: font('Poppins-SemiBold'), weight: 600, style: 'normal' }
-  ]
+  fonts: WEIGHTS.map((weight) => ({
+    name: 'Geologica',
+    data: readFileSync(join(fontDir, `Geologica-${weight}.ttf`)),
+    weight,
+    style: 'normal'
+  }))
 });
 const png = new Resvg(svg, { fitTo: { mode: 'width', value: 1880 } }).render().asPng();
 const out = option('out') ?? join(ROOT, 'results', 'benchmark.png');

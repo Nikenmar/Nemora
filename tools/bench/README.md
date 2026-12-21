@@ -7,12 +7,12 @@ touched; deleting the folder removes every trace. A run takes about five minutes
 node tools/bench/bench.mjs prepare --root E:\NemoraBench\2026-12   # link the collection, write bench.json
 node tools/bench/bench.mjs run     --root E:\NemoraBench\2026-12   # about 5 min
 node tools/bench/bench.mjs report  --root E:\NemoraBench\2026-12   # rebuild results\report.md from raw.json
-node tools/bench/card.mjs          --root E:\NemoraBench\2026-12 --out resources/features/benchmark.png
+node tools/bench/card.mjs          --root E:\NemoraBench\2026-12 --out resources/features/benchmark-native.png
 ```
 
-`card.mjs` draws the README's benchmark card (without `--out`, `results\benchmark.png` in the run
+`card.mjs` draws the benchmark card of [docs/benchmark-native.md](../../docs/benchmark-native.md) (without `--out`, `results\benchmark.png` in the run
 folder). It needs `npm install` in `tools/bench` once (satori, resvg) and Python with fontTools to
-convert the app's Poppins to ttf; the harness itself runs on Node alone (24 or later: `node:sqlite`).
+cut the app's Geologica into static ttf weights; the harness itself runs on Node alone (24 or later: `node:sqlite`).
 
 Close every Nemora first, the tray icon included; `run` refuses to start otherwise. Close anything
 else that plays sound too: a session during which another app adds sound to the device loses its
