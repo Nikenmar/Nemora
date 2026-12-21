@@ -11,14 +11,19 @@ import { createInterface } from 'node:readline';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Starts the sampler and resolves once it has compiled and is waiting for a pid. */
-async function startSampler(capture) {
+/**
+ * Starts a sampler and resolves once it has compiled. One serves a whole benchmark: compiling it
+ * takes seconds, which every launch used to wait for. `watch` begins a fresh list of events for one
+ * launch; `unwatch` resolves once every event of that launch has been read.
+ */
+export async function openSampler(capture = false) {
   const child = spawn(
     'powershell',
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(HERE, 'sampler.ps1'), ...(capture ? ['-Capture'] : [])],
     { stdio: ['pipe', 'pipe', 'pipe'] }
   );
-  const events = [];
+  let events = [];
+  let unwatched = null;
   let stderr = '';
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const lines = createInterface({ input: child.stdout });
@@ -30,17 +35,37 @@ async function startSampler(capture) {
         resolveReady();
         return;
       }
+      let event;
       try {
-        events.push(JSON.parse(line));
+        event = JSON.parse(line);
       } catch {
-        /* not ours */
+        return;
       }
+      if (event.k === 'u') {
+        unwatched?.();
+        return;
+      }
+      events.push(event);
     });
     child.on('exit', () => reject(new Error(`sampler exited: ${stderr}`)));
   });
   return {
-    events,
-    watch: (pid) => child.stdin.write(`watch ${pid}\n`),
+    capture,
+    get events() {
+      return events;
+    },
+    watch: (pid) => {
+      events = [];
+      child.stdin.write(`watch ${pid}\n`);
+    },
+    unwatch: () =>
+      Promise.race([
+        new Promise((r) => {
+          unwatched = r;
+          child.stdin.write('unwatch\n');
+        }),
+        sleep(3000)
+      ]),
     stop: async () => {
       child.stdin.write('stop\n');
       await Promise.race([new Promise((r) => child.on('exit', r)), sleep(3000)]);
@@ -87,8 +112,10 @@ function killTree(pid) {
  *                                 creates the file a `waitSignal` step is waiting for
  * @param {boolean} [o.keep]       reuse the folder as it is (a second launch on the same profile)
  * @param {boolean} [o.capture]    also record the device's output and report its silences
+ * @param {object} [o.sampler]     an open sampler (`openSampler`), kept for the next launch; without
+ *                                 one, a sampler is started for this launch alone
  */
-export async function launch({ app, dir, seed, scenario, timeoutMs, guard, onTick, keep = false, capture = false }) {
+export async function launch({ app, dir, seed, scenario, timeoutMs, guard, onTick, keep = false, capture = false, sampler: shared }) {
   if (!keep) rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   // Only the app's state is carried over; a stale marks file would read as a finished scenario.
@@ -101,7 +128,7 @@ export async function launch({ app, dir, seed, scenario, timeoutMs, guard, onTic
   writeFileSync(join(dir, 'scenario.json'), JSON.stringify(scenario, null, 2));
 
   const before = guard.fingerprint();
-  const sampler = await startSampler(capture);
+  const sampler = shared ?? (await openSampler(capture));
   const spawnedAt = Date.now();
   const child = spawn(app.exe, [`--bench=${dir}`], { cwd: dirname(app.exe), stdio: 'ignore', detached: false });
   sampler.watch(child.pid);
@@ -135,7 +162,9 @@ export async function launch({ app, dir, seed, scenario, timeoutMs, guard, onTic
   if (forced) await killTree(child.pid);
   // The tree, not just the root: WebView2 and Chromium children outlive the window briefly.
   await sleep(1500);
-  await sampler.stop();
+  await sampler.unwatch();
+  const events = sampler.events;
+  if (!shared) await sampler.stop();
   marks = readMarks(dir);
 
   const env = existsSync(join(dir, 'bench-env.json')) ? JSON.parse(readFileSync(join(dir, 'bench-env.json'), 'utf8')) : null;
@@ -155,7 +184,7 @@ export async function launch({ app, dir, seed, scenario, timeoutMs, guard, onTic
     outcome,
     forced,
     marks,
-    events: sampler.events,
+    events,
     env,
     isolation: { escaped, leaks, ok: escaped.length === 0 && leaks.length === 0 }
   };

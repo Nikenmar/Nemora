@@ -2,11 +2,17 @@
 #
 # Protocol on stdin/stdout, one line each:
 #   <- ready                       compiled and waiting
-#   -> watch <pid>                 start sampling the tree under <pid>
+#   -> watch <pid>                 start sampling the tree under <pid> (again after unwatch: one
+#                                  sampler serves a whole benchmark, so no launch waits for it)
+#   -> unwatch                     stop sampling that tree; answered by {"k":"u"}
 #   <- {"k":"w","t":...}           the tree's first visible window (once)
 #   <- {"k":"a","t":...,"p":...,"q":...}  the audio peak of the tree's sessions (p) and of every
 #                                  other app's (q), 0 when silent (every 25 ms)
-#   <- {"k":"m","t":...,...}       CPU and memory of the whole tree (every 250 ms)
+#   <- {"k":"m","t":...,...}       CPU and memory of the whole tree (every 250 ms); `cyc` is the
+#                                  processor cycles it ran, which Windows counts exactly where CPU
+#                                  time is charged by the 15.6 ms clock tick
+#   <- {"k":"g","t":...,"gpu":...,"gmem":...}  every second: the milliseconds the GPU's 3D engines
+#                                  ran the tree's work, and its dedicated video memory in bytes
 #   <- {"k":"s","t":...,"d":...}   with -Capture: a silence of d ms in what the device plays
 #   -> stop                        exit
 #
@@ -211,6 +217,7 @@ public static class BenchSampler {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+  [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
   [DllImport("kernel32.dll")] static extern bool GetProcessHandleCount(IntPtr process, out uint count);
   [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr process, ref PROCESS_MEMORY_COUNTERS_EX2 counters, uint size);
   [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
@@ -235,6 +242,11 @@ public static class BenchSampler {
   static readonly Dictionary<uint, ulong> lastRead = new Dictionary<uint, ulong>();
   static readonly Dictionary<uint, ulong> lastWrite = new Dictionary<uint, ulong>();
   static ulong readTotal = 0, writeTotal = 0;
+  static readonly Dictionary<uint, ulong> lastCycles = new Dictionary<uint, ulong>();
+  static ulong cycleTotal = 0;
+  static readonly Dictionary<string, ulong> lastGpu = new Dictionary<string, ulong>();
+  static ulong gpuTotal = 0;
+  static PerformanceCounterCategory gpuEngines, gpuMemory;
   static uint rootPid;
   static HashSet<uint> tree = new HashSet<uint>();
   static IAudioSessionManager2 manager;
@@ -246,6 +258,7 @@ public static class BenchSampler {
 
   public static void Watch(uint pid) {
     rootPid = pid; lastCpu.Clear(); cpuTotal = 0; lastRead.Clear(); lastWrite.Clear(); readTotal = 0; writeTotal = 0;
+    lastCycles.Clear(); cycleTotal = 0; lastGpu.Clear(); gpuTotal = 0;
     tree = new HashSet<uint> { pid };
   }
 
@@ -256,13 +269,15 @@ public static class BenchSampler {
     return delta;
   }
 
-  /// Set when stdin says stop or closes. Read on a thread of its own: Console.In.ReadLineAsync
-  /// blocks under Windows PowerShell, which would stall the sampling loop until the next line.
+  /// Set when stdin says stop or closes; every other line waits in Commands. Read on a thread of its
+  /// own: Console.In.ReadLineAsync blocks under Windows PowerShell, which would stall the sampling
+  /// loop until the next line.
   public static volatile bool StopRequested;
+  public static readonly ConcurrentQueue<string> Commands = new ConcurrentQueue<string>();
   public static void ListenForStop() {
     var reader = new System.Threading.Thread(() => {
       string line;
-      while ((line = Console.In.ReadLine()) != null) { if (line == "stop") break; }
+      while ((line = Console.In.ReadLine()) != null) { if (line == "stop") break; Commands.Enqueue(line); }
       StopRequested = true;
     });
     reader.IsBackground = true;
@@ -314,6 +329,7 @@ public static class BenchSampler {
         ws += (long)m.WorkingSetSize.ToUInt64(); priv += (long)m.PrivateUsage.ToUInt64(); pws += (long)m.PrivateWorkingSetSize.ToUInt64();
       }
       uint hc; if (GetProcessHandleCount(h, out hc)) handles += hc;
+      ulong cycles; if (QueryProcessCycleTime(h, out cycles)) cycleTotal += Accumulate(lastCycles, pid, cycles);
       // All I/O the process asked for, disk mostly: the players are offline under the harness.
       IO_COUNTERS io;
       if (GetProcessIoCounters(h, out io)) {
@@ -322,7 +338,43 @@ public static class BenchSampler {
       }
       CloseHandle(h);
     }
-    return "{\"k\":\"m\",\"t\":" + t + ",\"n\":" + tree.Count + ",\"cpu\":" + (cpuTotal / 10000) + ",\"ws\":" + ws + ",\"priv\":" + priv + ",\"pws\":" + pws + ",\"h\":" + handles + ",\"rd\":" + readTotal + ",\"wr\":" + writeTotal + "}";
+    return "{\"k\":\"m\",\"t\":" + t + ",\"n\":" + tree.Count + ",\"cpu\":" + (cpuTotal / 10000) + ",\"ws\":" + ws + ",\"priv\":" + priv + ",\"pws\":" + pws + ",\"h\":" + handles + ",\"rd\":" + readTotal + ",\"wr\":" + writeTotal + ",\"cyc\":" + cycleTotal + "}";
+  }
+
+  /// The tree's GPU work from Windows' own counters (what Task Manager shows): the running time of
+  /// its 3D engines, accumulated like the CPU, and its dedicated video memory. Engines of a process
+  /// that has exited keep what they ran.
+  public static string Gpu(long t) {
+    try {
+      if (gpuEngines == null) {
+        gpuEngines = new PerformanceCounterCategory("GPU Engine");
+        gpuMemory = new PerformanceCounterCategory("GPU Process Memory");
+      }
+      var running = gpuEngines.ReadCategory()["Running Time"];
+      foreach (System.Collections.DictionaryEntry entry in running) {
+        var name = (string)entry.Key;
+        if (!name.EndsWith("engtype_3d", StringComparison.OrdinalIgnoreCase) || !InTree(name)) continue;
+        ulong now = (ulong)((InstanceData)entry.Value).RawValue, before;
+        gpuTotal += lastGpu.TryGetValue(name, out before) ? (now > before ? now - before : 0) : now;
+        lastGpu[name] = now;
+      }
+      long dedicated = 0;
+      foreach (System.Collections.DictionaryEntry entry in gpuMemory.ReadCategory()["Dedicated Usage"]) {
+        if (InTree((string)entry.Key)) dedicated += ((InstanceData)entry.Value).RawValue;
+      }
+      // Running time is in units of 100 ns.
+      return "{\"k\":\"g\",\"t\":" + t + ",\"gpu\":" + (gpuTotal / 10000) + ",\"gmem\":" + dedicated + "}";
+    } catch (Exception e) {
+      return "{\"k\":\"e\",\"t\":" + t + ",\"msg\":\"gpu counters: " + e.Message.Replace("\"", "'") + "\"}";
+    }
+  }
+
+  /// Whether a counter instance (`pid_1234_luid_...`) belongs to the tree.
+  static bool InTree(string instance) {
+    if (!instance.StartsWith("pid_")) return false;
+    int end = instance.IndexOf('_', 4);
+    uint pid;
+    return end > 4 && uint.TryParse(instance.Substring(4, end - 4), out pid) && tree.Contains(pid);
   }
 
   /// A window of the tree that is visible, not cloaked by DWM, and bigger than a splinter.
@@ -381,17 +433,38 @@ public static class BenchSampler {
 
 [Console]::Out.WriteLine('ready')
 [Console]::Out.Flush()
-$line = [Console]::In.ReadLine()
-if (-not $line -or -not $line.StartsWith('watch ')) { exit 0 }
-[BenchSampler]::Watch([uint32]$line.Substring(6))
 [BenchSampler]::ListenForStop()
 if ($Capture) { [Loopback]::Start() }
+# The first read of the GPU counters takes about half a second; done here, no launch pays for it.
+[void][BenchSampler]::Gpu(0)
 
+$watching = $false
 $windowSeen = $false
 $tick = 0
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
 $culture = [System.Globalization.CultureInfo]::InvariantCulture
 while (-not [BenchSampler]::StopRequested) {
+  $line = $null
+  while ([BenchSampler]::Commands.TryDequeue([ref]$line)) {
+    if ($line.StartsWith('watch ')) {
+      [BenchSampler]::Watch([uint32]$line.Substring(6))
+      $watching = $true
+      $windowSeen = $false
+      $tick = 0
+      $clock.Restart()
+    } elseif ($line -eq 'unwatch') {
+      $watching = $false
+      [Console]::Out.WriteLine('{"k":"u"}')
+      [Console]::Out.Flush()
+    }
+  }
+  $event = $null
+  if (-not $watching) {
+    # Between launches the capture's findings belong to nobody.
+    while ([Loopback]::Events.TryDequeue([ref]$event)) { }
+    Start-Sleep -Milliseconds 25
+    continue
+  }
   $t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   [void][BenchSampler]::RefreshTree()
   if (-not $windowSeen -and [BenchSampler]::HasVisibleWindow()) {
@@ -402,12 +475,12 @@ while (-not [BenchSampler]::StopRequested) {
   # an explicit zero lets the harness tell the two apart.
   $peak = [BenchSampler]::Peak()
   [Console]::Out.WriteLine('{"k":"a","t":' + $t + ',"p":' + $peak.ToString('0.#####', $culture) + ',"q":' + [BenchSampler]::Others.ToString('0.#####', $culture) + ',"qp":' + [BenchSampler]::OthersPid + '}')
-  $event = $null
   while ([Loopback]::Events.TryDequeue([ref]$event)) { [Console]::Out.WriteLine($event) }
   if ($tick % 10 -eq 0) {
     [Console]::Out.WriteLine([BenchSampler]::Metrics($t))
     if (-not [BenchSampler]::RootAlive()) { [Console]::Out.WriteLine('{"k":"x","t":' + $t + '}') }
   }
+  if ($tick % 40 -eq 0) { [Console]::Out.WriteLine([BenchSampler]::Gpu($t)) }
   [Console]::Out.Flush()
   $tick++
   # A steady 25 ms cadence, whatever one sample took.
