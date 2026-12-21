@@ -120,8 +120,9 @@ jobs:
             "$installer" "$installer.sig" Nemora_x64-setup.exe latest.json
 
       # The README's hero under the release's heading, as it was at this tag (an older release keeps
-      # its own picture). Added after the build, so latest.json's notes stay text: the update card
-      # in 3.0 shows every line that is not a heading.
+      # its own picture); 3.1.0, the first native release, shows its benchmark there instead. Added
+      # after the build, so latest.json's notes stay text: the update card in 3.0 shows every line
+      # that is not a heading.
       - name: Picture in the release text
         shell: bash
         env:
@@ -129,9 +130,13 @@ jobs:
         run: |
           body="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
           case "$body" in "## "*) ;; *) echo "no heading, left as it is"; exit 0 ;; esac
+          case "$GITHUB_REF_NAME" in
+            v3.1.0-stable) picture=features/benchmark-native.png; alt="Nemora 3.0.6 against 3.1.0" ;;
+            *) picture=readme/hero.webp; alt="Nemora" ;;
+          esac
           {
             printf '%s\n\n' "${body%%$'\n'*}"
-            printf '<img src="https://raw.githubusercontent.com/%s/%s/resources/readme/hero.webp" alt="Nemora" width="100%%">\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf '<img src="https://raw.githubusercontent.com/%s/%s/resources/%s" alt="%s" width="100%%">\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$picture" "$alt"
             printf '%s\n' "${body#*$'\n'}"
           } > release-notes.md
           gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
