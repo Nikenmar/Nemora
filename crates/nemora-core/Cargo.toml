@@ -13,6 +13,7 @@ any_ascii.workspace = true
 blake3.workspace = true
 fancy-regex.workspace = true
 getrandom.workspace = true
+fast_image_resize.workspace = true
 image.workspace = true
 lofty.workspace = true
 pinyin.workspace = true
