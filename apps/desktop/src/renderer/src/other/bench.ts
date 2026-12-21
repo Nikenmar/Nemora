@@ -95,8 +95,12 @@ const FIRST_ITEM: Record<PageName, string> = {
   Artists: '.artist',
   Genres: '.genre',
   Playlists: '.playlist',
-  Search: '#searchBar'
+  // The page itself: since 3.0 the search box is in the title bar, on every page.
+  Search: '.search-controls-container'
 };
+
+/** The search box: in the title bar since 3.0, on the page itself before. */
+const SEARCH_BOX = '#titleBarSearch, #searchBar';
 
 /** Any result the search page can show. */
 const SEARCH_RESULT = '.song-cover-and-play-btn-container, .album, .artist, .genre, .playlist';
@@ -172,7 +176,7 @@ function type(input: HTMLInputElement, value: string) {
 
 async function typeSearch(query: string): Promise<number> {
   const input = await until(
-    () => document.querySelector<HTMLInputElement>(FIRST_ITEM.Search),
+    () => document.querySelector<HTMLInputElement>(SEARCH_BOX),
     10_000,
     'the search box'
   );
