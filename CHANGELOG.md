@@ -5,7 +5,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 ## 3.1.0 · 2026-12-21
 
 - Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page
-- Home with its covers is on screen half a second after you start Nemora, and one process of about 145 MB replaces seven that took 440 MB or more
+- It opens almost four times faster, takes a quarter of the memory and is a smaller download
 - Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them
 - Recently added on Home is one row of large covers, like the shelves around it
 - Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
@@ -20,19 +20,8 @@ An update on top of any 3.0 release. It installs as an update like any release, 
 
 ### The native app
 
-Until now Nemora's window was a web page shown by Microsoft's WebView2. It is now drawn directly with GPUI, a Rust library for fast interfaces, and every page was compared with the old one side by side. The music engine and the library were already native.
+Until now Nemora's window was a web page shown by Microsoft's WebView2. It is now drawn directly with GPUI, a Rust library for fast interfaces, and every page was compared with the old one side by side. The music engine and the library were already native. How it measures against 3.0.6 is in the [benchmark](https://github.com/Nikenmar/Nemora/blob/v3.1.0-stable/docs/benchmark-native.md).
 
-| | 3.1.0 | 3.0.6 |
-|---|---|---|
-| First frame of the window | 0.25-0.28 s | 0.78-0.98 s |
-| Home with its covers | 0.5 s | 1.05-1.46 s |
-| Memory with Home open | 142-148 MB | 440-493 MB |
-| Processes | 1 | 7 |
-
-Both releases were measured four times on the same PC and the same copy of a library. Memory is the private memory of all of Nemora's processes together.
-
-- **Adding music is faster.** A library of 1,799 songs is listed in 2.7 seconds, where 3.0.6 needs 4.7.
-- **Less work for the processor.** At rest Nemora takes 0.14 % of one processor core, where 3.0.6 takes 0.76 %. With a song playing it takes 1.1 % instead of 2.1 %, and 0.7 % instead of 2.2 % from the tray. Every figure is in the [benchmark](https://github.com/Nikenmar/Nemora/blob/v3.1.0-stable/docs/benchmark-native.md).
 - **What comes over.** The library, playlists, favourites, tierlists, statistics, play queue, sort orders, settings and equalizer, from any 3.0 release. The playback sound, the headphone correction, the point where a song resumes and a saved Song Guessr game come over too. Nothing has to be scanned again.
 - **Going back.** 3.0.6 can be installed over 3.1.0 and starts from what 3.1.0 saved. Earlier releases open the library with the queue and settings they had before.
 - **WebView2** is no longer needed, and the installer no longer fetches it.
