@@ -3,5 +3,7 @@
 * text=auto eol=lf
 *.ico binary
 
-# GitHub's language bar shows the app: the benchmark, oracles and licence generator are tools.
+# GitHub's language bar shows the app: the benchmark, oracles and licence generator are tools, and
+# apps/desktop is the web interface of 3.0, kept as the design's reference and for its translations.
 tools/** linguist-detectable=false
+apps/desktop/** linguist-detectable=false
