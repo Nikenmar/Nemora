@@ -96,6 +96,8 @@ pub struct WindowsWindowState {
 pub(crate) struct WindowsWindowInner {
     hwnd: HWND,
     platform: Weak<WindowsPlatformInner>,
+    /// Whether the window wants a frame; the vsync thread serves it at the next vsync.
+    pub(crate) frame_demand: Arc<FrameDemand>,
     pub(crate) destroyed: Cell<bool>,
     pub(crate) dialog_owner: Rc<crate::dialog::DialogOwner>,
     drop_target_helper: IDropTargetHelper,
@@ -295,6 +297,7 @@ impl WindowsWindowInner {
             dialog_owner: crate::dialog::DialogOwner::new(hwnd),
             drop_target_helper: context.drop_target_helper.clone(),
             state,
+            frame_demand: context.frame_demand.clone(),
             handle: context.handle,
             hide_title_bar: context.hide_title_bar,
             is_movable: context.is_movable,
@@ -441,6 +444,7 @@ struct WindowCreateContext {
     graphics: GraphicsSession,
     draw_coordinator: Rc<DrawCoordinator>,
     parent_hwnd: Option<HWND>,
+    frame_demand: Arc<FrameDemand>,
 }
 
 impl WindowsWindow {
@@ -468,6 +472,7 @@ impl WindowsWindow {
             windows_build_number,
             graphics,
             draw_coordinator,
+            vsync_wake,
         } = creation_info;
         register_window_class(icon);
         let parent_hwnd = if params.kind == WindowKind::Dialog {
@@ -554,6 +559,7 @@ impl WindowsWindow {
             graphics,
             draw_coordinator,
             parent_hwnd,
+            frame_demand: Arc::new(FrameDemand::new(vsync_wake)),
         };
         let creation_result = unsafe {
             CreateWindowExW(
@@ -997,6 +1003,16 @@ impl PlatformWindow for WindowsWindow {
 
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
+    }
+
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let demand = self.frame_demand.clone();
+        Some(Rc::new(move || demand.request()))
+    }
+
+    fn wake_after(&self, delay: Duration) -> bool {
+        self.frame_demand.request_after(delay);
+        true
     }
 
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
@@ -1757,7 +1773,13 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 /// minimized, and not cloaked by DWM, which hides windows on other virtual
 /// desktops without changing their visible state.
 pub(crate) fn is_window_presentable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) }
+    can_paint(hwnd) && !is_cloaked(hwnd)
+}
+
+/// Whether an invalidated window gets a paint: shown and not minimized. A cloaked window still
+/// does, as it did while every window was invalidated on every vsync.
+pub(crate) fn can_paint(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {

@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
+use std::{cell::Cell, rc::Rc, sync::atomic::Ordering, time::Duration};
 
 use anyhow::Context as _;
 use gpui_util::ResultExt;
@@ -831,6 +831,9 @@ impl WindowsWindowInner {
         // (especially the Alt key) because Windows doesn't always send key-up events to
         // windows that have lost focus.
         if activated {
+            // A frame held back for the inactive window's rate is due now. Asked for this way the
+            // vsync thread wakes even if the window wanted one all the time it could not paint.
+            this.frame_demand.request_after(Duration::ZERO);
             this.state.last_reported_modifiers.set(None);
             this.state.last_reported_capslock.set(None);
 
@@ -1381,6 +1384,8 @@ impl WindowsWindowInner {
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
         self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        // A touchpad gesture may start: it moves only on frames.
+        self.frame_demand.request();
         None
     }
 
@@ -1393,14 +1398,18 @@ impl WindowsWindowInner {
             }
             // Validate the region so a nested message pump doesn't keep
             // re-dispatching WM_PAINT for the still-invalid region in a busy
-            // loop until the in-progress draw unwinds. The vsync thread
-            // re-invalidates every window on each vsync (see
-            // `begin_vsync_thread`), so the deferred frame still gets drawn,
+            // loop until the in-progress draw unwinds. The frame is asked for
+            // again, so the vsync thread (see `begin_vsync_thread`) draws it
             // at most one vsync late.
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+            self.frame_demand.request();
             return Some(0);
         };
-        let mut request_frame = self.state.callbacks.request_frame.take()?;
+        let Some(mut request_frame) = self.state.callbacks.request_frame.take() else {
+            // Inside this window's own frame: ask for the next one.
+            self.frame_demand.request();
+            return None;
+        };
 
         self.state.direct_manipulation.update();
 
@@ -1432,6 +1441,10 @@ impl WindowsWindowInner {
         });
 
         self.state.callbacks.request_frame.set(Some(request_frame));
+        // A touchpad gesture is updated once a frame until it settles.
+        if self.state.direct_manipulation.is_active() {
+            self.frame_demand.request();
+        }
         self.update_ime_enabled(handle);
         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 

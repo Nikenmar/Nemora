@@ -1354,6 +1354,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
         None
     }
+    /// Asks for a frame request no sooner than after `delay`, when the rate limit of this window's
+    /// frames allows the next one. Returns false where the platform cannot wait: its frame waker
+    /// is called instead, and the limit is looked at again on every refresh of the display.
+    fn wake_after(&self, _delay: Duration) -> bool {
+        false
+    }
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>);
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>);
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>);

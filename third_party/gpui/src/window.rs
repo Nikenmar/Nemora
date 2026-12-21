@@ -1689,6 +1689,14 @@ impl FramePacer {
         }
         false
     }
+
+    /// How long a frame deferred at `now` has to wait until `should_defer` lets it through.
+    fn wait(&self, now: Instant, minimum_interval: Option<Duration>) -> Duration {
+        let deadline = self.last_frame.zip(minimum_interval).map(|(last, interval)| last + interval);
+        deadline.map_or(Duration::ZERO, |deadline| {
+            deadline.saturating_duration_since(now + FRAME_INTERVAL_TOLERANCE)
+        })
+    }
 }
 
 fn minimum_frame_interval(
@@ -2308,6 +2316,7 @@ impl Window {
                     thermal_state,
                     power_mode,
                 );
+                let window_frame_interval = min_frame_interval;
                 let animation_frame_interval = scene_animation_interval
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
@@ -2320,7 +2329,8 @@ impl Window {
                     // Don't lose a pending forced render to throttling.
                     deferred_force_render |= force_render;
                     // Deferred by throttling: ask demand-driven platforms to retry.
-                    handle
+                    let wait = frame_pacer.wait(now, min_frame_interval);
+                    let is_asked_for = handle
                         .update(&mut cx, |_, window, _| {
                             // Animation limits only apply without other demand,
                             // so no input or invalidation waits on them.
@@ -2331,6 +2341,7 @@ impl Window {
                                 window.window_profiler.record_frame_throttled();
                             }
                             window.platform_window.schedule_frame();
+                            window.platform_window.wake_after(wait)
                         })
                         .with_context(|| {
                             format!(
@@ -2341,7 +2352,9 @@ impl Window {
                         .log_err();
                     // The demand is still unserved; platforms that stop
                     // requesting frames for idle windows need a wakeup to retry.
-                    invalidator.wake_platform();
+                    if is_asked_for != Some(true) {
+                        invalidator.wake_platform();
+                    }
                     #[cfg(feature = "profiler")]
                     profiler::journal::record_frame_skipped(
                         window_id,
@@ -2446,12 +2459,23 @@ impl Window {
                 // deliver another request after a wakeup. If demand remains
                 // after this frame (the window was re-invalidated mid-draw, or
                 // animations scheduled next-frame callbacks), re-arm the frame
-                // source explicitly.
-                if invalidator.is_dirty()
-                    || !next_frame_callbacks.borrow().is_empty()
-                    || scene_animation_interval.get().is_some()
-                {
+                // source explicitly. Animations of the scene alone are asked for
+                // at their own rate, not to be deferred on the next refresh.
+                let has_demand_besides_animation =
+                    invalidator.is_dirty() || !next_frame_callbacks.borrow().is_empty();
+                if has_demand_besides_animation {
                     invalidator.wake_platform();
+                } else if let Some(interval) = scene_animation_interval.get() {
+                    let wait =
+                        frame_pacer.wait(Instant::now(), window_frame_interval.max(Some(interval)));
+                    let is_asked_for = !wait.is_zero()
+                        && handle
+                            .update(&mut cx, |_, window, _| window.platform_window.wake_after(wait))
+                            .log_err()
+                            == Some(true);
+                    if !is_asked_for {
+                        invalidator.wake_platform();
+                    }
                 }
                 #[cfg(feature = "profiler")]
                 if !should_draw {
@@ -9913,7 +9937,10 @@ mod tests {
         ] {
             let mut pacer = super::FramePacer::default();
             assert!(!pacer.should_defer(start, Some(interval)));
-            assert!(pacer.should_defer(start + elapsed / 2, Some(interval)));
+            let deferred = start + elapsed / 2;
+            assert!(pacer.should_defer(deferred, Some(interval)));
+            let wait = pacer.wait(deferred, Some(interval));
+            assert!(!wait.is_zero() && deferred + wait <= start + elapsed);
             assert!(!pacer.should_defer(start + elapsed, Some(interval)));
         }
     }
