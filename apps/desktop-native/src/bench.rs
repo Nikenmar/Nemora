@@ -502,7 +502,9 @@ fn frame_stats(gaps: &[f64], ms: f64) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not the parent's glob: it carries GPUI's `test` attribute, which would replace the plain one.
+    use super::{frame_stats, page_named};
+    use crate::navigation::Page;
 
     #[test]
     fn frame_gaps_are_reduced_as_the_web_scenario_reduces_them() {
