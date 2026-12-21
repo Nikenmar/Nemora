@@ -4,9 +4,9 @@ This folder is `gpui` 0.3.0 as published on crates.io (github.com/zed-industries
 531fd5df) with our changes, patched into `apps/desktop-native` through `[patch.crates-io]`, as are its
 Windows renderer next to it, `third_party/gpui-renderer-d3d11` (`gpui_renderer_d3d11` 0.3.0), and its
 Windows platform, `third_party/gpui-platform-windows` (`gpui_platform_windows` 0.3.0); this journal
-covers all three. The changes were first made to the snapshot gpui-pre 0.3.16 (commits 8befc3d4,
-0c4b3149 and 33108405 hold it unchanged) and carried over by a three-way merge. Every change is
-listed here, with the reason and how it is switched on. Plan: `docs/gpui/02-renderer.md`.
+covers all three. The changes were first made to the snapshot gpui-pre 0.3.16 (commits 55fac85b,
+4a595d48 and e4d3b498 hold it unchanged) and carried over by a three-way merge. Every change is
+listed here, with the reason and how it is switched on.
 
 | ID | Change | Files | On |
 |---|---|---|---|
