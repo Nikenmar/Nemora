@@ -7,8 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
-use image::{DynamicImage, GenericImageView};
+use fast_image_resize::images::{Image, ImageRef};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use image::{DynamicImage, GenericImageView, RgbaImage};
 
 use crate::error::{Error, Result};
 
@@ -71,13 +72,15 @@ fn shrink(image: &DynamicImage, edge: u32) -> DynamicImage {
     let (width, height) = image.dimensions();
     let ratio = f64::from(edge) / f64::from(width.max(height));
     let side = |length: u32| ((f64::from(length) * ratio).round() as u32).max(1);
-    let mut small = DynamicImage::new(side(width), side(height), image.color());
+    let pixels = image.to_rgba8();
+    let mut small = Image::new(side(width), side(height), PixelType::U8x4);
+    // The colour of see-through pixels is not weighed by their alpha, as `DynamicImage` does it.
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3)).use_alpha(false);
-    match Resizer::new().resize(image, &mut small, &options) {
-        Ok(()) => small,
-        // A pixel format it does not know.
-        Err(_) => image.resize(edge, edge, image::imageops::FilterType::Lanczos3),
-    }
+    ImageRef::new(width, height, &pixels, PixelType::U8x4)
+        .ok()
+        .and_then(|source| Resizer::new().resize(&source, &mut small, &options).ok())
+        .and_then(|()| RgbaImage::from_raw(small.width(), small.height(), small.into_vec()))
+        .map_or_else(|| image.resize(edge, edge, image::imageops::FilterType::Lanczos3), DynamicImage::ImageRgba8)
 }
 
 fn encode_webp(image: &DynamicImage) -> Result<Vec<u8>> {
@@ -119,8 +122,8 @@ mod tests {
         ] {
             let ours = shrink(&picture, 512);
             let theirs = picture.resize(512, 512, image::imageops::FilterType::Lanczos3);
-            assert_eq!((ours.dimensions(), ours.color()), (theirs.dimensions(), theirs.color()));
-            let (ours, theirs) = (ours.to_rgb8(), theirs.to_rgb8());
+            assert_eq!(ours.dimensions(), theirs.dimensions());
+            let (ours, theirs) = (ours.to_rgba8(), theirs.to_rgba8());
             let sum: u64 = ours.iter().zip(theirs.iter()).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
             let mean = sum as f64 / ours.len() as f64;
             assert!(mean < 0.5, "{:?}: {mean} of 255 apart on average", picture.color());

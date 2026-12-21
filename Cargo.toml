@@ -28,7 +28,8 @@ any_ascii = "0.3.3"
 blake3 = "1.8"
 fancy-regex = "0.19"
 getrandom = "0.4"
-fast_image_resize = { version = "6.2.0", features = ["image"] }
+# Built for RGBA pixels alone: every other kind of them adds 3.6 MB to the program.
+fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 lofty = "0.25.4"
 pinyin = "0.11"
