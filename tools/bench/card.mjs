@@ -64,7 +64,7 @@ const firstOpen = (m) =>
 const row = (label, [a, b], format) => a != null && b != null && { label, a, b, format };
 const rows = [
   // The download rather than the program on disk: the program is one binary of about the same size
-  // in both, and the installers are not (both built without the MCP server).
+  // in both, and the installers are not (each is the one of its release).
   row('Download size', [raw.apps[A].installerBytes, raw.apps[B].installerBytes], fmt.mb),
   row('Window on screen', both('session', (m) => m.windowMs), fmt.seconds),
   row('Opening a page the first time', both('session', firstOpen), fmt.ms),

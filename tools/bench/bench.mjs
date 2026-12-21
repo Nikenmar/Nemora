@@ -91,17 +91,17 @@ function defaultApps() {
       label: 'Nemora 3.0.6',
       runtime: 'WebView2',
       exe: join(web, 'nemora.exe'),
-      installer: newest(join(web, 'bundle/nsis'), /^Nemora_.*-setup\.exe$/),
-      // The installer places the binary and its uninstaller; the binary is the whole program.
+      // The one people downloaded, from the release on GitHub.
+      installer: newest('E:/tmp/nemora-306-release', /^Nemora_.*-setup\.exe$/),
+      // Without the MCP server the installer puts beside it.
       installed: join(web, 'nemora.exe')
     },
     native: {
       label: 'Nemora 3.1.0',
       runtime: 'GPUI',
       exe: join(native, 'nemora-native.exe'),
-      // Built without the MCP server, as the web build's bundle is: `tools/release/installer.py
-      // --mcp none --out <root>/installer`.
-      installer: newest(join(ROOT, 'installer'), /^Nemora_.*-setup\.exe$/),
+      // The one the release has: `tools/release/release.py`.
+      installer: newest(join(native, 'bundle/nsis'), /^Nemora_.*-setup\.exe$/),
       installed: join(native, 'nemora-native.exe')
     }
   };

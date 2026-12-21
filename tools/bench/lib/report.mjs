@@ -59,7 +59,7 @@ export function writeReport(root, raw) {
 
   section('Install');
   row('Installer download', (x) => x.installerBytes, fmt.mb);
-  row('Installed on disk (the program; WebView2 comes with Windows)', (x) => x.installedBytes, fmt.mb);
+  row('Installed on disk (the program, without the MCP server beside it; WebView2 comes with Windows)', (x) => x.installedBytes, fmt.mb);
 
   section(`Building the library: ${raw.library?.tracks ?? '?'} tracks added to an empty profile`);
   row('Songs listed', (m) => m.listedMs, fmt.ms, scan);

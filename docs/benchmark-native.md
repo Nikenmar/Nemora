@@ -10,8 +10,8 @@ Medians over the good runs; small print is the range and the run count. CPU is a
 | | Nemora 3.0.6, WebView2 <sub>3.0.6-stable</sub> | Nemora 3.1.0, GPUI <sub>3.1.0-stable</sub> | |
 |---|---:|---:|---|
 | **Install** |  |  | |
-| Installer download | 39 MB | 22 MB | 1.8× better |
-| Installed on disk (the program; WebView2 comes with Windows) | 109 MB | 106 MB | same |
+| Installer download | 49 MB | 32 MB | 1.5× better |
+| Installed on disk (the program, without the MCP server beside it; WebView2 comes with Windows) | 109 MB | 106 MB | same |
 | **Building the library: 1799 tracks added to an empty profile** |  |  | |
 | Songs listed | 4.69 s <sub>4.62 s–4.76 s, n=2</sub> | 2.68 s <sub>2.65 s–2.71 s, n=2</sub> | 1.8× better |
 | Everything done (covers, colours) | 4.88 s <sub>4.87 s–4.90 s, n=2</sub> | 3.04 s <sub>3.03 s–3.06 s, n=2</sub> | 1.6× better |

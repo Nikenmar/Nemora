@@ -73,7 +73,6 @@ taken, and the report says so. Its folder is not for a real run: its profiles ar
   bench.json              builds, run counts, the tracks; edit before `run` if needed
   library-large\          hard links to the collection (copies if on another volume)
   library-small\          the sample the tracks and search terms were chosen from
-  installer\              the native build's installer, for its size (see below)
   blank\<app>\            the empty profile every scan starts from
   base\<app>\             the profile after the first good scan
   runs\<phase>-<app>-N\   one launch: profile, webview, logs, marks, events, bench-env.json
@@ -121,9 +120,11 @@ New-Item -ItemType Junction -Path E:\tmp\nemora-306\apps\desktop\node_modules -T
 copy tools\bench\app\bench.ts E:\tmp\nemora-306\apps\desktop\src\renderer\src\other\bench.ts
 cd E:\tmp\nemora-306\apps\desktop && npx tauri build --config <file with {"bundle":{"createUpdaterArtifacts":false}}>
 
-# 3.1.0, the native build, and its installer without the MCP server, as the web bundle above is
-cd apps\desktop-native && cargo build --release
-python tools\release\installer.py --mcp none --out <root>\installer
+# 3.1.0, the native build with its installer
+python tools\release\release.py
+
+# the installer people downloaded, for its size
+gh release download v3.0.6-stable --pattern "Nemora_3.0.6-stable_x64-setup.exe" --dir E:\tmp\nemora-306-release
 ```
 
 The copy of `app/bench.ts` is the one change to the tag: since 3.0 the search box is in the title
