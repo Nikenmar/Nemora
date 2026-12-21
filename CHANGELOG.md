@@ -7,55 +7,50 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page
 - It opens almost four times faster, takes a quarter of the memory and is a smaller download
 - Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them
-- Recently added on Home is one row of large covers, like the shelves around it
 - Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
 - Your Discord status shows the cover of the song you play, and Sped Up or Slowed beside its title
-- Every artist in your library gets a picture, from Spotify first and from Deezer when Spotify has none
-- An artist's page shows what Spotify tells of them: monthly listeners, header, description, links and similar artists, offline too
-- The equalizer and headphone correction keep the song's level, where they used to turn the whole song down
+- Every artist in your library gets a picture, from Spotify or Deezer
+- An artist's page shows their monthly listeners, description, links and similar artists from Spotify, offline too
+- The equalizer and headphone correction no longer turn the song down
 - Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC
-- Plays earn duels, and lyrics saved to a file keep their exact times
 
 An update on top of any 3.0 release. It installs as an update like any release, and 3.0.6 was the last release of the web build.
 
 ### The native app
 
-Until now Nemora's window was a web page shown by Microsoft's WebView2. It is now drawn directly with GPUI, a Rust library for fast interfaces, and every page was compared with the old one side by side. The music engine and the library were already native. How it measures against 3.0.6 is in the [benchmark](https://github.com/Nikenmar/Nemora/blob/v3.1.0-stable/docs/benchmark-native.md).
+Nemora's window used to be a web page shown by WebView2. It is now drawn directly with GPUI, a Rust library for fast interfaces. The music engine and the library were already native. See the [benchmark](https://github.com/Nikenmar/Nemora/blob/v3.1.0-stable/docs/benchmark-native.md) against 3.0.6.
 
-- **What comes over.** The library, playlists, favourites, tierlists, statistics, play queue, sort orders, settings and equalizer, from any 3.0 release. The playback sound, the headphone correction, the point where a song resumes and a saved Song Guessr game come over too. Nothing has to be scanned again.
+- **What comes over.** Your library, playlists, favourites, tierlists, statistics, queue, sound and settings, from any 3.0 release. Nothing has to be scanned again.
 - **Going back.** 3.0.6 can be installed over 3.1.0 and starts from what 3.1.0 saved. Earlier releases open the library with the queue and settings they had before.
-- **WebView2** is no longer needed, and the installer no longer fetches it.
 
 ### New
 
-- **Recently added** on Home is a line of large cards under their covers, as many as fit the window, instead of three columns of short rows.
-- **Folders from Explorer.** A folder dropped on the window is offered to add to the library.
+- **Folders from Explorer** can be dropped on the window to add them to the library.
 - **Pinned playlists** in the sidebar take songs dragged onto them.
-- **Equalizer and headphone correction** no longer turn the song down. The equalizer lowered everything by your largest boost, and a headphone profile by its own preamp, 6.3 dB for a Sennheiser HD 600. Now a boost is heard in full, and only peaks past full scale are cut off, as they already were with a changed speed or reverb. With large boosts on a loud song at full volume those cuts can be heard; a lower volume in Nemora makes room for them.
-- **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files. 3.0 edited only MP3 and FLAC. A save that fails says so.
+- **Equalizer and headphone correction** keep the song's volume. They used to lower the whole song to make room for a boost. Now only peaks past full scale are cut off. If you hear that with large boosts, lower the volume in Nemora.
+- **Tag editing** also covers WAV, Ogg, Opus, M4A and AAC files, and a save that fails says so.
 - **Ctrl+A** selects every song of the list without a click on the list first.
-- **The middle mouse button** scrolls as in a browser: press it anywhere in the window and move the mouse away from where you pressed, and the page scrolls that way, the faster the farther. The mouse becomes the browser's scrolling cursor and points where the page goes. Let go at once, and it scrolls on until the next click or key.
-- **The accent from the cover** changes with the cover light, over 600 ms, instead of at once. So does a newly chosen accent.
-- **Discord status** shows the cover of the song, and its title says the sound you hear, as the player bar does: "Song - Sped Up", or the name of a version. Discord shows only pictures from the internet, so while Discord is running Nemora sends the song's title and artist to Deezer, and to iTunes if Deezer does not have the song. The cover is of the same recording, or of the original song for a slowed or nightcore upload. A song that neither has keeps Nemora's logo, and the empty square in the corner is gone. The privacy list in Settings says this under what goes over the internet.
-- **Artist pictures** are looked for by themselves for every artist in your library, one every two seconds in the background, those with the most songs first. 3.0 looked only when an artist's page was opened, so the lists showed a song's cover for everyone else. The pictures come from Spotify, where artists keep their profiles, through Nemora's own server, and from Deezer when Spotify does not have the artist. An artist is taken only when one of their songs in your library is among their songs there, or, with no such song, when nobody else has their name or when their songs are those of the artist Deezer found; this tells apart the four artists Spotify has called hiræth. Pictures that 3.0 took from Deezer give way to Spotify's. The privacy list in Settings has a line of its own for this.
-- **Artist pages from Spotify.** An artist's page shows their monthly listeners, the wide picture from the top of their Spotify page, what is written of them, their links to Instagram, X and other sites, and similar artists: those in your library as cards, the others as links to Spotify. Spotify shows all this only in a browser. So when you open an artist, Nemora reads their page in Microsoft Edge, without a window and without an account, and closes Edge again, which takes about two seconds. What it read stays in your Nemora profile, so the next time it is there at once, without the internet too. It is read again when it is older than a week. The checkbox "Show what Spotify tells of an artist on their page" in Settings › Preferences turns this off.
+- **The middle mouse button** scrolls as in a browser: press it and move the mouse away, and the farther you go, the faster the page scrolls.
+- **Discord status** shows the song's cover and names the sound you hear, such as "Song - Sped Up". To find the cover, Nemora sends the song's title and artist to Deezer, and to iTunes if Deezer does not have it.
+- **Artist pictures** are found in the background for your whole library. 3.0 looked only when you opened an artist. They come from Spotify through Nemora's own server, or from Deezer, and artists who share a name are told apart by their songs.
+- **Artist pages** show what Spotify has on an artist: monthly listeners, header picture, description, links and similar artists. When you open an artist, Nemora reads their Spotify page in Microsoft Edge, without a window or an account, at most once a week, and keeps it for offline use. You can turn this off in Settings › Preferences.
 
 ### Fixed
 
-- **Duels from listening.** Plays were meant to earn duels, but 3.0 never counted them. They are counted now, and the Duel button's tooltip says how many wait.
-- **Lyrics saved to a file.** Fractions of a second were written in the wrong place, so a line at 36.8 seconds was saved as 36.08. Lyrics without times also stay without times when they are translated, and lines that end with a bracket are no longer lost.
-- **Japanese in Latin letters.** 29 sounds from loanwords, such as ヴァ and ティ, are read correctly, and an emoji no longer swallows the letters after it.
-- **Shuffle and the queue.** Turning shuffle off keeps the songs you added while it was on. Blocked songs no longer enter the queue from a card.
-- **Blocking a folder.** The dialog is translated, and its checkbox that did nothing is gone. A subfolder taken off the blacklist no longer turns into a music folder of its own.
-- **Discord's time bar** runs at the speed you hear. A sped-up song showed more time left than it had, and a change of speed while it played was not passed on.
+- **Duels from listening.** Plays now earn duels, which 3.0 never counted. The Duel button's tooltip says how many wait.
+- **Lyrics saved to a file** keep their exact times: a line at 36.8 seconds was saved as 36.08. Lyrics without times stay without them when translated, and lines that end with a bracket are no longer lost.
+- **Japanese in Latin letters.** Sounds from loanwords, such as ヴァ and ティ, are read correctly, and an emoji no longer swallows the letters after it.
+- **Shuffle and the queue.** Turning shuffle off keeps the songs you added while it was on, and playing from a card no longer queues blocked songs.
+- **Blocking a folder.** The dialog is translated, and its checkbox that did nothing is gone. A subfolder taken off the blacklist no longer becomes a music folder of its own.
+- **Discord's time bar** follows the speed you hear, also when you change it during a song.
 - **Search** shows the right icons on the Albums and Artists filters.
-- **Page headers** no longer show a bright rim at their lower corners, where the blurred cover came through.
+- **Page headers** no longer show a bright rim at their lower corners.
 - **Stats in a narrow window** keeps its buttons and the period in view.
 
 ### Known issues
 
 - **Album details and similar songs** stay empty, as in 3.0.6: Last.fm no longer answers Nemora's requests.
-- **Artist pages from Spotify** need Microsoft Edge, which comes with Windows, or Google Chrome. An artist that Nemora does not find on Spotify has none. If Spotify changes how its page is built, what was read before stays, and new pages wait for an update of Nemora.
+- **Artist pages** need Microsoft Edge, which comes with Windows, or Google Chrome. An artist who is not found on Spotify has no such details.
 
 ## 3.0.6 · 2026-12-14
 
