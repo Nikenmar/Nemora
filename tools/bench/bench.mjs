@@ -508,6 +508,8 @@ async function run() {
             variant: null,
             app: key,
             run: i + 1,
+            // Every window of a session is counted from it, so the launch can be reduced again.
+            spawnedAt: result.spawnedAt,
             outcome: result.outcome,
             forced: result.forced,
             machine,

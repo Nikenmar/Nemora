@@ -112,6 +112,9 @@ public interface IAudioCaptureClient {
 public static class Loopback {
   public static readonly ConcurrentQueue<string> Events = new ConcurrentQueue<string>();
   public static string Error;
+  /// The capture's own line, kept: a sampler that serves many launches repeats it to each, since
+  /// the harness reads a launch without it as one that was never recorded.
+  public static volatile string Started;
 
   public static void Start() {
     var thread = new Thread(() => {
@@ -148,7 +151,8 @@ public static class Loopback {
     long refUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     double ref100ns = Stopwatch.GetTimestamp() * (10000000.0 / Stopwatch.Frequency);
     Check(client.Start(), "Start");
-    Events.Enqueue("{\"k\":\"l\",\"rate\":" + rate + ",\"channels\":" + channels + ",\"bits\":" + bits + ",\"float\":" + (isFloat ? "true" : "false") + "}");
+    Started = "{\"k\":\"l\",\"rate\":" + rate + ",\"channels\":" + channels + ",\"bits\":" + bits + ",\"float\":" + (isFloat ? "true" : "false") + "}";
+    Events.Enqueue(Started);
 
     // -80 dBFS: below it a frame counts as silent. Runs of 2 ms or more are reported.
     const double threshold = 0.0001;
@@ -449,6 +453,10 @@ while (-not [BenchSampler]::StopRequested) {
     if ($line.StartsWith('watch ')) {
       [BenchSampler]::Watch([uint32]$line.Substring(6))
       $watching = $true
+      # What the capture said before this launch was dropped with everything else between launches;
+      # its start and its failure belong to every launch.
+      if ([Loopback]::Started) { [Console]::Out.WriteLine([Loopback]::Started) }
+      if ([Loopback]::Error) { [Console]::Out.WriteLine('{"k":"e","msg":"loopback: ' + [Loopback]::Error.Replace('"', "'") + '"}') }
       $windowSeen = $false
       $tick = 0
       $clock.Restart()

@@ -145,6 +145,7 @@ export function writeReport(root, raw) {
     lines.push('', `Started on a busy machine (kept, but worth a look): ${busy.map((l) => `${l.phase} ${l.variant ?? ''} ${l.app} #${l.run} (${l.machine.busy.toFixed(1)} %)`).join(', ')}.`);
   }
   if (raw.library?.queries?.length) lines.push('', `Search terms: ${raw.library.queries.join(', ')}.`);
+  for (const note of raw.notes ?? []) lines.push('', note);
 
   const out = join(root, 'results', 'report.md');
   writeFileSync(out, `${lines.join('\n')}\n`);
