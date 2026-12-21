@@ -9,15 +9,19 @@
  *   - every Rust crate the Windows app depends on: normal dependencies, not build or dev ones
  *     (procedural macros count as normal ones and are credited too, though they only run while
  *     building);
- *   - every npm package bundled into the view: the lockfile's non-dev packages.
+ *   - every npm package bundled into the view: the lockfile's non-dev packages;
+ *   - what a crate carries of other projects below its own root (libwebp in libwebp-sys);
+ *   - for the native build, what is in the program without being a package of it (`others`): Rust's
+ *     standard library, code copied into the fork of GPUI, NSIS and Tauri's template in the
+ *     installer. Their texts are in texts/ where no package on the machine has them.
  *
  *   node tools/licenses/licenses.mjs           # rewrite the file
  *   node tools/licenses/licenses.mjs --check   # fail if it is out of date (CI)
  *
  * With --native it writes apps/desktop-native/open_source_licenses.txt instead, for the native build
  * (docs/gpui/06-platform-release.md, section 3): the crates of its own Cargo workspace, the fork of
- * GPUI in third_party/ among them, and those of the MCP server beside it; no npm package, since the
- * native build ships no web view.
+ * GPUI in third_party/ among them, and those of the MCP server beside it. It ships no web view, so of
+ * the npm packages only those are listed whose code or data was rewritten in Rust (PORTED).
  *
  * Short licences (MIT, BSD, ISC, Zlib...) carry each project's own copyright line, so their text is
  * printed per project, with projects sharing an identical text grouped. Long ones (Apache-2.0,
@@ -27,7 +31,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -46,7 +50,8 @@ const KINDS = [
   ['Apache-2.0', /Apache License,?\s+Version 2\.0/i],
   ['MPL-2.0', /Mozilla Public License,?\s+(Version|v\.?)\s*2\.0/i],
   ['BSL-1.0', /Boost Software License/i],
-  ['Unicode-3.0', /UNICODE LICENSE V3|UNICODE, INC\. LICENSE AGREEMENT/i],
+  ['Unicode-3.0', /UNICODE LICENSE V3/i],
+  ['Unicode-DFS-2016', /UNICODE, INC\. LICENSE AGREEMENT/i],
   ['CDLA-Permissive-2.0', /Community Data License Agreement/i],
   ['CC0-1.0', /CC0 1\.0 Universal|Creative Commons Zero/i],
   ['Unlicense', /This is free and unencumbered software released into the public domain/i],
@@ -59,21 +64,50 @@ const KINDS = [
   ['BSD-2-Clause', /Redistribution and use in source and binary forms/i],
   ['Zlib', /This software is provided ['‘]as-is['’]/i]
 ];
-const kindOf = (text) => {
+/** Licences whose words another one has too: beside the first, the second is not one of its own. */
+const WITHIN = [
+  ['BSD-3-Clause', 'BSD-2-Clause'],
+  ['MIT-0', 'MIT'],
+  ['0BSD', 'ISC'],
+  ...['BSL-1.0', 'Unicode-3.0', 'Unicode-DFS-2016'].flatMap((id) => [[id, 'MIT'], [id, 'MIT-0']])
+];
+/** Every licence a file holds the words of: some files hold several (aws-lc, libm). */
+const kindsOf = (text) => {
   const flat = text.replace(/\s+/g, ' ');
-  return KINDS.find(([, pattern, extra]) => pattern.test(flat) && (!extra || extra(flat)))?.[0] ?? null;
+  const kinds = KINDS.filter(([, pattern, extra]) => pattern.test(flat) && (!extra || extra(flat))).map(([id]) => id);
+  return kinds.filter((id) => !WITHIN.some(([whole, part]) => id === part && kinds.includes(whole)));
 };
 
-const LICENCE_FILE = /^(licen[cs]e|copying|unlicense|notice|copyright)/i;
+const LICENCE_FILE = /^(licen[cs]e|copying|unlicense|notice|copyright|patents)/i;
 const read = (file) => readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
 const files = (dir) =>
   existsSync(dir)
     ? readdirSync(dir)
-        // An .spdx file describes the licence for machines; it is not its text.
-        .filter((name) => LICENCE_FILE.test(name) && !/\.spdx$/i.test(name) && statSync(join(dir, name)).isFile())
+        // An .spdx file describes the licence for machines; it is not its text. Nor is a source file.
+        .filter((name) => LICENCE_FILE.test(name) && !/\.(spdx|svg|rs|c|h)$/i.test(name) && statSync(join(dir, name)).isFile())
         .sort()
         .map((name) => ({ name, text: read(join(dir, name)).trim() }))
     : [];
+
+/** Folders of a crate that are not built into Nemora; `sqlcipher` is a feature it leaves off. */
+const UNUSED = /^(target|\.git|tests?|examples|benches|html5lib-tests|xml5lib-tests|sqlcipher)$/;
+/** The folders below a crate's root with a licence of their own: another project's code in it. */
+function carried(project) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || UNUSED.test(entry.name)) continue;
+      const inside = join(dir, entry.name);
+      if (files(inside).some((f) => kindsOf(f.text).length)) {
+        const path = relative(project.dir, inside).replace(/\\/g, '/');
+        found.push({ ...project, name: `${project.name}/${path}`, licence: null, dir: inside });
+      }
+      walk(inside);
+    }
+  };
+  walk(project.dir);
+  return found;
+}
 
 /**
  * The licences one complies with, from an SPDX-ish expression ("A OR B", "A/B", "(A OR B) AND C"):
@@ -136,7 +170,9 @@ function rustCrates(cwd, rootNames) {
       licence: p.license ?? null,
       home: p.repository ?? p.homepage ?? `https://crates.io/crates/${p.name}`,
       authors: p.authors ?? [],
-      dir: dirname(p.manifest_path)
+      dir: dirname(p.manifest_path),
+      // Apache-2.0 asks a changed work to say that it was changed.
+      changed: p.source ? null : 'https://github.com/Nikenmar/Nemora/blob/main/third_party/gpui/NEMORA.md'
     }));
 }
 
@@ -154,7 +190,9 @@ function npmPackages() {
         name,
         version: entry.version,
         licence: entry.license ?? manifest.license ?? null,
-        home: (repository ?? manifest.homepage ?? `https://www.npmjs.com/package/${name}`).replace(/^git\+/, '').replace(/\.git$/, ''),
+        home: (repository ?? manifest.homepage ?? `https://www.npmjs.com/package/${name}`).replace(/^git\+/, '')
+          .replace(/\.git$/, '')
+          .replace(/^git@github\.com[:/]|^(?=[\w-]+\/[\w.-]+$)/, 'https://github.com/'),
         authors: [typeof manifest.author === 'string' ? manifest.author : manifest.author?.name].filter(Boolean),
         dir,
         optional: Boolean(entry.optional)
@@ -162,6 +200,47 @@ function npmPackages() {
     })
     // Optional platform builds (a binary for macOS or Linux) are never bundled.
     .filter((p) => !p.optional || existsSync(p.dir));
+}
+
+/**
+ * The npm packages whose code or data the crates have in Rust: Japanese, Korean and Chinese in Latin
+ * letters (crates/nemora-app/src/lyrics), `t()` and `<Trans>` (crates/nemora-i18n), the closest name
+ * of an artist (crates/nemora-app/src/net/similarity.rs).
+ */
+const PORTED = [
+  '@neos21/detect-chinese',
+  '@sglkc/kuromoji',
+  '@sglkc/kuroshiro',
+  '@sglkc/kuroshiro-analyzer-kuromoji',
+  'didyoumean2',
+  'html-parse-stringify',
+  'i18next',
+  'pinyin-pro',
+  'react-i18next',
+  'romaja',
+  'wanakana'
+];
+function portedPackages() {
+  const packages = npmPackages().filter((p) => PORTED.includes(p.name) && existsSync(p.dir));
+  const missing = PORTED.filter((name) => !packages.some((p) => p.name === name));
+  if (missing.length) throw new Error(`not in apps/desktop/node_modules: ${missing.join(', ')}; run npm ci there`);
+  return packages.map((p) => ({ ...p, version: `${p.version}, in part, in Rust` }));
+}
+
+/** What the native build has of projects that are no package of it. */
+function others() {
+  const text = (name) => join(ROOT, 'tools/licenses/texts', name);
+  const one = (name, what, home, dir, licence = null) => ({ name, version: what, home, dir, licence, authors: [] });
+  const shaders = 'the shaders of gpui_renderer_d3d11';
+  return [
+    one('rust', 'standard library', 'https://github.com/rust-lang/rust', text('rust')),
+    one('slug', `coverage of curves, in ${shaders}`, 'https://github.com/EricLengyel/Slug', text('slug')),
+    one('windows-terminal', `contrast and gamma of text, in gpui and ${shaders}`, 'https://github.com/microsoft/terminal', text('terminal')),
+    one('skia', `correction of grayscale text, in ${shaders}`, 'https://github.com/google/skia', text('skia')),
+    one('nsis', '3.13, the installer', 'https://nsis.sourceforge.io', text('nsis')),
+    one('tauri', 'template and plugin of the installer', 'https://github.com/tauri-apps/tauri', join(ROOT, 'apps/desktop/node_modules/@tauri-apps/api'), 'MIT OR Apache-2.0'),
+    one('cldr', 'names of months and days, patterns of dates, numbers and lists', 'https://cldr.unicode.org', join(ROOT, 'tools/licenses/texts/cldr'), 'Unicode-3.0')
+  ];
 }
 
 /** The C++ copied into the audio engine; vendor/signalsmith/README.md says where each part is from. */
@@ -191,34 +270,48 @@ const unknown = [];
 
 function credit(project) {
   const found = files(project.dir);
-  const classified = found.map((f) => ({ ...f, kind: kindOf(f.text) }));
-  const shipped = new Set(classified.map((f) => f.kind).filter(Boolean));
+  const classified = found.map((f) => ({ ...f, kinds: kindsOf(f.text) }));
+  const shipped = new Set(classified.flatMap((f) => f.kinds));
   const ids = project.licence ? chosen(project.licence, shipped) : [...shipped];
   if (!ids.length) {
     unknown.push(project);
     return;
   }
-  const label = `${project.name} ${project.version} (${project.home})`;
+  const label = `${project.name} ${project.version} (${project.home})${project.changed ? `, changed for Nemora: ${project.changed}` : ''}`;
+  const print = (text) => {
+    const key = normalise(text);
+    const entry = short.get(key) ?? { text, projects: [] };
+    if (!entry.projects.includes(label)) entry.projects.push(label);
+    short.set(key, entry);
+  };
+  // A text under a licence the project does not name is of something it carries (Lucide's icons in
+  // gpui-kit-assets), and a patent grant goes with the licence beside it.
+  for (const f of classified) {
+    const isForeign = project.licence && f.kinds.length && !f.kinds.some((id) => project.licence.includes(id));
+    if (isForeign || /^patents/i.test(f.name)) print(f.text);
+  }
   for (const id of ids) {
     if (LONG.has(id)) {
       const entry = long.get(id) ?? { text: null, projects: [] };
-      entry.text ??= classified.find((f) => f.kind === id)?.text ?? null;
+      // A file that only names the licence is not its text.
+      entry.text ??= classified.find((f) => f.kinds.length === 1 && f.kinds[0] === id && f.text.length > 1000)?.text ?? null;
       const notice = classified.find((f) => /^notice/i.test(f.name));
       entry.projects.push(notice ? `${label}\n\n${notice.text}` : label);
       long.set(id, entry);
       continue;
     }
-    // The project's own text for this licence, or the only licence file it has.
-    const own = classified.find((f) => f.kind === id) ?? (classified.length === 1 && !classified[0].kind ? classified[0] : null);
+    // The project's own text for this licence, alone or with others in one file, or the only licence
+    // file it has.
+    const own =
+      classified.find((f) => f.kinds.length === 1 && f.kinds[0] === id) ??
+      classified.find((f) => f.kinds.includes(id)) ??
+      (classified.length === 1 && !classified[0].kinds.length ? classified[0] : null);
     const text = own?.text ?? standardText(id, project);
     if (!text) {
       unknown.push(project);
       continue;
     }
-    const key = normalise(text);
-    const entry = short.get(key) ?? { text, projects: [] };
-    entry.projects.push(label);
-    short.set(key, entry);
+    print(text);
   }
 }
 
@@ -250,16 +343,17 @@ const shortName = (projects) => {
 const crates = NATIVE
   ? [...rustCrates(join(ROOT, 'apps/desktop-native'), ['nemora-desktop-native']), ...rustCrates(ROOT, ['nemora-mcp'])]
   : rustCrates(ROOT, ['nemora-desktop', 'nemora-mcp']);
-const packages = NATIVE ? [] : npmPackages();
+const packages = NATIVE ? portedPackages() : npmPackages();
 const byNameVersion = new Map(crates.map((c) => [`${c.name} ${c.version}`, c]));
-const all = [...vendored(), ...byNameVersion.values(), ...packages].sort((a, b) => byText(a.name, b.name) || byText(a.version, b.version));
+const inside = [...byNameVersion.values()].filter((c) => !c.changed).flatMap(carried);
+const all = [...vendored(), ...(NATIVE ? others() : []), ...byNameVersion.values(), ...inside, ...packages].sort((a, b) => byText(a.name, b.name) || byText(a.version, b.version));
 
 // A standard text for each short licence, from a project that ships one, with its copyright
 // line to be replaced.
 for (const project of all) {
   for (const f of files(project.dir)) {
-    const kind = kindOf(f.text);
-    if (kind && !LONG.has(kind) && !STANDARD[kind] && /^Copyright/m.test(f.text)) STANDARD[kind] = f.text;
+    const [kind, ...more] = kindsOf(f.text);
+    if (kind && !more.length && !LONG.has(kind) && !STANDARD[kind] && /^Copyright/m.test(f.text)) STANDARD[kind] = f.text;
   }
 }
 for (const project of all) credit(project);
@@ -282,9 +376,11 @@ parts.push(
   )
 );
 if (NATIVE) {
-  // The cursors of the middle button's autoscroll, in the fork of GPUI's Windows platform.
+  // The cursors of the middle button's autoscroll, in the fork of GPUI's Windows platform, and the
+  // motion of scrolling (third_party/gpui/src/elements: wheel_motion.rs, autoscroll.rs).
   const cursors = 'third_party/gpui-platform-windows/resources/cursors/LICENSE';
-  parts.push(block('CHROMIUM', read(join(ROOT, cursors))));
+  const motion = "The motion of the wheel's scroll and of the autoscroll follows Chromium's code, in Rust.\n\n";
+  parts.push(block('CHROMIUM', motion + read(join(ROOT, cursors))));
 }
 for (const entry of [...short.values()].sort((a, b) => byText(a.projects[0], b.projects[0]))) {
   parts.push(block(shortName(entry.projects), `${entry.projects.join('\n')}\n\n${entry.text}`));
@@ -308,6 +404,6 @@ if (process.argv.includes('--check')) {
 } else {
   writeFileSync(OUT, text);
   console.log(
-    `wrote ${OUT}: ${byNameVersion.size} crates, ${packages.length} npm packages, ${short.size} short texts, ${long.size} long (${(text.length / 1024).toFixed(0)} KB)`
+    `wrote ${OUT}: ${byNameVersion.size} crates, ${packages.length} npm packages, ${inside.length} carried, ${short.size} short texts, ${long.size} long (${(text.length / 1024).toFixed(0)} KB)`
   );
 }

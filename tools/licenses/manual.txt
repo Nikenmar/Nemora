@@ -61,6 +61,10 @@ SOFTWARE.
 MATERIAL DESIGN ICONS
 =====================
 
+Google's Material Symbols and Material Icons
+(https://github.com/google/material-design-icons). The icon fonts of the native
+Nemora are cut from them and hold only the icons it uses.
+
    Apache License
    Version 2.0, January 2004
    http://www.apache.org/licenses/
@@ -267,6 +271,8 @@ MATERIAL DESIGN ICONS
 
 GEOLOGICA FONT
 ==============
+
+One file for each weight Nemora uses, made from the variable font.
 
 Copyright 2020 The Geologisk Project Authors (https://github.com/monokromskriftforlag/geologisk)
 
