@@ -131,6 +131,14 @@ The copy of `app/bench.ts` is the one change to the tag: since 3.0 the search bo
 bar, and the runner the tag carries still looks for it on the search page. The product code is the
 release's.
 
+Take the junction out before the worktree goes: `git worktree remove` follows it and empties this
+checkout's `node_modules` (Git for Windows 2.53). `rmdir` without `/s` removes the junction alone.
+
+```text
+cmd /c rmdir E:\tmp\nemora-306\apps\desktop\node_modules
+git worktree remove --force E:\tmp\nemora-306
+```
+
 The first benchmark, Nora 3.1.0 against Nemora 2.0 (docs/benchmark.md), ran an earlier shape of this
 harness (commit 15d96835): two library sizes and a launch per figure, about 25 minutes. Nora's hooks
 (`nora/apply-patch.py`, `nora/bench-main.ts`) are kept for it.
