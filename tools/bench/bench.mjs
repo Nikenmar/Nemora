@@ -379,7 +379,8 @@ async function run() {
         'They would share the machine with the measurement, and the guard could not tell their writes from a leak.'
     );
   }
-  const guard = createGuard();
+  // The library's tracks are hard links to the user's files: a change to one is a change to theirs.
+  const guard = createGuard([config.libraries.large.dir]);
   const hz = ratedHz();
 
   const raw = {

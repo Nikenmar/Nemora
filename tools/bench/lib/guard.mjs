@@ -3,7 +3,9 @@
  *
  * Every launch is bracketed by a fingerprint of the places a player writes when it is NOT isolated:
  * the real profiles of both players, Nemora's WebView2 state, Nora's updater cache, the protocol
- * handler and autostart entries in the registry. Any difference fails the run loudly. It only works
+ * handler and autostart entries in the registry, and the run's music library: its tracks are hard
+ * links to the user's own files, so a write to one would be a write to the original. Any difference
+ * fails the run loudly. It only works
  * when the real players are closed, which is also what a fair measurement needs, so that is checked
  * before anything starts.
  */
@@ -50,12 +52,14 @@ function walk(dir, out) {
 const registry = (key) =>
   spawnSync('reg', ['query', key, '/s'], { encoding: 'utf8' }).stdout?.replace(/\r/g, '').trim() ?? '';
 
-export function createGuard() {
+/** @param {string[]} [also] more folders to fingerprint: the run's music library */
+export function createGuard(also = []) {
+  const watched = [...WATCHED_DIRS, ...also];
   return {
-    dirs: WATCHED_DIRS.filter(existsSync),
+    dirs: watched.filter(existsSync),
     fingerprint() {
       const files = new Map();
-      for (const dir of WATCHED_DIRS) if (existsSync(dir)) walk(dir, files);
+      for (const dir of watched) if (existsSync(dir)) walk(dir, files);
       const keys = Object.fromEntries(WATCHED_KEYS.map((key) => [key, registry(key)]));
       return { files, keys };
     },

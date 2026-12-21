@@ -107,6 +107,9 @@ the run to the user's friends.
 - The real profiles (`%APPDATA%\Nemora`, Nemora's WebView2 folder) and the `nemora` protocol and
   autostart registry keys are fingerprinted before and after; any difference stops the benchmark
   with the list of changes.
+- So is the run's library: its tracks are hard links to the user's own files, so a write to one
+  would be a write to the original. No step writes to a track; the fingerprint proves it. Deleting
+  the run folder removes the links and leaves the originals.
 - Only the launched process tree is ever killed, and only if it does not quit by itself.
 
 ## Building the two sides
