@@ -53,6 +53,7 @@ pub mod tournament;
 pub mod transfer;
 pub mod versions;
 pub mod window_geometry;
+pub mod workers;
 
 pub use error::{Error, Result};
 

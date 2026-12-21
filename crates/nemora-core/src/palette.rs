@@ -58,15 +58,17 @@ pub fn fill_missing(
     if hashes.is_empty() {
         return Ok(0);
     }
-    let palettes: Vec<(String, String)> = hashes
-        .into_par_iter()
-        .map(|hash| {
-            let json = image::open(store.thumbnail_path(&hash, THUMB_SIZES[1]))
-                .map(|image| to_json(&hash, &palette_of(&image)))
-                .unwrap_or_else(|_| "{}".to_owned());
-            (hash, json)
-        })
-        .collect();
+    let palettes: Vec<(String, String)> = crate::workers::run(hashes.len(), || {
+        hashes
+            .into_par_iter()
+            .map(|hash| {
+                let json = image::open(store.thumbnail_path(&hash, THUMB_SIZES[1]))
+                    .map(|image| to_json(&hash, &palette_of(&image)))
+                    .unwrap_or_else(|_| "{}".to_owned());
+                (hash, json)
+            })
+            .collect()
+    });
     write(&palettes)?;
     Ok(palettes.len())
 }

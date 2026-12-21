@@ -413,14 +413,16 @@ pub fn scan_folders_with_fs<F: ScanFs>(
     let total = to_process.len();
     let done = AtomicUsize::new(0);
     progress(0, total);
-    let results: Vec<_> = to_process
-        .into_par_iter()
-        .map(|(file, existed)| {
-            let result = (process(file, covers, &claims), existed);
-            progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
-            result
-        })
-        .collect();
+    let results: Vec<_> = crate::workers::run(total, || {
+        to_process
+            .into_par_iter()
+            .map(|(file, existed)| {
+                let result = (process(file, covers, &claims), existed);
+                progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
+                result
+            })
+            .collect()
+    });
     let failed_covers = claims.failed.into_inner().unwrap_or_default();
 
     let tx = db.conn_mut().transaction()?;

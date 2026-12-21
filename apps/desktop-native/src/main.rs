@@ -267,6 +267,7 @@ fn main() {
         Some(Some(claimed)) => Some(claimed),
         None => None,
     };
+    nemora_core::workers::keep_few();
     // Into the web build's journal only as installed; any other run tells the console its warnings.
     system::journal::start(as_installed);
     // A restore the settings staged takes the profile's place, and a new profile gets its database,

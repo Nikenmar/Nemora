@@ -569,33 +569,35 @@ pub fn layout_islands(
     }
 
     // Level 2: each island's songs by their own links, fitted into the island's disc.
-    let inner: Vec<Vec<(usize, (f64, f64))>> = islands
-        .par_iter()
-        .enumerate()
-        .map(|(k, &g)| {
-            let ids: Vec<String> = members[g].iter().map(|&i| songs[i].clone()).collect();
-            let own: HashSet<&str> = ids.iter().map(String::as_str).collect();
-            let sub: BTreeMap<String, Vec<(String, f64)>> = ids
-                .iter()
-                .filter_map(|id| {
-                    let list: Vec<(String, f64)> =
-                        links.get(id)?.iter().filter(|(b, _)| own.contains(b.as_str())).cloned().collect();
-                    (!list.is_empty()).then(|| (id.clone(), list))
-                })
-                .collect();
-            let (unit, _) = layout(&ids, &sub, None, None);
-            // Into the disc: centred on its middle, its farthest song just inside the shore.
-            let (cx, cy) = unit.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-            let (cx, cy) = (cx / unit.len() as f64, cy / unit.len() as f64);
-            let far = unit.iter().map(|p| ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()).fold(0.0, f64::max);
-            let scale = if far > 1e-9 { (r[k] - 0.3).max(0.1) / far } else { 0.0 };
-            members[g]
-                .iter()
-                .zip(unit)
-                .map(|(&i, p)| (i, (centre[k].0 + (p.0 - cx) * scale, centre[k].1 + (p.1 - cy) * scale)))
-                .collect()
-        })
-        .collect();
+    let inner: Vec<Vec<(usize, (f64, f64))>> = crate::workers::run(n, || {
+        islands
+            .par_iter()
+            .enumerate()
+            .map(|(k, &g)| {
+                let ids: Vec<String> = members[g].iter().map(|&i| songs[i].clone()).collect();
+                let own: HashSet<&str> = ids.iter().map(String::as_str).collect();
+                let sub: BTreeMap<String, Vec<(String, f64)>> = ids
+                    .iter()
+                    .filter_map(|id| {
+                        let list: Vec<(String, f64)> =
+                            links.get(id)?.iter().filter(|(b, _)| own.contains(b.as_str())).cloned().collect();
+                        (!list.is_empty()).then(|| (id.clone(), list))
+                    })
+                    .collect();
+                let (unit, _) = layout(&ids, &sub, None, None);
+                // Into the disc: centred on its middle, its farthest song just inside the shore.
+                let (cx, cy) = unit.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+                let (cx, cy) = (cx / unit.len() as f64, cy / unit.len() as f64);
+                let far = unit.iter().map(|p| ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()).fold(0.0, f64::max);
+                let scale = if far > 1e-9 { (r[k] - 0.3).max(0.1) / far } else { 0.0 };
+                members[g]
+                    .iter()
+                    .zip(unit)
+                    .map(|(&i, p)| (i, (centre[k].0 + (p.0 - cx) * scale, centre[k].1 + (p.1 - cy) * scale)))
+                    .collect()
+            })
+            .collect()
+    });
     let mut pos = vec![(f64::NAN, f64::NAN); n];
     for list in inner {
         for (i, p) in list {
