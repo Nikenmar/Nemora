@@ -1,7 +1,7 @@
 {
   "latestVersion": {
     "version": "3.1.0-stable",
-    "releaseDate": "2026-12-19T18:00:00.000Z",
+    "releaseDate": "2026-12-21T18:00:00.000Z",
     "notes": {
       "new": [
         {
@@ -51,7 +51,7 @@
   "versions": [
     {
       "version": "3.1.0-stable",
-      "releaseDate": "2026-12-19T18:00:00.000Z",
+      "releaseDate": "2026-12-21T18:00:00.000Z",
       "notes": {
         "new": [
           {
