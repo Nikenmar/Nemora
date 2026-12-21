@@ -45,6 +45,31 @@ export function cpuPercent(events, from, to) {
   return ((last.cpu - first.cpu) / (last.t - first.t)) * 100;
 }
 
+/**
+ * CPU as a percentage of ONE core from the processor cycles the tree ran, counted by Windows at the
+ * processor's rated frequency (`hz`). Exact where `cpuPercent` is not: process times advance in
+ * 15.6 ms ticks, which at idle is most of the figure. Falls back to the ticks without a frequency.
+ */
+export function cpuPercentCycles(events, from, to, hz) {
+  const samples = metricSamples(events).filter((e) => e.t >= from && e.t <= to && e.cyc != null);
+  if (!hz || samples.length < 2) return cpuPercent(events, from, to);
+  const first = samples[0];
+  const last = samples.at(-1);
+  return ((last.cyc - first.cyc) / hz / ((last.t - first.t) / 1000)) * 100;
+}
+
+const gpuSamples = (events, from, to) => events.filter((e) => e.k === 'g' && e.t >= from && e.t <= to);
+
+/** The GPU's 3D engines busy with the tree's work, as a percentage of one engine's time. */
+export function gpuPercent(events, from, to) {
+  const samples = gpuSamples(events, from, to);
+  if (samples.length < 2) return null;
+  return ((samples.at(-1).gpu - samples[0].gpu) / (samples.at(-1).t - samples[0].t)) * 100;
+}
+
+/** The tree's dedicated video memory over a window, its median. */
+export const gpuMemory = (events, from, to) => median(gpuSamples(events, from, to).map((e) => e.gmem));
+
 /** Bytes the tree read (`rd`) or wrote (`wr`) between two times. */
 export function ioBytes(events, from, to, field) {
   const samples = metricSamples(events).filter((e) => e.t >= from && e.t <= to && e[field] != null);
@@ -188,6 +213,112 @@ export const reduce = {
       workingSet: memory(events, from, to, 'ws'),
       dropouts,
       heard
+    };
+  },
+
+  /**
+   * One launch that does what a person does in a sitting, measured phase by phase: the window
+   * starting, a while at rest, a walk through the pages and a search, a song played with the window
+   * open, minimized and hidden in the tray, and the change to the next song. Each figure is taken
+   * over its own window of time, so one launch gives what took four kinds of launch before.
+   */
+  session(launch, { rest, listen, hz, muted = false }) {
+    const { marks, events, spawnedAt } = launch;
+    const ready = mark(marks, 'ready')?.at;
+    const shown = windowShownAt(events);
+    if (!ready) return { ok: false, reason: 'never ready' };
+    const done = mark(marks, 'done')?.at;
+    if (!done) return { ok: false, reason: 'the scenario did not finish' };
+    const restFrom = spawnedAt + rest.fromMs;
+    const restTo = restFrom + rest.forMs;
+    if (ready > restFrom) return { ok: false, reason: 'not ready before the rest began' };
+
+    const pages = marksNamed(marks, 'page').map((m) => m.data);
+    const searches = marksNamed(marks, 'search').map((m) => m.data);
+    const browseFrom = marks.find((m) => m.name === 'page')?.at;
+    const scroll = mark(marks, 'scroll');
+    const browseTo = scroll?.at ?? browseFrom;
+
+    const requested = mark(marks, 'play-requested')?.at;
+    if (!requested) return { ok: false, reason: 'never asked to play' };
+    // A check of the harness plays muted: the windows are taken from the request, and nothing is
+    // said about sound.
+    const firstSound = muted ? requested : audio(events, requested, Infinity).find(loud)?.t;
+    if (!firstSound) return { ok: false, reason: 'SILENT: no sound left the app' };
+
+    // The playing windows: open from the first sound, then after each change of the window. A
+    // window counts only while sound is heard through most of it.
+    const minimized = marksNamed(marks, 'window').find((m) => m.data?.state === 'minimized')?.at;
+    const hidden = marksNamed(marks, 'window').find((m) => m.data?.state === 'hidden')?.at;
+    const playing = (from, forMs) => {
+      if (!from) return null;
+      const to = from + forMs;
+      const window = audio(events, from, to);
+      const heard = window.length ? window.filter(loud).length / window.length : 0;
+      let dropouts = null;
+      if (captured(events) && !anotherAppPlaying(events, from, to)) {
+        const silences = silencesIn(events, from, to);
+        dropouts = { count: silences.length, ms: silences.reduce((sum, s) => sum + s.d, 0) };
+      }
+      return {
+        heard,
+        cpuPercent: cpuPercentCycles(events, from, to, hz),
+        gpuPercent: gpuPercent(events, from, to),
+        privateWorkingSet: memory(events, from, to, 'pws'),
+        dropouts
+      };
+    };
+    const open = playing(firstSound + listen.settleMs, listen.openMs);
+    const inBackground = (at) => playing(at && at + listen.settleMs, listen.backgroundMs);
+    const shrunk = inBackground(minimized);
+    const tray = inBackground(hidden);
+    const silent = muted ? null : [['open', open], ['minimized', shrunk], ['tray', tray]].find(([, w]) => w && w.heard < 0.6);
+    if (silent) return { ok: false, reason: `SILENT for most of the ${silent[0]} window (${Math.round(silent[1].heard * 100)} % heard)` };
+
+    let transition = null;
+    const seek = mark(marks, 'seek-to-end');
+    const check = mark(marks, 'transition-check')?.data;
+    if (seek && check?.firstWasPlaying && check.secondIsPlaying && captured(events)) {
+      const endsAt = seek.data.endsAt;
+      const others = anotherAppPlaying(events, seek.at, endsAt + 4_000);
+      const after = audio(events, endsAt + 1_000, endsAt + 4_000).some(loud);
+      if (!others && after) {
+        const silences = silencesIn(events, endsAt - 2_500, endsAt + 2_500);
+        transition = { gapMs: Math.max(0, ...silences.map((e) => e.d)), silences: silences.length };
+      }
+    }
+
+    return {
+      ok: true,
+      windowMs: shown ? shown - spawnedAt : null,
+      // Ready is on screen: a build that paints before its window is shown is ready when it is.
+      readyMs: Math.max(ready, shown ?? ready) - spawnedAt,
+      startCpuSeconds: cpuSeconds(events, spawnedAt, restFrom),
+      startBytesRead: ioBytes(events, spawnedAt, restFrom, 'rd'),
+      startBytesWritten: ioBytes(events, spawnedAt, restFrom, 'wr'),
+      rest: {
+        privateWorkingSet: memory(events, restFrom, restTo, 'pws'),
+        cpuPercent: cpuPercentCycles(events, restFrom, restTo, hz),
+        gpuPercent: gpuPercent(events, restFrom, restTo),
+        gpuMemory: gpuMemory(events, restFrom, restTo),
+        processes: processCount(events, restFrom, restTo)
+      },
+      pages: Object.fromEntries(pages.map((p) => [p.label, p.ms])),
+      searchMs: median(searches.map((s) => s.ms)),
+      searches,
+      scroll: scroll?.data ?? null,
+      browse: browseFrom
+        ? {
+            cpuSeconds: cpuSeconds(events, browseFrom, browseTo),
+            peakPrivateWorkingSet: peak(events, 'pws', browseFrom, requested),
+            gpuMemory: gpuMemory(events, browseFrom, requested)
+          }
+        : null,
+      startMs: muted ? null : firstSound - requested,
+      open,
+      minimized: shrunk,
+      tray,
+      transition
     };
   },
 

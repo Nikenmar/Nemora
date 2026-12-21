@@ -35,17 +35,15 @@ if (!ROOT) throw new Error('usage: card.mjs --root <benchmark folder> [--out <fi
 const raw = JSON.parse(readFileSync(join(ROOT, 'results', 'raw.json'), 'utf8'));
 const [A, B] = Object.keys(raw.apps);
 
-// Not numbers, so not in raw.json: what each side is built on, for the legend.
+// What each side is built on, for the legend: from raw.json when the run recorded it, as this
+// harness's runs do, else the first benchmark's two players.
 const RUNTIME = { nora: 'Electron', nemora: 'Tauri' };
+const runtime = (app) => raw.apps[app].runtime ?? RUNTIME[app];
 
-/** The median over the good runs of one phase (and variant), as the report computes it. */
-const of = (app, phase, variant, pick) =>
-  median(
-    raw.launches
-      .filter((l) => l.phase === phase && l.app === app && (variant === undefined || l.variant === variant) && l.metrics?.ok)
-      .map((l) => pick(l.metrics))
-  );
-const both = (phase, variant, pick) => [of(A, phase, variant, pick), of(B, phase, variant, pick)];
+/** The median over the good runs of one phase, as the report computes it. */
+const of = (app, phase, pick) =>
+  median(raw.launches.filter((l) => l.phase === phase && l.app === app && l.metrics?.ok).map((l) => pick(l.metrics)));
+const both = (phase, pick) => [of(A, phase, pick), of(B, phase, pick)];
 
 const fmt = {
   mb: (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1048576)} MB`),
@@ -54,19 +52,17 @@ const fmt = {
   gap: (ms) => (ms === 0 ? 'none' : `${Math.round(ms)} ms`)
 };
 
-const scale = raw.library.large ? 'large' : 'small';
-const tracks = raw.library[scale];
 const row = (label, [a, b], format) => a != null && b != null && { label, a, b, format };
 const rows = [
   // The installer is left out: its size tells the same story as the installed size.
   row('Installed on disk', [raw.apps[A].installedBytes, raw.apps[B].installedBytes], fmt.mb),
-  row('Window on screen', both('startup', scale, (m) => m.windowMs), fmt.seconds),
-  row('RAM in use', both('startup', scale, (m) => m.steadyPrivateWorkingSet), fmt.mb),
-  row(`Building a ${tracks}-track library`, both('scan', scale, (m) => m.finishedMs), fmt.seconds),
-  row('Disk writes while building',both('scan', scale, (m) => m.bytesWritten), fmt.mb),
-  row('CPU while a track plays', both('playback', 'flac', (m) => m.cpuPercent), fmt.percent),
-  row('RAM while a track plays', both('playback', 'flac', (m) => m.privateWorkingSet), fmt.mb),
-  row('Silence between two songs', both('transition', null, (m) => m.gapMs), fmt.gap)
+  row('Window on screen', both('session', (m) => m.windowMs), fmt.seconds),
+  row('RAM at rest', both('session', (m) => m.rest.privateWorkingSet), fmt.mb),
+  row('RAM after using every page', both('session', (m) => m.browse?.peakPrivateWorkingSet), fmt.mb),
+  row('CPU while a track plays', both('session', (m) => m.open?.cpuPercent), fmt.percent),
+  row('CPU while it plays in the tray', both('session', (m) => m.tray?.cpuPercent), fmt.percent),
+  row('RAM while a track plays', both('session', (m) => m.open?.privateWorkingSet), fmt.mb),
+  row(`Building a ${raw.library.tracks}-track library`, both('scan', (m) => m.finishedMs), fmt.seconds)
 ].filter(Boolean);
 
 // The app's dark theme, verbatim.
@@ -170,7 +166,7 @@ const legendDot = (color, label) =>
     h('div', { style: { display: 'flex', width: '11px', height: '11px', borderRadius: '6px', background: color } }),
     h('div', { style: { display: 'flex', fontSize: '15px', color: COLORS.muted } }, label)
   );
-const legendName = (app) => [raw.apps[app].label, RUNTIME[app]].filter(Boolean).join(', ');
+const legendName = (app) => [raw.apps[app].label, runtime(app)].filter(Boolean).join(', ');
 
 const card = h(
   'div',

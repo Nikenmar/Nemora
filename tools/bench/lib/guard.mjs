@@ -84,7 +84,7 @@ export function runningPlayers() {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "Get-Process -Name nemora,nemora-desktop,Nora -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }"
+      "Get-Process -Name nemora,nemora-native,nemora-desktop,Nora -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }"
     ],
     { encoding: 'utf8' }
   ).stdout;

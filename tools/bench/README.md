@@ -1,113 +1,132 @@
-# Benchmark: Nora 3.1.0 against Nemora 2.0
+# Benchmark: Nemora 3.0.6 (WebView2) against Nemora 3.1.0 (GPUI)
 
 One folder per benchmark. Everything a run writes goes into it, and nothing else on the machine is
-touched; deleting the folder removes every trace.
+touched; deleting the folder removes every trace. A run takes about five minutes.
 
 ```text
-node tools/bench/bench.mjs prepare --root E:\bench\2026-10   # sample the libraries, write bench.json
-node tools/bench/bench.mjs run     --root E:\bench\2026-10   # ~70 min; --quick for a short check
-node tools/bench/bench.mjs report  --root E:\bench\2026-10   # rebuild results\report.md from raw.json
-node tools/bench/card.mjs          --root E:\bench\2026-10 --out resources/features/benchmark.png
+node tools/bench/bench.mjs prepare --root E:\NemoraBench\2026-12   # link the collection, write bench.json
+node tools/bench/bench.mjs run     --root E:\NemoraBench\2026-12   # about 5 min
+node tools/bench/bench.mjs report  --root E:\NemoraBench\2026-12   # rebuild results\report.md from raw.json
+node tools/bench/card.mjs          --root E:\NemoraBench\2026-12 --out resources/features/benchmark.png
 ```
 
-`card.mjs` draws the README's benchmark card (`resources/features/benchmark.png`; without `--out`,
-`results\benchmark.png` in the run folder). It needs `npm install` in `tools/bench` once (satori, resvg) and Python with fontTools to
-convert the app's Poppins to ttf; the harness itself runs on Node alone.
+`card.mjs` draws the README's benchmark card (without `--out`, `results\benchmark.png` in the run
+folder). It needs `npm install` in `tools/bench` once (satori, resvg) and Python with fontTools to
+convert the app's Poppins to ttf; the harness itself runs on Node alone (24 or later: `node:sqlite`).
 
-Close every Nemora and Nora first, the tray icon included; `run` refuses to start otherwise. Close
-anything else that plays sound too: a playback or transition run during which another app adds sound
-to the device is discarded. Apps that only record the desktop audio (OBS, Discord) are recognised as
-mirrors and do not count, but OBS still costs CPU that both players then share.
+Close every Nemora first, the tray icon included; `run` refuses to start otherwise. Close anything
+else that plays sound too: a session during which another app adds sound to the device loses its
+dropout and song-change figures. Apps that only record the desktop audio (OBS, Discord) are
+recognised as mirrors and do not count, but OBS still costs CPU that both builds then share. The
+sessions play out loud, and the windows open on the desktop as they would for a person: leave the
+machine alone for the five minutes.
 
-`prepare` takes `--count` (the small library, 400 by default), `--large` (the scale library, 0 for the
-whole collection) and `--source` (music folders; by default those of the installed Nemora).
+`prepare` takes `--large` (0, the default, for the whole collection), `--count` (the sample the songs
+to play and the search terms are chosen from, 200 by default) and `--source` (music folders; by
+default those of the installed Nemora).
+
+## Checking the harness
+
+```text
+node tools/bench/bench.mjs prepare --root E:\NemoraBench\check --large 300
+node tools/bench/bench.mjs run     --root E:\NemoraBench\check --quick --muted
+```
+
+One launch of each kind, the sessions muted, so the check can run on a hidden desktop
+(`tools/gpui-parity/hidden.py`) without a sound or a window in the way; the playing figures are not
+taken, and the report says so. Its folder is not for a real run: its profiles are muted.
 
 ## What runs where
 
 - **The apps carry the hooks.** Both builds take `--bench=<folder>`, which moves their profile,
-  renderer state, logs and temp files into that folder, turns off what would reach outside it
-  (update checks, the `nora://` protocol registration, global shortcuts, the single-instance hand-off
-  to an installed copy, the 1.x import, Nemora's HTTP cookie jar), keeps both players OFFLINE, and
-  runs a scenario. Offline because a request to the internet is noise in every figure, and an
-  asymmetry whenever one side gets an answer the other does not.
-  - Nemora: `apps/desktop/src-tauri/src/bench.rs`, `apps/desktop/src/platform/api/bench.ts`.
-  - Nora: `nora/apply-patch.py` builds the same hooks into a checkout of `v3.1.0-stable`
-    (`nora/bench-main.ts` is its main-process half). Without the flag the build behaves as the release.
-- **One scenario runner for both.** `app/bench.ts` is copied into both views unchanged; it opens
-  pages, types searches, scrolls, links the library folder, plays, queues and seeks through each
-  app's own `App` callbacks (`app/bridge.py` wires them in), records frame times, and writes a
-  timestamped mark for every step.
+  view state, logs and temp files into that folder, turns off what would reach outside it (update
+  checks, autostart, the agent pipe, the single-instance hand-off to an installed copy, the 1.x
+  import), keeps both OFFLINE, and runs a scenario. Offline because a request to the internet is
+  noise in every figure, and an asymmetry whenever one side gets an answer the other does not.
+  - Shared: `crates/nemora-shell/src/bench.rs` (the folder, the marks, the scenario file).
+  - Web: `apps/desktop/src-tauri/src/bench.rs`, `apps/desktop/src/platform/api/bench.ts`, and
+    `app/bench.ts` copied into the view (`nemora/apply-hooks.py`, `app/bridge.py`). It opens pages,
+    types searches, scrolls, links the library folder, plays, queues and seeks through the view's
+    own `App` callbacks.
+  - Native: `apps/desktop-native/src/bench.rs` takes the same steps through the window's own
+    navigation, title-bar search field, player and library, and writes the same marks with the same
+    data.
+- **The same clock for a page in both.** A page is timed to the frame after the one that drew its
+  first item (a song row, a card; for Home and Search the page itself): `requestAnimationFrame` in
+  the view, `Window::on_next_frame` in the native window. A typed search includes the pause each
+  build waits for typing to stop, 250 ms in 3.0.6 and 120 ms in 3.1.0; the report says so on the
+  row.
 - **One instrument outside both.** `lib/sampler.ps1` watches the process tree from Windows: when the
-  window becomes visible, CPU, private working set and I/O of every process in the tree, the peak
-  meter of the tree's audio sessions and of every other app's. In the playback and transition phases
-  it also records what the device plays (WASAPI loopback) and reports every silence of 2 ms or more:
-  the peak meter refreshes only every few tens of ms and reports the loudest moment of that period,
-  so a short silence inside music never shows on it.
+  window becomes visible; CPU as processor cycles (exact at idle, where process times advance in
+  15.6 ms ticks) and as process times; private working set and I/O of every process in the tree; the
+  time the GPU's 3D engines spent on the tree's work and its dedicated video memory (the counters
+  Task Manager shows); the peak meter of the tree's audio sessions and of every other app's. In the
+  sessions it also records what the device plays (WASAPI loopback) and reports every silence of
+  2 ms or more: the peak meter refreshes only every few tens of ms and reports the loudest moment of
+  that period, so a short silence inside music never shows on it. One sampler serves every launch
+  of a kind; compiling it takes seconds.
 
 ## The run folder
 
 ```text
 <root>\
   bench.json              builds, run counts, the tracks; edit before `run` if needed
-  library-small\          hard links to the sampled tracks (copies if on another volume)
-  library-large\          the same for the scale runs
-  blank\<app>\            the primed empty profile every scan starts from
-  base\<size>\<app>\      the profile after the first good scan of that size
-  runs\<phase>-<variant>-<app>-N\  one launch: profile, webview, logs, marks, events, bench-env.json
+  library-large\          hard links to the collection (copies if on another volume)
+  library-small\          the sample the tracks and search terms were chosen from
+  installer\              the native build's installer, for its size (see below)
+  blank\<app>\            the empty profile every scan starts from
+  base\<app>\             the profile after the first good scan
+  runs\<phase>-<app>-N\   one launch: profile, webview, logs, marks, events, bench-env.json
   results\raw.json        every launch, its metrics, discards with their reason
   results\report.md       the table
 ```
 
-## Phases
+## Launches
 
-| Phase | Starts from | Measures |
+| Launch | Starts from | Measures |
 |---|---|---|
-| prime | nothing | each player opened twice on an empty profile; not measured, see below |
-| scan (small, large) | the primed profile | adding the library with the song list on screen: songs listed, everything done, CPU time, peak RAM, bytes written, profile size afterwards, and the interface meanwhile (long and frozen frames) |
-| startup (small, large) | the scanned profile | window on screen, ready, CPU time and disk I/O in the first minute, RAM and idle CPU over 60 to 70 s |
-| ui (small, large) | the scanned profile | each page opened twice, three searches typed into the search box, an 8 s scroll of the song list (frame times) |
-| playback | the small scanned profile | FLAC and MP3 with the window open, FLAC minimized and hidden in the tray: time to first sound, CPU and RAM over 20 s of confirmed sound, dropouts |
-| transition | the small scanned profile | two queued songs, the first ending loud and the second starting loud: the silence between them |
+| prime | nothing | each build opened once on an empty profile and closed; Discord's presence is then turned off in it |
+| scan, twice per build | the primed profile | adding the library with the song list on screen: songs listed, everything done, CPU time, peak RAM, bytes written, profile size afterwards, the interface meanwhile |
+| session, twice per build | the scanned profile | window on screen, ready; CPU time and disk I/O in the first 10 s; RAM, CPU, GPU and video memory at rest from 10 to 16 s; each page opened twice, the search page, three searches, a 3 s scroll of the song list; a FLAC with the window open (6 s), minimized (4 s) and hidden in the tray (4 s): time to first sound, CPU, GPU, RAM, dropouts; the silence between two queued songs |
 
-Launches alternate between the players, and each waits until the whole machine has been under 6 %
-CPU for two seconds (a run that never got there is kept and flagged in the report). Playback runs
-where Windows hears no sound are discarded. `prepare` chooses the tracks with ffmpeg: playback tracks
-loud from the first quarter second and never quiet in the first 40 s, so the start of the sound is the
-start of the track and any silence in the window is a dropout; the transition pair ending and starting
-loud, so any silence at the change is the player's.
+Launches alternate between the builds, and each waits until the whole machine is under 6 % CPU (a
+launch that never got there is kept and flagged in the report). A playing window in which Windows
+hears no sound discards the session. `prepare` chooses the tracks with ffmpeg: the song to play loud
+from the first quarter second and never quiet in its first 40 s, so the start of the sound is the
+start of the track and any silence in a window is a dropout; the pair for the change ending and
+starting loud, so any silence at the change is the player's.
 
-**Why prime.** Nora 3.1.0 does not record its store migrations when it creates a fresh profile. The
-second launch therefore runs every migration, including 3.0.0's, which empties the library. A library
-built in the very first session of a new Nora 3.1.0 install is gone at the next start (reproduced:
-30 songs before, 0 after). Priming gives both players the profile of someone who has opened the app
-before, which is also the honest starting point for timing a scan.
-
-Opening a page the first time includes loading that page's code, and a typed search includes the
-view's 250 ms pause after typing; the view is the same code in both players, so those rows compare
-the runtimes, not two implementations.
+Discord's presence is off in every run's profile: a release build carries its application id, so a
+Discord running on the machine would add a second program's work to one build's figures and show
+the run to the user's friends.
 
 ## Isolation, checked every launch
 
 - `bench-env.json`, written by the app itself, lists every location it writes to; each must lie
-  inside the run folder, and the profile and webview folders must have been created there.
-- The real profiles (`%APPDATA%\Nemora`, `%APPDATA%\Nora`, Nemora's WebView2 folder, Nora's updater
-  cache) and the `nora`/`nemora` protocol and autostart registry keys are fingerprinted before and
-  after; any difference stops the benchmark with the list of changes.
+  inside the run folder, and the profile and webview folders named there must have been created.
+- The real profiles (`%APPDATA%\Nemora`, Nemora's WebView2 folder) and the `nemora` protocol and
+  autostart registry keys are fingerprinted before and after; any difference stops the benchmark
+  with the list of changes.
 - Only the launched process tree is ever killed, and only if it does not quit by itself.
 
 ## Building the two sides
 
 ```text
-# Nemora: a release build (a debug build would flatter Electron)
-cd apps/desktop && npx tauri build --config "{\"bundle\":{\"createUpdaterArtifacts\":false}}"
+# 3.0.6, the last web build, from its tag; the view's packages are the same as on this branch
+git worktree add --detach E:\tmp\nemora-306 v3.0.6-stable
+New-Item -ItemType Junction -Path E:\tmp\nemora-306\apps\desktop\node_modules -Target <repo>\apps\desktop\node_modules
+copy tools\bench\app\bench.ts E:\tmp\nemora-306\apps\desktop\src\renderer\src\other\bench.ts
+cd E:\tmp\nemora-306\apps\desktop && npx tauri build --config <file with {"bundle":{"createUpdaterArtifacts":false}}>
 
-# Nora 3.1.0 with the hooks, from the upstream tag
-git -C <Nora repo> worktree add -b bench/nora-3.1.0 E:\NemoraBench\nora-3.1.0 v3.1.0-stable
-cd E:\NemoraBench\nora-3.1.0 && npm ci
-python <Nemora repo>\tools\bench\nora\apply-patch.py E:\NemoraBench\nora-3.1.0
-npm run build:unpack          # dist\win-unpacked\Nora.exe, Electron 35.0.3 as in the release
+# 3.1.0, the native build, and its installer without the MCP server, as the web bundle above is
+cd apps\desktop-native && cargo build --release
+python tools\release\installer.py --mcp none --out <root>\installer
 ```
 
-`python tools/bench/nemora/apply-hooks.py` copies `app/bench.ts` into Nemora's view after a change.
-Installer and installed sizes are taken from the official Nora 3.1.0 release files named in
-`bench.json`, since the bench build differs from them only by the hooks.
+The copy of `app/bench.ts` is the one change to the tag: since 3.0 the search box is in the title
+bar, and the runner the tag carries still looks for it on the search page. The product code is the
+release's.
+
+The first benchmark, Nora 3.1.0 against Nemora 2.0 (docs/benchmark.md), ran an earlier shape of this
+harness (commit 15d96835): two library sizes and a launch per figure, about 25 minutes. Nora's hooks
+(`nora/apply-patch.py`, `nora/bench-main.ts`) are kept for it.

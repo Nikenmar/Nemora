@@ -25,29 +25,18 @@ function ratio(a, b, up = false) {
   return r > 1 ? `${r.toFixed(r >= 10 ? 0 : 1)}× better` : `${(1 / r).toFixed(1)}× worse`;
 }
 
-const PLAYBACK = {
-  flac: 'Playing FLAC, window open',
-  mp3: 'Playing MP3, window open',
-  'flac-minimized': 'Playing FLAC, window minimized',
-  'flac-tray': 'Playing FLAC, hidden in the tray'
-};
-
 export function writeReport(root, raw) {
   const apps = Object.keys(raw.apps);
   const [a, b] = apps;
-  const good = (phase, app, variant) =>
-    raw.launches
-      .filter((l) => l.phase === phase && l.app === app && (variant === undefined || l.variant === variant) && l.metrics?.ok)
-      .map((l) => l.metrics);
+  const good = (phase, app) =>
+    raw.launches.filter((l) => l.phase === phase && l.app === app && l.metrics?.ok).map((l) => l.metrics);
 
   const rows = [];
   const section = (title) => rows.push({ title });
-  const row = (label, pick, format, { phase, variant, up = false, total = false } = {}) => {
-    const values = Object.fromEntries(
-      apps.map((app) => [app, phase ? good(phase, app, variant).map(pick) : [pick(raw.apps[app])]])
-    );
+  const row = (label, pick, format, { phase, up = false, total = false } = {}) => {
+    const values = Object.fromEntries(apps.map((app) => [app, phase ? good(phase, app).map(pick) : [pick(raw.apps[app])]]));
     const known = (app) => values[app].filter((v) => v != null);
-    // A rare event (a dropout in one run of three) is the finding; a median would read it as none.
+    // A rare event (a dropout in one run of two) is the finding; a median would read it as none.
     const med = Object.fromEntries(
       apps.map((app) => [app, total ? (known(app).length ? known(app).reduce((s, v) => s + v, 0) : null) : median(values[app])])
     );
@@ -62,89 +51,80 @@ export function writeReport(root, raw) {
     };
     rows.push({ label, cells: apps.map(cell), ratio: b ? ratio(med[a], med[b], up) : '' });
   };
+  const scan = { phase: 'scan' };
+  const session = { phase: 'session' };
+  const rest = raw.windows?.rest;
+  const listen = raw.windows?.listen;
+  const seconds = (ms) => `${Math.round(ms / 1000)} s`;
 
   section('Install');
   row('Installer download', (x) => x.installerBytes, fmt.mb);
-  row('Installed on disk', (x) => x.installedBytes, fmt.mb);
+  row('Installed on disk (the program; WebView2 comes with Windows)', (x) => x.installedBytes, fmt.mb);
 
-  const sizes = ['small', 'large'].filter((size) => raw.launches.some((l) => l.variant === size));
-  const tracks = (size) => raw.library?.[size] ?? '?';
+  section(`Building the library: ${raw.library?.tracks ?? '?'} tracks added to an empty profile`);
+  row('Songs listed', (m) => m.listedMs, fmt.ms, scan);
+  row('Everything done (covers, colours)', (m) => m.finishedMs, fmt.ms, scan);
+  row('CPU time spent', (m) => m.cpuSeconds, fmt.s, scan);
+  row('RAM at its peak', (m) => m.peakPrivateWorkingSet, fmt.mb, scan);
+  row('Written to disk', (m) => m.bytesWritten, fmt.mb, scan);
+  row('Profile on disk afterwards', (m) => m.profileBytes, fmt.mb, scan);
+  row('Interface meanwhile: frames over 33 ms', (m) => m.frames?.longFrames, fmt.n, scan);
+  row('Interface meanwhile: longest frame', (m) => m.frames?.maxMs, fmt.ms, scan);
 
-  for (const size of sizes) {
-    const scan = { phase: 'scan', variant: size };
-    section(`Building the library: ${tracks(size)} tracks added to an empty profile`);
-    row('Songs listed', (m) => m.listedMs, fmt.ms, scan);
-    row('Everything done (covers, colours)', (m) => m.finishedMs, fmt.ms, scan);
-    row('CPU time spent', (m) => m.cpuSeconds, fmt.s, scan);
-    row('RAM at its peak', (m) => m.peakPrivateWorkingSet, fmt.mb, scan);
-    row('Written to disk', (m) => m.bytesWritten, fmt.mb, scan);
-    row('Profile on disk afterwards', (m) => m.profileBytes, fmt.mb, scan);
-    row('Interface meanwhile: frames over 33 ms', (m) => m.frames?.longFrames, fmt.n, scan);
-    row('Interface meanwhile: longest frame', (m) => m.frames?.maxMs, fmt.ms, scan);
-    row('Interface meanwhile: time frozen (frames over 100 ms)', (m) => m.frames?.frozenMs, fmt.ms, scan);
+  section('Starting with that library');
+  row('Window on screen', (m) => m.windowMs, fmt.ms, session);
+  row('Ready (library loaded, home page on screen)', (m) => m.readyMs, fmt.ms, session);
+  if (rest) {
+    row(`CPU time in the first ${seconds(rest.fromMs)}`, (m) => m.startCpuSeconds, fmt.s, session);
+    row(`Read from disk in the first ${seconds(rest.fromMs)}`, (m) => m.startBytesRead, fmt.mb, session);
+    row(`Written to disk in the first ${seconds(rest.fromMs)}`, (m) => m.startBytesWritten, fmt.mb, session);
   }
+  row('Processes', (m) => m.rest.processes, fmt.n, session);
 
-  for (const size of sizes) {
-    const startup = { phase: 'startup', variant: size };
-    section(`Starting with ${tracks(size)} tracks`);
-    row('Window on screen', (m) => m.windowMs, fmt.ms, startup);
-    row('Ready (library loaded, home page painted)', (m) => m.readyMs, fmt.ms, startup);
-    row('CPU time in the first minute', (m) => m.firstMinuteCpuSeconds, fmt.s, startup);
-    row('Read from disk in the first minute', (m) => m.firstMinuteBytesRead, fmt.mb, startup);
-    row('Written to disk in the first minute', (m) => m.firstMinuteBytesWritten, fmt.mb, startup);
-    row('RAM in use after a minute', (m) => m.steadyPrivateWorkingSet, fmt.mb, startup);
-    row('CPU idle after a minute', (m) => m.steadyCpuPercent, fmt.pct, startup);
-    row('Processes', (m) => m.processes, fmt.n, startup);
-  }
+  section(rest ? `At rest, ${seconds(rest.fromMs)} to ${seconds(rest.fromMs + rest.forMs)} after the start` : 'At rest');
+  row('RAM in use', (m) => m.rest.privateWorkingSet, fmt.mb, session);
+  row('CPU', (m) => m.rest.cpuPercent, fmt.pct, session);
+  row('GPU', (m) => m.rest.gpuPercent, fmt.pct, session);
+  row('Video memory', (m) => m.rest.gpuMemory, fmt.mb, session);
 
-  for (const size of sizes) {
-    const ui = { phase: 'ui', variant: size };
-    section(`Using it with ${tracks(size)} tracks`);
-    const labels = [
-      ...new Set(
-        raw.launches
-          .filter((l) => l.phase === 'ui' && l.variant === size && l.metrics?.ok)
-          .flatMap((l) => Object.keys(l.metrics.pages))
-          .filter((label) => !label.includes('for scrolling'))
-      )
-    ];
-    for (const label of labels) row(`Open ${label}`, (m) => m.pages[label], fmt.ms, ui);
-    row('Search: typing to results painted (includes the view’s 250 ms pause, in both)', (m) => m.searchMs, fmt.ms, ui);
-    row('Song list scroll, frames per second', (m) => m.scroll?.fps, fmt.fps, { ...ui, up: true });
-    row('Song list scroll, frames over 33 ms', (m) => m.scroll?.longFrames, fmt.n, ui);
-    row('Song list scroll, 95th percentile frame', (m) => m.scroll?.p95Ms, fmt.ms, ui);
-    row('CPU time for the whole session', (m) => m.cpuSeconds, fmt.s, ui);
-    row('RAM at its peak', (m) => m.peakPrivateWorkingSet, fmt.mb, ui);
-  }
+  section('Using it');
+  const labels = [
+    ...new Set(
+      good('session', a)
+        .concat(b ? good('session', b) : [])
+        .flatMap((m) => Object.keys(m.pages))
+        .filter((label) => !label.includes('for scrolling'))
+    )
+  ];
+  for (const label of labels) row(`Open ${label}`, (m) => m.pages[label], fmt.ms, session);
+  row('Search: typing to results painted (with the pause each waits for typing to stop: 250 ms in 3.0.6, 120 ms in 3.1.0)', (m) => m.searchMs, fmt.ms, session);
+  row('Song list scroll, frames per second', (m) => m.scroll?.fps, fmt.fps, { ...session, up: true });
+  row('Song list scroll, frames over 33 ms', (m) => m.scroll?.longFrames, fmt.n, session);
+  row('Song list scroll, 95th percentile frame', (m) => m.scroll?.p95Ms, fmt.ms, session);
+  row('CPU time for all of it', (m) => m.browse?.cpuSeconds, fmt.s, session);
+  row('RAM at its peak', (m) => m.browse?.peakPrivateWorkingSet, fmt.mb, session);
+  row('Video memory afterwards', (m) => m.browse?.gpuMemory, fmt.mb, session);
 
-  const variants = [...new Set(raw.launches.filter((l) => l.phase === 'playback').map((l) => l.variant))];
-  for (const variant of variants) {
-    const playback = { phase: 'playback', variant };
-    section(`${PLAYBACK[variant] ?? variant} (sound confirmed by the Windows audio meter)`);
-    if (!variant.includes('-')) row('Sound starts after the click', (m) => m.startMs, fmt.ms, playback);
-    row('CPU while playing', (m) => m.cpuPercent, fmt.pct, playback);
-    row('RAM while playing', (m) => m.privateWorkingSet, fmt.mb, playback);
-    row('Dropouts: silences of 2 ms or more in the recorded output, all runs together', (m) => m.dropouts?.count, fmt.n, {
-      ...playback,
-      total: true
-    });
-    row('Dropouts: their total length', (m) => m.dropouts?.ms, fmt.ms, { ...playback, total: true });
-  }
+  section('Playing FLAC (sound confirmed by the Windows audio meter)');
+  row('Sound starts after the click', (m) => m.startMs, fmt.ms, session);
+  row('CPU, window open', (m) => m.open?.cpuPercent, fmt.pct, session);
+  row('GPU, window open', (m) => m.open?.gpuPercent, fmt.pct, session);
+  row('RAM, window open', (m) => m.open?.privateWorkingSet, fmt.mb, session);
+  row('CPU, window minimized', (m) => m.minimized?.cpuPercent, fmt.pct, session);
+  row('CPU, hidden in the tray', (m) => m.tray?.cpuPercent, fmt.pct, session);
+  row('RAM, hidden in the tray', (m) => m.tray?.privateWorkingSet, fmt.mb, session);
+  const dropouts = (m) =>
+    ['open', 'minimized', 'tray'].reduce((sum, w) => (m[w]?.dropouts ? (sum ?? 0) + m[w].dropouts.count : sum), null);
+  row('Dropouts: silences of 2 ms or more in the recorded output, all runs together', dropouts, fmt.n, { ...session, total: true });
+  row('Silence between two queued songs (recorded output; under 2 ms reads as none)', (m) => m.transition?.gapMs, fmt.ms, session);
 
-  if (raw.launches.some((l) => l.phase === 'transition')) {
-    section(`From one song to the next (${raw.library?.transition?.format?.toUpperCase() ?? ''}, queued)`);
-    row('Silence between the two songs (recorded output; under 2 ms reads as none)', (m) => m.gapMs, fmt.ms, {
-      phase: 'transition',
-      variant: null
-    });
-  }
-
-  const head = `| | ${apps.map((app) => `${raw.apps[app].label} <sub>${raw.apps[app].version ?? ''}</sub>`).join(' | ')} | |`;
+  const name = (app) => [raw.apps[app].label, raw.apps[app].runtime].filter(Boolean).join(', ');
+  const head = `| | ${apps.map((app) => `${name(app)} <sub>${raw.apps[app].version ?? ''}</sub>`).join(' | ')} | |`;
   const lines = [
-    `# ${apps.map((app) => raw.apps[app].label).join(' vs ')}`,
+    `# ${apps.map(name).join(' vs ')}`,
     '',
-    `Measured ${raw.startedAt}${raw.quick ? ' (QUICK: one run each, short windows, not for publishing)' : ''} on ${raw.machine.cpu}, ${raw.machine.cores} threads, ${Math.round(raw.machine.memoryBytes / 1024 ** 3)} GB, Windows ${raw.machine.windows}.`,
-    'Medians over the good runs; small print is the range and the run count. CPU is a percentage of one core, RAM the private working set of the whole process tree, disk figures all I/O the tree did (both players run offline).',
+    `Measured ${raw.startedAt}${raw.quick ? ' (QUICK: one run each, not for publishing)' : ''}${raw.muted ? ' (MUTED: a check of the harness, no sound figures)' : ''} on ${raw.machine.cpu}, ${raw.machine.cores} threads, ${Math.round(raw.machine.memoryBytes / 1024 ** 3)} GB, Windows ${raw.machine.windows}.`,
+    'Medians over the good runs; small print is the range and the run count. CPU is a percentage of one core, from the processor cycles the whole process tree ran; GPU the time the graphics card\u2019s 3D engines spent on the tree\u2019s work, as a percentage of one engine; RAM the private working set of the whole tree; video memory its dedicated memory on the graphics card; disk figures all I/O the tree did (both builds run offline).',
     '',
     head,
     `|---|${apps.map(() => '---:').join('|')}|---|`
