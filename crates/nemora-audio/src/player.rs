@@ -29,6 +29,9 @@ const FADE_SECONDS: f64 = 0.25;
 /// The dip around a rebuilt stream (a varispeed change that cannot glide).
 const DIP_SECONDS: f64 = 0.008;
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// How long a player with nothing to be heard keeps the device stream running before it stops it,
+/// so a short pause resumes on a running stream. A resting device costs no wakeups at all.
+const REST_AFTER: Duration = Duration::from_secs(30);
 
 /// What the player tells its owner. `token` is the one given with the track's `Load`, so events of
 /// a track replaced in the meantime can be told apart.
@@ -271,6 +274,8 @@ struct Engine {
     /// Headphone correction (PLAN/18 D5).
     correction: Option<crate::parametric::Profile>,
     last_position: Instant,
+    /// Since when nothing is to be heard (see `rest_when_silent`).
+    silent_since: Option<Instant>,
 }
 
 impl Engine {
@@ -288,6 +293,7 @@ impl Engine {
             reverb: (0.0, crate::reverb::Size::Hall),
             correction: None,
             last_position: Instant::now(),
+            silent_since: None,
         }
     }
 
@@ -340,16 +346,43 @@ impl Engine {
     fn run(mut self, commands: Receiver<Command>) {
         self.apply_volume();
         loop {
-            match commands.recv_timeout(Duration::from_millis(10)) {
-                Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
-                Ok(command) => self.handle(command),
-                Err(RecvTimeoutError::Timeout) => {}
+            // A resting device has nothing to top up or report: the thread waits to be told. A
+            // failed one is tried again every turn, as before.
+            let command = if self.output.is_resting() && !self.output.failed.load(Ordering::SeqCst) {
+                commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                commands.recv_timeout(Duration::from_millis(10))
+            };
+            if matches!(command, Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected)) {
+                return;
             }
+            // Before the command: a device that changed while the stream rested must not be the one
+            // that starts to play.
             if self.output.failed.load(Ordering::SeqCst) {
                 self.reopen();
             }
+            if let Ok(command) = command {
+                self.handle(command);
+            }
             self.top_up();
             self.report();
+            self.rest_when_silent(Instant::now());
+        }
+    }
+
+    /// Stops the device stream once nothing has been heard for `REST_AFTER`: not playing, and the
+    /// pausing fade done or nothing left to play. `start_playing` starts it again.
+    fn rest_when_silent(&mut self, now: Instant) {
+        let shared = &self.output.shared;
+        let silent = !self.playing
+            && (shared.paused.load(Ordering::SeqCst) || shared.buffer.lock().is_ok_and(|buffer| buffer.is_empty()));
+        if !silent {
+            self.silent_since = None;
+            return;
+        }
+        let since = *self.silent_since.get_or_insert(now);
+        if now.saturating_duration_since(since) >= REST_AFTER {
+            self.output.rest();
         }
     }
 
@@ -524,6 +557,7 @@ impl Engine {
         let token = c.token;
         self.playing = true;
         self.sync_expecting_audio();
+        self.output.wake();
         self.output.send(Control::Resume);
         self.fade(1.0, false);
         self.emit(Event::Playing { token, position: self.position() });
@@ -686,6 +720,8 @@ impl Engine {
 
 #[cfg(test)]
 mod gapless;
+#[cfg(test)]
+mod rest;
 #[cfg(test)]
 mod speed;
 #[cfg(test)]

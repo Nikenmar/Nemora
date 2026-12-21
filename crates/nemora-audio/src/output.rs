@@ -55,7 +55,10 @@ pub struct Shared {
 
 pub struct Output {
     /// `None` only for an output a test drives by hand.
-    _stream: Option<cpal::Stream>,
+    stream: Option<cpal::Stream>,
+    /// The device stream is stopped: it opens so, and the player stops it again after a while of
+    /// silence, so a player with nothing to play costs the device's thread no wakeups.
+    resting: bool,
     pub sample_rate: u32,
     pub channels: usize,
     pub shared: Arc<Shared>,
@@ -106,8 +109,31 @@ impl Output {
                 None,
             )
             .map_err(|e| e.to_string())?;
-        stream.play().map_err(|e| e.to_string())?;
-        Ok(Self { _stream: Some(stream), sample_rate, channels, shared, control, failed })
+        Ok(Self { stream: Some(stream), resting: true, sample_rate, channels, shared, control, failed })
+    }
+
+    /// Starts the device stream if it rests. A device that cannot start is marked failed, for the
+    /// player to open it again.
+    pub fn wake(&mut self) {
+        if !self.resting {
+            return;
+        }
+        match self.stream.as_ref().map_or(Ok(()), |stream| stream.play()) {
+            Ok(()) => self.resting = false,
+            Err(error) => {
+                eprintln!("[nemora-audio] starting the output: {error}");
+                self.failed.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// Stops the device stream until `wake`. What waits in the buffer stays there.
+    pub fn rest(&mut self) {
+        self.resting = self.resting || self.stream.as_ref().is_none_or(|stream| stream.pause().is_ok());
+    }
+
+    pub fn is_resting(&self) -> bool {
+        self.resting
     }
 
     /// An output with no device behind it: a test pulls periods through the returned callback.
@@ -128,7 +154,7 @@ impl Output {
         let (control, controls) = channel();
         let callback = Callback::new(Arc::clone(&shared), controls, sample_rate, channels);
         let failed = Arc::new(AtomicBool::new(false));
-        (Self { _stream: None, sample_rate, channels, shared, control, failed }, callback)
+        (Self { stream: None, resting: false, sample_rate, channels, shared, control, failed }, callback)
     }
 
     pub fn send(&self, control: Control) {
