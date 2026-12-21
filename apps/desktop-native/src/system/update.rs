@@ -1,5 +1,5 @@
-//! A new version, found and installed as the web build's `tauri-plugin-updater` 2.14 does it
-//! (docs/gpui/06-platform-release.md, section 3): the same `latest.json` from GitHub's releases,
+//! A new version, found and installed as the web build's `tauri-plugin-updater` 2.14 does
+//! it: the same `latest.json` from GitHub's releases,
 //! the same minisign key, the same NSIS installer started with the same arguments. The offer and
 //! the download show in the update card (`layers/update.rs`), as `index.tsx` and `updateOffer.ts`
 //! show them: four seconds after the start, a failure taking the card away.

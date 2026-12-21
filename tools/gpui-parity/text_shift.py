@@ -1,5 +1,5 @@
 """Where each text line of a candidate sits against the reference: the geometry of text, read from
-pixels while the native build has no layout dump of its own (docs/gpui/03-parity.md, sections 3-5).
+pixels while the native build has no layout dump of its own.
 
     python tools/gpui-parity/text_shift.py <reference.png> <candidate.png> <reference-layout.json>
         [--range 4] [--all]

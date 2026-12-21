@@ -1,5 +1,5 @@
-// Layout dump of the page as it is on screen, for the GPUI parity stand (docs/gpui/03-parity.md,
-// section 3). Run inside the app by `tools/redesign/shots.mjs --dump-layout`, as the body of an
+// Layout dump of the page as it is on screen, for the GPUI parity stand.
+// Run inside the app by `tools/redesign/shots.mjs --dump-layout`, as the body of an
 // async function; returns plain data that the driver writes next to the shot.
 //
 // Every visible element gets its place in the tree, its box in device pixels and the computed

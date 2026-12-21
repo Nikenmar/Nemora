@@ -1,6 +1,6 @@
 //! `SongInfoPage.tsx`: a song, how it was listened to, and what its file says about itself.
 //!
-//! The songs like it came from Last.fm, which answers no more (docs/gpui/04-logic-to-rust.md, L3):
+//! The songs like it came from Last.fm, which answers no more:
 //! they are shown again with what replaces it.
 
 use std::path::Path;

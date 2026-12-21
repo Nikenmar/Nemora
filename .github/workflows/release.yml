@@ -7,7 +7,7 @@ on:
       - 'v*'
   workflow_dispatch:
 
-# Since 3.1.0 the release is the native build (apps/desktop-native, docs/gpui). The web build in
+# Since 3.1.0 the release is the native build (apps/desktop-native). The web build in
 # apps/desktop is the mock-up of its design and is not published; 3.0.6 was its last release.
 # Windows only: the player renders through WASAPI shared and integrates with the taskbar, the
 # volume mixer and file associations; there is no macOS or Linux build to publish.
@@ -85,7 +85,7 @@ jobs:
           printf '## Nemora %s\n%s\n' "$full" "$section" > release-notes.md
 
       # The executables, the installer under the web build's identity, its signature and latest.json,
-      # which every installed Nemora asks for a new version (docs/gpui/06-platform-release.md, 3).
+      # which every installed Nemora asks for a new version.
       - name: Build the installer
         env:
           # Signs the update: without it there is no latest.json and the step fails. It must be the

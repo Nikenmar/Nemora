@@ -1,4 +1,5 @@
-//! Scenes for the renderer items (docs/gpui/02-renderer.md, section 7). Each scene draws one thing
+//! Scenes for what the fork of GPUI adds to the renderer (tools/gpui-parity/README.md).
+//! Each scene draws one thing
 //! the web view needs from the renderer; `tools/gpui-parity/r_scenes/<scene>.html` draws the same in
 //! Edge, and `tools/gpui-parity/r_scene.py` photographs both and compares them.
 //!

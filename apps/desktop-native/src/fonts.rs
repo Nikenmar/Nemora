@@ -1,4 +1,4 @@
-//! The fonts the web view uses, as static instances (`fonts/make_fonts.py`, docs/gpui R5), built
+//! The fonts the web view uses, as static instances (`fonts/make_fonts.py`), built
 //! into the executable (`build.rs`).
 
 use std::borrow::Cow;
@@ -26,7 +26,7 @@ const FALLBACKS: [&str; 7] =
 const FALLBACKS_ZH_CN: [&str; 7] =
     ["Microsoft YaHei UI", "Yu Gothic UI", "Meiryo UI", "Malgun Gothic", "Segoe UI", "Nirmala UI", "Tahoma"];
 
-/// The view's fallbacks for text in this language (R12); after them come Windows' own.
+/// The view's fallbacks for text in this language; after them come Windows' own.
 pub fn fallbacks(language: &str) -> FontFallbacks {
     let list = if language == "zh-CN" { FALLBACKS_ZH_CN } else { FALLBACKS };
     FontFallbacks::from_fonts(list.iter().map(|name| (*name).to_owned()).collect())

@@ -1,4 +1,4 @@
-// The context menus and the dialogs of the parity matrix (docs/gpui/03-parity.md, section 7), each
+// The context menus and the dialogs of the parity matrix, each
 // opened by the mouse the way a user opens it. The steps are the native build's own (`--input`), in
 // the pixels of a 1600 x 900 window, and stand in native.toml under the same ids.
 //

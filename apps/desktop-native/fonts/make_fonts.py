@@ -1,4 +1,4 @@
-"""Static font instances for the native window (docs/gpui/02-renderer.md, R5).
+"""Static font instances for the native window.
 
 GPUI loads fonts through DirectWrite and sets no variation axes, so every weight the view uses
 is cut from the same variable fonts the web build ships:
@@ -37,7 +37,7 @@ GEOLOGICA = REPO / "apps/desktop/src/renderer/src/assets/fonts"
 SYMBOLS = REPO / "apps/desktop/node_modules/material-symbols/material-symbols-rounded.woff2"
 OUT = HERE.parent / "assets/fonts"
 
-# Every weight the web view's CSS uses (docs/gpui/01-inventory.md, section 3).
+# Every weight the web view's CSS uses.
 WEIGHTS = [100, 200, 300, 400, 500, 600, 650, 700, 900]
 SUBSETS = ["latin", "latin-ext", "cyrillic", "cyrillic-ext", "greek", "vietnamese"]
 WEIGHT_NAMES = {100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium",

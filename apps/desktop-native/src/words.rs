@@ -1,4 +1,4 @@
-//! The window's words: the view's own translation files through `nemora_i18n` (L8), in the
+//! The window's words: the view's own translation files through `nemora_i18n`, in the
 //! language the profile asks for.
 
 use std::path::Path;

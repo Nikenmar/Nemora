@@ -47,7 +47,7 @@ pub fn prepare() {
     let Some(dir) = dir() else { return };
     let _ = std::fs::create_dir_all(dir);
     mark("main-start", None, None);
-    // The parity stand (docs/gpui/03-parity.md, section 2) stops the clock, so every run of the
+    // The parity stand (tools/gpui-parity) stops the clock, so every run of the
     // reference computes the same day's mix, insights and dates.
     if let Some(ms) = std::env::var("NEMORA_BENCH_NOW").ok().and_then(|v| v.parse::<i64>().ok()) {
         nemora_core::time::freeze_now(ms);

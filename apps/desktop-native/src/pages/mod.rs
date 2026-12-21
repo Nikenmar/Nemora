@@ -1,4 +1,4 @@
-//! The pages the window opens (docs/gpui/05-ui-port.md, U3 to U5). A page is made when its stop on
+//! The pages the window opens. A page is made when its stop on
 //! the way is first shown and kept with it ([`crate::navigation`]), so going back finds it as it was.
 
 use std::rc::Rc;

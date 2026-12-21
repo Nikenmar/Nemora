@@ -1,4 +1,4 @@
-"""Compares the native build's primitive states with the web build's (docs/gpui/03-parity.md, section 7).
+"""Compares the native build's primitive states with the web build's.
 
     python tools/gpui-parity/states.py <states reference> <reference> <nemora-native.exe> <profile> <out>
 

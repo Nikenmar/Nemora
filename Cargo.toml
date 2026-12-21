@@ -5,7 +5,7 @@ members = ["crates/nemora-core", "crates/nemora-audio", "crates/nemora-i18n", "c
 # a public clone breaks every build, so it is never part of this workspace; its
 # crate depends on nemora-core by path instead.
 #
-# The native window (docs/gpui) is a workspace of its own too: GPUI turns on serde_json's
+# The native window (apps/desktop-native) is a workspace of its own too: GPUI turns on serde_json's
 # `preserve_order`, and inside this workspace Cargo would unify that into the web shell, which
 # then writes JSON keys in insertion order instead of sorted ones.
 exclude = ["apps/android", "apps/desktop-native"]

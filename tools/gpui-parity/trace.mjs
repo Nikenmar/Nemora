@@ -1,5 +1,5 @@
 /**
- * The state trace of the parity stand (docs/gpui/03-parity.md, section 8): steps of the mouse and the
+ * The state trace of the parity stand: steps of the mouse and the
  * keys, and what the app says of itself after each. `shots.mjs --trace` walks them in 3.0.5 over the
  * three songs of the native tests and writes `trace.json`; `tests/trace.rs` of the native build walks
  * the same file and must come to the same state after every step. How to shoot it again: README.md.

@@ -1,4 +1,4 @@
-//! L7 (docs/gpui/04-logic-to-rust.md): the view's colour logic from the core
+//! The view's colour logic from the core
 //! (`nemora_core::color`), for the view's shadow (`other/colorShadow.ts`): the view computes every
 //! colour itself, as before, asks these for the same colours and logs any difference.
 

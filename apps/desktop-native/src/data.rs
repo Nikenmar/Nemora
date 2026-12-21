@@ -3,7 +3,7 @@
 //! their lists themselves ([`crate::shelf`]).
 //!
 //! The profile is opened read-only. The stand passes a copy of the reference profile
-//! (docs/gpui/03-parity.md, section 1), never the user's own.
+//! (tools/gpui-parity/README.md), never the user's own.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

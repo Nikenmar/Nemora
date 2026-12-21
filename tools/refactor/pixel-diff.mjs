@@ -7,7 +7,7 @@
 // --root is the folder the labels live in (default E:/tmp/nemora-shots, the stand's own).
 //
 // Each differing shot also reports the share of its pixels whose largest channel difference is over
-// 8 and the largest difference: the GPUI parity threshold (docs/gpui/03-parity.md) holds 99% of a
+// 8 and the largest difference: the GPUI parity threshold (tools/gpui-parity) holds 99% of a
 // shot's pixels within 8.
 //
 // With --stable, only the shots in stable-shots.txt (identical across three runs of one build) must

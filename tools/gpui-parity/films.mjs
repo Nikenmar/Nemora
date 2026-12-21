@@ -1,5 +1,5 @@
 /**
- * The motion frames of the parity stand (docs/gpui/03-parity.md, section 8): what `shots.mjs
+ * The motion frames of the parity stand: what `shots.mjs
  * --films-file` shoots of 3.0.5. `films.py` beside it sets the same motion going in the native build
  * and compares the frames.
  */

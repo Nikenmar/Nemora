@@ -1,4 +1,4 @@
-//! The state trace (docs/gpui/03-parity.md, section 8): the steps of the mouse and the keys that
+//! The state trace (tools/gpui-parity/README.md): the steps of the mouse and the keys that
 //! `tools/redesign/shots.mjs --trace` walked in 3.0.5 over the same three songs lead here to the same
 //! state after each of them. `tools/gpui-parity/trace.json` holds the steps and what 3.0.5 said.
 

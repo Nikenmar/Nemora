@@ -1,4 +1,4 @@
-//! Nemora for Windows drawn with GPUI instead of a WebView (docs/gpui).
+//! Nemora for Windows drawn with GPUI instead of a WebView.
 //!
 //! The binary (`main.rs`) only reads its arguments and opens the window; everything it draws
 //! lives here, so tests and the parity stand reach it the same way.

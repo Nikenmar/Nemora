@@ -1,5 +1,5 @@
 //! The view's small building blocks (`components/ui/`, `Button`, `Checkbox`, `Dropdown`,
-//! `TitleContainer`), drawn from the reference's layout dump (docs/gpui/05-ui-port.md, U1).
+//! `TitleContainer`), drawn from the reference's layout dump.
 //!
 //! Lengths are CSS pixels through [`css`]; colours come from [`Tokens`](crate::theme::Tokens).
 

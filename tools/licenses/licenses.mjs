@@ -18,8 +18,8 @@
  *   node tools/licenses/licenses.mjs           # rewrite the file
  *   node tools/licenses/licenses.mjs --check   # fail if it is out of date (CI)
  *
- * With --native it writes apps/desktop-native/open_source_licenses.txt instead, for the native build
- * (docs/gpui/06-platform-release.md, section 3): the crates of its own Cargo workspace, the fork of
+ * With --native it writes apps/desktop-native/open_source_licenses.txt instead, for the native
+ * build: the crates of its own Cargo workspace, the fork of
  * GPUI in third_party/ among them, and those of the MCP server beside it. It ships no web view, so of
  * the npm packages only those are listed whose code or data was rewritten in Rust (PORTED).
  *

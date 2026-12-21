@@ -1,7 +1,6 @@
-//! The web build's state left in WebView2, carried into the core at the native build's first start
-//! (docs/gpui/06-platform-release.md, section 3). Since L1 the web view saves its state in the core
-//! too, so this matters to someone who skipped those releases: their settings, queue, sorting and
-//! equalizer are only in WebView2's `localStorage`, in a LevelDB database ([`super::leveldb`]).
+//! The web build's state left in WebView2, carried into the core at the native build's first start.
+//! Since 3.0.0 the web view saves its state in the core too, so this matters to someone who skipped
+//! those releases: their settings, queue, sorting and equalizer are only in WebView2's `localStorage`, in a LevelDB database ([`super::leveldb`]).
 //! The view's own keys came to the core later: 3.0.0 to 3.0.5 kept the sound, the headphone correction
 //! and the resume position only there, and 3.0.6 still keeps Song Guessr so.
 //!

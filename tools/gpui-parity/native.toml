@@ -1,5 +1,5 @@
-# How the native build draws each surface of surfaces.toml: the arguments of `nemora-native --capture`
-# (docs/gpui/03-parity.md, section 4). sweep.py reads it.
+# How the native build draws each surface of surfaces.toml: the arguments of `nemora-native --capture`.
+# sweep.py reads it.
 #
 # A surface is drawn as `nemora-native --theme <theme> --profile <run> <base of the run> <args> --capture <png>`.
 # - run: which copy of the reference profile it is drawn on; the data file names the folders. A copy differs
@@ -459,7 +459,7 @@ hover-genre = ["--open", "Genres", "--input", "hover:480,230"]
 hover-playlist-play = ["--open", "Playlists", "--input", "hover:352,277"]
 hover-tier-play = ["--open", 'TierlistEditor:{"tierlistId":"@tierlist_id"}', "--input", "hover:397,205"]
 
-# The further sets of the matrix (docs/gpui/03-parity.md, section 7). Each value of a set draws its
+# The further sets of the matrix. Each value of a set draws its
 # surfaces again as `<surface>@<name>`, with the set's args after the surface's own (@@ is the value)
 # and the set's run, if it has one, in place of the surface's; env is added to the window's environment.
 # tools/gpui-parity/matrix.mjs and the language and scale runs of the web stand shoot the same names.

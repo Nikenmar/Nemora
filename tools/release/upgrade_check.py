@@ -1,5 +1,5 @@
 """Installs the published web releases one after another and updates each to the new installer, as their
-own updater does it (docs/gpui/06-platform-release.md, section 3).
+own updater does it.
 
     python tools/release/upgrade_check.py <Nemora_x.y.z-stable_x64-setup.exe> [<tag of an old release>...]
 

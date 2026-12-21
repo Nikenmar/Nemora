@@ -1,4 +1,4 @@
-//! CSS `radial-gradient` layers drawn on the CPU into an image (docs/gpui/02-renderer.md, R4).
+//! CSS `radial-gradient` layers drawn on the CPU into an image.
 //!
 //! GPUI's quads have only two-stop linear gradients. A gradient that does not move (the glow at
 //! the top of every page) is drawn once into an image the size of its box, over the colour under

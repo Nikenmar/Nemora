@@ -1,4 +1,4 @@
-// L8 (docs/gpui/04-logic-to-rust.md): the view's translations as i18next and react-i18next answer
+// The view's translations as i18next and react-i18next answer
 // them in WebView2, run in headless Edge by run-edge.ps1, for crates/nemora-i18n/tests/i18n_oracle.rs.
 //
 // i18next is set up as the view's i18n.ts sets it up. Every key of every language is asked for: once

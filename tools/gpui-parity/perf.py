@@ -1,4 +1,4 @@
-"""Start, processor and memory of both builds, side by side (docs/gpui/03-parity.md, section 10).
+"""Start, processor and memory of both builds, side by side.
 
     python tools/gpui-parity/perf.py --native <release nemora-native.exe> --web <3.0.5 nemora.exe> \
         --source <reference profile> --out <dir>

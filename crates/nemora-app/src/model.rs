@@ -1,5 +1,5 @@
 //! The application model: the part of the web view's state reducer (`other/appReducer.tsx`) that is
-//! not its view (docs/gpui/04-logic-to-rust.md, L1). It holds the theme, the user data, the player,
+//! not its view. It holds the theme, the user data, the player,
 //! the playing song, the saved slices and the battery, and changes only through [`Model::apply`],
 //! which does what the reducer does with the same action, quirks included:
 //!

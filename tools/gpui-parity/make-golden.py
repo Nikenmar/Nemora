@@ -1,4 +1,4 @@
-"""Builds the parity reference from three passes of the web build (docs/gpui/03-parity.md).
+"""Builds the parity reference from three passes of the web build.
 
     python tools/gpui-parity/make-golden.py <pass1> <pass2> <pass3> <out>
 

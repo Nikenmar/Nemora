@@ -4,7 +4,7 @@
 //! `setZoom(0.95)`), so one CSS pixel of the stylesheet or of a Tailwind class
 //! is 0.95 logical pixels here. Sizes taken from the web code are written in
 //! CSS pixels and pass through [`css`], so a number can be checked against the
-//! stylesheet without arithmetic (docs/gpui/02-renderer.md, R1).
+//! stylesheet without arithmetic.
 //!
 //! Chromium keeps layout lengths in 1/64 px units and converts a zoomed length
 //! by dropping the remainder, so a 52 CSS px row is 3161/64 = 49.390625 px, not

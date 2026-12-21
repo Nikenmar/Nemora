@@ -64,7 +64,7 @@ const IPC_TRACE = option('ipc-trace', '');
 const FILM = option('film', '');
 /**
  * `--films-file file.mjs`: several films in one run, for the motion frames of the parity stand
- * (docs/gpui/03-parity.md). Its default export lists `{ id, setup, go, at }`: `setup` brings the view
+ * (tools/gpui-parity). Its default export lists `{ id, setup, go, at }`: `setup` brings the view
  * to where the motion begins, `go` starts it, and every moment of `at` (ms from its beginning, its
  * delays included) is shot into `<out>/film/<id>.<ms>.<theme>.png`.
  */
@@ -85,7 +85,7 @@ const FILM_NAME = option('film-name', FILM ? FILM.replace(/^.*[\\/]/, '').replac
 const RENDER_COUNT = process.argv.includes('--render-count');
 /**
  * `--fixed-now <unix ms>` and `--seed <n>`: the parity stand's repeatable frame
- * (docs/gpui/03-parity.md, section 2). The clock is stopped and the random draws are seeded on both
+ * (tools/gpui-parity/README.md). The clock is stopped and the random draws are seeded on both
  * sides: in the shell through `NEMORA_BENCH_NOW` / `NEMORA_BENCH_SEED` (bench.rs), in the view by a
  * script that runs before the page's own (`Date` without arguments and `Date.now()` return the
  * fixed time, `Math.random` is a seeded mulberry32). The product's code is not changed.
@@ -544,7 +544,7 @@ class Cdp {
     return reply.result.value;
   }
   /**
-   * The stand's input steps (docs/gpui/03-parity.md, section 6), sent as real input so the page's
+   * The stand's input steps, sent as real input so the page's
    * own `:hover`, `:active` and `:focus-visible` apply: `{ hover: selector }` moves the mouse to the
    * element's centre, `{ press: selector }` moves there and holds the left button down, `{ tab: n }`
    * presses Tab n times. A step in words is the native build's own (`--input` of the parity stand):

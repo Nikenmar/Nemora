@@ -1,4 +1,4 @@
-//! L8 (docs/gpui/04-logic-to-rust.md): the view's translations from `nemora-i18n`, for the view's
+//! The view's translations from `nemora-i18n`, for the view's
 //! shadow (`other/i18nShadow.ts`): i18next translates as before, and the view asks this for the same
 //! `t()` and logs any difference.
 

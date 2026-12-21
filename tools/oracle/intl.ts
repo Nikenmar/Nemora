@@ -1,4 +1,4 @@
-// L8 (docs/gpui/04-logic-to-rust.md): the view's Intl calls as WebView2 answers them, run in headless
+// The view's Intl calls as WebView2 answers them, run in headless
 // Edge by run-edge.ps1. Makes two files:
 //   crates/nemora-i18n/data/intl.json: what nemora_i18n::intl formats from, read off Intl itself: per
 //     language and per option set the view uses, the order of a date's fields with the text between

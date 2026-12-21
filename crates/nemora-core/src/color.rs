@@ -1,4 +1,4 @@
-//! The view's colour logic (docs/gpui/04-logic-to-rust.md, L7): a cover's tone from its own
+//! The view's colour logic: a cover's tone from its own
 //! pixels, the accent palette turned to a preset or to a cover, the dark frame's shades, and the
 //! genre tiles' glow from a stored palette. A port, step for step, of the web view's
 //! `coverTone.ts`, `accentPalette.ts`, `framePalette.ts` and `coverLight.ts` (3.0.5), whose copies in

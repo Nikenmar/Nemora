@@ -1,4 +1,4 @@
-// The further sets of the parity matrix (docs/gpui/03-parity.md, section 7) that one run of the stand
+// The further sets of the parity matrix that one run of the stand
 // can shoot: the window's widths and height, the accents, the dark theme's frame shades and the accent
 // taken from the cover. A shot is `<surface>@<variant>`; native.toml's [[set]] tables name the same
 // shots for the native build, so sweep.py compares them pair by pair.

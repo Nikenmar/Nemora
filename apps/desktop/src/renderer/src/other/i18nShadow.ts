@@ -1,5 +1,5 @@
 /**
- * L8 (docs/gpui/04-logic-to-rust.md): the view's translations from the core, in shadow.
+ * The view's translations from the core, in shadow.
  *
  * i18next translates every string as before, and the view shows its answer. An i18next
  * post-processor sends the same call (key, language, options) to the Rust port (`nemora-i18n`,

@@ -1,5 +1,4 @@
-"""Photographs one renderer scene in Edge and in GPUI and compares them (docs/gpui/02-renderer.md,
-section 7).
+"""Photographs one renderer scene in Edge and in GPUI and compares them.
 
     python tools/gpui-parity/r_scene.py r8
 

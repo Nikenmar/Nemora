@@ -1,4 +1,4 @@
-//! CSS `filter` on pictures, applied once on the CPU (docs/gpui/02-renderer.md, R3).
+//! CSS `filter` on pictures, applied once on the CPU.
 //!
 //! A picture that does not change while it is shown (a cover behind the player, a hero's glow, a
 //! blurred shape) is filtered when it is made and drawn as an image. The functions follow CSS:
@@ -9,8 +9,8 @@
 //!
 //! A large blur is computed on a smaller copy, as Skia does: the picture is reduced by
 //! `⌊σ / 4⌋`, blurred with a standard deviation of 4 to 8 pixels, and GPUI stretches the result
-//! back with bilinear sampling. Content filtered live (text under `blur-sm`) needs the subtree
-//! layer of R7 and is not done here.
+//! back with bilinear sampling. Content filtered live (text under `blur-sm`) needs a compositing
+//! group (`third_party/gpui/NEMORA.md`, F23) and is not done here.
 
 use std::sync::Arc;
 

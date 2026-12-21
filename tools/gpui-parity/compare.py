@@ -1,4 +1,4 @@
-"""The pixel axis of the GPUI parity check (docs/gpui/03-parity.md, section 5).
+"""The pixel axis of the GPUI parity check.
 
     python tools/gpui-parity/compare.py <reference.png> <candidate.png> [--layout <reference.json>]
         [--box x,y,w,h | --element <dump path>] [--exclude x,y,w,h | --exclude <dump path>]...

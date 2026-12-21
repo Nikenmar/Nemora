@@ -1,4 +1,4 @@
-"""The motion frames of the GPUI parity check (docs/gpui/03-parity.md, section 8).
+"""The motion frames of the GPUI parity check.
 
     python tools/gpui-parity/films.py <films> <out> [--exe nemora-native.exe] [--profile folder]
         [--only dialog-in,menu-in] [--themes dark,light]

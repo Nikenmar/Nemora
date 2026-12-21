@@ -1,5 +1,5 @@
 /**
- * L7 (docs/gpui/04-logic-to-rust.md): the colour logic from the core, in shadow.
+ * The colour logic from the core, in shadow.
  *
  * The view computes every colour itself, as before (`coverTone.ts`, `accentPalette.ts`,
  * `coverLight.ts`), and shows those. The same inputs go to the core's port (`nemora_core::color`),

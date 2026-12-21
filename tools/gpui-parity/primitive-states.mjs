@@ -1,4 +1,4 @@
-// The primitive states of the parity matrix (docs/gpui/03-parity.md, section 7): the showcase
+// The primitive states of the parity matrix: the showcase
 // dialog (00-primitives) with one primitive hovered, or with the keyboard focus moved n Tabs in.
 // The rest and disabled states are in 00-primitives itself. Pressed is not shot: on the web it is
 // only the `active:scale-[0.97]` press, which waits for the native build's motion work.
@@ -11,7 +11,7 @@
 // element that has the focus, so a focus shot says which primitive it caught.
 
 // The tooltip a hovered or focused button raises is the shell's tooltip layer, ported with the
-// shell (docs/gpui/05-ui-port.md, U2); the primitive's own state is shot without it. A constructed
+// shell; the primitive's own state is shot without it. A constructed
 // sheet, because the app's content security policy refuses a <style> element added by a script.
 const SHOWCASE =
   `S.prompt('showcase');` +

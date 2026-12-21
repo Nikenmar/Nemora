@@ -1,5 +1,5 @@
 //! Network subsystem ported from `apps/desktop/src/platform/core/net/**` and
-//! `apps/desktop/src/platform/core/secrets/safeStorage.ts` (K2 stage L3).
+//! `apps/desktop/src/platform/core/secrets/safeStorage.ts`.
 //!
 //! Every service module separates pure request construction, pure response parsing, and
 //! transport execution through [`NetClient`], which enforces the [`PrivacyPolicy`] and

@@ -4,7 +4,7 @@
 
 [package]
 name = "nemora-desktop-native"
-description = "Nemora for Windows drawn with GPUI instead of a WebView (docs/gpui)"
+description = "Nemora for Windows drawn with GPUI instead of a WebView"
 version = "3.1.0-stable"
 edition = "2024"
 # gpui 0.3.0 uses `str::trim_prefix`; rust-toolchain.toml here pins 1.100.1.
@@ -35,25 +35,25 @@ name = "songs"
 required-features = ["parity"]
 
 [features]
-# The parity stand and the tests of the window (docs/gpui/03-parity.md, section 4).
+# The parity stand and the tests of the window (tools/gpui-parity).
 parity = ["gpui-kit/test-support"]
 
 [dependencies]
 anyhow = "1"
-# GPUI Kit 1.0.0 sits on gpui 0.3.0, Zed's own release of it (docs/gpui/README.md, decisions); its
+# GPUI Kit 1.0.0 sits on gpui 0.3.0, Zed's own release of it; its
 # feature for that is still called gpui-pre.
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
 # The covers, and the pictures of the internet.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
-# The application model: the view's saved state, read as the web view reads it (L1).
+# The application model: the view's saved state, read as the web view reads it.
 nemora-app = { path = "../../crates/nemora-app" }
 # The games' own voice; the tests run the player without a device.
 nemora-audio = { path = "../../crates/nemora-audio" }
-# The view's strings from its own translation files (L8).
+# The view's strings from its own translation files.
 nemora-i18n = { path = "../../crates/nemora-i18n" }
-# The data the probe shows; the core is read-only here (docs/gpui/04-logic-to-rust.md).
+# The library's data and its meaning, shared with the web build.
 nemora-core = { path = "../../crates/nemora-core" }
-# The player's thread and the application behind it (L2).
+# The player's thread and the application behind it.
 nemora-shell = { path = "../../crates/nemora-shell" }
 async-channel = "2.5"
 # Where a line may break: what GPUI breaks its own by.
@@ -80,7 +80,7 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 [build-dependencies]
 embed-resource = "3.0.12"
 
-# The GPUI fork (docs/gpui/02-renderer.md, section 7): gpui 0.3.0 in third_party/ with our
+# The GPUI fork: gpui 0.3.0 in third_party/ with our
 # changes; each of them is listed in third_party/gpui/NEMORA.md.
 [patch.crates-io]
 gpui = { path = "../../third_party/gpui" }
