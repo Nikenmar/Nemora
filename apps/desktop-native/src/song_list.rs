@@ -375,10 +375,11 @@ impl SongList {
         });
     }
 
-    fn click(&mut self, at: usize, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn click(&mut self, at: usize, row: &FocusHandle, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A row of 3.0.5 takes no focus from the mouse: Space after a click is the player's. One that
-        // can be moved keeps it, for Shift with the arrows.
-        if !event.is_keyboard() && self.arrange.is_none() {
+        // can be moved keeps it, for Shift with the arrows. What is in the row and took the focus
+        // itself (the title, the play button, the heart) keeps it, as in 3.0.5.
+        if !event.is_keyboard() && self.arrange.is_none() && row.is_focused(window) {
             window.blur(cx);
         }
         if event.click_count() == 2 || event.is_keyboard() {
@@ -512,6 +513,10 @@ impl SongList {
 
         let focus = focus(&self.key(at), window, cx);
         let ring = focus.visible.then(|| outline(-2.0, Some(8.0), 0.0, window, cx));
+        // `group-focus-within`: a row of the queue takes the focus itself; a row elsewhere only through
+        // what is in it (the play button, the title, a name, the album, the heart), as 3.0.5's do.
+        let is_focused_within = focus.handle.contains_focused(window, cx) && (self.arrange.is_some() || !focus.focused);
+        let row_focus = focus.handle.clone();
         let (fill, hover) = if is_chosen { (Some(t.accent_soft), t.accent_soft) } else { (None, t.surface_2) };
         let row = div()
             .id(self.key(at))
@@ -529,7 +534,7 @@ impl SongList {
             .when(!is_chosen && song.is_blocked, |d| d.opacity(0.4))
             .hover(move |s| s.bg(hover))
             .track_focus(&focus.handle)
-            .on_click(cx.listener(move |list, event, window, cx| list.click(at, event, window, cx)))
+            .on_click(cx.listener(move |list, event, window, cx| list.click(at, &row_focus, event, window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |list, event: &MouseDownEvent, window, cx| {
@@ -538,7 +543,7 @@ impl SongList {
                 }),
             )
             .children(mark)
-            .child(self.cover(at, song, is_current, t, cx))
+            .child(self.cover(at, song, (is_current, is_focused_within), t, window, cx))
             .child(self.words(at, song, is_current, size, t, &words, window, cx))
             .children(ring);
         let row = if self.arrange.is_some() { self.draggable(at, row, cx) } else { self.carried_away(at, row, cx) };
@@ -588,12 +593,23 @@ impl SongList {
         })
     }
 
-    /// The cover with its play button, there while the mouse is on the row or the song plays.
-    fn cover(&self, at: usize, song: &SongItem, is_current: bool, t: &Tokens, cx: &mut Context<Self>) -> Div {
+    /// The cover with its play button, there while the song plays, the mouse is on the row or
+    /// something in the row has the focus.
+    fn cover(
+        &self,
+        at: usize,
+        song: &SongItem,
+        (is_current, is_focused_within): (bool, bool),
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let is_playing = is_current && self.shown.is_playing;
         let cover = self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0)));
+        let id: ElementId = ("song-play", at).into();
+        let focus = focus(&id, window, cx);
         let play = div()
-            .id(("song-play", at))
+            .id(id)
             .debug_selector(|| format!("{}-play-{at}", self.name))
             .absolute()
             .inset_0()
@@ -603,7 +619,8 @@ impl SongList {
             .cursor_pointer()
             .bg(Rgba { a: 0.45, ..t.shade })
             .text_color(t.on_media)
-            .when(!is_playing, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .when(!is_playing && !is_focused_within, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .track_focus(&focus.handle)
             .on_click(cx.listener(move |list, _, window, cx| {
                 cx.stop_propagation();
                 list.play(at, window, cx);
@@ -634,11 +651,23 @@ impl SongList {
     ) -> Div {
         let small = |content: SharedString, ink: Rgba| text(content, 12.0, 16.0, 400.0, ink);
         let tag = song.version_tag().or_else(|| self.shown.sounds.own_of(&song.id).map(own_name));
+        // `tabIndex={0}`: the title takes the focus, from the mouse too, and Enter opens the song's page.
+        let focus = focus(&("song-name", at).into(), window, cx);
+        let (parts, page) = (self.parts.clone(), Page::Song { id: song.id.to_string() });
         let title = div()
+            .debug_selector(|| format!("{}-name-{at}", self.name))
             .flex()
             .min_w_0()
             .items_center()
             .gap(css(6.0))
+            .track_focus(&focus.handle)
+            .when(focus.visible, |d| d.underline())
+            .on_key_down(move |event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "enter" {
+                    cx.stop_propagation();
+                    parts.open(page.clone(), cx);
+                }
+            })
             .children(is_current.then(|| bars::bars(&self.parts, window, cx)))
             .child(
                 cut(text(song.title.clone(), 13.5, 18.0, 500.0, if is_current { t.echo } else { t.ink }))
@@ -753,8 +782,10 @@ impl SongList {
         let heart = popped((self.key(at), "pop"), is_liked, window, cx);
         let hover = Rgba { a: t.line.a * 0.6, ..t.line };
         let tip = words.t(if is_liked { "song.likedThisSong" } else { "song.dislikedThisSong" });
+        let id: ElementId = ("song-heart", at).into();
+        let focus = focus(&id, window, cx);
         div()
-            .id(("song-heart", at))
+            .id(id)
             .debug_selector(|| format!("{}-heart-{at}", self.name))
             .flex_none()
             .size(tw(7.0))
@@ -765,7 +796,8 @@ impl SongList {
             .cursor_pointer()
             .text_color(if is_liked { t.echo } else { t.ink_dim })
             .hover(move |s| s.bg(hover))
-            .when(!is_liked, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .when(!is_liked && !focus.visible, |d| d.opacity(0.0).group_hover(ROW_GROUP, |s| s.opacity(1.0)))
+            .track_focus(&focus.handle)
             .on_click(cx.listener(move |list, _, _, cx| list.like(at, cx)))
             .child(group(glyph("favorite", 17.0, is_liked)).scale(heart.scale))
             .child(Tip::new(("song-heart-tip", at), tip))

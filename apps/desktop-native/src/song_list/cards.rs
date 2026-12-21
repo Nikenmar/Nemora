@@ -70,6 +70,7 @@ impl SongList {
         let focus = focus(&self.key(at), window, cx);
         let ring = focus.visible.then(|| outline(-2.0, Some(SHORT), 0.0, window, cx));
         let touch = touch(&self.key(at), window, cx);
+        let card = focus.handle.clone();
         div()
             .id(self.key(at))
             .touched(&touch)
@@ -81,7 +82,7 @@ impl SongList {
             .flex()
             .cursor_pointer()
             .track_focus(&focus.handle)
-            .on_click(cx.listener(move |list, event, window, cx| list.click(at, event, window, cx)))
+            .on_click(cx.listener(move |list, event, window, cx| list.click(at, &card, event, window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |list, event: &MouseDownEvent, window, cx| {

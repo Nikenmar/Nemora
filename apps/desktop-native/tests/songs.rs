@@ -188,6 +188,35 @@ fn the_page_of_a_song_puts_the_artists_of_its_title_right(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn what_in_a_row_takes_the_focus_keeps_it(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.wait_for("song-2");
+    let has_focus = |stand: &mut Stand| stand.cx.update(|window, cx| window.focused(cx).is_some());
+    stand.double_click("song-0");
+    stand.wait("the first song plays", |bar| bar.is_playing);
+
+    // Pressed to pause, it keeps the focus, as a button of 3.0.5 does, and the row shows it.
+    stand.click("song-play-0");
+    stand.wait("the song paused", |bar| !bar.is_playing);
+    assert!(has_focus(&mut stand));
+
+    // A press on the row itself, beside all that takes the focus, leaves Space to the player.
+    let beside = stand.place("song-1", 0.97);
+    stand.cx.simulate_click(beside, Modifiers::default());
+    assert!(!has_focus(&mut stand));
+    stand.key("space");
+    stand.wait("Space plays it on", |bar| bar.is_playing);
+
+    // The title takes it from the mouse too, and Enter opens the song's page.
+    stand.click("song-name-1");
+    stand.key("enter");
+    assert!(matches!(stand.page(), Page::Song { .. }));
+    stand.stop();
+}
+
+#[gpui_kit::test]
 fn the_middle_button_scrolls_the_list_from_over_a_row(cx: &mut TestAppContext) {
     let place = Place::new();
     for at in 0..40 {
