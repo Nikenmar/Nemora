@@ -29,6 +29,10 @@ const FADE_SECONDS: f64 = 0.25;
 /// The dip around a rebuilt stream (a varispeed change that cannot glide).
 const DIP_SECONDS: f64 = 0.008;
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// How often the player looks at the buffer: a fifth of it is played meanwhile.
+const TURN: Duration = Duration::from_millis(40);
+/// The same near the end of a track, whose moment its owner is told.
+const LAST_TURN: Duration = Duration::from_millis(10);
 /// How long a player with nothing to be heard keeps the device stream running before it stops it,
 /// so a short pause resumes on a running stream. A resting device costs no wakeups at all.
 const REST_AFTER: Duration = Duration::from_secs(30);
@@ -351,7 +355,8 @@ impl Engine {
             let command = if self.output.is_resting() && !self.output.failed.load(Ordering::SeqCst) {
                 commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
-                commands.recv_timeout(Duration::from_millis(10))
+                let is_ending = self.current.as_ref().is_some_and(|track| track.drained);
+                commands.recv_timeout(if is_ending { LAST_TURN } else { TURN })
             };
             if matches!(command, Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected)) {
                 return;
