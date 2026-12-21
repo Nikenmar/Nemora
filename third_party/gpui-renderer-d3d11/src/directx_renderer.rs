@@ -1284,7 +1284,9 @@ struct GlobalParams {
 #[repr(C, align(16))]
 struct BatchParams {
     start_index: u32,
-    _padding: [u32; 3],
+    /// Where the texture a backdrop blur reads begins in the frame (NEMORA.md, F8).
+    offset: [i32; 2],
+    _padding: u32,
 }
 
 struct StructuredBuffer<T> {
@@ -1884,12 +1886,23 @@ fn update_batch_start(
     buffer: &ID3D11Buffer,
     first_instance: u32,
 ) -> Result<()> {
+    update_batch(device_context, buffer, first_instance, [0; 2])
+}
+
+#[inline]
+fn update_batch(
+    device_context: &ID3D11DeviceContext,
+    buffer: &ID3D11Buffer,
+    first_instance: u32,
+    offset: [i32; 2],
+) -> Result<()> {
     update_buffer(
         device_context,
         buffer,
         &[BatchParams {
             start_index: first_instance,
-            _padding: [0; 3],
+            offset,
+            _padding: 0,
         }],
     )
 }

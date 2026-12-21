@@ -18,7 +18,9 @@ cbuffer GlobalParams: register(b0) {
 
 cbuffer BatchParams: register(b1) {
     uint batch_start_index;
-    uint3 batch_pad;
+    // Where the texture a backdrop blur reads begins in the frame (F8); zero for everything else.
+    int2 batch_offset;
+    uint batch_pad;
 };
 
 Texture2D<float4> t_sprite: register(t0);
@@ -1697,6 +1699,8 @@ float4 polychrome_sprite_shape_fragment(PolychromeSpriteFragmentInput input) {
 // border box to t_sprite, blurs it horizontally into a scratch texture, then blurs that
 // vertically back into the frame, saturated and cut to the rounded border box. The border box's
 // edges are mirrored, as Chromium does for backdrop filters, so nothing outside it bleeds in.
+// Both textures begin at the border box's corner, `batch_offset` in the frame: the horizontal pass
+// draws into the scratch texture as seen from there, so its pixels count from that corner.
 
 struct BackdropBlur {
     uint order;
@@ -1714,6 +1718,8 @@ StructuredBuffer<BackdropBlur> backdrop_blurs: register(t1);
 struct BackdropBlurFragmentInput {
     float4 position: SV_Position;
     nointerpolation uint blur_id: TEXCOORD0;
+    // `batch_offset`, which only the vertex stage can read.
+    nointerpolation int2 offset: TEXCOORD1;
 };
 
 // The pixels of the border box that lie in the frame, counted from its corner: [x, y) to [z, w).
@@ -1759,6 +1765,7 @@ BackdropBlurFragmentInput backdrop_blur_h_vertex(uint vertex_id: SV_VertexID, ui
     BackdropBlurFragmentInput output;
     output.position = to_device_position(unit_vertex, blur.bounds);
     output.blur_id = blur_id;
+    output.offset = batch_offset;
     return output;
 }
 
@@ -1768,7 +1775,7 @@ float4 backdrop_blur_h_fragment(BackdropBlurFragmentInput input): SV_Target {
     if (blur.sigma <= 0.0) {
         return t_sprite.Load(int3(pixel, 0));
     }
-    return gaussian_sum(pixel, int2(1, 0), backdrop_region(blur), blur.sigma);
+    return gaussian_sum(pixel, int2(1, 0), backdrop_region(blur) - input.offset.xyxy, blur.sigma);
 }
 
 BackdropBlurFragmentInput backdrop_blur_v_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
@@ -1779,6 +1786,7 @@ BackdropBlurFragmentInput backdrop_blur_v_vertex(uint vertex_id: SV_VertexID, ui
     BackdropBlurFragmentInput output;
     output.position = to_device_position_impl(vertex.position);
     output.blur_id = blur_id;
+    output.offset = batch_offset;
     return output;
 }
 
@@ -1793,10 +1801,10 @@ float3 saturate_color(float3 color, float amount) {
 
 float4 backdrop_blur_v_fragment(BackdropBlurFragmentInput input): SV_Target {
     BackdropBlur blur = backdrop_blurs[input.blur_id];
-    int2 pixel = int2(floor(input.position.xy));
+    int2 pixel = int2(floor(input.position.xy)) - input.offset;
     float4 color = blur.sigma <= 0.0
         ? t_sprite.Load(int3(pixel, 0))
-        : gaussian_sum(pixel, int2(0, 1), backdrop_region(blur), blur.sigma);
+        : gaussian_sum(pixel, int2(0, 1), backdrop_region(blur) - input.offset.xyxy, blur.sigma);
     float3 rgb = saturate_color(color.rgb, blur.saturation);
     input.position.xy += frame_origin;
     float coverage = saturate(0.5 - quad_sdf(input.position.xy, blur.bounds, blur.corner_radii));
