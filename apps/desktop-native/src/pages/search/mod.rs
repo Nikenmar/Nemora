@@ -374,6 +374,7 @@ impl PageView for SearchPage {
 
 impl Render for SearchPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::bench::page_drawn(cx);
         if self.is_stale {
             self.read(cx);
         }

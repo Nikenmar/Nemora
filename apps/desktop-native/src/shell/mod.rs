@@ -566,6 +566,12 @@ impl Shell {
         &self.deck
     }
 
+    /// Writes into the title bar's search field as typing does: the benchmark's search (bench.rs).
+    pub fn search_for(shell: &Entity<Self>, words: &str, window: &mut Window, cx: &mut App) {
+        let search = shell.read(cx).search.clone();
+        search.update(cx, |field, cx| field.write(words, window, cx));
+    }
+
     pub fn navigation(&self) -> &Entity<Navigation> {
         &self.navigation
     }

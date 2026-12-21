@@ -23,6 +23,10 @@
 //! ("Open with Nemora"); a later start hands its arguments to the one that runs. `--autostart` says
 //! Windows started it.
 //!
+//! `--bench=<folder>` is a run of the benchmark (`tools/bench`, `bench.rs`): the profile is the
+//! folder's `profile`, nothing is asked of the internet, and the window takes the steps the harness
+//! wrote in the folder's `scenario.json`, leaving its marks there.
+//!
 //! With `--capture` (feature `parity`) the first finished frame is written to
 //! the file and the app quits: the stand's way to photograph a surface
 //! (docs/gpui/03-parity.md, section 4), at 1600 × 900 unless `--size` says
@@ -37,6 +41,7 @@ use std::time::Duration;
 
 use gpui_kit::{AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use nemora_desktop_native::artist_pictures;
+use nemora_desktop_native::bench;
 use nemora_desktop_native::capture;
 use nemora_desktop_native::data::{self, Library, ViewSource};
 use nemora_desktop_native::fonts;
@@ -87,6 +92,8 @@ struct Args {
     autostart: bool,
     /// `--webview <dir>`: WebView2's `localStorage` database to carry the view's state from.
     webview: Option<PathBuf>,
+    /// `--bench=<dir>`: a run of the benchmark, kept in that folder.
+    bench: bool,
 }
 
 impl Args {
@@ -152,9 +159,17 @@ impl Args {
                     args.capture = Some(PathBuf::from(path));
                 }
                 "--autostart" => args.autostart = true,
+                bench if bench.starts_with("--bench=") => args.bench = true,
                 file if !file.starts_with("--") => args.files.push(file.to_owned()),
                 other => return Err(format!("unknown argument {other}")),
             }
+        }
+        if args.bench {
+            if args.profile.is_some() || args.capture.is_some() {
+                return Err("--bench keeps its profile in its own folder".to_owned());
+            }
+            args.profile = nemora_desktop_native::bench::profile();
+            args.play = true;
         }
         if args.webview.is_some() && !args.play {
             return Err("--webview carries the state into the profile --play writes".to_owned());
@@ -216,6 +231,17 @@ fn main() {
     };
     if let Some(now) = args.now {
         nemora_core::time::freeze_now(now);
+    }
+    // Before any thread exists: the run's folder and its first mark.
+    if args.bench {
+        nemora_shell::bench::prepare();
+        // The shared start names WebView2's folder for the web build; this build has no web view,
+        // and the harness takes a folder named and never made for one that went elsewhere.
+        // SAFETY: no other thread exists yet.
+        unsafe { std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER") };
+        if let Some(profile) = &args.profile {
+            let _ = std::fs::create_dir_all(profile);
+        }
     }
     // No profile named and nothing photographed: Nemora as installed.
     let installed = args.profile.is_none() && args.capture.is_none();
@@ -295,6 +321,7 @@ fn main() {
     let snapped_layout = args.snapped_layout;
     let (open, prompt, update, shape) = (args.open, args.prompt, args.update, args.shape);
     let (duel, guessr) = (args.duel, args.guessr);
+    let is_bench = args.bench;
     let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
         Some(profile) => match data::load(profile, &args.view, args.playing.as_deref(), 0.4) {
@@ -311,12 +338,15 @@ fn main() {
         Some(profile) if args.play => {
             let opening = arguments::file_to_open(&folder, &args.files).map(|path| path.display().to_string());
             match Live::open_with(profile, nemora_shell::music::device(), opening, as_installed) {
+                // A benchmark run asks nothing of the internet: an answer one side gets and the
+                // other does not would be in every figure.
                 Ok(live) => {
+                    let live = if args.bench { live.offline() } else { live };
                     // The library follows its folders, as the web build's start does.
                     nemora_shell::startup::start_library(live.host().clone());
                     live.rescan();
                     // The artists' pictures, for a window someone uses: not one the stand photographs.
-                    if capture.is_none() {
+                    if capture.is_none() && !args.bench {
                         artist_pictures::start(live.host().clone());
                     }
                     Some(live)
@@ -437,6 +467,9 @@ fn main() {
                 }
                 shell
             });
+            if is_bench {
+                bench::start(shell.clone(), window, cx);
+            }
             // A new version is looked for by the installed Nemora only, as the web build skips it in
             // development and on the stand.
             #[cfg(windows)]

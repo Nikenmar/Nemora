@@ -451,6 +451,9 @@ impl SongList {
 
     fn rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = cx.global::<Tokens>().clone();
+        if range.start < self.songs.len() {
+            crate::bench::items_drawn(cx);
+        }
         // The list may have become shorter since the layout.
         let range = range.filter(|at| *at < self.songs.len());
         let Some((from, to)) = self.landing(window, cx) else {

@@ -4,6 +4,7 @@
 //! lives here, so tests and the parity stand reach it the same way.
 
 pub mod artist_pictures;
+pub mod bench;
 pub mod capture;
 pub mod cards;
 pub mod covers;

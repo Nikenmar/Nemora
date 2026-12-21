@@ -66,6 +66,12 @@ impl SearchField {
         });
     }
 
+    /// Writes these words in and searches for them, as typing them does.
+    pub fn write(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_value(words.to_owned(), window, cx));
+        self.search(words.to_owned(), cx);
+    }
+
     /// Takes the keyboard, with what is written there selected (Ctrl+K, Ctrl+F).
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.input.update(cx, |input, cx| {

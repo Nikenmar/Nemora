@@ -295,6 +295,7 @@ impl Room {
 
 impl Render for HomePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::bench::page_drawn(cx);
         self.read(cx);
         let page = div().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0));
         if !self.is_read {

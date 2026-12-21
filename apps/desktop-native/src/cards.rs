@@ -140,6 +140,9 @@ impl Cards {
 
     fn cards(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let things = self.things.clone();
+        if range.start < things.len() {
+            crate::bench::items_drawn(cx);
+        }
         // Whatever is laid out by itself has its margins only inside a box.
         let mut boxed = |at| {
             let thing = things.get(at)?;
