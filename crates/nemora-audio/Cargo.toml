@@ -12,7 +12,7 @@ repository.workspace = true
 cpal = "0.18.2"
 rubato = "5.0.1"
 realfft = "3.5.0"
-symphonia = { workspace = true, features = ["opt-simd", "flac", "mp1", "mp2", "mp3", "aac", "alac", "isomp4", "ogg", "vorbis", "wav", "aiff", "pcm", "mkv"] }
+symphonia = { workspace = true, features = ["all-meta", "opt-simd", "flac", "mp1", "mp2", "mp3", "aac", "alac", "isomp4", "ogg", "vorbis", "wav", "aiff", "pcm", "mkv"] }
 serde.workspace = true
 thiserror.workspace = true
 # PLAN/21 P21.2: the IPC types are read from Rust by the desktop's tests only; release builds never
