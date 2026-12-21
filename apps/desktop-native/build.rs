@@ -21,7 +21,8 @@ fn main() {
     embed_resource::compile(&rc, embed_resource::NONE).manifest_optional().expect("the resources are compiled");
 }
 
-/// The resource script: the icon by its whole path, and the version as `3,0,5,0`.
+/// The resource script: the icon by its whole path, and the version as `3,0,5,0`. The company is the
+/// publisher the installer names, from the identifier `com.cmrdevs.nemora`, as on the web build.
 fn resources(icon: &Path, version: &str) -> String {
     let icon = std::path::absolute(icon).unwrap_or_else(|_| icon.to_owned());
     let icon = icon.display().to_string().replace('\\', "\\\\");
@@ -43,6 +44,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Nemora"
       VALUE "ProductName", "Nemora"
+      VALUE "CompanyName", "cmrdevs"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
       VALUE "OriginalFilename", "nemora.exe"
