@@ -5,7 +5,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 ## 3.1.0 · 2026-12-19
 
 - Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page
-- Home with its covers is on screen half a second after you start Nemora, and one process of about 175 MB replaces seven that took 440 MB or more
+- Home with its covers is on screen half a second after you start Nemora, and one process of about 145 MB replaces seven that took 440 MB or more
 - Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them
 - Recently added on Home is one row of large covers, like the shelves around it
 - Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist
@@ -26,7 +26,7 @@ Until now Nemora's window was a web page shown by Microsoft's WebView2. It is no
 |---|---|---|
 | First frame of the window | 0.25-0.28 s | 0.78-0.98 s |
 | Home with its covers | 0.5 s | 1.05-1.46 s |
-| Memory with Home open | 171-175 MB | 440-493 MB |
+| Memory with Home open | 142-148 MB | 440-493 MB |
 | Processes | 1 | 7 |
 
 Both releases were measured four times on the same PC and the same copy of a library. Memory is the private memory of all of Nemora's processes together.
