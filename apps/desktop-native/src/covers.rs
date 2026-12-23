@@ -134,7 +134,10 @@ struct Kept {
 impl Kept {
     fn put(&mut self, key: Key, image: Option<Arc<RenderImage>>, now: Option<Instant>) -> HashSet<EntityId> {
         let bytes = if image.is_some() { (key.1 * key.2 * 4) as usize } else { 0 };
-        let came = now.filter(|_| self.near(&key).is_none());
+        // Nobody waited for one that was asked for ahead: it is there when it is seen first.
+        let is_missed =
+            !matches!(self.images.get(&key), Some(Entry { state: State::Coming(views), .. }) if views.is_empty());
+        let came = now.filter(|_| is_missed && self.near(&key).is_none());
         let entry = Entry { state: State::Here(image), bytes, came, used: self.questions };
         self.bytes += bytes;
         match self.images.insert(key, entry) {
@@ -185,11 +188,31 @@ impl Kept {
     }
 }
 
-/// The questions to the workers, the newest first.
+/// What the workers have to make.
+#[derive(Default)]
+struct Keys {
+    /// Seen and not there: the newest first.
+    seen: VecDeque<Key>,
+    /// Not seen yet, in the order they will be: while nothing that is seen waits.
+    ahead: VecDeque<Key>,
+}
+
+/// The questions to the workers.
 struct Waiting {
-    keys: Arc<Mutex<VecDeque<Key>>>,
+    keys: Arc<Mutex<Keys>>,
     /// A word for every question; the workers stop when it is dropped.
     came: async_channel::Sender<()>,
+}
+
+impl Waiting {
+    /// One that was asked for ahead is seen now, and goes before those that are not.
+    fn hurry(&self, key: &Key) {
+        let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = keys.ahead.iter().position(|ahead| ahead == key) {
+            keys.ahead.remove(at);
+            keys.seen.push_back(key.clone());
+        }
+    }
 }
 
 /// A cover in its place, and when it came there if it was waited for.
@@ -212,14 +235,14 @@ impl CoverCache {
     /// Pictures of the lists come from other threads, those of the internet from there when they are
     /// not on the disk yet; whoever asked is drawn again with them.
     pub fn working(cx: &mut App) -> Self {
-        let keys = Arc::new(Mutex::new(VecDeque::new()));
+        let keys = Arc::new(Mutex::new(Keys::default()));
         let (came, asked) = async_channel::unbounded();
         let (hand, ready) = async_channel::unbounded();
         for _ in 0..WORKERS {
             let (keys, asked, hand) = (keys.clone(), asked.clone(), hand.clone());
             cx.background_spawn(async move {
                 while asked.recv().await.is_ok() {
-                    let Some(key) = newest(&keys) else { continue };
+                    let Some(key) = next(&keys) else { continue };
                     let image = shrunk(&key);
                     if hand.try_send((key, image)).is_err() {
                         return;
@@ -436,6 +459,31 @@ impl CoverCache {
         self.ask((Source::File(file.to_owned()), device, device), or, window)
     }
 
+    /// Has the covers in `files` made at this size in device pixels before they are seen, so whoever
+    /// scrolls to them finds them there. The first come first, after every one that is seen already.
+    /// Half of what is kept can be asked for so, or they would push one another out: `false` when
+    /// there are more.
+    pub fn ahead<'a>(&self, files: impl IntoIterator<Item = &'a Path>, (width, height): (u32, u32)) -> bool {
+        let Some(waiting) = &self.waiting else { return true };
+        let most = BUDGET / 2 / (width * height * 4).max(1) as usize;
+        let mut kept = self.kept.borrow_mut();
+        let mut files = files.into_iter();
+        for file in files.by_ref().take(most) {
+            let key = (Source::File(file.to_owned()), width, height);
+            kept.questions += 1;
+            let used = kept.questions;
+            if let Some(entry) = kept.images.get_mut(&key) {
+                entry.used = used;
+                continue;
+            }
+            let coming = Entry { state: State::Coming(HashSet::new()), bytes: 0, came: None, used };
+            kept.images.insert(key.clone(), coming);
+            waiting.keys.lock().unwrap_or_else(PoisonError::into_inner).ahead.push_back(key);
+            let _ = waiting.came.try_send(());
+        }
+        files.next().is_none()
+    }
+
     fn ask(&self, key: Key, or: Stock, window: &Window) -> Option<Arc<RenderImage>> {
         let (width, height) = (key.1, key.2);
         let stock = || self.get((Source::Stock(or), width, height));
@@ -452,7 +500,9 @@ impl CoverCache {
                     return stock();
                 }
                 State::Coming(views) => {
-                    views.insert(window.current_view());
+                    if views.insert(window.current_view()) {
+                        waiting.hurry(&key);
+                    }
                     return kept.near(&key);
                 }
             }
@@ -461,9 +511,9 @@ impl CoverCache {
         kept.images.insert(key.clone(), Entry { state: State::Coming(views), bytes: 0, came: None, used });
         let near = kept.near(&key);
         let mut keys = waiting.keys.lock().unwrap_or_else(PoisonError::into_inner);
-        keys.push_back(key.clone());
-        if keys.len() > WAITING
-            && let Some(left) = keys.pop_front()
+        keys.seen.push_back(key.clone());
+        if keys.seen.len() > WAITING
+            && let Some(left) = keys.seen.pop_front()
         {
             kept.images.remove(&left);
         }
@@ -523,8 +573,9 @@ fn device(side: Pixels, window: &Window) -> u32 {
     (f32::from(side) * window.scale_factor()).round() as u32
 }
 
-fn newest(keys: &Mutex<VecDeque<Key>>) -> Option<Key> {
-    keys.lock().unwrap_or_else(PoisonError::into_inner).pop_back()
+fn next(keys: &Mutex<Keys>) -> Option<Key> {
+    let mut keys = keys.lock().unwrap_or_else(PoisonError::into_inner);
+    keys.seen.pop_back().or_else(|| keys.ahead.pop_front())
 }
 
 fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
@@ -548,7 +599,70 @@ fn shrunk((source, width, height): &Key) -> Option<Arc<RenderImage>> {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::{Context, IntoElement, ParentElement, Render, TestAppContext, div};
+
     use super::*;
+
+    /// Covers side by side, 20 px each.
+    struct Row(Rc<CoverCache>, Vec<PathBuf>);
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cover = |file: &PathBuf| self.0.picture(Some(file), Stock::Song, px(0.0));
+            div().flex().children(self.1.iter().map(|file| div().size(px(20.0)).child(cover(file))))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_cover_asked_for_ahead_is_there_when_it_is_seen(cx: &mut TestAppContext) {
+        let folder = std::env::temp_dir().join(format!("nemora-covers-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let [ahead, late] = ["ahead.png", "late.png"].map(|name| {
+            let file = folder.join(name);
+            image::RgbImage::from_pixel(8, 8, image::Rgb([200, 30, 30])).save(&file).unwrap();
+            file
+        });
+        let covers = Rc::new(cx.update(CoverCache::working));
+        // The windows of the tests have two device pixels for each logical one.
+        let (side, all) = (40, covers.clone());
+        // Whether it is there, and whether it comes softly, having been waited for.
+        let state = move |file: &PathBuf| {
+            let kept = all.kept.borrow();
+            let entry = kept.images.get(&(Source::File(file.clone()), side, side))?;
+            Some((matches!(entry.state, State::Here(Some(_))), entry.came.is_some()))
+        };
+        assert!(covers.ahead([ahead.as_path()], (side, side)));
+        cx.run_until_parked();
+        assert_eq!((state(&ahead), state(&late)), (Some((true, false)), None));
+
+        let files = vec![ahead.clone(), late.clone()];
+        let (_, cx) = cx.add_window_view(|_, _| Row(covers, files));
+        cx.run_until_parked();
+        assert_eq!((state(&ahead), state(&late)), (Some((true, false)), Some((true, true))));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn only_as_many_are_made_ahead_as_there_is_room_for(cx: &mut TestAppContext) {
+        let covers = cx.update(CoverCache::working);
+        // Two of this size take half of what is kept.
+        let side = ((BUDGET / 4 / 4) as f32).sqrt() as u32;
+        let files = ["1", "2", "3"].map(Path::new);
+        assert!(covers.ahead(files[..2].iter().copied(), (side, side)));
+        assert!(!covers.ahead(files, (side, side)));
+        assert_eq!(covers.kept.borrow().images.len(), 2);
+    }
+
+    #[test]
+    fn what_is_seen_is_made_before_what_is_ahead() {
+        let key = |side: u32| (Source::Stock(Stock::Song), side, side);
+        let keys = Keys { seen: [1, 2].map(key).into(), ahead: [3, 4, 5].map(key).into() };
+        let waiting = Waiting { keys: Arc::new(Mutex::new(keys)), came: async_channel::unbounded().0 };
+        // Someone has scrolled to it.
+        waiting.hurry(&key(4));
+        let order: Vec<u32> = std::iter::from_fn(|| next(&waiting.keys)).map(|(_, side, _)| side).collect();
+        assert_eq!(order, [4, 2, 1, 3, 5]);
+    }
 
     #[test]
     fn the_applications_pictures_decode() {
