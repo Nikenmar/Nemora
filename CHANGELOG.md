@@ -7,10 +7,12 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files
 - Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks
 - Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive
+- The peak lamp, the small dot beside Reset in Slowed & reverb, is gone
 - Resolving a conflict on an artist's page opens the artist whose name stays, not Home
 - A favourite artist stays a favourite when you join the spellings of the name or separate one name into several artists
 - Cards on Home show their play button every time you point at them, not every other time
 - Covers in Recently added songs are as sharp as the rest of Home
+- Duels and other windows no longer show a scrollbar when everything fits
 
 A small update on top of 3.1.0. It installs as an update like any release.
 

@@ -12,6 +12,9 @@
         },
         {
           "note": "Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive"
+        },
+        {
+          "note": "The peak lamp, the small dot beside Reset in Slowed & reverb, is gone"
         }
       ],
       "fixed": [
@@ -26,6 +29,9 @@
         },
         {
           "note": "Covers in Recently added songs are as sharp as the rest of Home"
+        },
+        {
+          "note": "Duels and other windows no longer show a scrollbar when everything fits"
         }
       ]
     }
@@ -44,6 +50,9 @@
           },
           {
             "note": "Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive"
+          },
+          {
+            "note": "The peak lamp, the small dot beside Reset in Slowed & reverb, is gone"
           }
         ],
         "fixed": [
@@ -58,6 +67,9 @@
           },
           {
             "note": "Covers in Recently added songs are as sharp as the rest of Home"
+          },
+          {
+            "note": "Duels and other windows no longer show a scrollbar when everything fits"
           }
         ]
       }
