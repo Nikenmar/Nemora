@@ -4,11 +4,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_i18n::{Options, Value};
 
-use super::{COVER, Duel, file_of, hint};
+use super::{COVER, Duel, file_of};
 use crate::covers::Stock;
 use crate::css::{css, tw};
 use crate::duels::Contender;
-use crate::games::Key;
+use crate::games::{Key, hint, ring};
 use crate::layers::{Tip, shadow_float};
 use crate::motion::{Curve, Timing, ms};
 use crate::primitives::link::cut;
@@ -126,7 +126,7 @@ impl Duel {
             .child(title.child(Tip::of_cut_text(names.title, song.title.clone())))
             .child(artists)
             .child(under)
-            .when(is_ringed, |d| d.child(ring(t)))
+            .when(is_ringed, |d| d.child(ring(CORNER, t)))
     }
 
     /// The cover, with the button that plays the song.
@@ -169,12 +169,6 @@ impl Duel {
         let cover = div().relative().flex_none().size(css(COVER)).rounded(css(CORNER));
         cover.shadow(vec![shadow_float(t)]).child(picture.size_full()).child(button)
     }
-}
-
-/// `ring-2 ring-echo` around a card.
-fn ring(t: &Tokens) -> Div {
-    let width = css(2.0);
-    div().absolute().inset(-width).rounded(css(CORNER) + width).border(width).border_color(t.echo)
 }
 
 #[cfg(test)]

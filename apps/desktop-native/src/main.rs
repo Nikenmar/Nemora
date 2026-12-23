@@ -1,4 +1,4 @@
-//! `nemora-native [<file>...] [--autostart] [--theme light|dark] [--profile <dir>] [--play] [--webview <dir>] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
+//! `nemora-native [<file>...] [--autostart] [--theme light|dark] [--profile <dir>] [--play] [--webview <dir>] [--fresh-view] [--set <path>=<JSON>]... [--less-of <artist>]... [--playing <song title>] [--open <page>] [--prompt <name>] [--duel <title> <title>] [--guessr <title>] [--conflicts] [--update <stage>] [--now <ms>] [--input <step>]... [--size <W>x<H>] [--capture <file.png>]`
 //!
 //! `--profile` is a Nemora profile folder (`nemora.db`, `covers`), opened read-only: the stand
 //! passes a copy of the reference profile. The window starts in the theme saved there unless
@@ -9,7 +9,7 @@
 //! the stand's web run does. `--open` goes on from the start page to the one the view calls so
 //! (`--open Songs`, `--open 'GenreInfo:{"genreId":"Rock"}'`). `--prompt` opens a dialog over the shell, as the stand's step
 //! `prompt <name>`, `--duel` the duel of the two songs with these titles, and `--guessr` Song Guessr with this song to
-//! guess. `--now` stops the clock at this moment (Unix time in milliseconds), as `NEMORA_BENCH_NOW` does for the stand.
+//! guess. `--conflicts` opens the conflicts of the artists' names. `--now` stops the clock at this moment (Unix time in milliseconds), as `NEMORA_BENCH_NOW` does for the stand.
 //!
 //! `--play` opens the profile for writing and plays from it: the last song comes back where it was,
 //! the player bar works, and what is heard is recorded there. It is refused for the profile of the
@@ -73,6 +73,8 @@ struct Args {
     duel: Option<[String; 2]>,
     /// `--guessr <title>`: Song Guessr with this song to guess.
     guessr: Option<String>,
+    /// `--conflicts`: the conflicts of the artists' names.
+    conflicts: bool,
     /// `--update offer|downloading|installing`: the card of a made-up version.
     update: Option<Stage>,
     input: Vec<capture::Input>,
@@ -146,6 +148,7 @@ impl Args {
                     args.duel = Some([title()?, title()?]);
                 }
                 "--guessr" => args.guessr = Some(raw.next().ok_or("--guessr takes a song title")?),
+                "--conflicts" => args.conflicts = true,
                 "--less-of" => args.view.less_of.push(raw.next().ok_or("--less-of takes an artist")?),
                 "--fresh-view" => args.view.fresh = true,
                 "--set" => args.view.sets.push(ViewSource::parse_set(&raw.next().ok_or("--set takes <path>=<JSON>")?)?),
@@ -321,7 +324,7 @@ fn main() {
 
     let snapped_layout = args.snapped_layout;
     let (open, prompt, update, shape) = (args.open, args.prompt, args.update, args.shape);
-    let (duel, guessr) = (args.duel, args.guessr);
+    let (duel, guessr, conflicts) = (args.duel, args.guessr, args.conflicts);
     let is_bench = args.bench;
     let words = args.profile.as_deref().map_or_else(|| Words::saved(None), Words::of_profile);
     let library = match &args.profile {
@@ -455,7 +458,7 @@ fn main() {
             let shell = cx.new(|cx| {
                 let shell = Shell::new(library, live, window, cx).with_prompt(prompt, window, cx);
                 let shell = shell.with_update(update, cx).serving(window, cx).with_duel(duel, window, cx);
-                let shell = shell.with_guessr(guessr, window, cx);
+                let shell = shell.with_guessr(guessr, window, cx).with_conflicts(conflicts, window, cx);
                 let shell = match shape {
                     Some(shape) => shell.with_shape(shape, cx),
                     None => shell,

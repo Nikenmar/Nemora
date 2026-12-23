@@ -442,6 +442,14 @@ impl Shell {
         self
     }
 
+    /// Opens the conflicts of the artists' names, for the stand.
+    pub fn with_conflicts(self, is_open: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if is_open {
+            self.games.update(cx, |games, cx| games.open_conflicts(window, cx));
+        }
+        self
+    }
+
     /// Draws another shape of the window in it as it is, for the stand.
     pub fn with_shape(self, shape: Shape, cx: &mut Context<Self>) -> Self {
         self.parts.shapes.update(cx, |shapes, cx| shapes.show(shape, cx));

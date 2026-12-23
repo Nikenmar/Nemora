@@ -20,11 +20,13 @@ use crate::shapes::Shape;
 use crate::theme::Tokens;
 use crate::words::Words;
 
+mod conflicts;
 mod duel;
 mod guessr;
 mod sampler;
 pub mod voice;
 
+pub use conflicts::Conflicts;
 pub use duel::Duel;
 pub use guessr::{Guessr, Phase, Tried, standing};
 
@@ -44,12 +46,20 @@ pub enum Leave {
 pub enum Game {
     Duel,
     Guessr,
+    Conflicts,
 }
+
+/// The window of the games, for a page that opens one.
+struct Layer(WeakEntity<Games>);
+
+impl Global for Layer {}
 
 pub struct Games {
     parts: Parts,
     duel: Option<Entity<Duel>>,
     guessr: Option<Entity<Guessr>>,
+    /// The conflicts of the artists' names, while they are in the window: they are found anew each time.
+    conflicts: Option<Entity<Conflicts>>,
     /// The first duel is being found.
     is_finding: bool,
     /// The game in the window, while it is open.
@@ -75,10 +85,12 @@ impl Games {
             }
         })
         .detach();
+        cx.set_global(Layer(cx.weak_entity()));
         Self {
             parts,
             duel: None,
             guessr: None,
+            conflicts: None,
             is_finding: false,
             shown: None,
             source: None,
@@ -122,6 +134,10 @@ impl Games {
     /// Song Guessr as it was left, shown or put away.
     pub fn guessr(&self) -> Option<&Entity<Guessr>> {
         self.guessr.as_ref()
+    }
+
+    pub fn conflicts(&self) -> Option<&Entity<Conflicts>> {
+        self.conflicts.as_ref()
     }
 
     pub fn is_finding(&self) -> bool {
@@ -216,6 +232,21 @@ impl Games {
         self.show(Game::Guessr, window, cx);
     }
 
+    /// Opens the conflicts of the artists' names.
+    pub fn resolve_conflicts(window: &mut Window, cx: &mut App) {
+        let games = cx.try_global::<Layer>().and_then(|layer| layer.0.upgrade());
+        if let Some(games) = games {
+            games.update(cx, |games, cx| games.open_conflicts(window, cx));
+        }
+    }
+
+    pub fn open_conflicts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Game::Conflicts, window, cx);
+        let conflicts = cx.new(|cx| Conflicts::new(self.parts.clone(), cx));
+        cx.subscribe_in(&conflicts, window, |games, _, _, window, cx| games.leave(window, cx)).detach();
+        self.conflicts = Some(conflicts);
+    }
+
     fn keep_up_with(&self, sampler: Entity<sampler::Sampler>, cx: &mut Context<Self>) {
         if self.is_kept_up {
             sampler.update(cx, |sampler, cx| sampler.keep_up(cx));
@@ -242,7 +273,7 @@ impl Games {
     }
 
     fn put_away(&mut self, cx: &mut Context<Self>) {
-        self.shown = None;
+        (self.shown, self.conflicts) = (None, None);
         if let Some(duel) = &self.duel {
             duel.update(cx, |duel, cx| duel.hush(cx));
         }
@@ -279,6 +310,10 @@ impl Games {
         let is_taken = match (self.shown, &self.duel, &self.guessr) {
             (Some(Game::Duel), Some(duel), _) => duel.update(cx, |duel, cx| duel.on_key(key, window, cx)),
             (Some(Game::Guessr), _, Some(guessr)) => guessr.update(cx, |guessr, cx| guessr.on_key(key, window, cx)),
+            (Some(Game::Conflicts), ..) => self
+                .conflicts
+                .as_ref()
+                .is_some_and(|conflicts| conflicts.update(cx, |conflicts, cx| conflicts.on_key(key, window, cx))),
             _ => false,
         };
         if !is_taken && key != "escape" {
@@ -297,10 +332,11 @@ impl Render for Games {
         let place = div().absolute().top_0().left_0().size_full();
         let t = cx.global::<Tokens>().clone();
         let mut over = None;
+        let as_long_as_it_is =
+            |window: &Window| div().w(duel::width(window)).max_h(window.viewport_size().height - css(48.0));
         let dialog = match (self.shown, self.duel.clone(), self.guessr.clone()) {
-            (Some(Game::Duel), Some(duel), _) => {
-                div().w(duel::width(window)).max_h(window.viewport_size().height - css(48.0)).child(duel)
-            }
+            (Some(Game::Duel), Some(duel), _) => as_long_as_it_is(window).child(duel),
+            (Some(Game::Conflicts), ..) => as_long_as_it_is(window).children(self.conflicts.clone()),
             (Some(Game::Guessr), _, Some(guessr)) => {
                 over = guessr.update(cx, |guessr, cx| guessr.over(window, cx));
                 let (width, height) = guessr::measures(window);
@@ -367,8 +403,25 @@ fn header(icon: &'static str, title: SharedString, under: Option<SharedString>, 
 }
 
 /// The buttons of a game's window.
-fn window_buttons(buttons: [Button; 2]) -> Div {
+fn window_buttons(buttons: impl IntoIterator<Item = Button>) -> Div {
     div().flex_none().ml(tw(1.0)).flex().items_center().gap(tw(0.5)).children(buttons)
+}
+
+/// `ring-2 ring-echo` around a card with corners of this radius.
+fn ring(corner: f32, t: &Tokens) -> Div {
+    let width = css(2.0);
+    div().absolute().inset(-width).rounded(css(corner) + width).border(width).border_color(t.echo)
+}
+
+/// A key and what it does.
+fn hint(name: Key, does: SharedString, t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(tw(1.5))
+        .child(key(name, t))
+        .child(text(does, 11.5, 14.0, 500.0, t.ink_dim))
 }
 
 /// `ui/Kbd.tsx`: a key, drawn as one.

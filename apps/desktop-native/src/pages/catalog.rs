@@ -9,6 +9,7 @@ use super::PageView;
 use crate::cards::Cards;
 use crate::css::{css, tw};
 use crate::data::Mosaic;
+use crate::games::Games;
 use crate::layers::{Menu, MenuItem, Menus, Prompts};
 use crate::motion;
 use crate::parts::Parts;
@@ -194,6 +195,10 @@ impl CatalogPage {
         let sorts = SORTS.iter().chain(LOVED.iter().filter(|_| kind == Kind::Artists));
         let sorts = sorts.map(|id| (words.t(&format!("sortTypes.{id}")), *id)).collect();
         let sort = words.t(&format!("sortTypes.{}", self.sort));
+        if kind == Kind::Artists {
+            let resolve = Button::new("resolve-conflicts").label(words.t("artistConflicts.open")).icon("call_merge");
+            header = header.last(resolve.on_click(|_, window, cx| Games::resolve_conflicts(window, cx)));
+        }
         header.dropdown(Dropdown::new("catalog-sort", "swap_vert", sort).tooltip(words.t("common.sortBy")).choices(
             sorts,
             &self.sort,

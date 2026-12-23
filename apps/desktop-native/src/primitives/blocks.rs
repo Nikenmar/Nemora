@@ -261,6 +261,8 @@ pub struct TitleContainer {
     dropdowns: Vec<Dropdown>,
     /// The steps before each dropdown when they follow the buttons.
     dropdowns_after: Option<f32>,
+    /// After the dropdowns that follow the buttons.
+    last: Option<Button>,
     /// How far it has settled as the list under it moved, 0 to 1.
     settled: f32,
 }
@@ -282,6 +284,7 @@ impl TitleContainer {
             overflow: None,
             dropdowns: Vec::new(),
             dropdowns_after: None,
+            last: None,
             settled: 0.0,
         }
     }
@@ -333,6 +336,12 @@ impl TitleContainer {
         self.dropdowns_after = Some(steps);
         self
     }
+
+    /// An action after the [dropdowns that follow the buttons](Self::dropdowns_after).
+    pub fn last(mut self, button: Button) -> Self {
+        self.last = Some(button);
+        self
+    }
 }
 
 /// The meta's offset under the title's top: the two share a baseline (`items-baseline`), measured
@@ -376,8 +385,9 @@ impl RenderOnce for TitleContainer {
         }
         let (left, right) = match self.dropdowns_after {
             Some(steps) => {
-                let dropdowns = self.dropdowns.into_iter().map(|dropdown| div().ml(tw(steps - 2.0)).child(dropdown));
-                (left.children(dropdowns), None)
+                let place = || div().ml(tw(steps - 2.0));
+                let dropdowns = self.dropdowns.into_iter().map(|dropdown| place().child(dropdown));
+                (left.children(dropdowns).children(self.last.map(|button| place().child(button))), None)
             }
             // An empty row would take a gap of its own.
             None if self.dropdowns.is_empty() => (left, None),

@@ -10,7 +10,7 @@ use nemora_shell::native::Native;
 use nemora_shell::{Host, duels as core};
 
 use super::sampler::Sampler;
-use super::{Key, Leave, header, key, window_buttons};
+use super::{Key, Leave, header, hint, window_buttons};
 use crate::css::{css, tw};
 use crate::duels::{self, Bracket, Contender, Pair};
 use crate::parts::Parts;
@@ -577,17 +577,6 @@ fn keys(t: &Tokens, words: &Words) -> Div {
         .justify_center()
         .gap(tw(4.0))
         .children(named.map(|(name, does)| hint(name, words.t(does), t)))
-}
-
-/// A key and what it does.
-fn hint(name: Key, does: SharedString, t: &Tokens) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(tw(1.5))
-        .child(key(name, t))
-        .child(text(does, 11.5, 14.0, 500.0, t.ink_dim))
 }
 
 fn file_of(song: &Contender) -> Option<&Path> {
