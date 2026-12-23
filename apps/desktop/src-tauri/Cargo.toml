@@ -36,7 +36,8 @@ tauri-plugin-single-instance = "2"
 # The view's network calls (lyrics, Last.fm, artist info) still run in the webview until they move
 # into the core; Rust fetching keeps them clear of browser CORS.
 tauri-plugin-http = "2"
-tauri-plugin-updater = "2"
+# Without `zip`: an update is always the installer itself, never an archive of it.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-autostart = "2"
 percent-encoding = "2"
 [target.'cfg(windows)'.dependencies]

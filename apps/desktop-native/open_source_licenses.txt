@@ -2670,7 +2670,6 @@ SOFTWARE.
 COOKIE
 ======
 
-cookie 0.18.2 (https://github.com/SergioBenitez/cookie-rs)
 cookie 0.18.4 (https://github.com/SergioBenitez/cookie-rs)
 
 Copyright (c) 2017 Sergio Benitez
