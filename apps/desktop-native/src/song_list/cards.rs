@@ -112,6 +112,8 @@ impl SongList {
         let (is_choosing, is_chosen) = (selection.is_on(Kind::Songs), selection.has(Kind::Songs, &song.id));
         let key = self.key(at);
         let on_card = *touch(&key, window, cx).read(cx);
+        let is_playing = self.is_current(song) && self.shown.is_playing;
+        let has_button = !is_choosing && (is_playing || on_card.is_over);
         let button = if is_choosing {
             let (parts, id) = (self.parts.clone(), song.id.clone());
             let check = Checkbox::new(("song-check", at), is_chosen).on_change(move |_, _, cx| {
@@ -120,14 +122,14 @@ impl SongList {
             });
             div().absolute().bottom(tw(2.0)).right(tw(2.0)).child(check).into_any_element()
         } else {
-            let is_playing = self.is_current(song) && self.shown.is_playing;
             let button = self.card_button(at, is_playing, t, cx).bottom(tw(button_at)).right(tw(button_at));
             let key = (self.key(at), "play").into();
-            Over::cover(is_playing || on_card.is_over).draw(key, button, window, cx).into_any_element()
+            Over::cover(has_button).draw(key, button, window, cx).into_any_element()
         };
         let picture = self.kept(at, self.parts.covers.picture(song.cover.as_deref(), Stock::Song, px(0.0)));
         let picture = closer(&key, on_card, picture, window, cx);
         div()
+            .when(has_button, |d| d.debug_selector(|| format!("{}-with-play-{at}", self.name)))
             .relative()
             .flex_none()
             .rounded(css(corner))

@@ -4888,6 +4888,21 @@ impl Window {
         }
     }
 
+    /// How many element states this frame has used so far.
+    pub(crate) fn element_state_count(&self) -> usize {
+        self.next_frame.accessed_element_states.len()
+    }
+
+    /// Keeps the element states the last frame used in this range; the range they have in this
+    /// frame.
+    pub(crate) fn reuse_element_states(&mut self, range: Range<usize>) -> Range<usize> {
+        let start = self.element_state_count();
+        self.next_frame
+            .accessed_element_states
+            .extend_from_slice(&self.rendered_frame.accessed_element_states[range]);
+        start..self.element_state_count()
+    }
+
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
         self.next_frame.hitboxes.extend(
             self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]

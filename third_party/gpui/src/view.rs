@@ -337,6 +337,9 @@ impl<V: View> ViewElement<V> {
 }
 
 struct ViewElementState {
+    /// The element states used while the view was drawn to be laid out, before its prepaint: a
+    /// place in the frame's list of them (F33).
+    laid_out_states: Range<usize>,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
@@ -360,6 +363,8 @@ pub struct ViewLayout {
     element: Option<AnyElement>,
     /// For a cached view drawn while it was laid out (F33): what it accessed then.
     accessed: Option<FxHashSet<EntityId>>,
+    /// The element states used then.
+    states: Range<usize>,
     /// For a view measured from its contents (F33): its node, whose size before the edges are
     /// snapped is the height it keeps.
     measured: Option<LayoutId>,
@@ -444,8 +449,7 @@ impl<V: View> Element for ViewElement<V> {
                 layout_id,
                 ViewLayout {
                     element,
-                    accessed: None,
-                    measured: None,
+                    ..ViewLayout::default()
                 },
             )
         }
@@ -554,6 +558,7 @@ fn request_layout_view(
                         .and_then(|global_id| last_height(global_id, window))
                         .filter(|_| is_current);
                     let Some(height) = height else {
+                        let states_start = window.element_state_count();
                         let ((element, layout_id), accessed) =
                             cx.detect_accessed_entities(|cx| {
                                 let mut element = render(window, cx);
@@ -565,6 +570,7 @@ fn request_layout_view(
                             ViewLayout {
                                 element: Some(element),
                                 accessed: Some(accessed),
+                                states: states_start..window.element_state_count(),
                                 measured: Some(layout_id),
                             },
                         );
@@ -590,8 +596,7 @@ fn request_layout_view(
                     layout_id,
                     ViewLayout {
                         element: Some(element),
-                        accessed: None,
-                        measured: None,
+                        ..ViewLayout::default()
                     },
                 )
             }
@@ -654,6 +659,7 @@ fn prepaint_view(
             let opacity = window.element_opacity();
             let global_id = global_id.unwrap();
             keep_height(global_id, measured, window);
+            let laid_out_states = layout.states.clone();
             return window.with_element_state::<ViewElementState, _>(global_id, |_, window| {
                 let prepaint_start = window.prepaint_index();
                 let (_, mut accessed_entities) =
@@ -664,6 +670,7 @@ fn prepaint_view(
                     Some(element),
                     ViewElementState {
                         accessed_entities,
+                        laid_out_states,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
                         cache_key: ViewElementCacheKey {
@@ -695,6 +702,8 @@ fn prepaint_view(
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
+                    element_state.laid_out_states =
+                        window.reuse_element_states(element_state.laid_out_states.clone());
                     let prepaint_start = window.prepaint_index();
                     window.reuse_prepaint(element_state.prepaint_range.clone());
                     cx.entities
@@ -730,6 +739,8 @@ fn prepaint_view(
                     Some(element),
                     ViewElementState {
                         accessed_entities,
+                        // Drawn in its prepaint, its states are all in that range.
+                        laid_out_states: 0..0,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
                         cache_key: ViewElementCacheKey {
@@ -839,7 +850,7 @@ fn paint_component(
 #[cfg(test)]
 mod cached_tests {
     use crate::{
-        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, Painted,
+        AppContext as _, Context, Entity, EntityId, InteractiveElement as _, IntoElement, Painted,
         ParentElement as _, Pixels,
         Render, StyleRefinement, Styled as _, TestAppContext, Window, WindowHandle, div, group,
         px,
@@ -852,11 +863,15 @@ mod cached_tests {
         renders: usize,
         height: Pixels,
         painted: Painted,
+        /// The state it keeps under a key while it is drawn.
+        state: Option<EntityId>,
     }
 
     impl Render for Shown {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.renders += 1;
+            let state = window.use_keyed_state("state", cx, |_, _| Count(0));
+            self.state = Some(state.entity_id());
             let count = self.count.read(cx).0;
             div()
                 .w_full()
@@ -919,6 +934,7 @@ mod cached_tests {
             renders: 0,
             height,
             painted: Painted::default(),
+            state: None,
         });
         let window = cx.add_window(|_, _| Root {
             shown: shown.clone(),
@@ -1037,6 +1053,25 @@ mod cached_tests {
             .unwrap();
         // Drawn anew at the new width, the view finds its contents 30 high and lays out by them.
         assert_eq!(draw(window, cx), px(30.));
+    }
+
+    #[gpui::test]
+    fn a_reused_view_keeps_the_states_of_its_elements(cx: &mut TestAppContext) {
+        for measured in [false, true] {
+            let (window, shown, _) = open(measured, cx);
+            let state = |cx: &mut TestAppContext| cx.update(|cx| shown.read(cx).state);
+            let first = state(cx);
+            assert!(first.is_some());
+            for _ in 0..3 {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+                draw(window, cx);
+            }
+            assert_eq!(renders(&shown, cx), 1, "reused");
+            shown.update(cx, |_, cx| cx.notify());
+            draw(window, cx);
+            assert_eq!(renders(&shown, cx), 2);
+            assert_eq!(state(cx), first, "measured: {measured}");
+        }
     }
 
     #[gpui::test]

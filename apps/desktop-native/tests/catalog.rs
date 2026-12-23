@@ -252,6 +252,38 @@ fn homes_rediscover_is_the_playlist_and_follows_its_refresh(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn a_card_of_home_shows_its_button_every_time_the_mouse_comes_to_it(cx: &mut TestAppContext) {
+    let place = Place::new();
+    let app = App::open(&place.profile()).unwrap();
+    let [a, b, _] = ids(&app);
+    keep_rediscover(&app, &[&a, &b], &local_day());
+    drop(app);
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Home);
+    stand.wait_for("for-you-song-1");
+
+    let cards = [("for-you-song-0", "for-you-song-with-play-0"), ("for-you-song-1", "for-you-song-with-play-1")];
+    let away = stand.place("for-you-rediscover", 0.5);
+    for round in 0..3 {
+        for (card, with_play) in cards {
+            let card = stand.place(card, 0.5);
+            stand.cx.simulate_mouse_move(card, None, Modifiers::default());
+            assert!(stand.has(with_play), "{with_play}, round {round}: the mouse is on the card");
+            stand.cx.simulate_mouse_move(away, None, Modifiers::default());
+            assert!(!stand.has(with_play), "{with_play}, round {round}: the mouse has left the card");
+            // What moved comes to rest, and the window goes on being drawn for other parts of it: the
+            // shelf is shown as it was drawn last.
+            for _ in 0..4 {
+                stand.move_on(Duration::from_millis(200));
+                stand.shell.update(stand.cx, |_, cx| cx.notify());
+            }
+        }
+    }
+    stand.stop();
+}
+
+#[gpui_kit::test]
 fn the_page_of_an_artist_plays_and_likes_them(cx: &mut TestAppContext) {
     let place = Place::new();
     let over = Arc::new(AtomicBool::new(false));
