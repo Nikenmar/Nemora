@@ -530,14 +530,20 @@ class Cdp {
       this.pending.set(id, { resolve, reject, timer });
     });
   }
-  async eval(body) {
-    // The README's hide-list goes in as a value (callFunctionOn's argument), never spliced into code.
+  /** Calls a function of the page (`this` is its window) with `args` as values: data is never spliced into code. */
+  async call(declaration, ...args) {
     const { result: page } = await this.send('Runtime.evaluate', { expression: 'window' });
-    await this.send('Runtime.callFunctionOn', {
+    const reply = await this.send('Runtime.callFunctionOn', {
       objectId: page.objectId,
-      functionDeclaration: 'function (patterns) { this.__readmeHidden = patterns; }',
-      arguments: [{ value: README_HIDDEN_PATTERNS }]
+      functionDeclaration: declaration,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true
     });
+    if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+    return reply.result.value;
+  }
+  async eval(body) {
+    await this.call('function (patterns) { this.__readmeHidden = patterns; }', README_HIDDEN_PATTERNS);
     const expression = `(async () => { ${HELPERS}\nconst S = window.__nemoraShots, api = window.api, D = window.__shotData;\n${body}\n})()`;
     const reply = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
@@ -564,9 +570,14 @@ class Cdp {
       }
       const target = step.hover ?? step.press;
       if (target) {
-        box = await this.eval(`const e = document.querySelector(${JSON.stringify(target)});
-          if (!e) throw new Error('no element matches ' + ${JSON.stringify(target)});
-          const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };`);
+        box = await this.call(
+          `function (target) {
+            const e = document.querySelector(target);
+            if (!e) throw new Error('no element matches ' + target);
+            const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };
+          }`,
+          target
+        );
         const x = box.x + box.width / 2;
         const y = box.y + box.height / 2;
         await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
