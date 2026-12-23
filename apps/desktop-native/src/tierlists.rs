@@ -19,6 +19,8 @@ use crate::things;
 
 /// The covers a card looks for: as many as its mosaic has, and some to spare.
 const COVERS: usize = 12;
+/// The cards whose covers are made ready before a tierlist is opened: about as many as a window shows.
+const FIRST: usize = 100;
 
 /// A tierlist as its card shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +33,8 @@ pub struct Summary {
     pub ranked: usize,
     /// Of its best songs, then of those that wait; empty when there is one at most.
     pub covers: Vec<Option<PathBuf>>,
+    /// Of the cards its page begins with.
+    pub first: Vec<PathBuf>,
 }
 
 /// Every tierlist, in an order by the view's name.
@@ -46,11 +50,14 @@ fn summary(reader: &Reader, list: Tierlist, order: Mosaic) -> Result<Summary, St
     let there = reader.db(|db| library::primary_variants(db, &ranked))?;
     let mut best: Vec<String> = ranked.into_iter().filter(|id| there.contains_key(id)).collect();
     let count = best.len();
-    if count < COVERS {
+    if count < FIRST {
         let mut seen: HashSet<String> = best.iter().cloned().collect();
         let waiting = things::songs_of(reader, Kind::Playlists, &list.source_playlist_ids)?;
         best.extend(waiting.into_iter().filter(|id| seen.insert(id.clone())));
     }
+    best.truncate(FIRST);
+    let rows = reader.db(|db| commands::rows_for(db, &best))?;
+    let first = rows.iter().filter_map(|row| SongItem::large(row, reader).cover).collect();
     best.truncate(COVERS);
     Ok(Summary {
         id: list.id.into(),
@@ -58,6 +65,7 @@ fn summary(reader: &Reader, list: Tierlist, order: Mosaic) -> Result<Summary, St
         playlists: list.source_playlist_ids.len(),
         ranked: count,
         covers: if best.len() < 2 { Vec::new() } else { things::mosaic(reader, best, order)? },
+        first,
     })
 }
 

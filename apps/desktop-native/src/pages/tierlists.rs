@@ -1,9 +1,11 @@
 //! The page of all the tierlists (`TierlistsPage.tsx`, `TierlistCard.tsx`).
 
+use std::path::PathBuf;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::PageView;
+use super::{PageView, tierlist};
 use crate::covers::{MosaicSize, Stock};
 use crate::css::{css, tw};
 use crate::data::Mosaic;
@@ -43,6 +45,8 @@ pub struct TierlistsPage {
     /// They have changed since they were read.
     is_stale: bool,
     is_read: bool,
+    /// Whether the covers of the pages behind the cards have been asked for.
+    is_ahead: bool,
     reading: Task<()>,
     scroll: Scroller,
 }
@@ -62,6 +66,7 @@ impl TierlistsPage {
             mosaics: Mosaic::InOrder,
             is_stale: true,
             is_read: false,
+            is_ahead: false,
             reading: Task::ready(()),
             scroll: Scroller::default(),
             parts: parts.clone(),
@@ -82,6 +87,7 @@ impl TierlistsPage {
                     Err(error) => log::warn!("the tierlists: {error}"),
                 }
                 page.is_read = true;
+                page.is_ahead = false;
                 cx.notify();
             },
         );
@@ -244,6 +250,10 @@ impl Render for TierlistsPage {
             let empty = EmptyState::new("leaderboard", words).action(self.add_button(cx));
             let empty = div().flex_1().flex().flex_col().justify_center().child(empty);
             return page.when(self.is_read, |page| page.child(empty));
+        }
+        if !std::mem::replace(&mut self.is_ahead, true) {
+            let covers = self.lists.iter().flat_map(|list| &list.first).map(PathBuf::as_path);
+            self.parts.covers.ahead(covers, tierlist::cover_size(window));
         }
         let lists = std::mem::take(&mut self.lists);
         let cards: Vec<_> = lists.iter().enumerate().map(|(at, list)| self.card(at, list, window, cx)).collect();
