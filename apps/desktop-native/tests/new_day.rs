@@ -36,7 +36,7 @@ fn a_new_day_has_its_own_rediscover_and_the_last_one_is_never_seen(cx: &mut Test
     // The application starts with the list of another day.
     stand.open(Page::Home);
     wait_for_one(&mut stand);
-    assert_eq!(rediscover(&mut stand), [b.clone()]);
+    assert_eq!(rediscover(&mut stand), std::slice::from_ref(&b));
     stand.double_click("for-you-song-0");
     stand.wait("today's song", |bar| title(bar) == "b");
 
