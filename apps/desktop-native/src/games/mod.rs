@@ -244,6 +244,8 @@ impl Games {
         self.show(Game::Conflicts, window, cx);
         let conflicts = cx.new(|cx| Conflicts::new(self.parts.clone(), cx));
         cx.subscribe_in(&conflicts, window, |games, _, _, window, cx| games.leave(window, cx)).detach();
+        // The songs of a name are drawn here.
+        cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
         self.conflicts = Some(conflicts);
     }
 
@@ -336,7 +338,11 @@ impl Render for Games {
             |window: &Window| div().w(duel::width(window)).max_h(window.viewport_size().height - css(48.0));
         let dialog = match (self.shown, self.duel.clone(), self.guessr.clone()) {
             (Some(Game::Duel), Some(duel), _) => as_long_as_it_is(window).child(duel),
-            (Some(Game::Conflicts), ..) => as_long_as_it_is(window).children(self.conflicts.clone()),
+            (Some(Game::Conflicts), ..) => {
+                let conflicts = self.conflicts.clone();
+                over = conflicts.as_ref().and_then(|conflicts| conflicts.update(cx, |it, cx| it.over(window, cx)));
+                as_long_as_it_is(window).children(conflicts)
+            }
             (Some(Game::Guessr), _, Some(guessr)) => {
                 over = guessr.update(cx, |guessr, cx| guessr.over(window, cx));
                 let (width, height) = guessr::measures(window);
