@@ -235,6 +235,11 @@ impl CoverCache {
     /// Pictures of the lists come from other threads, those of the internet from there when they are
     /// not on the disk yet; whoever asked is drawn again with them.
     pub fn working(cx: &mut App) -> Self {
+        Self { downloads: Some(Downloads::new(cx)), ..Self::of_the_disk(cx) }
+    }
+
+    /// The same without the internet, and without the threads that wait for it.
+    fn of_the_disk(cx: &mut App) -> Self {
         let keys = Arc::new(Mutex::new(Keys::default()));
         let (came, asked) = async_channel::unbounded();
         let (hand, ready) = async_channel::unbounded();
@@ -275,7 +280,7 @@ impl CoverCache {
         })
         .detach();
         let waiting = Some(Waiting { keys, came });
-        Self { kept, waiting, downloads: Some(Downloads::new(cx)) }
+        Self { kept, waiting, downloads: None }
     }
 
     /// The cover in `file`, or the application's picture in its place, shrunk to the whole device
@@ -622,7 +627,7 @@ mod tests {
             image::RgbImage::from_pixel(8, 8, image::Rgb([200, 30, 30])).save(&file).unwrap();
             file
         });
-        let covers = Rc::new(cx.update(CoverCache::working));
+        let covers = Rc::new(cx.update(CoverCache::of_the_disk));
         // The windows of the tests have two device pixels for each logical one.
         let (side, all) = (40, covers.clone());
         // Whether it is there, and whether it comes softly, having been waited for.
@@ -644,7 +649,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn only_as_many_are_made_ahead_as_there_is_room_for(cx: &mut TestAppContext) {
-        let covers = cx.update(CoverCache::working);
+        let covers = cx.update(CoverCache::of_the_disk);
         // Two of this size take half of what is kept.
         let side = ((BUDGET / 4 / 4) as f32).sqrt() as u32;
         let files = ["1", "2", "3"].map(Path::new);
