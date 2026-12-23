@@ -93,11 +93,14 @@ pub fn storage_usage(logs: Option<PathBuf>, app: &App) -> Res<Value> {
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let library = size_of(&profile.join(DB)) + size_of(&profile.join(format!("{DB}-wal")));
     let covers = size_of(&profile.join("covers"));
+    let pictures = size_of(&profile.join("online-pictures"));
+    let backups = size_of(&profile.join("backups"));
     let log = logs.as_deref().map_or(0, size_of);
     let app_data = size_of(&profile);
     let app_folder = exe_dir.as_deref().map_or(0, size_of);
     let (free, total) = disk(&profile);
-    let known = library + covers + log;
+    // The logs are in a folder of their own.
+    let known = library + covers + pictures + backups;
     let metrics = json!({
         "rootSizes": { "freeSpace": free, "size": total },
         "remainingSize": free,
@@ -108,13 +111,15 @@ pub fn storage_usage(logs: Option<PathBuf>, app: &App) -> Res<Value> {
             "tempArtworkCacheSize": 0,
             "totalArtworkCacheSize": covers,
             "logSize": log,
+            "onlinePicturesSize": pictures,
+            "backupsSize": backups,
             "songDataSize": 0, "artistDataSize": 0, "albumDataSize": 0, "genreDataSize": 0,
             "playlistDataSize": 0, "paletteDataSize": 0, "userDataSize": 0,
             "librarySize": library,
-            "totalKnownItemsSize": known,
+            "totalKnownItemsSize": known + log,
             "otherSize": app_data.saturating_sub(known),
         },
-        "totalSize": app_folder + app_data,
+        "totalSize": app_folder + app_data + log,
         "generatedDate": nemora_core::time::iso_ms(
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
         ),

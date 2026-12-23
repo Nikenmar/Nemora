@@ -1,6 +1,7 @@
 //! `StorageSettings.tsx`: how much of the drive Nemora takes, once the user has asked for it. Its
 //! library is one database, so it is one part here too: 3.0.5 still listed songs, artists and the like,
-//! each with nothing in it.
+//! each with nothing in it. The bar is of what Nemora takes: 3.0.5 drew the whole drive, where the files
+//! of all other programs, called the application's, left nothing of Nemora to see.
 
 use gpui_kit::*;
 use nemora_core::time::{now_ms, parse_iso_ms};
@@ -28,7 +29,7 @@ pub enum Measure {
     Failed,
 }
 
-/// A part of the drive: its words, its colour (`oklch(0.7 0.12 h)`) and its size in bytes.
+/// A part of what Nemora takes: its words, its colour (`oklch(0.7 0.12 h)`) and its size in bytes.
 struct Part {
     words: &'static str,
     color: u32,
@@ -40,7 +41,9 @@ struct Measured {
     /// Nemora and all it keeps.
     ours: f64,
     drive: f64,
-    parts: [Part; 5],
+    free: f64,
+    /// Together they are all of it; those with nothing in them are left out.
+    parts: Vec<Part>,
     at_ms: Option<i64>,
 }
 
@@ -48,18 +51,24 @@ impl Measured {
     fn of(kept: &Value) -> Option<Self> {
         let size = |path: &str| kept.pointer(path).and_then(Value::as_f64).unwrap_or_default();
         let part = |words, color, size| Part { words, color, size };
-        let (ours, drive) = (size("/totalSize"), size("/rootSizes/size"));
-        let others = (drive - size("/rootSizes/freeSpace") - ours).max(0.0);
-        (ours > 0.0 && drive > 0.0).then(|| Self {
+        let ours = size("/totalSize");
+        let mut parts = vec![
+            part("settingsPage.internalAppFiles", 0x37acd9, size("/appFolderSize")),
+            part("settingsPage.artworkCache", 0x9b92e5, size("/appDataSizes/artworkCacheSize")),
+            part("privacySettings.online.artistPictures.name", 0xdd8364, size("/appDataSizes/onlinePicturesSize")),
+            part("settingsPage.storageUseForLibraryData", 0xd57eac, size("/appDataSizes/librarySize")),
+            part("settingsPage.backups", 0xc1983a, size("/appDataSizes/backupsSize")),
+            part("settingsPage.appLogs", 0x3fb690, size("/appDataSizes/logSize")),
+        ];
+        // The browser that reads Spotify, the taste map and the like; and what 3.1.0 did not measure apart.
+        let named: f64 = parts.iter().map(|part| part.size).sum();
+        parts.push(part("settingsPage.otherAppFiles", 0x6ea0e8, ours - named));
+        parts.retain(|part| part.size > 0.0);
+        (ours > 0.0).then(|| Self {
             ours,
-            drive,
-            parts: [
-                part("settingsPage.otherAppFiles", 0x6ea0e8, others),
-                part("settingsPage.internalAppFiles", 0x37acd9, size("/appFolderSize")),
-                part("settingsPage.artworkCache", 0x9b92e5, size("/appDataSizes/artworkCacheSize")),
-                part("settingsPage.storageUseForLibraryData", 0xd57eac, size("/appDataSizes/librarySize")),
-                part("settingsPage.appLogs", 0x3fb690, size("/appDataSizes/logSize")),
-            ],
+            drive: size("/rootSizes/size"),
+            free: size("/rootSizes/freeSpace"),
+            parts,
             at_ms: kept["generatedDate"].as_str().and_then(parse_iso_ms),
         })
     }
@@ -104,7 +113,7 @@ pub fn body(saved: &Entity<Saved>, window: &mut Window, cx: &mut App) -> Div {
     div().child(about).child(shown)
 }
 
-/// Words of a size a person reads, as `parseByteSizes` rounds them.
+/// Words of a size a person reads.
 fn size_words(bytes: f64, words: &Words) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024.0 {
@@ -115,35 +124,39 @@ fn size_words(bytes: f64, words: &Words) -> String {
         if size < 1024.0 {
             break;
         }
-        size = (size / 1024.0 * 1000.0).round() / 1000.0;
+        size /= 1024.0;
         unit = step;
     }
+    let size = (size * 10.0).round() / 10.0;
     format!("{size} {}", UNITS[unit])
 }
 
 fn measured_storage(measured: &Measured, saved: &Entity<Saved>, t: &Tokens, window: &mut Window, cx: &mut App) -> Div {
     let words = cx.global::<Words>().clone();
     let size = |bytes| size_words(bytes, &words);
-    let (value, total) = (size(measured.ours), size(measured.drive));
-    let out_of =
-        words.with("settingsPage.fullStorageOutOfUsage", &Options::new().text("value", value).text("total", total));
     let head = div()
         .flex()
         .justify_between()
-        .opacity(0.5)
-        .child(text(words.t("settingsPage.fullStorageSpace"), 14.0, 20.0, 400.0, t.ink))
-        .child(text(out_of, 14.0, 20.0, 400.0, t.ink));
-    let segments = measured.parts.iter().filter(|part| part.size > 0.0).map(|part| {
+        .child(text(words.t("settingsPage.fullStorageSpace"), 14.0, 20.0, 400.0, t.ink_dim))
+        .child(tabular(text(size(measured.ours), 14.0, 20.0, 500.0, t.ink)));
+    let free = (measured.drive > 0.0).then(|| {
+        let (value, total) = (size(measured.free), size(measured.drive));
+        let out_of =
+            words.with("settingsPage.fullStorageOutOfUsage", &Options::new().text("value", value).text("total", total));
+        let said = format!("{}: {out_of}", words.t("settingsPage.freeSpace"));
+        text(said, 12.0, 16.0, 400.0, t.ink_faint).mt(tw(2.0))
+    });
+    let segments = measured.parts.iter().map(|part| {
         div()
             .id(part.words)
             .relative()
             .flex_none()
             .h_full()
-            .w(relative((part.size / measured.drive) as f32))
+            .w(relative((part.size / measured.ours) as f32))
             .opacity(0.75)
             .hover(|s| s.opacity(1.0))
             .bg(rgb(part.color))
-            .child(Tip::new(part.words, words.t(part.words)))
+            .child(Tip::new(part.words, format!("{}: {}", words.t(part.words), size(part.size))))
     });
     let bar = div()
         .id("storage-bar")
@@ -155,7 +168,6 @@ fn measured_storage(measured: &Measured, saved: &Entity<Saved>, t: &Tokens, wind
         .overflow_hidden()
         .rounded(css(6.0))
         .bg(t.surface_2)
-        .child(Tip::new("storage-free", words.t("settingsPage.freeSpace")))
         .children(segments);
     let legend = measured.parts.iter().map(|part| {
         div()
@@ -165,7 +177,7 @@ fn measured_storage(measured: &Measured, saved: &Entity<Saved>, t: &Tokens, wind
             .mb(tw(4.0))
             .mr(tw(8.0))
             .child(div().flex_none().mr(tw(4.0)).size(tw(4.0)).rounded_full().bg(rgb(part.color)))
-            .child(text(format!("{} :", words.t(part.words)), 16.0, 24.0, 400.0, t.ink))
+            .child(text(format!("{}:", words.t(part.words)), 16.0, 24.0, 400.0, t.ink))
             .child(tabular(text(size(part.size), 16.0, 24.0, 500.0, t.ink)).ml(tw(2.0)))
     });
     let when =
@@ -180,7 +192,7 @@ fn measured_storage(measured: &Measured, saved: &Entity<Saved>, t: &Tokens, wind
         .child(text("\u{2022}", 12.0, 16.0, 400.0, t.ink).mx(tw(2.0)))
         .child(again(saved, t, window, cx));
     div()
-        .child(div().mx_auto().mt(tw(6.0)).w(relative(0.8)).child(head).child(bar))
+        .child(div().mx_auto().mt(tw(6.0)).w(relative(0.8)).child(head).child(bar).children(free))
         .child(div().mt(tw(10.0)).flex().flex_wrap().items_center().justify_center().px(tw(8.0)).children(legend))
         .child(footer)
 }
@@ -239,8 +251,32 @@ fn failed(saved: &Entity<Saved>, t: &Tokens, window: &mut Window, cx: &mut App) 
 
 #[cfg(test)]
 mod tests {
-    use super::size_words;
+    use serde_json::{Value, json};
+
+    use super::{Measured, size_words};
     use crate::words::Words;
+
+    #[test]
+    fn the_parts_are_all_that_nemora_takes_and_nothing_else() {
+        let mut kept = json!({
+            "rootSizes": { "size": 1_000_000.0, "freeSpace": 100_000.0 },
+            "appFolderSize": 600.0,
+            "appDataSizes": { "artworkCacheSize": 100.0, "logSize": 0.0, "librarySize": 50.0 },
+            "totalSize": 1000.0,
+        });
+        let of = |kept: &Value| {
+            let parts = Measured::of(kept).unwrap().parts;
+            parts.into_iter().map(|part| (part.words.rsplit('.').next().unwrap(), part.size)).collect::<Vec<_>>()
+        };
+        // As 3.1.0 measured it.
+        let library = ("storageUseForLibraryData", 50.0);
+        let (app, covers) = (("internalAppFiles", 600.0), ("artworkCache", 100.0));
+        assert_eq!(of(&kept), [app, covers, library, ("otherAppFiles", 250.0)]);
+        kept["appDataSizes"]["onlinePicturesSize"] = json!(150.0);
+        kept["appDataSizes"]["backupsSize"] = json!(100.0);
+        assert_eq!(of(&kept), [app, covers, ("name", 150.0), library, ("backups", 100.0)]);
+        assert!(Measured::of(&json!({})).is_none());
+    }
 
     #[test]
     fn a_size_is_worded_as_a_person_reads_it() {
@@ -249,6 +285,7 @@ mod tests {
         assert_eq!(of(0.0), "0 bytes");
         assert_eq!(of(1536.0), "1.5 KB");
         assert_eq!(of(62.0 * 1024.0 * 1024.0), "62 MB");
+        assert_eq!(of(49.139 * 1024.0 * 1024.0), "49.1 MB");
         assert_eq!(of(1.5 * 1024f64.powi(3)), "1.5 GB");
         assert_eq!(of(2.0 * 1024f64.powi(4)), "2 TB");
     }
