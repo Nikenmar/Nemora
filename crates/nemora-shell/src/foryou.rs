@@ -3,18 +3,37 @@
 //! tomorrow or until the user asks for a new one.
 
 use nemora_core::db::Db;
+use nemora_core::rediscover;
 use nemora_core::shuffle::{Options, Prepared};
 pub use nemora_core::smartlists::SmartList;
 use nemora_core::smartlists::{self, Inputs, List, Mix};
 use nemora_core::tastemap::TasteMap;
 
 use crate::app::App;
-use crate::commands::{Res, fail, stored_rediscover};
+use crate::commands::{Res, fail};
 use crate::tastemap::TasteMapCache;
 
 const MIX_KEY: &str = "home.mix";
 
-fn inputs(app: &App, cache: &TasteMapCache, options: Option<Options>, intensity: Option<f64>) -> Res<Inputs> {
+/// Rediscover is the one of `today` from here on, kept before anything reads it. Whether it was
+/// made now.
+pub fn begin_rediscover(app: &App, today: &str) -> Res<bool> {
+    if rediscover::is_of(&app.read(), today).map_err(fail)? {
+        return Ok(false);
+    }
+    // Asked again by whoever writes: two may have found the day without a list. Kept quietly, as
+    // the mix is.
+    app.write_quiet(|db| db.with_write_tx(|db| rediscover::begin_day(db, today))).map_err(fail)
+}
+
+fn inputs(
+    app: &App,
+    cache: &TasteMapCache,
+    today: &str,
+    options: Option<Options>,
+    intensity: Option<f64>,
+) -> Res<Inputs> {
+    begin_rediscover(app, today)?;
     let prepared = app.derived("shuffle", nemora_core::shuffle::prepare).map_err(fail)?;
     let map = cache.snapshot(app);
     inputs_of(&app.read(), &prepared, map.as_ref(), options, intensity)
@@ -31,7 +50,7 @@ fn inputs_of(
     let options = options.unwrap_or_default();
     let weights =
         nemora_core::shuffle::weights_prepared(db, prepared, &[], intensity.unwrap_or(0.6), &options).map_err(fail)?;
-    smartlists::stored_inputs(db, weights, map, stored_rediscover(db), now).map_err(fail)
+    smartlists::stored_inputs(db, weights, map, rediscover::kept(db), now).map_err(fail)
 }
 
 fn lists(inputs: &Inputs) -> Vec<SmartList> {
@@ -55,7 +74,8 @@ pub async fn smart_lists(
     options: Option<Options>,
     intensity: Option<f64>,
 ) -> Res<Vec<SmartList>> {
-    Ok(lists(&inputs(app, cache, options, intensity)?))
+    let today = crate::clock::local_day();
+    Ok(lists(&inputs(app, cache, &today, options, intensity)?))
 }
 
 /// The mix made last, whatever its day.
@@ -84,7 +104,7 @@ pub async fn mix_of_day(
         return Ok(mix.clone());
     }
     let round = kept.as_ref().filter(|m| m.day == today).map_or(0, |m| m.round + 1);
-    let inputs = inputs(app, cache, options, intensity)?;
+    let inputs = inputs(app, cache, &today, options, intensity)?;
     let mix = smartlists::mix(&inputs, &today, round);
     let value = serde_json::to_value(&mix).map_err(fail)?;
     // Kept quietly: nothing else reads it, so no list or derived value has to be dropped.

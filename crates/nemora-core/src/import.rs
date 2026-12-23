@@ -339,8 +339,8 @@ pub fn import_nemora_1x(db: &mut Db, profile: &Path) -> Result<ImportReport> {
             }
         }
     }
-    // The Rediscover list 1.x last made, until the user refreshes it here; a list made here already
-    // is not replaced by importing again.
+    // The Rediscover list 1.x last made, until the first one of a day is made here; a list made here
+    // already is not replaced by importing again.
     tx.execute(
         "INSERT INTO settings_device (key, value) VALUES ('rediscover.songs', ?1) ON CONFLICT(key) DO NOTHING",
         [serde_json::to_string(&rediscover)?],

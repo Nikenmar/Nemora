@@ -154,7 +154,7 @@ pub struct DeleteSongs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Rediscover {
-    /// Songs not heard for at least this many days (30 by default).
+    /// The most loved songs not heard for at least this many days, best first, in place of today's list.
     #[serde(default)]
     days: Option<i64>,
     #[serde(default)]
@@ -338,15 +338,18 @@ impl Nemora {
     }
 
     #[tool(
-        description = "Songs the user loved (tierlists, duels, full listens) but has not heard for a while: Nemora's Rediscover shelf.",
+        description = "Songs the user loved (tierlists, duels, full listens) but has not heard for a while: Nemora's Rediscover shelf of today, which is another draw every day.",
         annotations(title = "Rediscover", read_only_hint = true, open_world_hint = false)
     )]
     fn rediscover(&self, Parameters(p): Parameters<Rediscover>) -> Result<Json<SongList>, String> {
         let db = self.db()?;
         let offset = nemora_core::plays::latest_utc_offset(&db).ok().flatten().unwrap_or(0);
         let today = nemora_core::time::local_day(now_ms(), offset);
-        let mut ids =
-            nemora_core::rediscover::stored(&db, p.days.unwrap_or(30).max(1), &today).map_err(|e| e.to_string())?;
+        let ids = match p.days {
+            Some(days) => nemora_core::rediscover::stored(&db, days.max(1), &today),
+            None => nemora_core::rediscover::of_day(&db, &today),
+        };
+        let mut ids = ids.map_err(|e| e.to_string())?;
         ids.truncate(p.limit.unwrap_or(30).clamp(1, 200) as usize);
         Ok(Json(SongList { songs: rows_for_songs(&db, &ids)?.iter().map(song).collect() }))
     }

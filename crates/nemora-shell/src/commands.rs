@@ -8,6 +8,7 @@ use nemora_app::songs::{month_start, song_scope, song_sort};
 use nemora_core::db::Db;
 use nemora_core::library::{self, Group, NameSort, SongRow, SongScope, SongSort};
 use nemora_core::playlists;
+use nemora_core::rediscover;
 use serde_json::{Value, json};
 
 use crate::app::{App, DefaultArtwork};
@@ -915,7 +916,7 @@ pub fn read_raw_playlists(db: &Db, wanted: &[String], mutable_only: bool) -> nem
             push_system("History", nemora_core::plays::history(db, 500, history_cleared_at(db))?)?;
         }
         if need_system("Rediscover") {
-            push_system("Rediscover", stored_rediscover(db))?;
+            push_system("Rediscover", rediscover::kept(db))?;
         }
     }
     if need_custom {
@@ -1502,19 +1503,25 @@ pub fn history_clear(handle: impl crate::Events, app: &App, now: i64) -> Res<Suc
     Ok(Success { success: true })
 }
 
-/// Recomputes Rediscover: songs the user rated or loved but has not heard for `threshold_days`.
+/// Makes another Rediscover for `today`, of loved songs not heard for `threshold_days`; without a
+/// number, the first one of the day while there is none.
 pub fn rediscover_refresh(
     handle: impl crate::Events,
     app: &App,
     threshold_days: Option<i64>,
     today: String,
 ) -> Res<Count> {
-    let days = threshold_days.filter(|&d| d > 0).unwrap_or(30);
-    let songs = nemora_core::rediscover::stored(&app.read(), days, &today).map_err(fail)?;
-    let count = songs.len();
-    app.write(|db| nemora_core::settings::set_device(db, "rediscover.songs", &json!(songs))).map_err(fail)?;
-    notify(&handle, &["playlists/rediscover"]);
-    Ok(Count { count })
+    let is_new = match threshold_days.filter(|&days| days > 0) {
+        Some(days) => {
+            app.write(|db| db.with_write_tx(|db| rediscover::another(db, days, &today))).map_err(fail)?;
+            true
+        }
+        None => crate::foryou::begin_rediscover(app, &today)?,
+    };
+    if is_new {
+        notify(&handle, &["playlists/rediscover"]);
+    }
+    Ok(Count { count: rediscover::kept(&app.read()).len() })
 }
 
 /// How many (PLAN/21: typed).
@@ -1523,15 +1530,6 @@ pub fn rediscover_refresh(
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Count {
     pub count: usize,
-}
-
-/// The Rediscover list as last refreshed.
-pub(crate) fn stored_rediscover(db: &Db) -> Vec<String> {
-    nemora_core::settings::device(db, "rediscover.songs")
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
 }
 
 // ----- lyrics ---------------------------------------------------------------------------------

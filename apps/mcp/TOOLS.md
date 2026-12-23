@@ -299,11 +299,11 @@ Remove songs from the queue by their positions (from get_queue). The playing son
 
 ### `rediscover` (read)
 
-Songs the user loved (tierlists, duels, full listens) but has not heard for a while: Nemora's Rediscover shelf.
+Songs the user loved (tierlists, duels, full listens) but has not heard for a while: Nemora's Rediscover shelf of today, which is another draw every day.
 
 | Parameter | Type | Meaning |
 |---|---|---|
-| `days` | integer / null | Songs not heard for at least this many days (30 by default). |
+| `days` | integer / null | The most loved songs not heard for at least this many days, best first, in place of today's list. |
 | `limit` | integer / null |  |
 
 ### `remove_from_playlist` (destructive)

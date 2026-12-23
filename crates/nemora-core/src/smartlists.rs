@@ -397,7 +397,7 @@ pub fn seed_of(day: &str, round: u32) -> u64 {
 }
 
 /// `n` songs from `pool` by weight, without repeats (Efraimidis-Spirakis keys from the seed).
-fn sample(pool: &[(String, f64)], n: usize, seed: u64, taken: &HashSet<String>) -> Vec<String> {
+pub(crate) fn sample(pool: &[(String, f64)], n: usize, seed: u64, taken: &HashSet<String>) -> Vec<String> {
     let mut keyed: Vec<(f64, &String)> = pool
         .iter()
         .filter(|(id, w)| *w > 0.0 && !taken.contains(id))
