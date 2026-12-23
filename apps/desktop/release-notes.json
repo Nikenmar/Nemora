@@ -19,6 +19,9 @@
           "note": "Resolving a conflict on an artist's page opens the artist whose name stays, not Home"
         },
         {
+          "note": "A favourite artist stays a favourite when you join the spellings of the name or separate one name into several artists"
+        },
+        {
           "note": "Cards on Home show their play button every time you point at them, not every other time"
         },
         {
@@ -46,6 +49,9 @@
         "fixed": [
           {
             "note": "Resolving a conflict on an artist's page opens the artist whose name stays, not Home"
+          },
+          {
+            "note": "A favourite artist stays a favourite when you join the spellings of the name or separate one name into several artists"
           },
           {
             "note": "Cards on Home show their play button every time you point at them, not every other time"

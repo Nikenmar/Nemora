@@ -8,6 +8,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks
 - Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive
 - Resolving a conflict on an artist's page opens the artist whose name stays, not Home
+- A favourite artist stays a favourite when you join the spellings of the name or separate one name into several artists
 - Cards on Home show their play button every time you point at them, not every other time
 - Covers in Recently added songs are as sharp as the rest of Home
 
