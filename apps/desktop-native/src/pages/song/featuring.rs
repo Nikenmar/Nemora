@@ -3,9 +3,10 @@
 use gpui_kit::*;
 use nemora_shell::{Host, tags_cmd};
 
+use crate::conflicts::separated;
 use crate::css::tw;
 use crate::navigation::Page;
-use crate::pages::suggestions::{card, message, separated};
+use crate::pages::suggestions::{card, message};
 use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::{Button, Checkbox, Variant};

@@ -217,6 +217,29 @@ impl Navigation {
         cx.notify();
     }
 
+    /// What the page `gone` was of is there no more: wherever the way leads to it, it leads to `by`.
+    pub fn supersede(&mut self, gone: &Page, by: &Page, cx: &mut Context<Self>) {
+        if self.stops.iter().all(|stop| stop.page != *gone) {
+            return;
+        }
+        for at in 0..self.stops.len() {
+            if self.stops[at].page == *gone {
+                self.stops[at] = Stop { page: by.clone(), id: self.take_number() };
+            }
+        }
+        // Two stops in a row at one page are one.
+        let mut at = 1;
+        while at < self.stops.len() {
+            if self.stops[at].page == self.stops[at - 1].page {
+                self.stops.remove(at);
+                self.current -= usize::from(self.current >= at);
+            } else {
+                at += 1;
+            }
+        }
+        cx.notify();
+    }
+
     pub fn back(&mut self, cx: &mut Context<Self>) {
         if self.can_go_back() {
             self.is_spread = false;
@@ -321,6 +344,30 @@ mod tests {
         assert_eq!(asked_again.try_recv(), Ok(AlreadyOpen));
         assert_eq!(asked_again.try_recv(), Ok(AlreadyOpen));
         assert!(asked_again.try_recv().is_err());
+    }
+
+    #[gpui_kit::test]
+    fn a_page_of_what_is_gone_gives_way_to_another(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Page::Songs));
+        navigation.update(cx, |n, cx| {
+            n.open(album("a"), cx);
+            n.open(album("b"), cx);
+            let b = n.stop();
+            // It is passed over on the way back.
+            n.supersede(&album("a"), &album("c"), cx);
+            assert_eq!((n.page(), n.stop()), (&album("b"), b));
+            n.supersede(&album("c"), &Page::Songs, cx);
+            assert_eq!((n.page(), n.stop()), (&album("b"), b));
+            // The open one is a page of its own, not the old one with another name.
+            n.supersede(&album("b"), &album("d"), cx);
+            assert_eq!(n.page(), &album("d"));
+            assert_ne!(n.stop(), b);
+            n.supersede(&album("nowhere"), &Page::Home, cx);
+            // Beside the page that takes its place it is not a step of its own.
+            n.supersede(&album("d"), &Page::Songs, cx);
+            assert_eq!(n.page(), &Page::Songs);
+            assert!(!n.can_go_back() && !n.can_go_forward());
+        });
     }
 
     #[gpui_kit::test]

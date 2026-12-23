@@ -787,6 +787,25 @@ pub fn spellings(db: &Db, name: &str) -> Result<Vec<String>> {
     Ok(artists(db, NameSort::NameAsc)?.into_iter().map(|row| row.name).filter(|other| is_same(other)).collect())
 }
 
+/// Those of these names that are written in more than one way, each with all its [`spellings`].
+pub fn spelled_apart(names: Vec<String>) -> Vec<Vec<String>> {
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut found: Vec<Vec<String>> = Vec::new();
+    for name in names {
+        let key = crate::search::fold::normalize(name.trim());
+        if key.is_empty() {
+            continue;
+        }
+        let at = *places.entry(key).or_insert(found.len());
+        match found.get_mut(at) {
+            Some(spellings) => spellings.push(name),
+            None => found.push(vec![name]),
+        }
+    }
+    found.retain(|spellings| spellings.len() > 1);
+    found
+}
+
 /// Artists matching only the requested names, batched in SQL without reading the full catalog.
 pub fn artists_by_names(db: &Db, names: &[String]) -> Result<Vec<NamedRow>> {
     named_rows_for_keys(
@@ -1236,6 +1255,13 @@ pub fn search_corpus(db: &Db) -> Result<Corpus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_spelled_apart_are_found_together() {
+        let names = ["AC/DC", "Ac Dc", "Ash", "Beyonc\u{e9}", "BEYONCE", "Birch", "ac-dc", "!!!", "???"];
+        let found = spelled_apart(names.map(str::to_owned).to_vec());
+        assert_eq!(found, [vec!["AC/DC", "Ac Dc", "ac-dc"], vec!["Beyonc\u{e9}", "BEYONCE"]]);
+    }
 
     #[test]
     fn apply_order_permutes() {

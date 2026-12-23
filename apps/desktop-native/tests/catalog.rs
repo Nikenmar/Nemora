@@ -425,6 +425,7 @@ fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
     place.add("d", 230, "Ash & Birch");
     place.add("e", 270, "Cedar & Fir");
     place.add("f", 310, "ASH");
+    place.add("g", 350, "BIRCH");
     let over = Arc::new(AtomicBool::new(false));
     let mut stand = open(&place, &over, cx);
 
@@ -436,6 +437,7 @@ fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
     stand.click("suggestion-fold-0");
     stand.click("suggestion-ignore-0");
     assert_eq!(stand.notices(), ["Suggestion ignored."]);
+    assert_eq!(stand.page(), Page::Artist { id: "Ash & Birch".into() });
     stand.open(Page::Artist { id: "Cedar & Fir".into() });
     stand.wait_for("suggestion-separate-0");
     stand.wait_until("the suggestion stays ignored", |stand| {
@@ -447,7 +449,9 @@ fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
     stand.open(Page::Artist { id: "Cedar & Fir".into() });
     stand.wait_for("suggestion-separate-0");
     stand.click("suggestion-separate-0");
-    stand.wait_until("the artists are separated", |stand| stand.page() == Page::Home);
+    // The page is of the first of them now.
+    stand.wait_until("the artists are separated", |stand| stand.page() == Page::Artist { id: "Cedar".into() });
+    stand.wait_for("song-0");
     stand.open(Page::Artist { id: "Fir".into() });
     stand.wait_for("song-0");
 
@@ -458,6 +462,13 @@ fn the_artists_of_a_tag_are_put_right(cx: &mut TestAppContext) {
     stand.wait_until("the songs are under one name", |stand| stand.has("song-2"));
     assert_eq!(stand.page(), Page::Artist { id: "Ash".into() });
     assert!(!stand.has("suggestion-link-1"));
+
+    // From the page of the name that goes to the one that stays.
+    stand.open(Page::Artist { id: "BIRCH".into() });
+    stand.wait_for("suggestion-link-1");
+    stand.click("suggestion-link-1");
+    stand.wait_until("the name that stays is shown", |stand| stand.page() == Page::Artist { id: "Birch".into() });
+    stand.wait_for("song-1");
     stand.stop();
     let app = App::open(&place.profile()).unwrap();
     let state = nemora_app::store::read(&app.read()).unwrap().state;

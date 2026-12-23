@@ -19,7 +19,7 @@ mod featuring;
 mod listening;
 
 use super::PageView;
-use super::suggestions::ignored_in;
+use crate::conflicts::ignored_in;
 use crate::covers::Stock;
 use crate::css::{ZOOM, css, tw};
 use crate::layers::{Menu, MenuItem, Menus};
