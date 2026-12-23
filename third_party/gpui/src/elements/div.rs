@@ -2083,6 +2083,25 @@ impl Element for Div {
             0
         });
 
+        // Nemora (F37): the box and its content as they were laid out, before their edges are snapped.
+        let is_measured_exactly = crate::taffy::fractional_layout()
+            && self.interactivity.scroll_offset.is_some()
+            && !request_layout.child_layout_ids.is_empty();
+        let exact_size = bounds.size + window.last_layout_size_residual();
+        let mut exact_min = point(Pixels::MAX, Pixels::MAX);
+        let mut exact_max = Point::default();
+        if is_measured_exactly {
+            for child_layout_id in &request_layout.child_layout_ids {
+                let child_bounds = window.layout_bounds(*child_layout_id);
+                let origin = child_bounds.origin + window.last_layout_residual();
+                let size = child_bounds.size + window.last_layout_size_residual();
+                exact_min = exact_min.min(&origin);
+                exact_max = exact_max.max(&(origin + size.into()));
+            }
+        }
+        self.interactivity.exact_overflow =
+            is_measured_exactly.then(|| exact_max - exact_min - exact_size.into());
+
         let mut child_min = point(Pixels::MAX, Pixels::MAX);
         let mut child_max = Point::default();
         if let Some(handle) = self.interactivity.scroll_anchor.as_ref() {
@@ -2229,6 +2248,9 @@ pub struct Interactivity {
     pub hovered: Option<bool>,
     pub(crate) tooltip_id: Option<TooltipId>,
     pub(crate) content_size: Size<Pixels>,
+    /// Nemora (F37): by how much the content, without the padding, is larger than the box as both
+    /// were laid out. None where the layout is not fractional.
+    pub(crate) exact_overflow: Option<Point<Pixels>>,
     pub(crate) key_context: Option<KeyContext>,
     pub(crate) focusable: bool,
     pub(crate) tracked_focus_handle: Option<FocusHandle>,
@@ -2589,9 +2611,18 @@ impl Interactivity {
             // high for the maximum scroll, we round the scroll max to 2 decimal
             // places here.
             let padded_content_size = self.content_size + padding_size;
-            let scroll_max = Point::from(padded_content_size - bounds.size)
+            let mut scroll_max = Point::from(padded_content_size - bounds.size)
                 .map(round_to_two_decimals)
                 .max(&Default::default());
+            // Nemora (F37): the content, each side of the padding and the box, snapped one by one,
+            // come out up to two pixels apart where they are of one length.
+            if let Some(overflow) = self.exact_overflow {
+                let padding = style.padding.to_pixels(bounds.size.into(), rem_size);
+                let padding = point(padding.left + padding.right, padding.top + padding.bottom);
+                scroll_max = (overflow + padding)
+                    .map(|length| window.pixel_snap(length))
+                    .max(&Default::default());
+            }
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
