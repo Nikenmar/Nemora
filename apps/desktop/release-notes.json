@@ -1,51 +1,61 @@
 {
   "latestVersion": {
-    "version": "3.1.0-stable",
-    "releaseDate": "2026-12-21T18:00:00.000Z",
+    "version": "3.1.1-stable",
+    "releaseDate": "2026-12-23T17:00:00.000Z",
     "notes": {
       "new": [
         {
-          "note": "Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page. It opens almost four times faster and takes a quarter of the memory"
+          "note": "Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files"
         },
         {
-          "note": "Your library, playlists, statistics, queue and settings stay where they are, and Nemora opens them as you left them"
+          "note": "Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks"
         },
         {
-          "note": "Drop a folder on the window to add it to your library, or drag a song onto a pinned playlist"
-        },
-        {
-          "note": "Your Discord status shows the cover of the song you play, and Sped Up or Slowed beside its title"
-        },
-        {
-          "note": "Every artist in your library gets a picture, from Spotify or Deezer"
-        },
-        {
-          "note": "An artist's page shows their monthly listeners, description, links and similar artists from Spotify, offline too"
-        },
-        {
-          "note": "The equalizer and headphone correction no longer turn the song down"
-        },
-        {
-          "note": "Tags can be edited in WAV, Ogg, Opus, M4A and AAC files too, not only MP3 and FLAC"
+          "note": "Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive"
         }
       ],
       "fixed": [
         {
-          "note": "Plays earn duels, which 3.0 never counted"
+          "note": "Resolving a conflict on an artist's page opens the artist whose name stays, not Home"
         },
         {
-          "note": "Lyrics saved to a file keep their exact times: a line at 36.8 seconds was saved as 36.08"
+          "note": "Cards on Home show their play button every time you point at them, not every other time"
         },
         {
-          "note": "Turning shuffle off keeps the songs you added to the queue while it was on"
-        },
-        {
-          "note": "Japanese loanwords are read correctly in Latin letters"
+          "note": "Covers in Recently added songs are as sharp as the rest of Home"
         }
       ]
     }
   },
   "versions": [
+    {
+      "version": "3.1.1-stable",
+      "releaseDate": "2026-12-23T17:00:00.000Z",
+      "notes": {
+        "new": [
+          {
+            "note": "Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files"
+          },
+          {
+            "note": "Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks"
+          },
+          {
+            "note": "Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive"
+          }
+        ],
+        "fixed": [
+          {
+            "note": "Resolving a conflict on an artist's page opens the artist whose name stays, not Home"
+          },
+          {
+            "note": "Cards on Home show their play button every time you point at them, not every other time"
+          },
+          {
+            "note": "Covers in Recently added songs are as sharp as the rest of Home"
+          }
+        ]
+      }
+    },
     {
       "version": "3.1.0-stable",
       "releaseDate": "2026-12-21T18:00:00.000Z",

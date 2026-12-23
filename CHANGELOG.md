@@ -2,6 +2,17 @@
 
 What changed in each Nemora release. The newest is first. Nemora shows the short version of these notes in Settings › About › What's new.
 
+## 3.1.1 · 2026-12-23
+
+- Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files
+- Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks
+- Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive
+- Resolving a conflict on an artist's page opens the artist whose name stays, not Home
+- Cards on Home show their play button every time you point at them, not every other time
+- Covers in Recently added songs are as sharp as the rest of Home
+
+A small update on top of 3.1.0. It installs as an update like any release.
+
 ## 3.1.0 · 2026-12-21
 
 - Nemora is now a native Windows app: the same look and the same features, drawn by the graphics card instead of a web page
