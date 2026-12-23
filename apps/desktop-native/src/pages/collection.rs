@@ -81,9 +81,6 @@ impl CollectionPage {
                 _ => list,
             }
         });
-        if id == "Rediscover" && kind == Kind::Playlists && parts.shelf.update(cx, |shelf, _| shelf.rediscovers()) {
-            refresh_rediscover::refresh(None, parts, cx, |_, _, _| {});
-        }
         Self {
             parts: parts.clone(),
             kind,
@@ -116,12 +113,16 @@ impl CollectionPage {
         self.is_stale = false;
         let (kind, id, filter, sort) = (self.kind, self.id.clone(), self.filter, self.sort.clone());
         let mosaics = self.mosaics;
+        let is_first = !self.is_read;
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
             &shelf,
             cx,
             move |reader| {
+                if is_first && kind == Kind::Playlists && id == "Rediscover" {
+                    reader.begin_day();
+                }
                 let Some(mut thing) = things::by_ids(reader, kind, &[id])?.into_iter().next() else {
                     return Ok(None);
                 };

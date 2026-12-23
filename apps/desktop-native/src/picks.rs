@@ -26,6 +26,8 @@ pub fn name_of(list: List) -> &'static str {
 pub struct Picks {
     deck: Entity<Deck>,
     kept: ForYou,
+    /// The day whose mix is shown; one of the day before is not, while this one is made.
+    today: String,
     /// The mix and the lists of a profile that is only read.
     saved: Option<Mix>,
     saved_lists: Vec<SmartList>,
@@ -46,6 +48,7 @@ impl Picks {
         Self {
             deck: deck.clone(),
             kept: ForYou::default(),
+            today: String::new(),
             saved: None,
             saved_lists: Vec::new(),
             is_making: false,
@@ -55,7 +58,7 @@ impl Picks {
     }
 
     pub fn mix(&self) -> Option<&Mix> {
-        self.kept.mix().or(self.saved.as_ref())
+        self.kept.mix().filter(|mix| mix.day == self.today).or(self.saved.as_ref())
     }
 
     pub fn list(&self, name: &str) -> Option<&SmartList> {
@@ -88,7 +91,8 @@ impl Picks {
             }
             return;
         };
-        let Some(question) = self.kept.load_mix(&nemora_shell::clock::local_day(), deck.bar().weighs) else { return };
+        self.today = nemora_shell::clock::local_day();
+        let Some(question) = self.kept.load_mix(&self.today, deck.bar().weighs) else { return };
         let asked = live.mix_of_day(&question, cx);
         cx.spawn(async move |picks, cx| {
             let mix = asked.await.inspect_err(|error| log::warn!("the mix of the day: {error}")).ok();
@@ -105,7 +109,8 @@ impl Picks {
     pub fn new_mix(&mut self, cx: &mut Context<Self>) {
         let deck = self.deck.read(cx);
         let Some(live) = deck.live().filter(|_| !self.is_making) else { return };
-        let question = self.kept.new_mix(&nemora_shell::clock::local_day(), deck.bar().weighs);
+        self.today = nemora_shell::clock::local_day();
+        let question = self.kept.new_mix(&self.today, deck.bar().weighs);
         let asked = live.mix_of_day(&question, cx);
         self.is_making = true;
         cx.notify();

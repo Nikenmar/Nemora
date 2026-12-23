@@ -259,9 +259,22 @@ impl Shell {
         let deck = cx.new(|cx| Deck::new(&library, live, cx));
         let picks = cx.new(|cx| Picks::new(&deck, &shelf, cx));
         let navigation = cx.new(|_| Navigation::new(library.start_page.clone()));
-        cx.observe(&navigation, |_, _, cx| cx.notify()).detach();
+        cx.observe(&navigation, |shell, _, cx| {
+            shell.turn_day();
+            cx.notify();
+        })
+        .detach();
+        cx.observe_window_activation(window, |shell, window, cx| {
+            if window.is_window_active() && shell.turn_day() {
+                cx.notify();
+            }
+        })
+        .detach();
         let notices = cx.new(NoticeBoard::new);
         cx.subscribe(&navigation, |shell, _, _: &AlreadyOpen, cx| {
+            if shell.turn_day() {
+                return cx.notify();
+            }
             let mut notice =
                 Notice::new("alreadyInCurrentPage", cx.global::<Words>().t("notifications.alreadyInPage")).icon("info");
             notice.duration = Some(Duration::from_millis(2_500));
@@ -594,6 +607,15 @@ impl Shell {
 
     pub fn look(&self) -> &Entity<Look> {
         &self.look
+    }
+
+    /// Lets go of the pages that show what was picked for another day, so they open anew with
+    /// today's. Only as the user comes to a page or back to the window: what they look at stays as
+    /// it is past midnight. Whether there were any.
+    fn turn_day(&mut self) -> bool {
+        let (today, before) = (nemora_shell::clock::local_day(), self.pages.len());
+        self.pages.retain(|(.., page)| !page.is_of_another_day(&today));
+        self.pages.len() < before
     }
 
     /// The page that is open: the one kept with its stop, or a new one. Pages the way no longer

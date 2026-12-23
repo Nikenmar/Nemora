@@ -76,12 +76,16 @@ impl CatalogPage {
         self.is_stale = false;
         let (kind, is_liked, sort) = (self.kind, self.filter == FAVORITES, self.sort.clone());
         let mosaics = self.mosaics;
+        let is_first = !self.is_read;
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
             &shelf,
             cx,
             move |reader| {
+                if is_first && kind == Kind::Playlists {
+                    reader.begin_day();
+                }
                 let mut things = things::all(reader, kind, &sort)?;
                 things.retain(|thing| !is_liked || thing.is_liked);
                 if let Some(order) = mosaics {

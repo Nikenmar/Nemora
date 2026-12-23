@@ -109,9 +109,18 @@ impl HomePage {
             cx.notify();
         })
         .detach();
+        let for_you = cx.new(|cx| ForYou::new(parts, cx));
+        let mut waits = true;
+        cx.observe(&for_you, move |_, for_you, cx| {
+            if waits && for_you.read(cx).is_read() {
+                waits = false;
+                cx.notify();
+            }
+        })
+        .detach();
         let page = Self {
             today: cx.new(|cx| Today::new(parts, cx)),
-            for_you: cx.new(|cx| ForYou::new(parts, cx)),
+            for_you,
             // The newest stand as the other shelves do, under their covers in a line (the user's
             // word, 2026-12-18; 3.0.5 has three columns of short cards).
             newest: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_tiles()),
@@ -298,7 +307,7 @@ impl Render for HomePage {
         crate::bench::page_drawn(cx);
         self.read(cx);
         let page = div().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0)).pb(tw(8.0));
-        if !self.is_read {
+        if !self.is_read || !self.for_you.read(cx).is_read() {
             let pulse = Pulse::skeleton(window, cx);
             let tiles = skeleton_tiles(cx.global::<Tokens>(), 6, pulse);
             return div().size_full().child(page.child(div().pr(tw(4.0)).pt(tw(2.0)).child(tiles)));

@@ -22,8 +22,8 @@ pub fn prompt(parts: &Parts, cx: &mut App) -> Prompt {
     Prompt::new(move |_, _| view.clone())
 }
 
-/// Makes Rediscover anew; `then` hears how many songs are in it now.
-pub fn refresh(days: Option<i64>, parts: &Parts, cx: &App, then: impl FnOnce(usize, &Parts, &mut App) + 'static) {
+/// Makes another Rediscover for today; `then` hears how many songs are in it.
+fn refresh(days: Option<i64>, parts: &Parts, cx: &App, then: impl FnOnce(usize, &Parts, &mut App) + 'static) {
     let refresh = move |host: &Native| {
         commands::rediscover_refresh(host.clone(), host.app(), days, nemora_shell::clock::local_day())
     };

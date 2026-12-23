@@ -63,6 +63,16 @@ impl Reader<'_> {
         .map_err(|error| error.to_string())
     }
 
+    /// Rediscover is today's from here on. A page that opens asks for it before it reads, so the
+    /// list of another day is never seen on it; a page that is open leaves the list alone.
+    pub fn begin_day(&self) {
+        if let From::Live(app) = &self.from
+            && let Err(error) = nemora_shell::foryou::begin_rediscover(app, &nemora_shell::clock::local_day())
+        {
+            log::warn!("today's Rediscover: {error}");
+        }
+    }
+
     /// The folder of the profile.
     pub fn profile(&self) -> &Path {
         match &self.from {
@@ -128,15 +138,13 @@ pub struct Shelf {
     /// The suggestions ignored since the application started, by the slice they are saved in: the
     /// profile gets them later.
     ignored: Vec<(&'static str, String)>,
-    /// Rediscover has been made anew since the application started.
-    is_rediscovered: bool,
 }
 
 impl EventEmitter<Changed> for Shelf {}
 
 impl Shelf {
     pub fn new(store: Store, sorts: HashMap<String, String>) -> Self {
-        Self { store, sorts, ignored: Vec::new(), is_rediscovered: false }
+        Self { store, sorts, ignored: Vec::new() }
     }
 
     pub fn of_profile(profile: &Path, sorts: HashMap<String, String>) -> Self {
@@ -163,11 +171,6 @@ impl Shelf {
 
     pub(crate) fn ignore(&mut self, slice: &'static str, name: &str) {
         self.ignored.push((slice, name.to_owned()));
-    }
-
-    /// Whether Rediscover is to be made anew: the first time it is opened in a session.
-    pub fn rediscovers(&mut self) -> bool {
-        matches!(self.store, Store::Live(_)) && !std::mem::replace(&mut self.is_rediscovered, true)
     }
 
     /// The core says these kinds of its data have changed.

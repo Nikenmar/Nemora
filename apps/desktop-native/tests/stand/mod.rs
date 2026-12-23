@@ -23,6 +23,7 @@ use nemora_audio::{Player, excerpt};
 use nemora_core::library::{self, SongScope};
 use nemora_core::playlists;
 use nemora_core::plays::{self, EndReason, Fact, Session};
+use nemora_core::settings;
 use nemora_desktop_native::data::{self, ViewSource};
 use nemora_desktop_native::games::Games;
 use nemora_desktop_native::games::voice::OpenVoice;
@@ -143,6 +144,26 @@ impl Drop for Place {
     }
 }
 
+/// The ids of `a`, `b` and `c`.
+pub fn ids(app: &App) -> [String; 3] {
+    let rows = library::songs(&app.read(), &SongScope::All, &song_sort(None, ""), 0, 10).unwrap().rows;
+    ["a", "b", "c"].map(|title| rows.iter().find(|song| song.title == title).unwrap().song_id.clone())
+}
+
+/// Keeps these songs as the Rediscover of `day`.
+pub fn keep_rediscover(app: &App, songs: &[&str], day: &str) {
+    app.write(|db| {
+        settings::set_device(db, "rediscover.songs", &serde_json::json!(songs))?;
+        settings::set_device(db, "rediscover.made", &serde_json::json!({ "day": day, "round": 0 }))
+    })
+    .unwrap();
+}
+
+/// The Rediscover list the profile keeps.
+pub fn rediscover(stand: &mut Stand) -> Vec<String> {
+    stand.with_app(|app| nemora_core::rediscover::kept(&app.read()))
+}
+
 /// Takes the sound away at the pace of a device, until `over`.
 fn device(over: &Arc<AtomicBool>, mut fill: impl FnMut(&mut [f32]) + Send + 'static) {
     let over = Arc::clone(over);
@@ -201,6 +222,13 @@ impl Stand<'_> {
     pub fn prefer(&mut self, key: &'static str) {
         let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
         deck.read_with(self.cx, |deck, _| deck.live().unwrap().prefer(key, true));
+    }
+
+    /// Asks the core under the window.
+    pub fn with_app<T>(&mut self, ask: impl FnOnce(&App) -> T) -> T {
+        let deck = self.shell.read_with(self.cx, |shell, _| shell.deck().clone());
+        let host = deck.read_with(self.cx, |deck, _| deck.live().unwrap().host().clone());
+        ask(nemora_shell::Host::app(&host))
     }
 
     pub fn notices(&mut self) -> Vec<String> {

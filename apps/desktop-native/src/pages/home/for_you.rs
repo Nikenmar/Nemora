@@ -1,5 +1,6 @@
 //! What Nemora picks for the user, a shelf with a tab for every list (`ForYouShelf.tsx`). Rediscover
-//! is the playlist of that name, in the order of the playlists; the others keep their own.
+//! is the playlist of that name, the one of the day this Home was opened on. Every list stands in
+//! its own order: 3.0.5 has Rediscover in that of the Songs page, where the newest always came first.
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -29,6 +30,8 @@ pub struct ForYou {
     list: Entity<SongList>,
     /// The tab and the songs the list was read for.
     shown: Option<(&'static str, Vec<String>)>,
+    /// Rediscover was read, or could not be.
+    is_read: bool,
     reading: Task<()>,
     finding: Task<()>,
 }
@@ -38,7 +41,7 @@ impl ForYou {
         cx.observe(&parts.picks, |shelf, _, cx| shelf.read(false, cx)).detach();
         cx.subscribe(&parts.shelf, |shelf, _, Changed(batch), cx| {
             if batch.refreshes_playlist(PLAYLIST) {
-                shelf.find(cx);
+                shelf.find(false, cx);
             }
             if batch.songs_structural || batch.song_likes || batch.blacklist {
                 shelf.read(true, cx);
@@ -52,11 +55,17 @@ impl ForYou {
             active: REDISCOVER,
             list: cx.new(|cx| SongList::new(parts, Plays::Song, cx).in_tiles().named("for-you-song")),
             shown: None,
+            is_read: false,
             reading: Task::ready(()),
             finding: Task::ready(()),
         };
-        shelf.find(cx);
+        shelf.find(true, cx);
         shelf
+    }
+
+    /// Whether the shelf knows what to show: Home waits for that, so it opens with today's list.
+    pub fn is_read(&self) -> bool {
+        self.is_read
     }
 
     /// Its cards rise in, one after another (the first Home of a session).
@@ -64,16 +73,33 @@ impl ForYou {
         self.list.update(cx, |list, _| list.rise());
     }
 
-    /// Reads which songs Rediscover has.
-    fn find(&mut self, cx: &mut Context<Self>) {
+    /// Reads Rediscover; when Home opens, today's.
+    fn find(&mut self, is_opening: bool, cx: &mut Context<Self>) {
         let shelf = self.parts.shelf.clone();
         self.finding = shelf::ask(
             self,
             &shelf,
             cx,
-            |reader| things::songs_of(reader, Kind::Playlists, &[PLAYLIST.to_owned()]),
-            |shelf, songs, cx| {
-                shelf.rediscover = songs.unwrap_or_default();
+            move |reader| {
+                if is_opening {
+                    reader.begin_day();
+                }
+                let ids = things::songs_of(reader, Kind::Playlists, &[PLAYLIST.to_owned()])?;
+                let songs = songs::shelf(reader, &ids, ADDED_ORDER, SHELF)?;
+                Ok((ids, songs))
+            },
+            |shelf, found, cx| {
+                let (ids, songs) = found.unwrap_or_else(|error| {
+                    log::warn!("Rediscover: {error}");
+                    Default::default()
+                });
+                if shelf.active == REDISCOVER && !ids.is_empty() {
+                    shelf.shown = Some((REDISCOVER, ids.clone()));
+                    shelf.reading = Task::ready(());
+                    shelf.list.update(cx, |list, cx| list.show(songs, cx));
+                }
+                shelf.rediscover = ids;
+                shelf.is_read = true;
                 shelf.read(false, cx);
             },
         );
@@ -107,14 +133,12 @@ impl ForYou {
             return;
         }
         self.shown = wanted;
-        let sort =
-            if name == REDISCOVER { self.parts.sort("songsPage", ADDED_ORDER, cx) } else { ADDED_ORDER.to_owned() };
         let shelf = self.parts.shelf.clone();
         self.reading = shelf::ask(
             self,
             &shelf,
             cx,
-            move |reader| songs::shelf(reader, &ids, &sort, SHELF),
+            move |reader| songs::shelf(reader, &ids, ADDED_ORDER, SHELF),
             |shelf, songs, cx| match songs {
                 Ok(songs) => shelf.list.update(cx, |list, cx| list.show(songs, cx)),
                 Err(error) => log::warn!("a list for the user: {error}"),
