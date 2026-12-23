@@ -11,7 +11,7 @@ members = ["crates/nemora-core", "crates/nemora-audio", "crates/nemora-i18n", "c
 exclude = ["apps/android", "apps/desktop-native"]
 
 [workspace.package]
-version = "3.1.0-stable"
+version = "3.1.1-stable"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT"
