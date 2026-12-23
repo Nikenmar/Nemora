@@ -45,7 +45,7 @@ impl SongItem {
         Self::with_cover(row, reader, ROW_THUMB)
     }
 
-    /// The row for its own page.
+    /// The row with a large cover: for its own page, or for a card.
     pub fn large(row: &SongRow, reader: &Reader) -> Self {
         Self::with_cover(row, reader, CARD_THUMB)
     }
@@ -91,18 +91,17 @@ pub fn order(sort: &str) -> SongSort {
 
 /// Every song of the library under a filter and in an order, both by the view's names.
 pub fn all(reader: &Reader, filter: &str, sort: &str) -> Result<Vec<SongItem>, String> {
-    read(reader, filter, sort, i64::MAX)
+    Ok(read(reader, filter, sort, i64::MAX)?.iter().map(|row| SongItem::of(row, reader)).collect())
 }
 
-/// The first `most` songs of the library in an order.
+/// The first `most` songs of the library in an order, for a shelf: their covers are large.
 pub fn first(reader: &Reader, sort: &str, most: usize) -> Result<Vec<SongItem>, String> {
-    read(reader, "notSelected", sort, most as i64)
+    Ok(read(reader, "notSelected", sort, most as i64)?.iter().map(|row| SongItem::large(row, reader)).collect())
 }
 
-fn read(reader: &Reader, filter: &str, sort: &str, most: i64) -> Result<Vec<SongItem>, String> {
+fn read(reader: &Reader, filter: &str, sort: &str, most: i64) -> Result<Vec<SongRow>, String> {
     let scope = song_scope(Some(filter), None);
-    let page = reader.db(|db| library::songs(db, &scope, &order(sort), 0, most))?;
-    Ok(page.rows.iter().map(|row| SongItem::of(row, reader)).collect())
+    Ok(reader.db(|db| library::songs(db, &scope, &order(sort), 0, most))?.rows)
 }
 
 /// The rows with these ids, in this order.
@@ -139,7 +138,7 @@ pub fn arranged(reader: &Reader, ids: &[String], filter: &str, sort: &str) -> Re
 /// The first songs with these ids in an order, for a shelf: their covers are large.
 pub fn shelf(reader: &Reader, ids: &[String], sort: &str, most: usize) -> Result<Vec<SongItem>, String> {
     let rows = sorted(reader, ids, "notSelected", sort)?;
-    Ok(rows.iter().take(most).map(|row| SongItem::with_cover(row, reader, CARD_THUMB)).collect())
+    Ok(rows.iter().take(most).map(|row| SongItem::large(row, reader)).collect())
 }
 
 fn sorted(reader: &Reader, ids: &[String], filter: &str, sort: &str) -> Result<Vec<SongRow>, String> {
