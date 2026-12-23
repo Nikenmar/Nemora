@@ -75,7 +75,7 @@
     "eslint-plugin-promise": "^7.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.5.0",
-    "happy-dom": "^18.0.1",
+    "happy-dom": "^21.0.4",
     "material-symbols": "^0.29.0",
     "pngjs": "^7.0.0",
     "postcss": "^8.4.35",
@@ -83,7 +83,7 @@
     "typescript": "^5.8.0",
     "typescript-eslint": "^8.72.1",
     "vite": "^6.1.1",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   },
   "appPreferences": {
     "metadataEditingSupportedExtensions": [
