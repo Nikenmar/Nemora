@@ -32,6 +32,9 @@
         },
         {
           "note": "Duels and other windows no longer show a scrollbar when everything fits"
+        },
+        {
+          "note": "Scrolling a tierlist is smooth, and its covers are there before you get to them"
         }
       ]
     }
@@ -70,6 +73,9 @@
           },
           {
             "note": "Duels and other windows no longer show a scrollbar when everything fits"
+          },
+          {
+            "note": "Scrolling a tierlist is smooth, and its covers are there before you get to them"
           }
         ]
       }

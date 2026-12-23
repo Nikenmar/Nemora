@@ -13,6 +13,7 @@ What changed in each Nemora release. The newest is first. Nemora shows the short
 - Cards on Home show their play button every time you point at them, not every other time
 - Covers in Recently added songs are as sharp as the rest of Home
 - Duels and other windows no longer show a scrollbar when everything fits
+- Scrolling a tierlist is smooth, and its covers are there before you get to them
 
 A small update on top of 3.1.0. It installs as an update like any release.
 
