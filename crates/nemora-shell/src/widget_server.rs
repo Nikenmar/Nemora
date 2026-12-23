@@ -525,7 +525,8 @@ mod tests {
     /// read back off disk, which together are everything OBS asks for.
     #[test]
     fn serves_the_page_the_state_and_the_cover() {
-        let port = 41239;
+        // Any that is free: Windows reserves ranges of ports for itself, others after each start.
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
         // SAFETY: no other test in this binary reads or writes the environment.
         unsafe { std::env::set_var("NEMORA_WIDGET_PORT", port.to_string()) };
         set_enabled(true).expect("the server must bind the test port");
