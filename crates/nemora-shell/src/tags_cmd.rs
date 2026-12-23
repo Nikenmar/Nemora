@@ -344,13 +344,40 @@ fn files_of_artists(app: &App, names: &[String]) -> Res<Vec<String>> {
 
 /// Applies `change` to the tags of every file, rescans and tells the view.
 fn rewrite(handle: &impl crate::Events, app: &App, files: &[String], change: impl Fn(&mut TagEdit)) -> Res<Value> {
+    match write_all(files, change)? {
+        Some(failed) => Ok(failed),
+        None => rescan(handle, app),
+    }
+}
+
+/// Applies `change` to the tags of every file. The answer for the view if one cannot be written: the
+/// rest are left as they are.
+fn write_all(files: &[String], change: impl Fn(&mut TagEdit)) -> Res<Option<Value>> {
     for path in files {
         let mut edit = current_edit(path).map_err(fail)?;
         change(&mut edit);
         if let Err(error) = write_tags(Path::new(path), &edit) {
-            return Ok(json!({ "success": false, "reason": error.to_string() }));
+            return Ok(Some(json!({ "success": false, "reason": error.to_string() })));
         }
     }
+    Ok(None)
+}
+
+/// Puts the artists `to` in the place of `from`, in the files of their songs and among the hearts.
+fn replace_artists(handle: &impl crate::Events, app: &App, from: &[String], to: &[String]) -> Res<Value> {
+    let files = files_of_artists(app, from)?;
+    let failed = write_all(&files, |edit| {
+        replace_names(&mut edit.artists, from, to);
+        replace_names(&mut edit.album_artists, from, to);
+    })?;
+    if let Some(failed) = failed {
+        return Ok(failed);
+    }
+    app.write(|db| crate::commands::pass_on_hearts(db, from, to)).map_err(fail)?;
+    rescan(handle, app)
+}
+
+fn rescan(handle: &impl crate::Events, app: &App) -> Res<Value> {
     let report = app.scan().map_err(fail)?;
     crate::commands::report_partial_scan(handle, app, &report, false);
     notify(handle, &["songs/updatedSong", "songs", "artists", "albums"]);
@@ -358,7 +385,7 @@ fn rewrite(handle: &impl crate::Events, app: &App, files: &[String], change: imp
 }
 
 /// Replaces `from` names with `to` names in a list, keeping order and dropping repeats.
-fn replace_names(list: &mut Vec<String>, from: &[String], to: &[String]) {
+pub(crate) fn replace_names(list: &mut Vec<String>, from: &[String], to: &[String]) {
     let mut out: Vec<String> = Vec::new();
     for name in list.drain(..) {
         let replacement: Vec<String> = if from.contains(&name) { to.to_vec() } else { vec![name] };
@@ -386,12 +413,7 @@ pub fn artist_resolve_duplicates(
     duplicate_ids: Vec<String>,
 ) -> Res<Value> {
     let duplicates: Vec<String> = duplicate_ids.into_iter().filter(|d| *d != selected_artist_id).collect();
-    let files = files_of_artists(app, &duplicates)?;
-    let to = [selected_artist_id];
-    rewrite(&handle, app, &files, |edit| {
-        replace_names(&mut edit.artists, &duplicates, &to);
-        replace_names(&mut edit.album_artists, &duplicates, &to);
-    })
+    replace_artists(&handle, app, &duplicates, &[selected_artist_id])
 }
 
 /// Splits one artist credit ("A & B") into separate artists, in the files of its songs.
@@ -401,13 +423,8 @@ pub fn artist_resolve_separate(
     separate_artist_id: String,
     separate_artist_names: Vec<String>,
 ) -> Res<Value> {
-    let from = [separate_artist_id];
     let to: Vec<String> = separate_artist_names.iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect();
-    let files = files_of_artists(app, &from)?;
-    rewrite(&handle, app, &files, |edit| {
-        replace_names(&mut edit.artists, &from, &to);
-        replace_names(&mut edit.album_artists, &from, &to);
-    })
+    replace_artists(&handle, app, &[separate_artist_id], &to)
 }
 
 /// Adds the artists named in a "feat." credit to a song, optionally taking the credit out of the

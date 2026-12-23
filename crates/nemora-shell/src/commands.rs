@@ -581,11 +581,21 @@ const ONLINE_ARTWORKS: &str = "artists.online";
 const WITHOUT_PICTURES: &str = "artists.withoutPictures";
 
 pub fn liked_artists(db: &Db) -> nemora_core::Result<std::collections::HashSet<String>> {
-    Ok(playlists::shared_setting(db, LIKED_ARTISTS)?
-        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .collect())
+    Ok(hearted(db)?.into_iter().collect())
+}
+
+/// The hearted artists in the order they were.
+fn hearted(db: &Db) -> nemora_core::Result<Vec<String>> {
+    let liked = playlists::shared_setting(db, LIKED_ARTISTS)?;
+    Ok(liked.and_then(|liked| serde_json::from_value(liked).ok()).unwrap_or_default())
+}
+
+/// The heart of any of `from`, who are there no more, goes to all of `to`, who took their place.
+pub(crate) fn pass_on_hearts(db: &Db, from: &[String], to: &[String]) -> nemora_core::Result<()> {
+    let liked = hearted(db)?;
+    let mut passed = liked.clone();
+    crate::tags_cmd::replace_names(&mut passed, from, to);
+    if passed == liked { Ok(()) } else { playlists::set_shared_setting(db, LIKED_ARTISTS, &json!(passed)) }
 }
 
 /// The pictures of artists found online, by name.
@@ -605,9 +615,7 @@ pub fn artists_toggle_like(
 ) -> Res<LikesChanged> {
     let (mut likes, mut dislikes) = (Vec::new(), Vec::new());
     app.write(|db| {
-        let mut liked: Vec<String> = playlists::shared_setting(db, LIKED_ARTISTS)?
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let mut liked = hearted(db)?;
         for id in &artist_ids {
             let value = like.unwrap_or(!liked.contains(id));
             liked.retain(|a| a != id);

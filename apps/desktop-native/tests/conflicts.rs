@@ -12,6 +12,7 @@ use nemora_core::library::{self, NameSort};
 use nemora_core::tags::read_tags;
 use nemora_desktop_native::navigation::Page;
 use nemora_shell::app::App;
+use nemora_shell::commands;
 use stand::*;
 
 /// The names of the conflict that waits for an answer.
@@ -181,4 +182,48 @@ fn the_songs_of_every_name_are_shown_by_its_button_and_pick_nothing(cx: &mut Tes
     assert!(!stand.has("game"));
     stand.stop();
     assert_eq!(artists(&place), ["Ash", "Birch", "Cedar & Fir"]);
+}
+
+fn loved(stand: &mut Stand) -> Vec<String> {
+    let mut loved: Vec<_> = stand.with_app(|app| commands::liked_artists(&app.read()).unwrap()).into_iter().collect();
+    loved.sort();
+    loved
+}
+
+#[gpui_kit::test]
+fn a_heart_goes_to_those_who_take_the_place(cx: &mut TestAppContext) {
+    let place = Place::new();
+    place.add("d", 230, "ASH");
+    place.add("e", 270, "Birch!");
+    place.add("f", 310, "Cedar & Fir");
+    place.add("g", 350, "Elm");
+    let over = Arc::new(AtomicBool::new(false));
+    let mut stand = open(&place, &over, cx);
+    stand.open(Page::Artists);
+    stand.wait_for("artist-5");
+    // From A to Z: Ash, ASH, Birch, Birch!, Cedar & Fir, Elm. The two that go are loved, and Elm is.
+    for artist in ["ASH", "Cedar & Fir", "Elm"] {
+        let at = stand.with_app(|app| {
+            let artists = library::artists(&app.read(), NameSort::NameAsc).unwrap();
+            artists.iter().position(|row| row.name == artist).unwrap()
+        });
+        stand.right_click(["artist-0", "artist-1", "artist-2", "artist-3", "artist-4", "artist-5"][at]);
+        stand.click("menu: Add artist to favorites");
+    }
+    stand.wait_until("the hearts are kept", |stand| loved(stand) == ["ASH", "Cedar & Fir", "Elm"]);
+
+    stand.click("resolve-conflicts");
+    wait_for(&mut stand, &["ASH", "Ash"]);
+    // Ash has more songs and stays; of the Birches nobody is loved, whoever stays.
+    stand.key("left");
+    wait_for(&mut stand, &["Birch", "Birch!"]);
+    assert_eq!(loved(&mut stand), ["Ash", "Cedar & Fir", "Elm"]);
+    stand.key("left");
+    wait_for(&mut stand, &["Cedar", "Fir"]);
+    assert_eq!(loved(&mut stand), ["Ash", "Cedar & Fir", "Elm"]);
+    // Whoever loved the two together loves both.
+    stand.click("conflict-1");
+    stand.wait_until("there are no more", is_done);
+    assert_eq!(loved(&mut stand), ["Ash", "Cedar", "Elm", "Fir"]);
+    stand.stop();
 }
