@@ -598,6 +598,7 @@
     "userData": "用户数据",
     "internalAppFiles": "应用内部文件",
     "storageUseForLibraryData": "音乐库数据的存储用量",
+    "backups": "备份",
     "otherAppFiles": "其他应用文件",
     "generated": "生成时间",
     "generateStorageMetrics": "生成存储统计",
@@ -1345,6 +1346,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p><span/> 是 {{count}} 位不同的艺术家吗？</p><p>如果是，你可以将他们分开，或忽略此建议。</p></div>",
     "separateAsArtists": "分为 {{count}} 位艺术家"
+  },
+  "artistConflicts": {
+    "open": "解决冲突",
+    "title": "艺术家名称冲突",
+    "sameTitle": "保留哪种写法？",
+    "separateTitle": "是一位艺术家还是多位？",
+    "oneArtist": "一位艺术家",
+    "different": "不同的艺术家",
+    "differentHint": "保持这些名称不变，不再询问",
+    "later": "稍后决定",
+    "laterHint": "下次打开此窗口时会再次出现",
+    "warning": "你的选择会写入这些歌曲文件的标签",
+    "none": "没有冲突：每位艺术家只有一个名称",
+    "done": "所有冲突都已解决",
+    "left": "留待稍后的冲突下次会再次出现"
   },
   "featArtistsSuggestion": {
     "message_other": "<p><span/> 是这首歌的 {{count}} 位合作艺术家吗？</p><p>如果是，你可以将他们添加为歌曲的艺术家，或忽略此建议。</p>",

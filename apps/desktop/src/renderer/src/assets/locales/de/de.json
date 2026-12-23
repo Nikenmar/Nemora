@@ -628,6 +628,7 @@
     "userData": "Benutzerdaten",
     "internalAppFiles": "Interne Anwendungsdateien",
     "storageUseForLibraryData": "Speichernutzung der Bibliotheksdaten",
+    "backups": "Sicherungen",
     "otherAppFiles": "Andere Anwendungsdateien",
     "generated": "Erstellt",
     "generateStorageMetrics": "Speicherstatistik erstellen",
@@ -1410,6 +1411,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p>Sind <span/> {{count}} getrennte Interpreten?</p><p>Wenn ja, kannst du sie trennen oder diesen Vorschlag ignorieren.</p></div>",
     "separateAsArtists": "In {{count}} Interpreten trennen"
+  },
+  "artistConflicts": {
+    "open": "Konflikte lösen",
+    "title": "Interpretenkonflikte",
+    "sameTitle": "Welche Schreibweise bleibt?",
+    "separateTitle": "Ein Interpret oder mehrere?",
+    "oneArtist": "Ein Interpret",
+    "different": "Verschiedene Interpreten",
+    "differentHint": "Die Namen so lassen und nicht mehr fragen",
+    "later": "Später entscheiden",
+    "laterHint": "Erscheint wieder, wenn du dieses Fenster das nächste Mal öffnest",
+    "warning": "Deine Wahl wird in die Tags der Dateien dieser Songs geschrieben",
+    "none": "Keine Konflikte: jeder Interpret hat nur einen Namen",
+    "done": "Alle Konflikte sind gelöst",
+    "left": "Die aufgeschobenen erscheinen beim nächsten Mal"
   },
   "featArtistsSuggestion": {
     "message_one": "<p>Ist <span/> ein Gastinterpret dieses Songs?</p><p>Wenn ja, kannst du ihn als Interpreten des Songs hinzufügen oder diesen Vorschlag ignorieren.</p>",

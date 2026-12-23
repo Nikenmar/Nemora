@@ -626,6 +626,7 @@
     "userData": "User data",
     "internalAppFiles": "Internal application files",
     "storageUseForLibraryData": "Storage usage for library data",
+    "backups": "Backups",
     "otherAppFiles": "Other application files",
     "generated": "Generated",
     "generateStorageMetrics": "Generate storage metrics",
@@ -1408,6 +1409,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p>Are <span/> {{count}} separate artists?</p><p>If they are, you can organize them by selecting them as separate artists, or you can ignore this suggestion.</p></div>",
     "separateAsArtists": "Separate as {{count}} artists"
+  },
+  "artistConflicts": {
+    "open": "Resolve conflicts",
+    "title": "Artist conflicts",
+    "sameTitle": "Which spelling stays?",
+    "separateTitle": "One artist or several?",
+    "oneArtist": "One artist",
+    "different": "Different artists",
+    "differentHint": "Keep these names as they are and never ask again",
+    "later": "Decide later",
+    "laterHint": "It comes up again the next time you open this",
+    "warning": "Your pick is written into the tags of these songs' files",
+    "none": "No conflicts: every artist goes by one name",
+    "done": "All conflicts are resolved",
+    "left": "The ones you left for later come up the next time"
   },
   "featArtistsSuggestion": {
     "message_one": "<p>Is <span/> an artist featuring in this song?</p><p>If so, you can add that artist as an artist of the song, or you can ignore this suggestion.</p>",

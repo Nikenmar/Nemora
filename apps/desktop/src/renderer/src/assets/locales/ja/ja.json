@@ -598,6 +598,7 @@
     "userData": "ユーザーデータ",
     "internalAppFiles": "アプリの内部ファイル",
     "storageUseForLibraryData": "ライブラリデータの使用量",
+    "backups": "バックアップ",
     "otherAppFiles": "その他のアプリファイル",
     "generated": "生成日時",
     "generateStorageMetrics": "ストレージ統計を生成",
@@ -1345,6 +1346,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p><span/> は {{count}} 人の別々のアーティストですか?</p><p>そうであれば分けて整理するか、この提案を無視できます。</p></div>",
     "separateAsArtists": "{{count}} 人のアーティストに分ける"
+  },
+  "artistConflicts": {
+    "open": "競合を解決",
+    "title": "アーティスト名の競合",
+    "sameTitle": "どの表記を残しますか?",
+    "separateTitle": "1 人のアーティスト? それとも複数?",
+    "oneArtist": "1 人のアーティスト",
+    "different": "別々のアーティスト",
+    "differentHint": "名前をこのまま残し、今後は確認しません",
+    "later": "あとで決める",
+    "laterHint": "次にこの画面を開いたときにまた表示されます",
+    "warning": "選択した内容は、これらの曲のファイルのタグに書き込まれます",
+    "none": "競合はありません: どのアーティストも表記は 1 つです",
+    "done": "すべての競合を解決しました",
+    "left": "あとで決めるものは次回また表示されます"
   },
   "featArtistsSuggestion": {
     "message_other": "<p><span/> はこの曲のフィーチャリングアーティスト {{count}} 人ですか?</p><p>そうであれば曲のアーティストとして追加するか、この提案を無視できます。</p>",

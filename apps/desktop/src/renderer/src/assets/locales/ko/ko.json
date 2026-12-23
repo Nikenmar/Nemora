@@ -598,6 +598,7 @@
     "userData": "사용자 데이터",
     "internalAppFiles": "앱 내부 파일",
     "storageUseForLibraryData": "라이브러리 데이터 저장 공간 사용량",
+    "backups": "백업",
     "otherAppFiles": "기타 앱 파일",
     "generated": "생성됨",
     "generateStorageMetrics": "저장 공간 통계 생성",
@@ -1345,6 +1346,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p><span/>은(는) {{count}}명의 별개 아티스트인가요?</p><p>그렇다면 별개의 아티스트로 정리하거나 이 제안을 무시할 수 있습니다.</p></div>",
     "separateAsArtists": "{{count}}명의 아티스트로 분리"
+  },
+  "artistConflicts": {
+    "open": "충돌 해결",
+    "title": "아티스트 이름 충돌",
+    "sameTitle": "어떤 표기를 남길까요?",
+    "separateTitle": "아티스트 한 명인가요, 여러 명인가요?",
+    "oneArtist": "한 명의 아티스트",
+    "different": "서로 다른 아티스트",
+    "differentHint": "이름을 그대로 두고 다시 묻지 않습니다",
+    "later": "나중에 결정",
+    "laterHint": "다음에 이 창을 열면 다시 표시됩니다",
+    "warning": "선택한 내용은 이 곡들의 파일 태그에 기록됩니다",
+    "none": "충돌 없음: 모든 아티스트의 이름이 하나입니다",
+    "done": "모든 충돌을 해결했습니다",
+    "left": "나중으로 미룬 항목은 다음에 다시 표시됩니다"
   },
   "featArtistsSuggestion": {
     "message_other": "<p><span/>은(는) 이 노래의 피처링 아티스트 {{count}}명인가요?</p><p>그렇다면 노래의 아티스트로 추가하거나 이 제안을 무시할 수 있습니다.</p>",

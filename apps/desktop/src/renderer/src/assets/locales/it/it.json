@@ -658,6 +658,7 @@
     "userData": "Dati utente",
     "internalAppFiles": "File interni dell'applicazione",
     "storageUseForLibraryData": "Spazio per i dati della libreria",
+    "backups": "Backup",
     "otherAppFiles": "Altri file dell'applicazione",
     "generated": "Generato",
     "generateStorageMetrics": "Genera statistiche di archiviazione",
@@ -1475,6 +1476,21 @@
   "separateArtistsSuggestion": {
     "message": "<div><p><span/> sono {{count}} artisti separati?</p><p>Se sì, puoi separarli o ignorare questo suggerimento.</p></div>",
     "separateAsArtists": "Separa in {{count}} artisti"
+  },
+  "artistConflicts": {
+    "open": "Risolvi conflitti",
+    "title": "Conflitti tra artisti",
+    "sameTitle": "Quale grafia resta?",
+    "separateTitle": "Un artista o più di uno?",
+    "oneArtist": "Un solo artista",
+    "different": "Artisti diversi",
+    "differentHint": "Lascia i nomi così e non chiedere più",
+    "later": "Decidi più tardi",
+    "laterHint": "Ricomparirà la prossima volta che apri questa finestra",
+    "warning": "La tua scelta viene scritta nei tag dei file di questi brani",
+    "none": "Nessun conflitto: ogni artista ha un solo nome",
+    "done": "Tutti i conflitti sono risolti",
+    "left": "Quelli rimandati ricompariranno la prossima volta"
   },
   "featArtistsSuggestion": {
     "message_one": "<p><span/> è un artista ospite in questo brano?</p><p>Se sì, puoi aggiungerlo come artista del brano o ignorare questo suggerimento.</p>",
