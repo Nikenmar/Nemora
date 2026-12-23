@@ -1,10 +1,9 @@
 //! `SongsControlsContainer/SoundPanel.tsx`: slowed & reverb, a small panel over the player bar's
 //! right side. The speed with its presets, the reverb and its size, Keep pitch, the length at this
-//! speed, a peak lamp and saving the sound as a file. Changes are heard at once.
+//! speed and saving the sound as a file. 3.0.5's peak lamp is left out. Changes are heard at once.
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -23,18 +22,12 @@ use crate::sound_file::{self, SoundFile};
 use crate::theme::Tokens;
 use crate::words::Words;
 
-/// How often the engine is asked whether it clipped, and how long the lamp stays lit after.
-const LAMP_STEP: Duration = Duration::from_millis(400);
-const LAMP_LIT: Duration = Duration::from_secs(2);
-
 pub struct SoundPanel {
     deck: Entity<Deck>,
     notices: Entity<NoticeBoard>,
     is_open: bool,
     /// Where the button that opens it is: a press there is the button's own.
     button: Rc<Cell<Bounds<Pixels>>>,
-    lit_until: Option<Instant>,
-    lamp: Option<Task<()>>,
 }
 
 impl SoundPanel {
@@ -51,7 +44,7 @@ impl SoundPanel {
             }
         })
         .detach();
-        Self { deck, notices, is_open: false, button: Rc::default(), lit_until: None, lamp: None }
+        Self { deck, notices, is_open: false, button: Rc::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -72,38 +65,7 @@ impl SoundPanel {
             return;
         }
         self.is_open = is_open;
-        self.lit_until = None;
-        self.lamp = is_open.then(|| {
-            cx.spawn(async move |panel, cx| {
-                loop {
-                    cx.background_executor().timer(LAMP_STEP).await;
-                    let Ok(asked) = panel.read_with(cx, |panel, cx| panel.deck.read(cx).live().map(|l| l.clipped()))
-                    else {
-                        return;
-                    };
-                    let Some(answer) = asked else { return };
-                    let has_clipped = answer.recv().await.unwrap_or(false);
-                    let told = panel.update(cx, |panel, cx| panel.light(has_clipped, cx));
-                    if told.is_err() {
-                        return;
-                    }
-                }
-            })
-        });
         cx.notify();
-    }
-
-    fn light(&mut self, has_clipped: bool, cx: &mut Context<Self>) {
-        let was_lit = self.lit_until.is_some();
-        let now = Instant::now();
-        if has_clipped {
-            self.lit_until = Some(now + LAMP_LIT);
-        } else if self.lit_until.is_some_and(|until| until <= now) {
-            self.lit_until = None;
-        }
-        if was_lit != self.lit_until.is_some() {
-            cx.notify();
-        }
     }
 
     fn set(&self, change: Change) -> impl Fn(&mut App) + 'static {
@@ -124,12 +86,11 @@ impl SoundPanel {
         sound_file::save(file, &self.deck, &self.notices, window, cx);
     }
 
-    /// The name of the sound as it is now, the peak lamp and Reset.
+    /// The name of the sound as it is now, and Reset.
     fn header(&self, t: &Tokens, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let words = cx.global::<Words>().clone();
         let sound = &self.deck.read(cx).bar().sound;
         let is_changed = !sound.heard().is_original() || sound.heard().keep_pitch;
-        let is_lit = self.lit_until.is_some();
         let (name, comes) = match sound.tag() {
             Some(tag) => ((tag.clone(), text(tag, 12.0, 16.0, 500.0, t.echo)), tagged()),
             None => {
@@ -159,25 +120,7 @@ impl SoundPanel {
             .pt(tw(4.0))
             .pb(tw(3.0))
             .child(div().min_w_0().child(text(words.t("sound.title"), 13.5, 18.0, 600.0, t.ink)).child(name))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(tw(1.5))
-                    .child(
-                        div()
-                            .relative()
-                            .size(tw(2.0))
-                            .rounded_full()
-                            .bg(if is_lit { t.warning } else { t.line })
-                            .child(
-                                Tip::new("sound-peak", words.t(if is_lit { "sound.peakOn" } else { "sound.peak" }))
-                                    .slow(),
-                            ),
-                    )
-                    .child(reset),
-            )
+            .child(reset.flex_none())
     }
 
     /// A version that plays is heard with its own sound, which the panel changes and keeps.

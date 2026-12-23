@@ -808,15 +808,6 @@ impl Live {
         asked
     }
 
-    /// Answers whether the sound went past full scale since the last ask.
-    pub fn clipped(&self) -> Receiver<bool> {
-        let (answer, asked) = async_channel::bounded(1);
-        self.music.act(move |_, desk| {
-            let _ = answer.try_send(desk.take_clipped());
-        });
-        asked
-    }
-
     /// Writes a song with a sound into a file; answers how many samples went past full scale.
     pub fn write_sound_file(&self, file: SoundFile, path: PathBuf) -> Receiver<Result<u64, String>> {
         self.ask("nemora-sound-file", move |host| async move {

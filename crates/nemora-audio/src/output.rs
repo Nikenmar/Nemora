@@ -37,7 +37,7 @@ pub enum Control {
 
 /// What the renderer and the player share with the callback.
 /// Set when the clipper caught a sample past 0 dBFS (reverb on a loud song, an over the speed or a
-/// resampling made); the panel's peak lamp reads and clears it (PLAN/18).
+/// resampling made); the peak lamp of the web build's panel reads and clears it (PLAN/18).
 pub static CLIPPED: AtomicBool = AtomicBool::new(false);
 
 pub struct Shared {

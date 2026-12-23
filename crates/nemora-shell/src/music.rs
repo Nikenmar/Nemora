@@ -365,11 +365,6 @@ impl<H: Host> Desk<H> {
         self.player.as_ref().map(Player::telemetry_snapshot)
     }
 
-    /// Whether a sample went past full scale since the last ask.
-    pub fn take_clipped(&self) -> bool {
-        self.player.as_ref().is_some_and(Player::take_clipped)
-    }
-
     fn send(&self, act: impl FnOnce(&mut Playback, &mut Self) + Send + 'static) {
         let _ = self.inbox.send(Message::Act(Box::new(act)));
     }
