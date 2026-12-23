@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,7 +17,7 @@ use nemora_app::tierlist::{Board, Place, Tierlist, Way};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands, duels};
 
-use self::card::caption;
+use self::card::Caption;
 use self::export::Sheet;
 use super::PageView;
 use crate::css::ZOOM;
@@ -38,6 +40,15 @@ mod view;
 /// How long nothing changes before it is written.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 
+/// How many cards before and after those in view have their covers ready on a board too large for all
+/// of them.
+const AROUND: usize = 100;
+
+/// The width and height in device pixels that the covers of this page are drawn at in the window.
+pub(super) fn cover_size(window: &Window) -> (u32, u32) {
+    card::cover_size(ZOOM, window.scale_factor())
+}
+
 /// A card of this page on its way to another place.
 struct Held;
 
@@ -47,6 +58,19 @@ struct Zone {
     bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Of its cards.
     spot: Rc<Cell<Spot>>,
+}
+
+/// What a card has from one frame to the next, by its song: the board is drawn anew every frame it is
+/// scrolled.
+struct Card {
+    handle: FocusHandle,
+    song: SharedString,
+    /// The ids of the card, its button and its tooltip.
+    id: ElementId,
+    play: ElementId,
+    tip: ElementId,
+    /// Until the songs or what is written on the cards change.
+    caption: Option<Caption>,
 }
 
 /// What is to be read again.
@@ -71,11 +95,17 @@ pub struct TierlistPage {
     /// A click on a card keeps its song out of Smart Shuffle, or lets it back in.
     is_excluding: bool,
     names: HashMap<String, Entity<InputState>>,
-    cards: HashMap<String, FocusHandle>,
+    cards: HashMap<String, Card>,
     /// The song whose card the keyboard went to, until it is in view.
     to_reveal: Rc<Cell<bool>>,
     focused: Option<String>,
     zones: Vec<Zone>,
+    /// The size the covers of all the cards have been asked for at, until the cards change.
+    asked: Option<(u32, u32)>,
+    /// Whether they were too many to be ready all at once.
+    is_large: bool,
+    /// The song that was in the player when the page was drawn last, and whether it was heard.
+    heard: Option<(String, bool)>,
     /// The tiers, for the width of their picture.
     tiers: Rc<Cell<Bounds<Pixels>>>,
     scroll: Scroller,
@@ -101,7 +131,13 @@ impl TierlistPage {
             cx.notify();
         })
         .detach();
-        cx.observe(&parts.deck, |_, _, cx| cx.notify()).detach();
+        // The player says something several times a second, and all the cards know of it is this.
+        cx.observe(&parts.deck, |page, _, cx| {
+            if page.heard != page.current(cx) {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.on_release(|page, cx| {
             if let Some(write) = page.write(cx) {
                 write.detach();
@@ -130,6 +166,9 @@ impl TierlistPage {
             to_reveal: Rc::default(),
             focused: None,
             zones: Vec::new(),
+            asked: None,
+            is_large: false,
+            heard: None,
             tiers: Rc::default(),
             scroll: Scroller::default(),
             stale: Stale::All,
@@ -208,6 +247,8 @@ impl TierlistPage {
 
     /// Lays the board out for the tiers and the songs there are now, and keeps it if that has changed it.
     fn follow_list(&mut self, cx: &mut Context<Self>) {
+        self.asked = None;
+        self.cards.values_mut().for_each(|card| card.caption = None);
         let Some(list) = &mut self.list else { return };
         self.board.follow(list, &self.stuff.source);
         if let Some((_, board)) = &mut self.carried {
@@ -341,22 +382,58 @@ impl TierlistPage {
         bar.song.as_ref().map(|song| (song_of(&song.id).to_owned(), bar.is_playing))
     }
 
+    /// Has the covers of all the cards made before they are scrolled to.
+    fn ask_ahead(&mut self, window: &Window) {
+        let size = cover_size(window);
+        if self.asked == Some(size) {
+            return;
+        }
+        self.asked = Some(size);
+        self.is_large = !self.parts.covers.ahead(self.covers(0..usize::MAX), size);
+    }
+
+    /// The same for the cards near these of a tier, on a board that is too large for all of them.
+    fn ask_around(&self, list: usize, cards: &Range<usize>, window: &Window) {
+        if !self.is_large || cards.is_empty() {
+            return;
+        }
+        let before: usize = (0..list).map(|list| self.shown().items(list).len()).sum();
+        let around = (before + cards.start).saturating_sub(AROUND)..before + cards.end + AROUND;
+        self.parts.covers.ahead(self.covers(around), cover_size(window));
+    }
+
+    /// The covers of these cards of the board, counted from the first of the best tier.
+    fn covers(&self, cards: Range<usize>) -> impl Iterator<Item = &Path> {
+        let board = self.shown();
+        let songs = (0..=board.pool()).flat_map(|list| board.items(list));
+        let songs = songs.skip(cards.start).take(cards.len());
+        songs.filter_map(|song| self.stuff.songs.get(song)?.cover.as_deref())
+    }
+
     /// The keyboard goes to the card of this song, which comes into view.
     fn focus_card(&mut self, song: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = self.handle(song, cx);
+        let handle = self.kept(song, cx).handle.clone();
         window.focus(&handle, cx);
         self.focused = Some(song.to_owned());
         self.to_reveal.set(true);
         cx.notify();
     }
 
-    fn handle(&mut self, song: &str, cx: &App) -> FocusHandle {
-        if let Some(handle) = self.cards.get(song) {
-            return handle.clone();
+    /// What the card of this song has from one frame to the next.
+    fn kept(&mut self, song: &str, cx: &App) -> &mut Card {
+        if !self.cards.contains_key(song) {
+            let of = |part: &str| ElementId::Name(format!("{part}-{song}").into());
+            let card = Card {
+                handle: cx.focus_handle().tab_stop(true),
+                song: song.to_owned().into(),
+                id: of("tier-card"),
+                play: of("tier-play"),
+                tip: of("tier-tip"),
+                caption: None,
+            };
+            self.cards.insert(song.to_owned(), card);
         }
-        let handle = cx.focus_handle().tab_stop(true);
-        self.cards.insert(song.to_owned(), handle.clone());
-        handle
+        self.cards.get_mut(song).expect("it is there now")
     }
 
     /// The arrows go from card to card, the digits send the song to a tier, Shift with an arrow moves
@@ -489,7 +566,7 @@ impl TierlistPage {
         let unknown = cx.global::<Words>().t("tierlistsPage.unknownArtist");
         let card = |song: &String| {
             let song = self.stuff.songs.get(song)?;
-            Some((caption(song, list.label_mode, &unknown), song.cover.clone()))
+            Some((Caption::of(song, list.label_mode, &unknown), song.cover.clone()))
         };
         let tiers = list.tiers.iter().enumerate().map(|(at, tier)| export::Tier {
             name: tier.name.clone(),

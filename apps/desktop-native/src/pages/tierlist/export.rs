@@ -13,7 +13,7 @@ use gpui_kit::*;
 use image::ImageFormat;
 use nemora_app::sound::without_refused;
 
-use super::card::{BAND, CARD, GAP, SEAM, TIER, band, band_ink, band_name, face, shadow};
+use super::card::{BAND, CARD, Caption, GAP, SEAM, TIER, band, band_ink, band_name, face, shadow};
 use crate::covers::{CoverCache, Stock};
 use crate::css::scaled;
 use crate::fonts;
@@ -28,7 +28,7 @@ const RATIO: f32 = 2.0;
 pub struct Tier {
     pub name: String,
     /// The words and the cover of each card.
-    pub cards: Rc<Vec<(SharedString, Option<PathBuf>)>>,
+    pub cards: Rc<Vec<(Caption, Option<PathBuf>)>>,
 }
 
 pub struct Sheet {
@@ -65,10 +65,10 @@ impl Sheet {
             let card = gpui_kit::size(at(CARD.0), at(CARD.1));
             let wrapped = windowed::wrap(number, cards.len(), card, at(GAP), false, move |range, _, cx| {
                 let t = cx.global::<Tokens>();
-                let drawn = cards[range].iter().map(|(words, cover)| {
+                let drawn = cards[range].iter().map(|(caption, cover)| {
                     let cover = covers.get(cover).cloned().flatten();
                     let cover = div().size_full().children(cover.map(|cover| img(cover).size_full()));
-                    face(words.clone(), cover, zoom, t).shadow(vec![shadow(false, zoom)]).into_any_element()
+                    face(caption, cover, zoom, t).shadow(vec![shadow(false, zoom)]).into_any_element()
                 });
                 drawn.collect()
             });

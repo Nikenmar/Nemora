@@ -8,8 +8,8 @@ use gpui_kit::*;
 use nemora_app::tierlist::{LabelMode, Place, Tierlist};
 use nemora_core::ids;
 
-use super::card::{BAND, CARD, Carried, GAP, SEAM, TIER, band, band_ink, band_name, caption, face, shadow};
-use super::{Held, TierlistPage, Zone};
+use super::card::{BAND, CARD, Caption, Carried, GAP, SEAM, TIER, band, band_ink, band_name, face, reach, shadow};
+use super::{Card, Held, TierlistPage, Zone};
 use crate::covers::Stock;
 use crate::css::{ZOOM, css, css_line, tw};
 use crate::layers::{Menu, MenuItem, Menus, Prompts, Tip};
@@ -19,6 +19,7 @@ use crate::primitives::link::cut;
 use crate::primitives::touch::{Over, Touched, touch};
 use crate::primitives::{Button, Segmented, Variant, glyph, text, text_field, tracked, windowed};
 use crate::prompts::delete_tierlist;
+use crate::songs::SongItem;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -204,14 +205,19 @@ impl TierlistPage {
             .child(remove)
     }
 
-    /// The cards of a tier or of the pool, filling its width.
-    fn lay(&self, list: usize, is_centred: bool, cx: &Context<Self>) -> Div {
+    /// The cards of a tier or of the pool, filling its width. The one with the keyboard's focus is made
+    /// wherever it is.
+    fn lay(&self, list: usize, is_centred: bool, focused: Option<Place>, cx: &Context<Self>) -> Div {
         let (page, zone) = (cx.entity(), self.zones[list].clone());
         let size = size(css(CARD.0), css(CARD.1));
         let count = self.shown().items(list).len();
+        let focused = focused.filter(|place| place.list == list).map(|place| place.at);
+        // Their covers are asked for by `ask_ahead`, so no row is made before its shadow is seen.
         let cards = windowed::wrap("cards", count, size, css(GAP), is_centred, move |range, window, cx| {
             page.update(cx, |page, cx| page.cards(list, range, window, cx))
-        });
+        })
+        .spare(reach(ZOOM))
+        .always(focused);
         let bounds = zone.bounds;
         div()
             .relative()
@@ -229,40 +235,58 @@ impl TierlistPage {
     ) -> Vec<AnyElement> {
         // The board may have changed since the layout.
         let songs = self.shown().items(list);
-        let songs = songs[range.start.min(songs.len())..range.end.min(songs.len())].to_vec();
-        songs.iter().map(|song| self.card(song, window, cx)).collect()
+        let range = range.start.min(songs.len())..range.end.min(songs.len());
+        let songs = songs[range.clone()].to_vec();
+        self.ask_around(list, &range, window);
+        let (heard, stuff) = (self.heard.clone(), self.stuff.clone());
+        let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
+        let heard = heard.as_ref().map(|(song, is_playing)| (song.as_str(), *is_playing));
+        let card = |song: &String| {
+            let item = stuff.songs.get(song)?;
+            self.card(song, item, heard, (&t, &words), window, cx)
+        };
+        songs.iter().map(card).map(|card| card.unwrap_or_else(|| div().into_any_element())).collect()
     }
 
-    fn card(&mut self, song: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (Some(list), Some(item)) = (&self.list, self.stuff.songs.get(song)) else {
-            return div().into_any_element();
-        };
-        let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
+    /// `heard` is the song in the player, and whether it is heard. Everything here is done anew for
+    /// each card in view on every frame of a scroll: what stays the same is in [`Card`].
+    fn card(
+        &mut self,
+        song: &str,
+        item: &SongItem,
+        heard: Option<(&str, bool)>,
+        (t, words): (&Tokens, &Words),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let list = self.list.as_ref()?;
         if self.carried.as_ref().is_some_and(|(carried, _)| carried == song) {
             // Where it would come to stand.
-            return div()
+            let place = div()
                 .size_full()
                 .rounded(css(8.0))
                 .border(css(2.0))
                 .border_dashed()
                 .border_color(t.echo)
                 .bg(t.canvas)
-                .opacity(0.35)
-                .into_any_element();
+                .opacity(0.35);
+            return Some(place.into_any_element());
         }
-        let said = caption(item, list.label_mode, &words.t("tierlistsPage.unknownArtist"));
+        let (mode, has_button) = (list.label_mode, list.shows_play_button());
         let is_out = self.is_excluding && list.shuffle_excluded.iter().any(|id| id == song);
-        let has_button = list.shows_play_button();
-        let current = self.current(cx).filter(|(current, _)| current == song);
+        let current = heard.filter(|(current, _)| *current == song);
         let (is_current, is_playing) = (current.is_some(), current.is_some_and(|(_, is_playing)| is_playing));
-        let item = item.clone();
-        let covers = self.parts.covers.clone();
-        let cover = if is_out {
-            div().size_full().opacity(0.45).child(covers.grey_picture(item.cover.as_deref(), Stock::Song, px(0.0)))
+        let Card { handle, song: id, id: own, play: key, tip, caption } = self.kept(song, cx);
+        let caption =
+            caption.get_or_insert_with(|| Caption::of(item, mode, &words.t("tierlistsPage.unknownArtist"))).clone();
+        let (handle, id, own, key, tip) = (handle.clone(), id.clone(), own.clone(), key.clone(), tip.clone());
+        let covers = &self.parts.covers;
+        let face = if is_out {
+            let cover = covers.grey_picture(item.cover.as_deref(), Stock::Song, px(0.0));
+            face(&caption, div().opacity(0.45).child(cover), ZOOM, t)
         } else {
-            div().size_full().child(covers.picture(item.cover.as_deref(), Stock::Song, px(0.0)))
+            face(&caption, covers.picture(item.cover.as_deref(), Stock::Song, px(0.0)), ZOOM, t)
         };
-        let handle = self.handle(song, cx);
         let is_lit = handle.is_focused(window) && window.last_input_was_keyboard();
         let ring = if is_lit { 2.0 } else { f32::from(u8::from(is_current)) };
         let mut at_rest = vec![shadow(false, ZOOM)];
@@ -272,19 +296,14 @@ impl TierlistPage {
             at_rest.push(ring.clone());
             raised.push(ring);
         }
-        let id = song.to_owned();
-        let of = |part: &str| ElementId::Name(format!("{part}-{id}").into());
-        let (page, name) = (cx.entity(), id.clone());
-        let carried = {
-            let (song, words) = (item.clone(), said.clone());
-            move || Carried { song: song.clone(), words: words.clone(), covers: covers.clone() }
-        };
-        let on_card = touch(&of("tier-card"), window, cx);
-        let button = (has_button || is_current).then(|| {
-            let (song, key) = (id.clone(), of("tier-play"));
-            let is_shown = is_current || on_card.read(cx).is_over;
+        let on_card = touch(&own, window, cx);
+        let is_shown = is_current || (has_button && on_card.read(cx).is_over);
+        let timing = Timing::new(ms(150), Curve::Colour);
+        // It goes at once, as its `visibility` does.
+        let over = Over { is_shown, from: 0.0, scale: 1.1, timing: if is_shown { timing } else { Timing::AT_ONCE } };
+        let button = over.is_seen(&key, window, cx).then(|| {
+            let (song, name) = (id.clone(), id.clone());
             let is_lit = is_current || touch(&key, window, cx).read(cx).is_over;
-            let timing = Timing::new(ms(150), Curve::Colour);
             let ink = if is_lit { t.echo } else { t.on_media };
             let ink = glide_colour((key.clone(), "ink"), ink, timing, window, cx);
             let button = div()
@@ -307,9 +326,7 @@ impl TierlistPage {
                 }))
                 .child(glyph(if is_playing { "pause_circle" } else { "play_circle" }, 24.0, false))
                 .child(Tip::new("play-tip", words.t("tierlistsPage.playTrack")));
-            // It goes at once, as its `visibility` does.
-            let timing = if is_shown { timing } else { Timing::AT_ONCE };
-            Over { is_shown, from: 0.0, scale: 1.1, timing }.draw(key, button, window, cx)
+            over.draw(key, button, window, cx)
         });
         let mark = is_out.then(|| {
             div()
@@ -326,11 +343,12 @@ impl TierlistPage {
                 .child(glyph("block", 16.0, false))
                 .child(Tip::new("out-tip", words.t("tierlistsPage.excludedFromShuffle")))
         });
+        let page = cx.entity();
         let (for_key, for_menu, for_drag) = (id.clone(), id.clone(), id.clone());
-        let card = face(said.clone(), cover, ZOOM, &t)
-            .id(of("tier-card"))
+        let card = face
+            .id(own)
             .debug_selector(|| format!("tier-card-{id}"))
-            .touched(&on_card)
+            .hovered(&on_card)
             .relative()
             .shadow(at_rest)
             .when(is_current, |card| card.border_color(t.echo))
@@ -345,23 +363,29 @@ impl TierlistPage {
                     page.show_menu(&for_menu, event.position, window, cx);
                 }),
             )
-            .on_drag(Held, move |_, _, _, cx| {
-                page.update(cx, |page, cx| {
-                    page.carried = Some((for_drag.clone(), page.board.clone()));
-                    cx.notify();
-                });
-                cx.new(|_| carried())
+            .on_drag(Held, {
+                let caption = caption.clone();
+                move |_, _, _, cx| {
+                    let (caption, song) = (caption.clone(), for_drag.to_string());
+                    let carried = page.update(cx, |page, cx| {
+                        let cover = page.stuff.songs.get(&song).and_then(|song| song.cover.clone());
+                        page.carried = Some((song, page.board.clone()));
+                        cx.notify();
+                        Carried { cover, caption, covers: page.parts.covers.clone() }
+                    });
+                    cx.new(|_| carried)
+                }
             })
             .children(mark)
             .children(button)
-            .child(Tip::new(of("tier-tip"), said));
+            .child(Tip::new(tip, caption.words));
         if !self.is_excluding {
-            return card.into_any_element();
+            return Some(card.into_any_element());
         }
         let turn = move |page: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
             page.change(cx, |list| list.turn_exclusion(&id));
         };
-        card.on_click(cx.listener(turn)).into_any_element()
+        Some(card.on_click(cx.listener(turn)).into_any_element())
     }
 
     /// Brings the card the keyboard went to into view, once the board is laid out with it.
@@ -391,10 +415,14 @@ impl Render for TierlistPage {
         let page = div().id("tierlist").flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(4.0));
         let Some(list) = self.list.clone() else { return page };
         self.zones.resize_with(list.tiers.len() + 1, Zone::default);
+        self.heard = self.current(cx);
+        self.ask_ahead(window);
         if self.carried.is_some() && cx.has_active_drag() {
             self.scroll.pull(window);
             self.follow_mouse(window);
         }
+        let focused = self.cards.iter().find(|(_, card)| card.handle.is_focused(window));
+        let focused = focused.and_then(|(song, _)| self.shown().find(song));
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let tiers: Vec<_> = list
             .tiers
@@ -410,7 +438,7 @@ impl Render for TierlistPage {
                     .rounded(css(6.0))
                     .bg(t.canvas)
                     .child(self.band(at, &tier.id, &tier.name, window, cx))
-                    .child(self.lay(at, false, cx).flex_1().min_w_0())
+                    .child(self.lay(at, false, focused, cx).flex_1().min_w_0())
             })
             .collect();
         let width = self.tiers.clone();
@@ -435,7 +463,7 @@ impl Render for TierlistPage {
             .child(text(words.t("tierlistsPage.pool"), 18.0, 28.0, 500.0, t.ink))
             .child(text(count, 12.0, 16.0, 500.0, t.ink).opacity(0.6));
         let waiting = self
-            .lay(pool, true, cx)
+            .lay(pool, true, focused, cx)
             .debug_selector(|| "tier-pool".into())
             .min_h(css(110.0))
             .rounded(css(8.0))

@@ -9,8 +9,9 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-/// Rows kept ready above and below the view, so a step of the wheel finds them made.
-const SPARE_ROWS: usize = 2;
+/// Rows made above and below the view unless [`Windowed::spare`] says otherwise: their pictures are on
+/// their way before they are seen.
+const SPARE_ROWS: f32 = 2.0;
 
 type Make = Box<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement>>;
 
@@ -92,6 +93,10 @@ pub struct Windowed {
     by: Columns,
     /// Below each row but the last.
     gap: Pixels,
+    /// How far above and below the view a row is still made.
+    spare: Pixels,
+    /// One that is made wherever it stands.
+    always: Option<usize>,
     spot: Option<Rc<Cell<Spot>>>,
     make: Make,
 }
@@ -104,7 +109,17 @@ pub fn rows(
     make: impl Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
 ) -> Windowed {
     let gap = px(0.0);
-    Windowed { id: id.into(), count, row: height, by: Columns::One, gap, spot: None, make: Box::new(make) }
+    Windowed {
+        id: id.into(),
+        count,
+        row: height,
+        by: Columns::One,
+        gap,
+        spare: height * SPARE_ROWS,
+        always: None,
+        spot: None,
+        make: Box::new(make),
+    }
 }
 
 /// `count` cells of one height in as many columns, no narrower than the cell's width, as there is
@@ -138,17 +153,31 @@ impl Windowed {
         self.spot = Some(spot.clone());
         self
     }
+
+    /// Makes only the rows that come this near to the view: a row nobody sees costs every frame as much
+    /// as one that is seen.
+    pub fn spare(mut self, near: Pixels) -> Self {
+        self.spare = near;
+        self
+    }
+
+    /// The thing number `at` is made even out of view: the one that has the keyboard's focus hears no
+    /// key otherwise.
+    pub fn always(mut self, at: Option<usize>) -> Self {
+        self.always = at.filter(|&at| at < self.count);
+        self
+    }
 }
 
-/// The rows that meet the view, with the spare ones.
-fn in_view(top: Pixels, view: Range<Pixels>, row: Pixels, count: usize) -> Range<usize> {
+/// The rows that meet the view, or come this near to it.
+fn in_view(top: Pixels, view: Range<Pixels>, row: Pixels, count: usize, near: Pixels) -> Range<usize> {
     if count == 0 || row <= px(0.0) || view.end <= view.start {
         return 0..0;
     }
-    let at = |y: Pixels| ((y - top) / row).max(0.0);
-    let first = (at(view.start).floor() as usize).saturating_sub(SPARE_ROWS);
-    let last = at(view.end).ceil() as usize + SPARE_ROWS;
-    first.min(count)..last.min(count)
+    // A negative number of rows is none.
+    let first = ((view.start - near - top) / row).floor();
+    let last = ((view.end + near - top) / row).ceil();
+    (first as usize).min(count)..(last as usize).min(count)
 }
 
 impl Element for Windowed {
@@ -203,11 +232,15 @@ impl Element for Windowed {
             keep.set(spot);
         }
         let view = window.content_mask().bounds;
-        let lines = in_view(origin.y, view.top()..view.bottom(), self.row, self.count.div_ceil(columns));
-        let range = lines.start * columns..(lines.end * columns).min(self.count);
+        let lines = in_view(origin.y, view.top()..view.bottom(), self.row, self.count.div_ceil(columns), self.spare);
+        let range = (lines.start * columns).min(self.count)..(lines.end * columns).min(self.count);
         let is_grid = matches!(self.by, Columns::Fill(_));
         let mut things = (self.make)(range.clone(), window, cx);
-        for (thing, at) in things.iter_mut().zip(range) {
+        let always = self.always.filter(|at| !range.contains(at));
+        if let Some(at) = always {
+            things.extend((self.make)(at..at + 1, window, cx));
+        }
+        for (thing, at) in things.iter_mut().zip(range.chain(always)) {
             let cell = spot.of(at);
             let own = thing.layout_as_root(cell.size.map(AvailableSpace::Definite), window, cx);
             let inset = if is_grid {
@@ -250,14 +283,17 @@ mod tests {
 
     #[test]
     fn only_the_rows_in_view_are_made() {
-        let view = |top: f32, from: f32, to: f32| in_view(px(top), px(from)..px(to), px(50.0), 100);
+        let view = |top: f32, from: f32, to: f32| in_view(px(top), px(from)..px(to), px(50.0), 100, px(100.0));
         assert_eq!(view(100.0, 0.0, 600.0), 0..12);
         assert_eq!(view(-1000.0, 0.0, 600.0), 18..34);
         assert_eq!(view(-4900.0, 0.0, 600.0), 96..100);
-        // Scrolled away either way.
-        assert_eq!(view(900.0, 0.0, 600.0), 0..2);
+        // Near the view, only the spare ones; scrolled away either way, none.
+        assert_eq!(view(650.0, 0.0, 600.0), 0..1);
+        assert_eq!(view(900.0, 0.0, 600.0), 0..0);
         assert_eq!(view(-9000.0, 0.0, 600.0), 100..100);
-        assert_eq!(in_view(px(0.0), px(0.0)..px(600.0), px(50.0), 0), 0..0);
+        assert_eq!(in_view(px(0.0), px(0.0)..px(600.0), px(50.0), 0, px(100.0)), 0..0);
+        let bare = |top: f32, near: f32| in_view(px(top), px(0.0)..px(600.0), px(50.0), 100, px(near));
+        assert_eq!((bare(-120.0, 0.0), bare(-105.0, 0.0), bare(-105.0, 10.0)), (2..15, 2..15, 1..15));
     }
 
     #[test]

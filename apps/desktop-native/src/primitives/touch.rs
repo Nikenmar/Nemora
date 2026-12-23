@@ -24,6 +24,9 @@ pub fn touch(id: &ElementId, window: &mut Window, cx: &mut App) -> Entity<Touch>
 
 pub trait Touched {
     fn touched(self, touch: &Entity<Touch>) -> Self;
+
+    /// Only whether the mouse is over it: for one of many, which looks the same when it is pressed.
+    fn hovered(self, touch: &Entity<Touch>) -> Self;
 }
 
 impl Touched for Stateful<Div> {
@@ -40,6 +43,13 @@ impl Touched for Stateful<Div> {
             }
         };
         let (down, up, up_out) = (set(true), set(false), set(false));
+        self.hovered(touch)
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
+            .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| up_out(cx))
+    }
+
+    fn hovered(self, touch: &Entity<Touch>) -> Self {
         let touch = touch.clone();
         self.on_hover(move |is_over, _, cx| {
             touch.update(cx, |touch, cx| {
@@ -47,9 +57,6 @@ impl Touched for Stateful<Div> {
                 cx.notify();
             });
         })
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
-        .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
-        .on_mouse_up_out(MouseButton::Left, move |_, _, cx| up_out(cx))
     }
 }
 
@@ -110,6 +117,13 @@ impl Over {
     /// The round button of a cover.
     pub fn cover(is_shown: bool) -> Self {
         Self { is_shown, from: 4.0, scale: 1.05, timing: Timing::new(ms(200), Curve::Out) }
+    }
+
+    /// Whether there is a button to draw with this id. How far it has come is kept either way, so a
+    /// page of many cards calls this for each of them and makes the buttons of the few that show one.
+    pub fn is_seen(&self, id: &ElementId, window: &mut Window, cx: &mut App) -> bool {
+        let shown = if self.is_shown { 1.0 } else { 0.0 };
+        glide((id.clone(), "shown"), shown, self.timing, window, cx) > 0.0 || self.is_shown
     }
 
     /// `id` is the one its state is kept under.
