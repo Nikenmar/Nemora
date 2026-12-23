@@ -2,7 +2,7 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use nemora_i18n::{Component, Options, Own, Piece};
+use nemora_i18n::{Options, Piece};
 
 use super::PageView;
 use crate::cards::Cards;
@@ -20,7 +20,7 @@ use crate::song_list::{Plays, SongList};
 use crate::songs::SongItem;
 use crate::theme::Tokens;
 use crate::things::Thing;
-use crate::words::Words;
+use crate::words::{THEIRS, Words};
 
 #[derive(Clone)]
 enum Shown {
@@ -114,14 +114,9 @@ impl ResultsPage {
 
     fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (t, words, kind) = (cx.global::<Tokens>(), cx.global::<Words>(), self.kind);
-        let options = Options::new()
-            .text("query", &*self.query)
-            .text("filter", &*words.t(&format!("common.{}_other", kind.noun())));
-        let marks = [Component { name: "span", own: Own::Nothing }];
-        let pieces = words.catalog().trans("searchPage.showingResultsForWithFilter", &options, Some(&marks));
         let part = |said: String, ink: Rgba| tracked(text(said, 30.0, 34.0, 600.0, ink), -0.01);
         let mut title = div().flex().flex_1().min_w_0().gap(tw(2.0));
-        for piece in pieces {
+        for piece in heading(words, &self.query, kind) {
             title = match piece {
                 Piece::Text(said) if said.trim().is_empty() => title,
                 Piece::Text(said) => title.child(part(said.trim().to_owned(), t.ink).flex_none()),
@@ -152,6 +147,13 @@ impl ResultsPage {
     }
 }
 
+/// What was searched for and among what, each in a mark of its own.
+fn heading(words: &Words, query: &str, kind: Kind) -> Vec<Piece> {
+    let filter = words.t(&format!("common.{}_other", kind.noun()));
+    let options = Options::new().text("query", THEIRS).text("filter", &*filter);
+    words.marked("searchPage.showingResultsForWithFilter", &options, &["span"], query)
+}
+
 impl PageView for ResultsPage {
     fn select_all(&mut self, cx: &mut Context<Self>) {
         match self.shown.clone() {
@@ -179,5 +181,36 @@ impl Render for ResultsPage {
         };
         let page = div().flex().flex_col().size_full().pl(css(26.0)).pr(tw(4.0)).pt(tw(5.0));
         page.child(self.header(window, cx)).child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nemora_i18n::bundled::LOCALES;
+
+    use super::{Kind, Piece, Words, heading};
+
+    /// What is said in every mark of the heading.
+    fn marked(pieces: &[Piece]) -> Vec<String> {
+        pieces.iter().filter(|piece| !matches!(piece, Piece::Text(_))).map(Piece::words).collect()
+    }
+
+    #[test]
+    fn a_search_with_a_tag_in_it_is_shown_whole() {
+        let queries = ["I <3 you", "<b>x", "</span>", "<br/>", "a > b & \"c'", "{{filter}}", "$t(common.cancel)"];
+        for (language, _) in LOCALES {
+            let words = Words::saved(Some(language));
+            let plain = heading(&words, "0", Kind::Songs);
+            let songs = words.t("common.song_other");
+            assert_eq!(marked(&plain).len(), 2, "{language}: {plain:?}");
+            for query in queries {
+                let pieces = heading(&words, query, Kind::Songs);
+                // As for a plain word, with the query in its place.
+                let expected: Vec<_> = marked(&plain).iter().map(|said| said.replace('0', query)).collect();
+                assert_eq!(marked(&pieces), expected, "{language}: {pieces:?}");
+                assert!(expected.contains(&songs.to_string()), "{language}: {expected:?}");
+                assert_eq!(pieces.len(), plain.len(), "{language}: {pieces:?}");
+            }
+        }
     }
 }

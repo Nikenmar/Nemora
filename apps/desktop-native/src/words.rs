@@ -12,6 +12,9 @@ use nemora_i18n::bundled::pick_language;
 use nemora_i18n::intl::{DateSet, LocalDateTime, format_date, format_number};
 use nemora_i18n::{Catalog, Component, Options, Own, Piece, Value};
 
+/// Stands in the options of [`Words::marked`] for the words that are not Nemora's own.
+pub const THEIRS: &str = "\u{e000}";
+
 /// The catalogue the whole window reads (`cx.global::<Words>()`). A clone is the same catalogue.
 #[derive(Clone)]
 pub struct Words(Arc<Catalog>);
@@ -56,21 +59,28 @@ impl Words {
         self.with(key, &Options::default().count(count as f64))
     }
 
-    /// Words whose looks, marked by these tags, are not kept.
-    pub fn unmarked(&self, key: &str, options: &Options, marks: &[&'static str]) -> String {
-        fn text(pieces: &[Piece]) -> String {
-            pieces
-                .iter()
-                .map(|piece| match piece {
-                    Piece::Text(said) => said.clone(),
+    /// The pieces of a string that has these tags, with `theirs` where the options say [`THEIRS`]. It
+    /// is put in after the tags are read, so that a `<` in a search or in a name is not one of them.
+    pub fn marked(&self, key: &str, options: &Options, marks: &[&'static str], theirs: &str) -> Vec<Piece> {
+        fn put(pieces: &mut [Piece], theirs: &str) {
+            for piece in pieces {
+                match piece {
+                    Piece::Text(said) => *said = said.replace(THEIRS, theirs),
                     Piece::Component { children, .. } | Piece::Element { children, .. } => {
-                        text(children.as_deref().unwrap_or_default())
+                        put(children.as_deref_mut().unwrap_or_default(), theirs);
                     }
-                })
-                .collect()
+                }
+            }
         }
         let marks: Vec<_> = marks.iter().map(|name| Component { name, own: Own::Nothing }).collect();
-        text(&self.catalog().trans(key, options, Some(&marks)))
+        let mut pieces = self.catalog().trans(key, options, Some(&marks));
+        put(&mut pieces, theirs);
+        pieces
+    }
+
+    /// Words whose looks, marked by these tags, are not kept.
+    pub fn unmarked(&self, key: &str, options: &Options, marks: &[&'static str]) -> String {
+        self.marked(key, options, marks, "").iter().map(Piece::words).collect()
     }
 
     pub fn with(&self, key: &str, options: &Options) -> SharedString {

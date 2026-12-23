@@ -4,7 +4,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::events::Batch;
-use nemora_i18n::{Options, Value};
+use nemora_i18n::{Options, Piece, Value};
 use nemora_shell::native::Native;
 use nemora_shell::{Host, commands};
 
@@ -28,7 +28,7 @@ use crate::song_list::{Plays, SongList, artist_of};
 use crate::songs::{self, ADDED_ORDER, SongItem};
 use crate::theme::Tokens;
 use crate::things::{self, Thing};
-use crate::words::Words;
+use crate::words::{THEIRS, Words};
 
 pub struct CollectionPage {
     parts: Parts,
@@ -186,11 +186,8 @@ impl CollectionPage {
         let entries: Vec<_> = missing
             .into_iter()
             .map(|track| {
-                let by = track.artist.as_ref().map(|name| {
-                    let options = Options::new().with("val", Value::List(vec![name.clone()]));
-                    words.unmarked("songInfoPage.byArtists", &options, &["By", "span"])
-                });
-                let label = format!("{}. {}{}", track.number, track.title, by.unwrap_or_default()).into();
+                let by = track.artist.as_ref().map(|name| by_artist(words, name)).unwrap_or_default();
+                let label = format!("{}. {}{by}", track.number, track.title).into();
                 (label, Entry { name: track.title.clone(), url: track.url.clone() })
             })
             .collect();
@@ -354,6 +351,12 @@ fn leave(page: &WeakEntity<CollectionPage>, at: usize, chosen: &[String], cx: &A
     .icon("playlist_remove")
 }
 
+/// Whose a track is, as it goes after the title: " by Ann".
+fn by_artist(words: &Words, name: &str) -> String {
+    let options = Options::new().with("val", Value::List(vec![THEIRS.to_owned()]));
+    words.marked("songInfoPage.byArtists", &options, &["By", "span"], name).iter().map(Piece::words).collect()
+}
+
 impl PageView for CollectionPage {
     fn select_all(&mut self, cx: &mut Context<Self>) {
         self.list.update(cx, |list, cx| list.select_all(cx));
@@ -391,5 +394,19 @@ impl Render for CollectionPage {
             .children(empty.map(|empty| div().flex_1().flex().flex_col().justify_center().child(empty)));
         page.child(div().pr(tw(4.0)).child(self.header(cx).settled(motion::settled(self.scroll.handle(), cx))))
             .child(div().flex_1().min_h_0().mt(tw(5.0)).child(self.scroll.show("collection-scroll", content, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Words, by_artist};
+
+    #[test]
+    fn an_artist_with_a_tag_in_the_name_is_named_whole() {
+        let words = Words::saved(Some("en"));
+        assert_eq!(by_artist(&words, "Ann"), " by Ann");
+        for name in ["I <3 You", "<b>x", "</span>", "{{val}}", "a > b"] {
+            assert_eq!(by_artist(&words, name), format!(" by {name}"));
+        }
     }
 }
