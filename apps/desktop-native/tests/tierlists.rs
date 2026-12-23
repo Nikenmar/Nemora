@@ -11,6 +11,7 @@ use nemora_app::songs::song_sort;
 use nemora_core::elo::{self, Winner};
 use nemora_core::library::{self, SongScope};
 use nemora_core::playlists;
+use nemora_desktop_native::layers::Tips;
 use nemora_desktop_native::navigation::Page;
 use nemora_shell::app::App;
 use serde_json::Value;
@@ -90,6 +91,8 @@ fn a_tierlist_is_made_renamed_and_deleted(cx: &mut TestAppContext) {
     stand.wait_for("tier-pool");
     assert!(!stand.has("tier-sources-save"));
     let Page::Tierlist { id } = stand.page() else { panic!("the new tierlist is not open") };
+    // The songs wait below the tiers, and only what is in view is drawn.
+    stand.cx.simulate_resize(size(px(1600.0), px(1300.0)));
     stand.wait_for(of("tier-card", &place, "a"));
 
     // Its tiers are named, added and taken away.
@@ -153,6 +156,18 @@ fn songs_are_ranked_by_the_mouse_and_by_the_keys(cx: &mut TestAppContext) {
     stand.cx.simulate_keystrokes("right 3 up 0");
     wait_ranked(&mut stand, &place, "Aurora", &[&[], &[], &["a"]]);
 
+    // A card out of view keeps the keyboard.
+    stand.click(a);
+    stand.cx.simulate_resize(size(px(1600.0), px(420.0)));
+    stand.wheel("tier-0", 5_000.0);
+    let (card, pool) = (stand.place(a, 0.5), stand.place("tier-pool", 0.5));
+    assert!(card.y < px(0.0) && pool.y > px(0.0), "{card:?} is scrolled away and {pool:?} is seen");
+    stand.cx.simulate_keystrokes("2");
+    wait_ranked(&mut stand, &place, "Aurora", &[&[], &["a"]]);
+    stand.cx.simulate_keystrokes("3");
+    wait_ranked(&mut stand, &place, "Aurora", &[&[], &[], &["a"]]);
+    stand.cx.simulate_resize(size(px(1600.0), px(1300.0)));
+
     // Leaving the page at once loses nothing.
     stand.click(b);
     stand.cx.simulate_keystrokes("1");
@@ -187,12 +202,24 @@ fn cards_play_and_leave_the_shuffle_and_the_tierlist(cx: &mut TestAppContext) {
     stand.wait_for(a);
     assert!(stand.has(c));
 
-    // The whole tierlist plays, the best first.
+    // The whole tierlist plays, the best first. A card has its button while the mouse is on it.
     let play = of("tier-play", &place, "c");
+    assert!(!stand.has(play));
     let over_it = stand.place(c, 0.5);
     stand.cx.simulate_mouse_move(over_it, None, Modifiers::default());
     stand.click(play);
     stand.wait("the song of the card plays", |bar| title(bar) == "c" && bar.is_playing);
+    // Another card says what its button does, though the one of the song that plays has a button too.
+    let other = of("tier-play", &place, "a");
+    let over_it = stand.place(a, 0.5);
+    stand.cx.simulate_mouse_move(over_it, None, Modifiers::default());
+    let over_button = stand.place(other, 0.5);
+    stand.cx.simulate_mouse_move(over_button, None, Modifiers::default());
+    stand.cx.executor().advance_clock(Duration::from_millis(700));
+    let tips = stand.cx.update(|_, cx| Tips::of_app(cx));
+    let said = stand.cx.update(|_, cx| tips.read(cx).shown().cloned());
+    assert_eq!(said.as_deref(), Some("Play track"));
+
     stand.click(play);
     stand.wait("a second press stops it", |bar| !bar.is_playing);
     stand.click("next");

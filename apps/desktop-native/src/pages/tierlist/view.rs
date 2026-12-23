@@ -325,7 +325,7 @@ impl TierlistPage {
                     page.play(&song, cx);
                 }))
                 .child(glyph(if is_playing { "pause_circle" } else { "play_circle" }, 24.0, false))
-                .child(Tip::new("play-tip", words.t("tierlistsPage.playTrack")));
+                .child(Tip::new((key.clone(), "tip"), words.t("tierlistsPage.playTrack")));
             over.draw(key, button, window, cx)
         });
         let mark = is_out.then(|| {
@@ -341,7 +341,7 @@ impl TierlistPage {
                 .bg(Rgba { a: 0.65, ..t.shade })
                 .text_color(t.on_media)
                 .child(glyph("block", 16.0, false))
-                .child(Tip::new("out-tip", words.t("tierlistsPage.excludedFromShuffle")))
+                .child(Tip::new((own.clone(), "out"), words.t("tierlistsPage.excludedFromShuffle")))
         });
         let page = cx.entity();
         let (for_key, for_menu, for_drag) = (id.clone(), id.clone(), id.clone());
