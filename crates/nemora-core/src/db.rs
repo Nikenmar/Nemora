@@ -12,12 +12,16 @@ use crate::error::{Error, Result};
 use crate::ids;
 
 /// The schema this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA_V1: &str = include_str!("db/schema_v1.sql");
 /// Forward migrations: the one at index `i` takes a file from version `i + 1` to `i + 2`.
-const MIGRATIONS: &[&str] =
-    &[include_str!("db/migration_v2.sql"), include_str!("db/migration_v3.sql"), include_str!("db/migration_v4.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("db/migration_v2.sql"),
+    include_str!("db/migration_v3.sql"),
+    include_str!("db/migration_v4.sql"),
+    include_str!("db/migration_v5.sql"),
+];
 
 pub struct Db {
     conn: Connection,
@@ -134,6 +138,13 @@ impl Db {
         Ok(())
     }
 
+    /// Everything committed so far survives a power cut. With WAL and `synchronous=NORMAL` the last
+    /// commits otherwise may not, though the file stays whole.
+    pub fn make_durable(&self) -> Result<()> {
+        self.conn.query_row("PRAGMA wal_checkpoint(FULL)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -186,19 +197,28 @@ impl Db {
     /// Runs `f` atomically inside a SQLite write transaction (`BEGIN IMMEDIATE` at the top level,
     /// or a nested `SAVEPOINT` when already inside a transaction). Rolls back cleanly on error or panic.
     pub fn with_write_tx<T>(&mut self, f: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
+        self.with_write_tx_in(f)
+    }
+
+    /// [`with_write_tx`](Self::with_write_tx) for work that fails in more ways than the library does.
+    pub(crate) fn with_write_tx_in<T, E: From<Error>>(
+        &mut self,
+        f: impl FnOnce(&mut Db) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let run = |conn: &Connection, sql: &str| conn.execute_batch(sql).map_err(Error::from);
         let nested = !self.conn.is_autocommit();
         if nested {
-            self.conn.execute_batch("SAVEPOINT nemora_write_tx")?;
+            run(&self.conn, "SAVEPOINT nemora_write_tx")?;
         } else {
-            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+            run(&self.conn, "BEGIN IMMEDIATE")?;
         }
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
         match outcome {
             Ok(Ok(value)) => {
                 if nested {
-                    self.conn.execute_batch("RELEASE SAVEPOINT nemora_write_tx")?;
+                    run(&self.conn, "RELEASE SAVEPOINT nemora_write_tx")?;
                 } else {
-                    self.conn.execute_batch("COMMIT")?;
+                    run(&self.conn, "COMMIT")?;
                 }
                 Ok(value)
             }
@@ -345,6 +365,15 @@ mod tests {
         assert_eq!(&spec[start..end], MIGRATIONS[2], "src/db/migration_v4.sql drifted from spec/schema-v4.md");
     }
 
+    #[test]
+    fn migration_v5_matches_its_spec() {
+        let spec = include_str!("../spec/schema-v5.md").replace("\r\n", "\n");
+        let start = spec.find("```sql\n").expect("the spec has an SQL block") + "```sql\n".len();
+        let end = start + spec[start..].find("```").expect("the SQL block ends");
+        let sql = MIGRATIONS[3].replace("\r\n", "\n");
+        assert_eq!(spec[start..end], sql, "src/db/migration_v5.sql drifted from spec/schema-v5.md");
+    }
+
     /// A copy of a real profile (`NEMORA_REAL_DB`, migrated in place: never the profile itself)
     /// reaches this schema with every row of every table it had.
     #[test]
@@ -432,6 +461,38 @@ mod tests {
         Db::open(&path).unwrap();
         assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versions_of_a_v4_file_get_names_and_plays_forget_the_removed_ones() {
+        let conn = Connection::open_in_memory().unwrap();
+        v1_file(&conn);
+        for migration in &MIGRATIONS[..3] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        // Version 1 of song `s` was removed and its number went to one of `t`; version 2 is as made.
+        conn.execute_batch(
+            "INSERT INTO tracks VALUES ('s', 'flac', 1, 16, 2, 1, NULL, 0, 0), ('t', 'flac', 1, 16, 2, 1, NULL, 0, 0);
+             INSERT INTO song_versions (version_id, song_id, name, created_at) VALUES (1, 't', 'Fast', 50), (2, 's', 'Slowed', 60);
+             INSERT INTO play_events VALUES ('DEV:1', 'DEV', 1, 's', 1, 2, 0, 1, 1, 1, 'finished', NULL, NULL, NULL),
+               ('DEV:2', 'DEV', 2, 's', 3, 4, 0, 1, 1, 1, 'finished', NULL, NULL, NULL);
+             INSERT INTO play_details (event_id, start_reason, version_id) VALUES ('DEV:1', 'auto', 1), ('DEV:2', 'auto', 2);",
+        )
+        .unwrap();
+        let db = Db::init(conn, None).unwrap();
+        let named: i64 = db
+            .conn()
+            .query_row(
+                "SELECT count(DISTINCT uid) FROM song_versions WHERE length(uid) = 32 AND updated_at = created_at AND updated_by = 'DEV'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(named, 2);
+        let mut stmt = db.conn().prepare("SELECT version_id FROM play_details ORDER BY event_id").unwrap();
+        let of: Vec<Option<i64>> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(of, [None, Some(2)]);
     }
 
     #[test]

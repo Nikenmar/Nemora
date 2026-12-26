@@ -402,7 +402,8 @@ fn set_mark(db: &Db, table: &str, song: &str, value: bool) -> Result<()> {
     db.conn().execute(
         &format!(
             "INSERT INTO {table} (song_id, value, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(song_id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by"
+             ON CONFLICT(song_id) DO UPDATE SET value = excluded.value,
+               updated_at = max(excluded.updated_at, {table}.updated_at + 1), updated_by = excluded.updated_by"
         ),
         params![song, i64::from(value), now_ms(), device(db)?],
     )?;

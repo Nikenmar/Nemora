@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{Db, now_ms};
 use crate::error::Result;
@@ -36,7 +36,7 @@ fn hall() -> String {
     "hall".into()
 }
 
-fn size_of(size: &str) -> &'static str {
+pub(crate) fn size_of(size: &str) -> &'static str {
     match size {
         "room" => "room",
         "vast" => "vast",
@@ -71,8 +71,8 @@ const COLUMNS: &str = "version_id, song_id, name, semitones, keep_pitch, reverb,
 /// Makes a version of `song_id`; answers its id.
 pub fn create(db: &Db, song_id: &str, version: &Version) -> Result<i64> {
     db.conn().execute(
-        "INSERT INTO song_versions (song_id, name, semitones, keep_pitch, reverb, size, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO song_versions (song_id, name, semitones, keep_pitch, reverb, size, created_at, uid, updated_at, updated_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?9)",
         params![
             song_id,
             version.name.trim(),
@@ -80,7 +80,9 @@ pub fn create(db: &Db, song_id: &str, version: &Version) -> Result<i64> {
             version.keep_pitch,
             version.reverb.clamp(0.0, 1.0),
             size_of(&version.size),
-            now_ms()
+            now_ms(),
+            crate::ids::random(),
+            db.device_id()?
         ],
     )?;
     Ok(db.conn().last_insert_rowid())
@@ -88,7 +90,7 @@ pub fn create(db: &Db, song_id: &str, version: &Version) -> Result<i64> {
 
 pub fn rename(db: &Db, id: i64, name: &str) -> Result<()> {
     db.conn().execute("UPDATE song_versions SET name = ?2 WHERE version_id = ?1", params![id, name.trim()])?;
-    Ok(())
+    stamp(db, id)
 }
 
 /// Changes a version's sound (its name stays).
@@ -97,13 +99,28 @@ pub fn set_sound(db: &Db, id: i64, sound: &Version) -> Result<()> {
         "UPDATE song_versions SET semitones = ?2, keep_pitch = ?3, reverb = ?4, size = ?5 WHERE version_id = ?1",
         params![id, sound.semitones, sound.keep_pitch, sound.reverb.clamp(0.0, 1.0), size_of(&sound.size)],
     )?;
+    stamp(db, id)
+}
+
+/// The version was changed here and now: later than the change it had, whatever the clock says.
+fn stamp(db: &Db, id: i64) -> Result<()> {
+    db.conn().execute(
+        "UPDATE song_versions SET updated_at = max(?2, updated_at + 1), updated_by = ?3 WHERE version_id = ?1",
+        params![id, now_ms(), db.device_id()?],
+    )?;
     Ok(())
 }
 
 /// Removes a version and every playlist item that pointed at it; the song and its statistics stay.
 pub fn remove(db: &Db, id: i64) -> Result<()> {
-    db.conn().execute("DELETE FROM playlist_items WHERE variant_hint = ?1", [hint(id)])?;
-    db.conn().execute("DELETE FROM song_versions WHERE version_id = ?1", [id])?;
+    remove_in(db.conn(), id)
+}
+
+pub(crate) fn remove_in(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM playlist_items WHERE variant_hint = ?1", [hint(id)])?;
+    // Its number goes to the next version made; its plays must not.
+    conn.execute("UPDATE play_details SET version_id = NULL WHERE version_id = ?1", [id])?;
+    conn.execute("DELETE FROM song_versions WHERE version_id = ?1", [id])?;
     Ok(())
 }
 
@@ -224,8 +241,19 @@ mod tests {
             "INSERT INTO playlist_items (playlist_id, position, song_id, variant_hint) VALUES ('p', 0, 's', ?1)",
             [hint(id)],
         );
+        db.conn()
+            .execute_batch(
+                "INSERT INTO play_events VALUES ('D:1', 'D', 1, 's', 1, 2, 0, 1, 1, 1, 'finished', NULL, NULL, NULL);
+                 INSERT INTO play_details (event_id, start_reason) VALUES ('D:1', 'auto');",
+            )
+            .unwrap();
+        mark_play(&db, "D:1", id).unwrap();
         remove(&db, id).unwrap();
         assert!(get(&db, id).unwrap().is_none());
+        // The next version gets the number of the removed one, and none of its plays.
+        assert_eq!(create(&db, "s", &slowed()).unwrap(), id);
+        let of: Option<i64> = db.conn().query_row("SELECT version_id FROM play_details", [], |r| r.get(0)).unwrap();
+        assert_eq!(of, None);
         let left: i64 = db
             .conn()
             .query_row("SELECT count(*) FROM playlist_items WHERE variant_hint = ?1", [hint(id)], |r| r.get(0))

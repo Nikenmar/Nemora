@@ -398,8 +398,8 @@ pub fn save(db: &crate::db::Db, song_id: &str, text: &str, source: &str) -> crat
         "INSERT INTO lyrics (song_id, text, synced, source, language, user_edited, updated_at, updated_by)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(song_id) DO UPDATE SET text = excluded.text, synced = excluded.synced, source = excluded.source,
-           language = excluded.language, user_edited = excluded.user_edited, updated_at = excluded.updated_at,
-           updated_by = excluded.updated_by",
+           language = excluded.language, user_edited = excluded.user_edited,
+           updated_at = max(excluded.updated_at, lyrics.updated_at + 1), updated_by = excluded.updated_by",
         rusqlite::params![
             song_id,
             text,

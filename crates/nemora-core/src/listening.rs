@@ -249,11 +249,12 @@ pub fn classify(plays: &[Listen]) -> Vec<Context> {
 /// Plays started at or after `since`, oldest first, with their details.
 pub fn load(conn: &Connection, since: i64) -> Result<Vec<Listen>> {
     let mut stmt = conn.prepare(
-        // In the order of the time index (no sort); plays do not overlap, so it is also start order.
+        // In the order of the time index; plays do not overlap, so it is also start order. Two that
+        // ended at once (on two devices) go by their ids, the same everywhere.
         "SELECT e.song_id, e.started_at, e.ended_at, e.utc_offset_min, e.heard_ms, e.duration_ms,
                 e.end_reason, d.start_reason, e.source_kind, d.seeks
          FROM play_events e LEFT JOIN play_details d USING (event_id)
-         WHERE e.ended_at >= ?1 ORDER BY e.ended_at",
+         WHERE e.ended_at >= ?1 ORDER BY e.ended_at, e.event_id",
     )?;
     let rows = stmt.query_map(params![since], |r| {
         let seeks = r.get_ref(9)?.as_str_or_null()?;
