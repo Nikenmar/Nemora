@@ -140,6 +140,31 @@ impl App {
             let next_rev = self.library_rev.fetch_add(1, Ordering::AcqRel) + 1;
             (result, next_rev)
         };
+        self.moved_to(next_rev);
+        result
+    }
+
+    /// Lends the writer to work that may leave the library as it was: [`Self::write`] if it moved the
+    /// library's generation, [`Self::write_quiet`] if not.
+    pub fn lend<T>(&self, f: impl FnOnce(&mut Db) -> T) -> T {
+        let (result, next_rev) = {
+            let mut db = self.write.lock().unwrap_or_else(|e| e.into_inner());
+            let before = db.generation();
+            let result = f(&mut db);
+            let next_rev = (db.generation() != before).then(|| self.library_rev.fetch_add(1, Ordering::AcqRel) + 1);
+            if next_rev.is_none() {
+                self.quiet_writes.fetch_add(1, Ordering::AcqRel);
+            }
+            (result, next_rev)
+        };
+        if let Some(next_rev) = next_rev {
+            self.moved_to(next_rev);
+        }
+        result
+    }
+
+    /// Lets the reader and the derived values see that the library has changed.
+    fn moved_to(&self, next_rev: u64) {
         self.read().sync_generation(next_rev);
         {
             let mut state = self.derived.lock().unwrap_or_else(|e| e.into_inner());
@@ -148,7 +173,6 @@ impl App {
             }
             state.entries.clear();
         }
-        result
     }
 
     /// Writes cache rows that neither the lists nor the derived values read (PLAN/15 C2's features):

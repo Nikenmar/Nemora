@@ -8,6 +8,7 @@ pub mod appdata;
 pub mod audio_session;
 pub mod bench;
 pub mod clock;
+pub mod cloud;
 pub mod color;
 pub mod commands;
 pub mod correction;
