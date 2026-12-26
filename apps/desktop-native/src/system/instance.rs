@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    FindWindowW, GWL_STYLE, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, MSG, PostMessageW,
+    FindWindowW, GWL_STYLE, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow, MSG,
     RegisterClassExW, SMTO_NORMAL, SendMessageTimeoutW, SetWindowLongPtrW, TranslateMessage, WM_CLOSE, WM_COPYDATA,
     WM_CREATE, WM_DESTROY, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     WS_OVERLAPPED, WS_POPUP, WS_VISIBLE,
@@ -32,8 +32,9 @@ const JOINED_BY_BAR: usize = 1542;
 const JOINED_BY_NUL: usize = 1543;
 /// As long as the plugin waits for the running instance to take the arguments.
 const FORWARD_TIMEOUT_MS: u32 = 5_000;
-/// How long a second start looks for the window of the first one, which may be starting itself.
-const LOOK_FOR: Duration = Duration::from_secs(3);
+/// How long a second start waits for the first one, which may be starting itself, or ending: then it
+/// still sends its last sync (`LastSync` in `player.rs`, up to 5 s) and hears nobody any more.
+const LOOK_FOR: Duration = Duration::from_secs(8);
 
 /// The arguments of a later start, as it was given them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,10 +61,33 @@ pub struct Instance {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Where later starts come to the instance that runs. Its number is a window's, to be used from any
+/// thread.
+#[derive(Clone, Copy)]
+pub struct Door(isize);
+
+impl Door {
+    /// Takes no more starts: the next one waits until this instance is gone and runs on its own. The
+    /// window is gone on return, or a start could still be taken by nobody.
+    pub fn shut(self) {
+        if self.0 != 0 {
+            let window = HWND(self.0 as *mut c_void);
+            // SAFETY: a plain message; a window that is gone already does not get it.
+            unsafe { SendMessageTimeoutW(window, WM_CLOSE, WPARAM(0), LPARAM(0), SMTO_NORMAL, 1_000, None) };
+        }
+    }
+}
+
+impl Instance {
+    pub fn door(&self) -> Door {
+        Door(self.window.0 as isize)
+    }
+}
+
 impl Drop for Instance {
     fn drop(&mut self) {
-        // SAFETY: the window belongs to the thread joined below; closing it ends that thread's loop.
-        let _ = unsafe { PostMessageW(Some(self.window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        // The window belongs to the thread joined below; closing it ends that thread's loop.
+        self.door().shut();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -91,14 +115,29 @@ pub fn name_for(profile: Option<&Path>) -> String {
 }
 
 /// Becomes the instance that runs under `name`, or hands `args` (started in `folder`) to the one
-/// that already does.
+/// that already does. One that is ending is waited for.
 pub fn claim(name: &str, folder: &Path, args: &[String]) -> Claim {
+    let started = Instant::now();
+    loop {
+        if let Some(claim) = try_claim(name, folder, args) {
+            return claim;
+        }
+        if started.elapsed() > LOOK_FOR {
+            log::warn!("Nemora runs, but did not take the arguments of this start");
+            return Claim::Handed;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `None` if there is an instance and nobody to hear this start.
+fn try_claim(name: &str, folder: &Path, args: &[String]) -> Option<Claim> {
     let mutex_name = wide(&format!("{name}-sim"));
     // SAFETY: a named mutex this process owns from now on; the name lives through the call.
     let mutex = unsafe { CreateMutexW(None, true, PCWSTR(mutex_name.as_ptr())) };
     // SAFETY: read right after the call that set it.
     let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-    match mutex {
+    Some(match mutex {
         Ok(mutex) if !exists => match listen(name) {
             Ok((window, thread, arguments)) => {
                 Claim::First(Instance { mutex, window, thread: Some(thread) }, arguments)
@@ -110,11 +149,9 @@ pub fn claim(name: &str, folder: &Path, args: &[String]) -> Claim {
             }
         },
         Ok(mutex) => {
-            // SAFETY: our handle to the other instance's mutex, not needed any more.
+            // SAFETY: our handle to the other instance's mutex, which has to go with that instance.
             let _ = unsafe { windows::Win32::Foundation::CloseHandle(mutex) };
-            if !hand(name, folder, args) {
-                log::warn!("Nemora runs, but did not take the arguments of this start");
-            }
+            hand(name, folder, args)?;
             Claim::Handed
         }
         Err(error) => {
@@ -122,22 +159,16 @@ pub fn claim(name: &str, folder: &Path, args: &[String]) -> Claim {
             let (_, arguments) = mpsc::channel();
             Claim::First(Instance { mutex: HANDLE::default(), window: HWND::default(), thread: None }, arguments)
         }
-    }
+    })
 }
 
 /// Sends the arguments to the window of the instance that runs under `name`, letting it come to the
-/// front. False if there is no such window or it did not answer.
-pub fn hand(name: &str, folder: &Path, args: &[String]) -> bool {
+/// front. `None` if there is no such window, or none any more.
+fn hand(name: &str, folder: &Path, args: &[String]) -> Option<()> {
     let (class, title) = (wide(&format!("{name}-sic")), wide(&format!("{name}-siw")));
-    let started = Instant::now();
-    let window = loop {
-        // SAFETY: both names live through the call.
-        match unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) } {
-            Ok(window) if !window.is_invalid() => break window,
-            _ if started.elapsed() < LOOK_FOR => std::thread::sleep(Duration::from_millis(50)),
-            _ => return false,
-        }
-    };
+    // SAFETY: both names live through the call.
+    let window = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) };
+    let window = window.ok().filter(|window| !window.is_invalid())?;
     let mut process = 0;
     // SAFETY: a window handle FindWindowW gave; the id is written into a local.
     unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
@@ -161,7 +192,14 @@ pub fn hand(name: &str, folder: &Path, args: &[String]) -> bool {
             None,
         )
     };
-    sent.0 != 0
+    // SAFETY: a plain question about a handle.
+    if sent.0 == 0 && unsafe { IsWindow(Some(window)) }.as_bool() {
+        // It is there and too busy to answer: it may still take them.
+        log::warn!("Nemora runs, but did not answer this start");
+    } else if sent.0 == 0 {
+        return None;
+    }
+    Some(())
 }
 
 /// The folder and the arguments as the plugin sends them: NUL between them, none at the end.
@@ -339,5 +377,20 @@ mod tests {
         // Gone with its instance: the next start under the name runs on its own.
         let Claim::First(again, _) = claim(&name, Path::new(r"C:\"), &[]) else { panic!("the first one is gone") };
         drop(again);
+    }
+
+    #[test]
+    fn a_start_while_the_first_one_ends_waits_and_runs_on_its_own() {
+        let name = format!("nemora-test-ending-{}", std::process::id());
+        let Claim::First(first, _arguments) = claim(&name, Path::new(r"C:\"), &[]) else {
+            panic!("nothing runs under {name} yet");
+        };
+        // The window is closed and the last sync goes out.
+        first.door().shut();
+        let next = std::thread::spawn(move || matches!(claim(&name, Path::new(r"C:\"), &[]), Claim::First(..)));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!next.is_finished(), "two at once on one profile");
+        drop(first);
+        assert!(next.join().unwrap(), "nothing was opened");
     }
 }

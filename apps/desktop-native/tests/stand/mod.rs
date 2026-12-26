@@ -455,7 +455,7 @@ pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContex
 
 /// The same with Cloud Sync.
 pub fn open_synced<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
-    open_with(place, over, Live::with_cloud, cx)
+    open_with(place, over, |live| live.with_cloud(|| ()), cx)
 }
 
 fn open_with<'a>(

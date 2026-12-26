@@ -316,12 +316,18 @@ pub struct Live {
 }
 
 /// Cloud Sync, which sends what is left when it is dropped, unless that takes too long: then it goes
-/// with the next start.
-struct LastSync(Cloud);
+/// with the next start. `leaving` is called first: nobody is to be sent to a Nemora without a window.
+struct LastSync {
+    cloud: Cloud,
+    leaving: Option<Box<dyn FnOnce() + Send>>,
+}
 
 impl Drop for LastSync {
     fn drop(&mut self) {
-        self.0.finish(Duration::from_secs(5));
+        if let Some(leaving) = self.leaving.take() {
+            leaving();
+        }
+        self.cloud.finish(Duration::from_secs(5));
     }
 }
 
@@ -409,17 +415,18 @@ impl Live {
         self
     }
 
-    /// The same, and the library goes to the user's other devices if they have asked for it.
-    pub fn with_cloud(mut self) -> Self {
+    /// The same, and the library goes to the user's other devices if they have asked for it. The last
+    /// time it does is after the window is gone, and `leaving` is called just before.
+    pub fn with_cloud(mut self, leaving: impl FnOnce() + Send + 'static) -> Self {
         match nemora_shell::cloud::start(self.host.clone()) {
-            Ok(cloud) => self.cloud = Some(LastSync(cloud)),
+            Ok(cloud) => self.cloud = Some(LastSync { cloud, leaving: Some(Box::new(leaving)) }),
             Err(error) => log::warn!("{error}"),
         }
         self
     }
 
     pub fn cloud(&self) -> Option<&Cloud> {
-        self.cloud.as_ref().map(|cloud| &cloud.0)
+        self.cloud.as_ref().map(|last| &last.cloud)
     }
 
     /// Whether anything is asked of the internet.

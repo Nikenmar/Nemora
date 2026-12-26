@@ -340,7 +340,15 @@ fn main() {
                     if is_used {
                         artist_pictures::start(live.host().clone());
                     }
-                    Some(if is_used { live.with_cloud() } else { live })
+                    #[cfg(windows)]
+                    let door = later_starts.as_ref().map(|(instance, _)| instance.door());
+                    let leaving = move || {
+                        #[cfg(windows)]
+                        if let Some(door) = door {
+                            door.shut();
+                        }
+                    };
+                    Some(if is_used { live.with_cloud(leaving) } else { live })
                 }
                 Err(message) => {
                     eprintln!("{message}");
