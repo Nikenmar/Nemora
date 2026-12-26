@@ -212,7 +212,10 @@ impl GitHub {
     }
 
     fn send(&self, request: &HttpRequest) -> Result<Value> {
-        let answer = (self.ask)(request).map_err(|e| Trouble::Away(e.to_string()))?;
+        let answer = (self.ask)(request).map_err(|error| match error {
+            TransportError::Offline => Trouble::Away(String::new()),
+            error => Trouble::Away(error.to_string()),
+        })?;
         let said = || format!("{} {}", answer.status, answer.body.chars().take(200).collect::<String>());
         match answer.status {
             // What it said is not repeated: it may be a token in a form nobody asked for.

@@ -350,10 +350,11 @@ fn main() {
                     nemora_shell::startup::start_library(live.host().clone());
                     live.rescan();
                     // The artists' pictures, for a window someone uses: not one the stand photographs.
-                    if capture.is_none() && !args.bench {
+                    let is_used = capture.is_none() && !args.bench;
+                    if is_used {
                         artist_pictures::start(live.host().clone());
                     }
-                    Some(live)
+                    Some(if is_used { live.with_cloud() } else { live })
                 }
                 Err(message) => {
                     eprintln!("{message}");
@@ -464,7 +465,11 @@ fn main() {
                     None => shell,
                 };
                 #[cfg(feature = "parity")]
-                cx.set_global(capture::Stand { deck: shell.deck().clone(), shapes: shell.shapes().clone() });
+                cx.set_global(capture::Stand {
+                    deck: shell.deck().clone(),
+                    shapes: shell.shapes().clone(),
+                    cloud: shell.parts().cloud.clone(),
+                });
                 // As the web stand's `S.go`: the start page is not opened again, which would say so.
                 if let Some(page) = open.filter(|page| shell.navigation().read(cx).page() != page) {
                     shell.navigation().update(cx, |navigation, cx| navigation.open(page, cx));

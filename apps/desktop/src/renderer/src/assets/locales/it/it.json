@@ -387,6 +387,66 @@
     "noLog": "Nessun agente ha ancora cambiato nulla.",
     "clearLog": "Cancella"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "Ascolti, playlist, tierlist, preferiti, duelli e testi, uguali su tutti i tuoi dispositivi. Sono conservati in un tuo repository privato su GitHub: Nemora non ha un server e nessun altro li vede. I file musicali restano dove sono.",
+    "signIn": "Accedi con GitHub",
+    "notHere": "In questa build non si può accedere.",
+    "codeHint": "Inserisci questo codice nella pagina di GitHub e autorizza Nemora Cloud Sync. Poi torna qui: la pagina prosegue da sola.",
+    "openGitHub": "Copia il codice e apri GitHub",
+    "makeHint": "Nemora ha bisogno di un repository privato tutto suo. Creane uno vuoto e dai a Nemora accesso solo a quello. Qui comparirà da solo.",
+    "make": "1. Crea un repository",
+    "giveAccess": "2. Dai l'accesso",
+    "chooseHint": "Scegli dove tenere la tua libreria.",
+    "isPublic": "Chiunque può leggerlo, quindi non va bene",
+    "looking": "Controllo il repository…",
+    "isEmpty": "Il repository è vuoto: questo computer sarà il primo.",
+    "devices": "Altri dispositivi",
+    "noDevices": "Ancora nessuno. Accedi allo stesso account su un altro computer.",
+    "willCome": "Arriverà",
+    "willGo": "Verrà inviato",
+    "nothing": "niente",
+    "joinHint": "Le librerie vengono unite e nulla viene sovrascritto. Prima si salva una copia di questa.",
+    "join": "Inizia a sincronizzare",
+    "again": "Riprova",
+    "syncing": "Sincronizzazione…",
+    "lastSync": "Ultima sincronizzazione: {{when}}",
+    "sync": "Sincronizza ora",
+    "look": "Guarda le novità",
+    "isSame": "I due lati sono uguali.",
+    "automatic": "Sincronizza automaticamente",
+    "automaticHint": "All'avvio e alla chiusura di Nemora, un minuto dopo le tue modifiche e ogni 15 minuti mentre suona la musica. Se il computer si spegne prima, non si perde nulla: andrà con la sincronizzazione successiva.",
+    "journal": "Ultime sincronizzazioni",
+    "merged": "Modificato da entrambe le parti e unito: {{names}}",
+    "leave": "Disconnetti",
+    "leaveHint": "La libreria resta sia qui sia nel repository.",
+    "kinds": {
+      "plays": "Ascolti",
+      "songs": "Brani",
+      "edits": "Playlist, tierlist e impostazioni",
+      "favorites": "Preferiti",
+      "hidden": "Brani bloccati",
+      "lyrics": "Testi",
+      "versions": "Versioni",
+      "duels": "Duelli",
+      "rounds": "Round di SongGuessr"
+    },
+    "problem": {
+      "away": "GitHub non è raggiungibile. Nemora riproverà da solo.",
+      "signIn": "GitHub non riconosce più questo accesso. Accedi di nuovo.",
+      "noAccess": "Il repository è chiuso a Nemora: è stato eliminato o l'accesso è stato tolto.",
+      "refused": "GitHub ha rifiutato le modifiche.",
+      "odd": "GitHub ha dato una risposta che Nemora non capisce.",
+      "notOurs": "In questo repository c'è altro. Nemora ne vuole uno vuoto.",
+      "tooNew": "Un altro dispositivo ha un Nemora più recente. Aggiorna questo.",
+      "broken": "Un file nel repository è danneggiato.",
+      "behind": "Il repository mostra uno stato precedente. Nemora riproverà più tardi.",
+      "busy": "Altri dispositivi stanno scrivendo. Nemora riproverà.",
+      "library": "Impossibile scrivere nella libreria.",
+      "denied": "Non l'hai autorizzato su GitHub.",
+      "tooLate": "Il codice è scaduto. Chiedine uno nuovo."
+    }
+  },
   "privacySettings": {
     "button": "Privacy",
     "title": "Privacy e i tuoi dati",
@@ -432,6 +492,10 @@
       "discord": {
         "name": "Stato Discord",
         "what": "Attivo finché non lo disattivi in Account: il brano va all'app Discord su questo computer, che lo mostra ai tuoi amici. Per la copertina, titolo e artista vanno a Deezer e, se lì il brano non c'è, a iTunes."
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub, solo dopo che hai effettuato l'accesso (Impostazioni, Nemora Cloud Sync): ascolti, playlist, tierlist, preferiti, duelli, testi e l'elenco dei tuoi brani vanno in un tuo repository privato. I file musicali no."
       }
     },
     "localTitle": "Resta su questo computer",

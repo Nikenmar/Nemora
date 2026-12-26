@@ -10,10 +10,12 @@ use std::time::Duration;
 use gpui_kit::base::{ReduceMotionPreference, TextSelection, set_reduce_motion_preference};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use nemora_app::cloud::Order;
 use nemora_app::notices::{Notice, NoticeButton};
 use nemora_core::time::parse_iso_ms;
 use nemora_i18n::{Options, Value};
 
+use crate::cloud::CloudSync;
 use crate::covers::CoverCache;
 use crate::css::{ZOOM, css};
 use crate::data::Library;
@@ -372,6 +374,7 @@ impl Shell {
             selection: cx.new(|_| Selection::default()),
             picks,
             network: cx.new(|cx| Network::new(deck.read(cx).live().is_some_and(|live| !live.is_offline()), cx)),
+            cloud: cx.new(|cx| CloudSync::new(deck.clone(), cx)),
             covers,
         };
         let mut is_still = deck.read(cx).is_still();
@@ -475,8 +478,16 @@ impl Shell {
         self.games.update(cx, |games, _| games.keep_up());
         self.parts.shapes.update(cx, |shapes, cx| shapes.serve(window, cx));
         outside::serve(&self.parts, window, cx);
+        cx.observe(&self.parts.network, |shell, network, cx| {
+            if network.read(cx).is_online() {
+                shell.parts.cloud.update(cx, |cloud, cx| cloud.order(Order::Woke, cx));
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |shell, window, cx| {
-            if !window.is_window_active() {
+            if window.is_window_active() {
+                shell.parts.cloud.update(cx, |cloud, cx| cloud.order(Order::Woke, cx));
+            } else {
                 shell.tips.update(cx, Tips::dismiss);
                 shell.menus.update(cx, |menus, cx| menus.close(window, cx));
             }

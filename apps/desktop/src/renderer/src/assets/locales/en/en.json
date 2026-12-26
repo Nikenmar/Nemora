@@ -363,6 +363,66 @@
     "noLog": "No agent has changed anything yet.",
     "clearLog": "Clear"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "Your listens, playlists, tierlists, favorites, duels and lyrics, the same on every device. They are kept in a private repository of your own on GitHub: Nemora has no server, and nobody else sees them. The music files stay where they are.",
+    "signIn": "Sign in with GitHub",
+    "notHere": "This build cannot sign in.",
+    "codeHint": "Enter this code on GitHub's page and allow Nemora Cloud Sync. Then come back: this page goes on by itself.",
+    "openGitHub": "Copy the code and open GitHub",
+    "makeHint": "Nemora needs a private repository of its own. Make an empty one and give Nemora access to it alone. It will be found here by itself.",
+    "make": "1. Make a repository",
+    "giveAccess": "2. Give access",
+    "chooseHint": "Choose where your library is to be kept.",
+    "isPublic": "Everybody can read it, so not for this",
+    "looking": "Looking into the repository…",
+    "isEmpty": "The repository is empty: this computer will be the first.",
+    "devices": "Other devices",
+    "noDevices": "None yet. Sign in to the same account on another computer.",
+    "willCome": "Will come",
+    "willGo": "Will be sent",
+    "nothing": "nothing",
+    "joinHint": "The libraries are put together, and nothing is overwritten. A copy of this one is saved first.",
+    "join": "Start syncing",
+    "again": "Try again",
+    "syncing": "Syncing…",
+    "lastSync": "Last sync: {{when}}",
+    "sync": "Sync now",
+    "look": "See what is new",
+    "isSame": "Both sides are the same.",
+    "automatic": "Sync by itself",
+    "automaticHint": "When Nemora starts and closes, a minute after your changes, and every 15 minutes while music plays. If the computer is switched off in between, nothing is lost: it goes with the next sync.",
+    "journal": "Latest syncs",
+    "merged": "Changed on both sides and put together: {{names}}",
+    "leave": "Disconnect",
+    "leaveHint": "The library stays both here and in the repository.",
+    "kinds": {
+      "plays": "Listens",
+      "songs": "Songs",
+      "edits": "Playlists, tierlists and settings",
+      "favorites": "Favorites",
+      "hidden": "Blacklisted songs",
+      "lyrics": "Lyrics",
+      "versions": "Versions",
+      "duels": "Duels",
+      "rounds": "SongGuessr rounds"
+    },
+    "problem": {
+      "away": "GitHub cannot be reached. Nemora will try again by itself.",
+      "signIn": "GitHub no longer knows this sign-in. Sign in again.",
+      "noAccess": "The repository is closed to Nemora: it was removed, or the access was taken away.",
+      "refused": "GitHub refused the changes.",
+      "odd": "GitHub gave an answer Nemora does not understand.",
+      "notOurs": "There is something else in this repository. Nemora needs an empty one.",
+      "tooNew": "Another device has a newer Nemora. Update this one.",
+      "broken": "A file in the repository is damaged.",
+      "behind": "The repository shows an older state of itself. Nemora will try again later.",
+      "busy": "Other devices are writing right now. Nemora will try again.",
+      "library": "The library could not be written.",
+      "denied": "You did not allow it on GitHub.",
+      "tooLate": "The code has run out. Ask for a new one."
+    }
+  },
   "privacySettings": {
     "button": "Privacy",
     "title": "Privacy and your data",
@@ -408,6 +468,10 @@
       "discord": {
         "name": "Discord status",
         "what": "On unless you turn it off in Accounts: the song you play goes to the Discord app on this computer, which shows it to your friends. For the cover, its title and artist go to Deezer, and to iTunes if Deezer does not have it."
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub, only after you sign in for it (Settings, Nemora Cloud Sync): your listens, playlists, tierlists, favorites, duels, lyrics and the list of your songs go to a private repository of your own. The music files do not."
       }
     },
     "localTitle": "Stays on this computer",

@@ -198,7 +198,8 @@ mod tests {
 
         home.keep_secret(None).unwrap();
         assert_eq!(home.secret(), None);
-        (home.back_up().unwrap(), home.back_up().unwrap());
+        home.back_up().unwrap();
+        home.back_up().unwrap();
         assert_eq!(std::fs::read_dir(folder.join("one/backups")).unwrap().count(), 2);
         drop((home, other));
         let _ = std::fs::remove_dir_all(&folder);

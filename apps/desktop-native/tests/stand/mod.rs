@@ -263,8 +263,12 @@ impl Stand<'_> {
         let parts = self.shell.read_with(self.cx, |shell, _| shell.parts().clone());
         let news = parts.deck.read_with(self.cx, |deck, _| deck.live().unwrap().news());
         while let Ok(news) = news.try_recv() {
-            if let News::Changed(kinds) = news {
-                parts.shelf.update(self.cx, |shelf, cx| shelf.changed(kinds, cx));
+            match news {
+                News::Changed(kinds) => parts.shelf.update(self.cx, |shelf, cx| shelf.changed(kinds, cx)),
+                News::Cloud => {
+                    parts.cloud.update(self.cx, |cloud, cx| cloud.follow(cx));
+                }
+                _ => {}
             }
         }
         self.games().update(self.cx, |games, cx| games.follow(cx));
@@ -446,9 +450,24 @@ pub fn seconds(bar: &Bar) -> f64 {
 }
 
 pub fn open<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
+    open_with(place, over, |live| live, cx)
+}
+
+/// The same with Cloud Sync.
+pub fn open_synced<'a>(place: &Place, over: &Arc<AtomicBool>, cx: &'a mut TestAppContext) -> Stand<'a> {
+    open_with(place, over, Live::with_cloud, cx)
+}
+
+fn open_with<'a>(
+    place: &Place,
+    over: &Arc<AtomicBool>,
+    with: impl FnOnce(Live) -> Live,
+    cx: &'a mut TestAppContext,
+) -> Stand<'a> {
     let mut library = data::load(&place.profile(), &ViewSource::default(), None, 0.0).unwrap();
     library.start_page = Page::Songs;
     let live = Live::open(&place.profile(), engine(over)).unwrap().offline().with_games_voice(games_voice(over));
+    let live = with(live);
     // The core answers from threads of its own, which the scheduler takes for a mistake in the test
     // unless it was allowed to wait once.
     cx.executor().allow_parking();

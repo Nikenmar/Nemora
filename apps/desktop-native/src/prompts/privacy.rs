@@ -27,6 +27,7 @@ const GROUPS: [(&str, &str, &[&str]); 3] = [
             "agents",
             "spotify",
             "discord",
+            "sync",
         ],
     ),
     ("localTitle", "local", &["nothingCounted", "obs", "profile"]),

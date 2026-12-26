@@ -364,6 +364,66 @@
     "noLog": "Bisher hat kein Agent etwas geändert.",
     "clearLog": "Leeren"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "Wiedergaben, Playlists, Tierlists, Favoriten, Duelle und Songtexte sind auf allen deinen Geräten gleich. Sie liegen in deinem eigenen privaten Repository auf GitHub: Nemora hat keinen Server, und niemand sonst sieht sie. Die Musikdateien bleiben, wo sie sind.",
+    "signIn": "Mit GitHub anmelden",
+    "notHere": "In diesem Build ist keine Anmeldung möglich.",
+    "codeHint": "Gib diesen Code auf der Seite von GitHub ein und erlaube Nemora Cloud Sync. Komm dann zurück: Hier geht es von selbst weiter.",
+    "openGitHub": "Code kopieren und GitHub öffnen",
+    "makeHint": "Nemora braucht ein eigenes privates Repository. Lege ein leeres an und gib Nemora nur darauf Zugriff. Hier wird es von selbst gefunden.",
+    "make": "1. Repository anlegen",
+    "giveAccess": "2. Zugriff geben",
+    "chooseHint": "Wähle, wo deine Bibliothek liegen soll.",
+    "isPublic": "Jeder kann es lesen, daher nicht geeignet",
+    "looking": "Repository wird angesehen…",
+    "isEmpty": "Das Repository ist leer: Dieser Computer wird der erste sein.",
+    "devices": "Andere Geräte",
+    "noDevices": "Noch keine. Melde dich auf einem anderen Computer mit demselben Konto an.",
+    "willCome": "Kommt",
+    "willGo": "Wird gesendet",
+    "nothing": "nichts",
+    "joinHint": "Die Bibliotheken werden zusammengeführt, nichts wird überschrieben. Vorher wird eine Kopie dieser Bibliothek gespeichert.",
+    "join": "Synchronisierung starten",
+    "again": "Erneut versuchen",
+    "syncing": "Wird synchronisiert…",
+    "lastSync": "Letzte Synchronisierung: {{when}}",
+    "sync": "Jetzt synchronisieren",
+    "look": "Neues ansehen",
+    "isSame": "Beide Seiten sind gleich.",
+    "automatic": "Automatisch synchronisieren",
+    "automaticHint": "Beim Start und beim Schließen von Nemora, eine Minute nach deinen Änderungen und alle 15 Minuten, während Musik läuft. Wird der Computer vorher ausgeschaltet, geht nichts verloren: Es geht mit der nächsten Synchronisierung mit.",
+    "journal": "Letzte Synchronisierungen",
+    "merged": "Auf beiden Seiten geändert und zusammengeführt: {{names}}",
+    "leave": "Trennen",
+    "leaveHint": "Die Bibliothek bleibt hier und im Repository.",
+    "kinds": {
+      "plays": "Wiedergaben",
+      "songs": "Songs",
+      "edits": "Playlists, Tierlists und Einstellungen",
+      "favorites": "Favoriten",
+      "hidden": "Gesperrte Songs",
+      "lyrics": "Songtexte",
+      "versions": "Versionen",
+      "duels": "Duelle",
+      "rounds": "SongGuessr-Runden"
+    },
+    "problem": {
+      "away": "GitHub ist nicht erreichbar. Nemora versucht es von selbst erneut.",
+      "signIn": "GitHub kennt diese Anmeldung nicht mehr. Melde dich neu an.",
+      "noAccess": "Das Repository ist für Nemora geschlossen: Es wurde gelöscht oder der Zugriff entzogen.",
+      "refused": "GitHub hat die Änderungen abgelehnt.",
+      "odd": "GitHub hat etwas geantwortet, das Nemora nicht versteht.",
+      "notOurs": "In diesem Repository liegt etwas anderes. Nemora braucht ein leeres.",
+      "tooNew": "Ein anderes Gerät hat ein neueres Nemora. Aktualisiere dieses.",
+      "broken": "Eine Datei im Repository ist beschädigt.",
+      "behind": "Das Repository zeigt einen älteren Stand. Nemora versucht es später erneut.",
+      "busy": "Gerade schreiben andere Geräte. Nemora versucht es erneut.",
+      "library": "In die Bibliothek konnte nicht geschrieben werden.",
+      "denied": "Du hast es auf GitHub nicht erlaubt.",
+      "tooLate": "Der Code ist abgelaufen. Fordere einen neuen an."
+    }
+  },
   "privacySettings": {
     "button": "Datenschutz",
     "title": "Datenschutz und deine Daten",
@@ -409,6 +469,10 @@
       "discord": {
         "name": "Discord-Status",
         "what": "Aktiv, solange du es nicht unter Konten ausschaltest: Der Song geht an die Discord-App auf diesem Computer, die ihn deinen Freunden zeigt. Für das Cover gehen Titel und Interpret an Deezer und, wenn der Song dort fehlt, an iTunes."
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub, erst nachdem du dich dafür anmeldest (Einstellungen, Nemora Cloud Sync): Wiedergaben, Playlists, Tierlists, Favoriten, Duelle, Songtexte und die Liste deiner Songs gehen in dein eigenes privates Repository. Die Musikdateien nicht."
       }
     },
     "localTitle": "Bleibt auf diesem Computer",

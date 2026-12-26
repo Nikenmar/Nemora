@@ -387,6 +387,66 @@
     "noLog": "Ningún agente ha cambiado nada todavía.",
     "clearLog": "Borrar"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "Tus escuchas, listas, tierlists, favoritos, duelos y letras, iguales en todos tus dispositivos. Se guardan en un repositorio privado tuyo en GitHub: Nemora no tiene servidor y nadie más los ve. Los archivos de música se quedan donde están.",
+    "signIn": "Iniciar sesión con GitHub",
+    "notHere": "Esta compilación no permite iniciar sesión.",
+    "codeHint": "Escribe este código en la página de GitHub y permite el acceso a Nemora Cloud Sync. Luego vuelve: esta página sigue sola.",
+    "openGitHub": "Copiar el código y abrir GitHub",
+    "makeHint": "Nemora necesita un repositorio privado propio. Crea uno vacío y da acceso a Nemora solo a él. Aquí aparecerá solo.",
+    "make": "1. Crear un repositorio",
+    "giveAccess": "2. Dar acceso",
+    "chooseHint": "Elige dónde guardar tu biblioteca.",
+    "isPublic": "Cualquiera puede leerlo, así que no sirve",
+    "looking": "Mirando el repositorio…",
+    "isEmpty": "El repositorio está vacío: este ordenador será el primero.",
+    "devices": "Otros dispositivos",
+    "noDevices": "Todavía ninguno. Inicia sesión con la misma cuenta en otro ordenador.",
+    "willCome": "Llegará",
+    "willGo": "Se enviará",
+    "nothing": "nada",
+    "joinHint": "Las bibliotecas se unen y no se sobrescribe nada. Antes se guarda una copia de esta.",
+    "join": "Empezar a sincronizar",
+    "again": "Reintentar",
+    "syncing": "Sincronizando…",
+    "lastSync": "Última sincronización: {{when}}",
+    "sync": "Sincronizar ahora",
+    "look": "Ver qué hay de nuevo",
+    "isSame": "Los dos lados son iguales.",
+    "automatic": "Sincronizar automáticamente",
+    "automaticHint": "Al abrir y cerrar Nemora, un minuto después de tus cambios y cada 15 minutos mientras suena música. Si el ordenador se apaga antes, no se pierde nada: irá con la siguiente sincronización.",
+    "journal": "Últimas sincronizaciones",
+    "merged": "Cambiado en ambos lados y unido: {{names}}",
+    "leave": "Desconectar",
+    "leaveHint": "La biblioteca se queda aquí y en el repositorio.",
+    "kinds": {
+      "plays": "Escuchas",
+      "songs": "Canciones",
+      "edits": "Listas, tierlists y ajustes",
+      "favorites": "Favoritos",
+      "hidden": "Canciones bloqueadas",
+      "lyrics": "Letras",
+      "versions": "Versiones",
+      "duels": "Duelos",
+      "rounds": "Rondas de SongGuessr"
+    },
+    "problem": {
+      "away": "No se puede acceder a GitHub. Nemora lo intentará de nuevo solo.",
+      "signIn": "GitHub ya no reconoce esta sesión. Inicia sesión otra vez.",
+      "noAccess": "El repositorio está cerrado para Nemora: se eliminó o se retiró el acceso.",
+      "refused": "GitHub rechazó los cambios.",
+      "odd": "GitHub dio una respuesta que Nemora no entiende.",
+      "notOurs": "En este repositorio hay otra cosa. Nemora necesita uno vacío.",
+      "tooNew": "Otro dispositivo tiene un Nemora más nuevo. Actualiza este.",
+      "broken": "Un archivo del repositorio está dañado.",
+      "behind": "El repositorio muestra un estado anterior. Nemora lo intentará más tarde.",
+      "busy": "Otros dispositivos están escribiendo ahora. Nemora lo intentará de nuevo.",
+      "library": "No se pudo escribir en la biblioteca.",
+      "denied": "No lo permitiste en GitHub.",
+      "tooLate": "El código ha caducado. Pide uno nuevo."
+    }
+  },
   "privacySettings": {
     "button": "Privacidad",
     "title": "Privacidad y tus datos",
@@ -432,6 +492,10 @@
       "discord": {
         "name": "Estado de Discord",
         "what": "Activado salvo que lo desactives en Cuentas: la canción va a la aplicación de Discord de este ordenador, que la muestra a tus amigos. Para la portada, su título y su artista van a Deezer y, si no está allí, a iTunes."
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub, solo después de iniciar sesión para ello (Ajustes, Nemora Cloud Sync): tus escuchas, listas, tierlists, favoritos, duelos, letras y la lista de tus canciones van a un repositorio privado tuyo. Los archivos de música no."
       }
     },
     "localTitle": "Se queda en este ordenador",

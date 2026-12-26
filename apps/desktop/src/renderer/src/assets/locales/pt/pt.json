@@ -387,6 +387,66 @@
     "noLog": "Nenhum agente alterou nada ainda.",
     "clearLog": "Limpar"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "Suas audições, playlists, tierlists, favoritas, duelos e letras, iguais em todos os dispositivos. Elas ficam em um repositório privado seu no GitHub: o Nemora não tem servidor e ninguém mais as vê. Os arquivos de música ficam onde estão.",
+    "signIn": "Entrar com o GitHub",
+    "notHere": "Esta compilação não permite entrar.",
+    "codeHint": "Digite este código na página do GitHub e autorize o Nemora Cloud Sync. Depois volte: esta página continua sozinha.",
+    "openGitHub": "Copiar o código e abrir o GitHub",
+    "makeHint": "O Nemora precisa de um repositório privado só para ele. Crie um vazio e dê ao Nemora acesso apenas a ele. Ele aparecerá aqui sozinho.",
+    "make": "1. Criar um repositório",
+    "giveAccess": "2. Dar acesso",
+    "chooseHint": "Escolha onde guardar sua biblioteca.",
+    "isPublic": "Qualquer pessoa pode ler, então não serve",
+    "looking": "Olhando o repositório…",
+    "isEmpty": "O repositório está vazio: este computador será o primeiro.",
+    "devices": "Outros dispositivos",
+    "noDevices": "Nenhum ainda. Entre na mesma conta em outro computador.",
+    "willCome": "Vai chegar",
+    "willGo": "Vai ser enviado",
+    "nothing": "nada",
+    "joinHint": "As bibliotecas são unidas e nada é substituído. Antes, uma cópia desta é salva.",
+    "join": "Começar a sincronizar",
+    "again": "Tentar novamente",
+    "syncing": "Sincronizando…",
+    "lastSync": "Última sincronização: {{when}}",
+    "sync": "Sincronizar agora",
+    "look": "Ver o que há de novo",
+    "isSame": "Os dois lados estão iguais.",
+    "automatic": "Sincronizar automaticamente",
+    "automaticHint": "Ao abrir e fechar o Nemora, um minuto depois das suas mudanças e a cada 15 minutos enquanto toca música. Se o computador for desligado antes, nada se perde: vai com a próxima sincronização.",
+    "journal": "Últimas sincronizações",
+    "merged": "Alterado dos dois lados e unido: {{names}}",
+    "leave": "Desconectar",
+    "leaveHint": "A biblioteca fica aqui e no repositório.",
+    "kinds": {
+      "plays": "Audições",
+      "songs": "Músicas",
+      "edits": "Playlists, tierlists e configurações",
+      "favorites": "Favoritas",
+      "hidden": "Músicas bloqueadas",
+      "lyrics": "Letras",
+      "versions": "Versões",
+      "duels": "Duelos",
+      "rounds": "Rodadas do SongGuessr"
+    },
+    "problem": {
+      "away": "Não foi possível acessar o GitHub. O Nemora vai tentar de novo sozinho.",
+      "signIn": "O GitHub não reconhece mais este acesso. Entre novamente.",
+      "noAccess": "O repositório está fechado para o Nemora: foi removido ou o acesso foi retirado.",
+      "refused": "O GitHub recusou as mudanças.",
+      "odd": "O GitHub deu uma resposta que o Nemora não entende.",
+      "notOurs": "Há outra coisa neste repositório. O Nemora precisa de um vazio.",
+      "tooNew": "Outro dispositivo tem um Nemora mais novo. Atualize este.",
+      "broken": "Um arquivo do repositório está danificado.",
+      "behind": "O repositório mostra um estado anterior. O Nemora vai tentar mais tarde.",
+      "busy": "Outros dispositivos estão gravando agora. O Nemora vai tentar de novo.",
+      "library": "Não foi possível gravar na biblioteca.",
+      "denied": "Você não autorizou no GitHub.",
+      "tooLate": "O código expirou. Peça um novo."
+    }
+  },
   "privacySettings": {
     "button": "Privacidade",
     "title": "Privacidade e seus dados",
@@ -432,6 +492,10 @@
       "discord": {
         "name": "Status do Discord",
         "what": "Ativado, a menos que você desligue em Contas: a música vai para o aplicativo Discord neste computador, que a mostra aos seus amigos. Para a capa, o título e o artista vão para o Deezer e, se a música não estiver lá, para o iTunes."
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub, só depois que você entra para isso (Configurações, Nemora Cloud Sync): suas audições, playlists, tierlists, favoritas, duelos, letras e a lista das suas músicas vão para um repositório privado seu. Os arquivos de música não."
       }
     },
     "localTitle": "Fica neste computador",

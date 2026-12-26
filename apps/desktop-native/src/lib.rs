@@ -7,6 +7,7 @@ pub mod artist_pictures;
 pub mod bench;
 pub mod capture;
 pub mod cards;
+pub mod cloud;
 pub mod conflicts;
 pub mod covers;
 pub mod css;

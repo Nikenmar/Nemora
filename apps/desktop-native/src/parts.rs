@@ -8,6 +8,7 @@ use gpui_kit::{App, Entity};
 use nemora_app::notices::Notice;
 use nemora_shell::native::Native;
 
+use crate::cloud::CloudSync;
 use crate::covers::CoverCache;
 use crate::deck::Deck;
 use crate::layers::NoticeBoard;
@@ -41,6 +42,7 @@ pub struct Parts {
     pub selection: Entity<Selection>,
     pub picks: Entity<Picks>,
     pub network: Entity<Network>,
+    pub cloud: Entity<CloudSync>,
     pub covers: Rc<CoverCache>,
     pub look: Entity<Look>,
 }

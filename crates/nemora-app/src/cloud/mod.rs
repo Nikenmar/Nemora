@@ -154,14 +154,15 @@ impl Problem {
     /// What the other side said, in its own words.
     pub fn said(&self) -> Option<&str> {
         match self {
-            Self::Away(said) | Self::NoAccess(said) | Self::Refused(said) | Self::Odd(said) => Some(said),
-            Self::Broken(said) | Self::Library(said) => Some(said),
+            Self::Away(said) | Self::NoAccess(said) | Self::Refused(said) | Self::Odd(said) => Some(said.as_str()),
+            Self::Broken(said) | Self::Library(said) => Some(said.as_str()),
             _ => None,
         }
+        .filter(|said| !said.is_empty())
     }
 
     /// Whether it may be gone the next time, without the user.
-    fn will_pass(&self) -> bool {
+    pub fn will_pass(&self) -> bool {
         matches!(self, Self::Away(_) | Self::Odd(_) | Self::Behind | Self::Busy | Self::Library(_))
     }
 }
@@ -192,7 +193,8 @@ impl From<SyncError> for Problem {
     }
 }
 
-type Counts = BTreeMap<String, usize>;
+/// How many of each kind of the storage's records; `doc` stands for playlists, tierlists and settings.
+pub type Counts = BTreeMap<String, usize>;
 
 /// What was found in the storage, before a sync or instead of one.
 #[derive(Debug, Clone, PartialEq)]
@@ -385,7 +387,7 @@ impl Worker {
             let next = if is_idle {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
-                orders.recv_timeout(STEP)
+                orders.recv_timeout(self.pause())
             };
             match next {
                 Ok(Message::Order(order)) => self.obey(order),
@@ -400,6 +402,12 @@ impl Worker {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+    }
+
+    /// Until the next step: sooner where GitHub may be asked sooner whether the code was typed.
+    fn pause(&self) -> Duration {
+        let ask_in = self.waiting.as_ref().map(|waiting| waiting.ask_at - (self.now)());
+        ask_in.map_or(STEP, |ms| Duration::from_millis(ms.max(0) as u64).min(STEP))
     }
 
     fn is_on(&self) -> bool {

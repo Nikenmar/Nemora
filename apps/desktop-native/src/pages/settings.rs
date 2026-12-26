@@ -10,6 +10,7 @@ use gpui_kit::*;
 mod about;
 mod agents;
 mod appearance;
+mod cloud;
 mod equalizer;
 mod headphones;
 mod jobs;
@@ -46,7 +47,7 @@ struct Section {
     body: Draw,
 }
 
-const SECTIONS: [Section; 15] = [
+const SECTIONS: [Section; 16] = [
     Section { id: "appearance", icon: "dark_mode", title: "settingsPage.appearance", body: appearance::body },
     Section { id: "language", icon: "translate", title: "settingsPage.language", body: simple::language },
     Section { id: "playback", icon: "slow_motion_video", title: "settingsPage.audioPlayback", body: playback::body },
@@ -69,6 +70,7 @@ const SECTIONS: [Section; 15] = [
         body: simple::startup,
     },
     Section { id: "storage", icon: "hard_drive", title: "settingsPage.storage", body: storage::body },
+    Section { id: "cloud", icon: "cloud_sync", title: "cloudSync.title", body: cloud::body },
     Section { id: "agents", icon: "smart_toy", title: "agentsSettings.title", body: agents::body },
     Section { id: "advanced", icon: "handyman", title: "settingsPage.advanced", body: simple::advanced },
     Section { id: "about", icon: "info", title: "settingsPage.about", body: about::body },

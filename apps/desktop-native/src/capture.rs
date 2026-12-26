@@ -40,6 +40,8 @@ pub enum Input {
     /// `player:play`, `player:like`, `player:TITLE`: the player answers, as `Deck::pretend` has it;
     /// the window the stand photographs has none to ask.
     Player(String),
+    /// `cloud:STAGE`: Cloud Sync is there, as `CloudSync::pretend` has it.
+    Cloud(String),
     /// `shape:full`, `shape:normal`: the view takes that shape, the window staying as it is.
     Shape(String),
     /// `wait:MS`: the time a tooltip or a search takes.
@@ -50,7 +52,7 @@ impl Input {
     pub fn parse(step: &str) -> Result<Self, String> {
         let bad = || {
             format!(
-                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N, player:ANSWER, shape:NAME or wait:MS, got {step}"
+                "--input takes hover:X,Y, click:X,Y, menu:X,Y, drag:X,Y,X,Y, tab:N, key:NAME, type:TEXT, wheel:N, player:ANSWER, cloud:STAGE, shape:NAME or wait:MS, got {step}"
             )
         };
         let (name, value) = step.split_once(':').ok_or_else(bad)?;
@@ -71,6 +73,7 @@ impl Input {
             "type" => Some(Input::Type(value.to_owned())),
             "wheel" => value.parse().ok().map(Input::Wheel),
             "player" => Some(Input::Player(value.to_owned())),
+            "cloud" => Some(Input::Cloud(value.to_owned())),
             "shape" => Some(Input::Shape(value.to_owned())),
             "wait" => value.parse().ok().map(Input::Wait),
             _ => None,
@@ -135,6 +138,7 @@ fn use_us_keyboard() {}
 pub struct Stand {
     pub deck: gpui_kit::Entity<crate::deck::Deck>,
     pub shapes: gpui_kit::Entity<crate::shapes::Shapes>,
+    pub cloud: gpui_kit::Entity<crate::cloud::CloudSync>,
 }
 
 #[cfg(feature = "parity")]
@@ -275,6 +279,11 @@ fn send(step: Input, window: &mut Window, cx: &mut App) {
         Input::Player(says) => {
             if let Some(Stand { deck, .. }) = cx.try_global::<Stand>().cloned() {
                 deck.update(cx, |deck, cx| deck.pretend(&says, cx));
+            }
+        }
+        Input::Cloud(stage) => {
+            if let Some(Stand { cloud, .. }) = cx.try_global::<Stand>().cloned() {
+                cloud.update(cx, |cloud, cx| cloud.pretend(&stage, cx));
             }
         }
         Input::Shape(name) => match (cx.try_global::<Stand>().cloned(), shape_named(&name)) {

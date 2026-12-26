@@ -341,6 +341,66 @@
     "noLog": "还没有智能体更改过任何内容。",
     "clearLog": "清除"
   },
+  "cloudSync": {
+    "title": "Nemora Cloud Sync",
+    "intro": "让收听记录、播放列表、榜单、收藏、对决和歌词在所有设备上保持一致。它们保存在你自己的 GitHub 私有仓库中：Nemora 没有服务器，其他人都看不到。音乐文件留在原处。",
+    "signIn": "使用 GitHub 登录",
+    "notHere": "此版本无法登录。",
+    "codeHint": "在 GitHub 页面输入此代码，并允许 Nemora Cloud Sync。然后回到这里，页面会自动继续。",
+    "openGitHub": "复制代码并打开 GitHub",
+    "makeHint": "Nemora 需要一个专用的私有仓库。请新建一个空仓库，并只授予 Nemora 对它的访问权限。它会自动出现在这里。",
+    "make": "1. 新建仓库",
+    "giveAccess": "2. 授予访问权限",
+    "chooseHint": "选择保存音乐库的位置。",
+    "isPublic": "任何人都能读取，因此不能使用",
+    "looking": "正在查看仓库…",
+    "isEmpty": "仓库是空的：这台电脑将是第一台。",
+    "devices": "其他设备",
+    "noDevices": "还没有。请在另一台电脑上登录同一账户。",
+    "willCome": "将收到",
+    "willGo": "将发送",
+    "nothing": "无",
+    "joinHint": "音乐库会合并，不会覆盖任何内容。开始前会先保存此音乐库的副本。",
+    "join": "开始同步",
+    "again": "重试",
+    "syncing": "正在同步…",
+    "lastSync": "上次同步：{{when}}",
+    "sync": "立即同步",
+    "look": "查看新内容",
+    "isSame": "两边完全一致。",
+    "automatic": "自动同步",
+    "automaticHint": "在 Nemora 启动和关闭时、你更改内容一分钟后，以及播放音乐期间每 15 分钟同步一次。如果电脑中途关机，也不会丢失任何内容：下次同步时会一并发送。",
+    "journal": "最近的同步",
+    "merged": "两边都有更改，已合并：{{names}}",
+    "leave": "断开连接",
+    "leaveHint": "音乐库会同时保留在这里和仓库中。",
+    "kinds": {
+      "plays": "收听",
+      "songs": "歌曲",
+      "edits": "播放列表、榜单和设置",
+      "favorites": "收藏",
+      "hidden": "已屏蔽的歌曲",
+      "lyrics": "歌词",
+      "versions": "版本",
+      "duels": "对决",
+      "rounds": "SongGuessr 回合"
+    },
+    "problem": {
+      "away": "无法连接 GitHub。Nemora 会自动重试。",
+      "signIn": "GitHub 不再认可此次登录。请重新登录。",
+      "noAccess": "Nemora 无法访问该仓库：它已被删除，或访问权限已被撤销。",
+      "refused": "GitHub 拒绝了更改。",
+      "odd": "Nemora 无法理解 GitHub 的答复。",
+      "notOurs": "此仓库中有其他内容。Nemora 需要一个空仓库。",
+      "tooNew": "另一台设备上的 Nemora 更新。请更新此设备。",
+      "broken": "仓库中有文件已损坏。",
+      "behind": "仓库显示的是较早的状态。Nemora 稍后会重试。",
+      "busy": "其他设备正在写入。Nemora 会重试。",
+      "library": "无法写入音乐库。",
+      "denied": "你没有在 GitHub 上允许访问。",
+      "tooLate": "代码已过期。请获取新代码。"
+    }
+  },
   "privacySettings": {
     "button": "隐私",
     "title": "隐私和你的数据",
@@ -386,6 +446,10 @@
       "discord": {
         "name": "Discord 状态",
         "what": "默认开启，除非在“账户”中关闭：你播放的歌曲会发送到这台电脑上的 Discord 应用，并显示给你的好友。为了查找封面，歌曲名和艺术家会发送到 Deezer；如果那里没有，则发送到 iTunes。"
+      },
+      "sync": {
+        "name": "Cloud Sync",
+        "what": "GitHub，仅在你为此登录后（设置，Nemora Cloud Sync）：收听记录、播放列表、榜单、收藏、对决、歌词和歌曲清单会发送到你自己的私有仓库。音乐文件不会发送。"
       }
     },
     "localTitle": "保留在这台电脑上",

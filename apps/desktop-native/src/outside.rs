@@ -26,7 +26,7 @@ pub fn serve(parts: &Parts, window: &mut Window, cx: &mut Context<Shell>) {
     live.go_on_with_jobs(cx);
 
     let (news, keys, profile) = (live.news(), live.keys(), live.profile().to_owned());
-    let (board, shelf) = (parts.notices.downgrade(), parts.shelf.downgrade());
+    let (board, shelf, cloud) = (parts.notices.downgrade(), parts.shelf.downgrade(), parts.cloud.downgrade());
     follow_windows(parts, window, cx);
     cx.observe_window_appearance(window, |shell, window, cx| {
         if let Some(live) = shell.deck().read(cx).live() {
@@ -56,7 +56,20 @@ pub fn serve(parts: &Parts, window: &mut Window, cx: &mut Context<Shell>) {
                     continue;
                 }
                 News::Changed(kinds) => {
+                    if kinds.iter().any(|kind| kind == "songs/likes") {
+                        let _ = shell.update(cx, |shell, cx| {
+                            if let Some(live) = shell.deck().read(cx).live() {
+                                live.follow_heart();
+                            }
+                        });
+                    }
                     let _ = shelf.update(cx, |shelf, cx| shelf.changed(kinds, cx));
+                    continue;
+                }
+                News::Cloud => {
+                    if let Ok(Some(notice)) = cloud.update(cx, |cloud, cx| cloud.follow(cx)) {
+                        let _ = board.update(cx, |board, cx| board.show(notice, cx));
+                    }
                     continue;
                 }
                 News::Unplayable(why) => {

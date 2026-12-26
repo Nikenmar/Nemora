@@ -8,10 +8,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{AppContext, Task};
+use nemora_app::cloud::Cloud;
 use nemora_app::for_you::Question;
 use nemora_app::json::{self, Json};
 use nemora_app::model::{Action, ActionKind};
@@ -270,6 +271,8 @@ pub enum News {
     Unplayable(Option<String>),
     /// These kinds of the core's data have changed.
     Changed(Vec<String>),
+    /// Cloud Sync says something else of itself.
+    Cloud,
 }
 
 /// The song after the one that plays, as the window names it.
@@ -294,6 +297,8 @@ pub struct Live {
     /// Shut before the player it asks.
     _door: Option<Door>,
     music: Music<Native>,
+    /// After the player, whose last song goes out with the last sync.
+    cloud: Option<LastSync>,
     host: Native,
     profile: PathBuf,
     bar: Arc<Mutex<Bar>>,
@@ -308,6 +313,16 @@ pub struct Live {
     taste_map: Arc<TasteMapCache>,
     is_offline: bool,
     games_voice: OpenVoice,
+}
+
+/// Cloud Sync, which sends what is left when it is dropped, unless that takes too long: then it goes
+/// with the next start.
+struct LastSync(Cloud);
+
+impl Drop for LastSync {
+    fn drop(&mut self) {
+        self.0.finish(Duration::from_secs(5));
+    }
 }
 
 /// Where the song was at a moment, and how fast it went on.
@@ -345,6 +360,7 @@ impl Live {
                     News::Message(Message { code: code.to_owned(), data: payload["data"].as_object().cloned() })
                 }),
                 "nemora://data-updated" => Vec::deserialize(&payload).ok().map(News::Changed),
+                nemora_shell::cloud::TOLD => Some(News::Cloud),
                 _ => None,
             };
             if let Some(news) = news {
@@ -370,6 +386,7 @@ impl Live {
         Ok(Self {
             _door: door,
             music,
+            cloud: None,
             host,
             profile,
             bar,
@@ -390,6 +407,19 @@ impl Live {
     pub fn offline(mut self) -> Self {
         self.is_offline = true;
         self
+    }
+
+    /// The same, and the library goes to the user's other devices if they have asked for it.
+    pub fn with_cloud(mut self) -> Self {
+        match nemora_shell::cloud::start(self.host.clone()) {
+            Ok(cloud) => self.cloud = Some(LastSync(cloud)),
+            Err(error) => log::warn!("{error}"),
+        }
+        self
+    }
+
+    pub fn cloud(&self) -> Option<&Cloud> {
+        self.cloud.as_ref().map(|cloud| &cloud.0)
     }
 
     /// Whether anything is asked of the internet.
@@ -627,6 +657,27 @@ impl Live {
             let is_in = |songs: &[String]| songs.iter().any(|song| nemora_app::sound::song_of(song) == playing);
             if !playing.is_empty() && (is_in(&changed.likes) || is_in(&changed.dislikes)) {
                 playback.like(Some(is_in(&changed.likes)), true, desk);
+            }
+        });
+    }
+
+    /// The heart of the playing song as the library has it now: it may have come from another device.
+    pub fn follow_heart(&self) {
+        let host = self.host.clone();
+        self.music.act(move |playback, desk| {
+            let playing = nemora_app::sound::song_of(playback.model().song_id()).to_owned();
+            if playing.is_empty() {
+                return;
+            }
+            match nemora_core::playlists::favorites(&host.app().read()) {
+                Ok(liked) => {
+                    let is_liked = liked.contains(&playing);
+                    let was_liked = playback.model().song().get("isAFavorite").is_some_and(Json::is_truthy);
+                    if is_liked != was_liked {
+                        playback.like(Some(is_liked), true, desk);
+                    }
+                }
+                Err(error) => log::warn!("the heart of the playing song: {error}"),
             }
         });
     }
