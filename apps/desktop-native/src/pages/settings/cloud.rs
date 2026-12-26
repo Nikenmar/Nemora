@@ -250,6 +250,8 @@ impl Render for Cloud {
         let stage = match &status.stage {
             Stage::Off => self.off(Some(status), &t, cx),
             Stage::Code { code, page } => self.code(code, page, &t, cx),
+            // Not "make a repository" to someone who may have one: it is being asked.
+            Stage::Choosing { .. } if status.doing.is_some() => at_work("cloudSync.looking", &t, cx),
             Stage::Choosing { repositories, new_repository, give_access } => {
                 self.choosing(repositories, (new_repository, give_access), &t, cx)
             }

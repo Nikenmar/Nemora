@@ -561,6 +561,9 @@ impl Worker {
             Err(Trouble::Away(_)) if now < waiting.ends => waiting.ask_at = now + waiting.code.interval * 1000,
             Ok(Answer::Yes(token)) => {
                 self.waiting = None;
+                // The code goes first: the library may be busy for long, with a scan of new music.
+                self.go(if self.is_on() { Stage::On } else { self.choice(Vec::new()) });
+                self.begin(Doing::Asking);
                 self.keep_token(Some(token));
                 self.signed_in();
             }
@@ -586,8 +589,6 @@ impl Worker {
             self.sync(true);
         } else {
             self.say(|status| status.login = Some(self.kept.login.clone()));
-            self.go(self.choice(Vec::new()));
-            self.begin(Doing::Asking);
             self.choose();
         }
     }

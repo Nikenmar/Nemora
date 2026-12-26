@@ -2,6 +2,7 @@
 //! that it moves.
 
 use std::cell::Cell;
+use std::sync::OnceLock;
 
 use nemora_core::playlists;
 use nemora_core::sync::{Change, Pushed, Snapshot};
@@ -161,6 +162,8 @@ struct House {
     secret: Shared<Option<String>>,
     /// Copies made aside, and times something came.
     told: Shared<(usize, usize)>,
+    /// What the page shows.
+    page: Arc<OnceLock<Shared<Status>>>,
 }
 
 impl Home for House {
@@ -178,6 +181,9 @@ impl Home for House {
         self.secret.lock().unwrap().clone()
     }
     fn keep_secret(&self, secret: Option<&str>) -> Result<(), String> {
+        // The library may be busy here for long, and the user is back from GitHub already.
+        let stage = self.page.get().unwrap().lock().unwrap().stage.clone();
+        assert!(secret.is_none() || !matches!(stage, Stage::Code { .. }), "the code is still shown");
         *self.secret.lock().unwrap() = secret.map(str::to_owned);
         Ok(())
     }
@@ -206,13 +212,20 @@ impl Pc {
 
     /// Nemora started on a library that is there already.
     fn with(name: &'static str, hub: &Shared<Hub>, db: Shared<Db>, secret: Shared<Option<String>>) -> Self {
-        let told = Arc::default();
-        let house = House { name, db: Arc::clone(&db), secret: Arc::clone(&secret), told: Arc::clone(&told) };
+        let (told, page) = (Arc::default(), Arc::new(OnceLock::new()));
+        let house = House {
+            name,
+            db: Arc::clone(&db),
+            secret: Arc::clone(&secret),
+            told: Arc::clone(&told),
+            page: Arc::clone(&page),
+        };
         let (asked, stored) = (Arc::clone(hub), Arc::clone(hub));
         let github = GitHub::new(move |request| asked.lock().unwrap().answer(request));
         let open: Open =
             Box::new(move |_, token| Box::new(Shelf { hub: Arc::clone(&stored), token: token.to_owned(), seen: None }));
         let mut worker = Worker::new(Box::new(house), github, open);
+        page.set(Arc::clone(&worker.status)).unwrap();
         worker.now = || CLOCK.get();
         worker.rhythm = Rhythm::new(CLOCK.get(), 0);
         Self { name, db, secret, told, worker }
