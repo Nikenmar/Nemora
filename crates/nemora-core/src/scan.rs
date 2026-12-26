@@ -733,8 +733,9 @@ fn write_processed(tx: &Transaction<'_>, p: &Processed, now: i64) -> Result<()> 
     Ok(())
 }
 
-fn insert_variant(
-    tx: &Transaction<'_>,
+/// A library row for a song with these tags: from a file just read, or told by another device.
+pub(crate) fn insert_variant(
+    tx: &rusqlite::Connection,
     song_id: &str,
     signature: &str,
     tags: &TrackTags,

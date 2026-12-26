@@ -5,7 +5,9 @@
 //! Both platforms therefore count the same way. Facts are stored raw in `play_events`; the daily
 //! and hourly roll-ups are a cache that `rebuild_rollups` can recompute after a definition change.
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::collections::{BTreeMap, HashMap};
+
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
@@ -432,7 +434,7 @@ pub fn rebuild_rollups(db: &mut Db) -> Result<()> {
     Ok(())
 }
 
-fn rebuild_in(tx: &Transaction<'_>) -> Result<()> {
+pub(crate) fn rebuild_in(tx: &Connection) -> Result<()> {
     tx.execute("DELETE FROM play_daily", [])?;
     tx.execute("DELETE FROM play_hourly", [])?;
     tx.execute("DELETE FROM song_totals", [])?;
@@ -447,12 +449,75 @@ fn rebuild_in(tx: &Transaction<'_>) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     drop(stmt);
     for (song_id, started_at, ended_at, offset, heard, duration, max_position, reason) in rows {
-        let reason = EndReason::parse(&reason).unwrap_or(EndReason::AppClosed);
-        let e = judge(heard, duration, reason, ended_at, max_position);
-        add_to_rollups(tx, &song_id, started_at, offset, &e)?;
+        roll_up(tx, &song_id, (started_at, ended_at, offset), heard, duration, max_position, &reason)?;
     }
     add_legacy_totals(tx)?;
     Ok(())
+}
+
+/// Adds a play stored as it is (recorded here before, or on another device) to the roll-ups.
+/// `when`: its start, its end and the minutes from UTC.
+pub(crate) fn roll_up(
+    tx: &Connection,
+    song_id: &str,
+    when: (i64, i64, i64),
+    heard: i64,
+    duration: i64,
+    max_position: i64,
+    reason: &str,
+) -> Result<()> {
+    let reason = EndReason::parse(reason).unwrap_or(EndReason::AppClosed);
+    add_to_rollups(tx, song_id, when.0, when.2, &judge(heard, duration, reason, when.1, max_position))
+}
+
+/// One song's day, as the roll-ups count it.
+#[derive(Debug, Default)]
+pub(crate) struct DayCount {
+    pub plays: i64,
+    pub full: i64,
+    pub skips: i64,
+    /// Plays by the hour.
+    pub hours: BTreeMap<i64, i64>,
+}
+
+impl DayCount {
+    pub fn take_away(&mut self, other: &DayCount) {
+        self.plays -= other.plays;
+        self.full -= other.full;
+        self.skips -= other.skips;
+        for (hour, n) in &other.hours {
+            if let Some(left) = self.hours.get_mut(hour) {
+                *left -= n;
+            }
+        }
+        self.hours.retain(|_, n| *n > 0);
+    }
+}
+
+/// What the plays of the other devices add to the roll-ups: by song and day, then by device.
+pub(crate) fn of_other_devices(
+    conn: &Connection,
+    me: &str,
+) -> Result<HashMap<(String, String), BTreeMap<String, DayCount>>> {
+    let mut stmt = conn.prepare(
+        "SELECT device_id, song_id, started_at, ended_at, utc_offset_min, heard_ms, duration_ms, max_position_ms, end_reason
+         FROM play_events WHERE device_id <> ?1",
+    )?;
+    let mut rows = stmt.query([me])?;
+    let mut out: HashMap<(String, String), BTreeMap<String, DayCount>> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (started_at, offset) = (r.get(2)?, r.get(4)?);
+        let reason = EndReason::parse(&r.get::<_, String>(8)?).unwrap_or(EndReason::AppClosed);
+        let e = judge(r.get(5)?, r.get(6)?, reason, r.get(3)?, r.get(7)?);
+        let day = out.entry((r.get(1)?, local_day(started_at, offset))).or_default().entry(r.get(0)?).or_default();
+        day.plays += i64::from(e.is_play);
+        day.full += i64::from(e.is_full);
+        day.skips += i64::from(e.is_skip);
+        if e.is_play {
+            *day.hours.entry(local_hour(started_at, offset)).or_default() += 1;
+        }
+    }
+    Ok(out)
 }
 
 /// Recomputes the plays of imported days (`spec/schema-v1.md`, "Imported days"): per source and

@@ -11,6 +11,9 @@ static FROZEN_NOW: OnceLock<i64> = OnceLock::new();
 /// It is the system clock unless [`freeze_now`] stopped it. The parity stand stops it so two runs,
 /// and the web and the native build, compute the same day's mix, insights and dates.
 pub fn now_ms() -> i64 {
+    if let Some(now) = THREAD_NOW.get() {
+        return now;
+    }
     FROZEN_NOW
         .get()
         .copied()
@@ -21,6 +24,17 @@ pub fn now_ms() -> i64 {
 /// whether this call was it.
 pub fn freeze_now(ms: i64) -> bool {
     FROZEN_NOW.set(ms).is_ok()
+}
+
+thread_local! {
+    static THREAD_NOW: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Sets this thread's [`now_ms`], for tests that play several devices, each with a clock of its own.
+/// `None` gives the common clock back.
+#[doc(hidden)]
+pub fn set_thread_now(ms: Option<i64>) {
+    THREAD_NOW.set(ms);
 }
 
 const MS_PER_DAY: i64 = 86_400_000;

@@ -35,5 +35,9 @@ lindera = { version = "6.2.0", features = ["embed-ipadic"] }
 # enable this.
 specta = { version = "=2.0.0-rc.27", features = ["derive", "serde_json"], optional = true }
 
+[dev-dependencies]
+# Tests go back to an earlier state of a library, as its owner does with a copy of the profile.
+rusqlite = { workspace = true, features = ["serialize"] }
+
 [features]
 specta = ["dep:specta"]

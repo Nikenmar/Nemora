@@ -215,9 +215,15 @@ pub fn settle(tx: &Connection, now: i64) -> Result<()> {
 /// Rebuilds `song_signals` from the facts (plays with details, Song Guessr rounds).
 pub fn rebuild(db: &mut Db) -> Result<()> {
     let tx = db.conn_mut().transaction()?;
+    rebuild_in(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn rebuild_in(tx: &Connection) -> Result<()> {
     tx.execute("DELETE FROM song_signals", [])?;
     tx.execute("DELETE FROM meta WHERE key = ?1", [SETTLED_KEY])?;
-    settle(&tx, crate::db::now_ms())?;
+    settle(tx, crate::db::now_ms())?;
     tx.execute(
         "INSERT INTO song_signals (song_id, guessed, missed, last_guessed)
          SELECT song_id, count(attempts), count(*) - count(attempts), max(at) FROM guessr_rounds WHERE true GROUP BY song_id
@@ -230,7 +236,6 @@ pub fn rebuild(db: &mut Db) -> Result<()> {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [VERSION.to_string()],
     )?;
-    tx.commit()?;
     Ok(())
 }
 

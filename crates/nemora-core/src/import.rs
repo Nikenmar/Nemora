@@ -452,7 +452,15 @@ pub fn reattach_pending(db: &mut Db) -> Result<usize> {
         return Ok(0);
     }
     let tx = db.conn_mut().transaction()?;
-    for (pending_id, song_id) in &matches {
+    attach(&tx, &matches)?;
+    tx.commit()?;
+    db.touch();
+    Ok(matches.len())
+}
+
+/// Moves everything that waited for these pending records to their songs.
+pub(crate) fn attach(tx: &rusqlite::Connection, matches: &[(i64, String)]) -> Result<()> {
+    for (pending_id, song_id) in matches {
         tx.execute("UPDATE pending_tracks SET resolved_to = ?2 WHERE pending_id = ?1", params![pending_id, song_id])?;
         // Day counters: sum into an existing row of the same source and day, else move the row.
         let rows: Vec<(String, String, i64, i64, i64, Option<String>)> = tx
@@ -504,14 +512,12 @@ pub fn reattach_pending(db: &mut Db) -> Result<usize> {
             )?;
         }
     }
-    crate::plays::recompute_legacy_plays(&tx)?;
-    crate::plays::rebuild_song_totals(&tx)?;
-    tx.commit()?;
-    db.touch();
-    Ok(matches.len())
+    crate::plays::recompute_legacy_plays(tx)?;
+    crate::plays::rebuild_song_totals(tx)?;
+    Ok(())
 }
 
-fn replace_strings(value: &Value, map: &HashMap<String, String>) -> Value {
+pub(crate) fn replace_strings(value: &Value, map: &HashMap<String, String>) -> Value {
     match value {
         Value::String(s) => map.get(s).map_or_else(|| value.clone(), |r| json!(r)),
         Value::Array(items) => Value::Array(items.iter().map(|v| replace_strings(v, map)).collect()),

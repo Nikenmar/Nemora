@@ -47,6 +47,7 @@ pub mod song_sound;
 pub mod spotify;
 pub mod stats;
 pub mod suggest;
+pub mod sync;
 pub mod tags;
 pub mod tastemap;
 pub mod time;

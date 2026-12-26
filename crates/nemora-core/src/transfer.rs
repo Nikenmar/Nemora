@@ -8,7 +8,7 @@
 //! mean); that merge cannot be repeated safely, so a second import of one export leaves ELO alone.
 //! Playlists merge by name, tierlists are created, both with song ids remapped.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 use crate::import::{
     Fingerprint, Resolver, Target, fingerprint_of_event, library_index, put_shared, remap_song_ids, write_counters,
 };
+use crate::plays::DayCount;
 use crate::time::parse_iso_ms;
 
 const FORMAT: &str = "nora-cmr-stats-export";
@@ -70,8 +71,11 @@ pub fn import_stats_export(db: &mut Db, text: &str) -> Result<TransferReport> {
     // every game twice and duplicate every tierlist. The same holds for an install already merged.
     let install = data["events"]["installId"].as_str().filter(|i| !i.is_empty()).map(str::to_owned);
     let own = install.as_deref() == Some(device_id.as_str());
+    // What a device of Nemora Cloud Sync heard and picked comes from there.
+    let told = crate::sync::told_devices(db.conn())?;
+    let is_told = install.as_ref().is_some_and(|i| told.contains(i));
     let known_install = match &install {
-        Some(i) if !own => db.meta(&install_marker(i))?.is_some(),
+        Some(i) if !own => is_told || db.meta(&install_marker(i))?.is_some(),
         _ => false,
     };
     let mut report = TransferReport {
@@ -102,12 +106,12 @@ pub fn import_stats_export(db: &mut Db, text: &str) -> Result<TransferReport> {
     } else {
         counters_from_rows(&data["listeningData"], &export_id)
     };
-    // This device's own days are already here as play events: an export of an export that came
-    // from here must not bring them back as imported days.
+    // Days of devices whose plays are here, this one's first of all: an export of an export that
+    // came from here must not bring them back as imported days.
     if let Some(counters) = events["counters"].as_object_mut() {
         for by_source in counters.values_mut() {
             if let Some(by_source) = by_source.as_object_mut() {
-                by_source.remove(&device_id);
+                by_source.retain(|source, _| !told.contains(source));
             }
         }
     }
@@ -165,7 +169,7 @@ pub fn import_stats_export(db: &mut Db, text: &str) -> Result<TransferReport> {
     // Duels are history (ratings come from the baseline and this device's own games), so any this
     // database lacks are added, also from an install merged before; a duel already here, under
     // whatever id, is not added again.
-    if !already && !own {
+    if !already && !is_told {
         for (n, duel) in data["elo"]["history"].as_array().into_iter().flatten().enumerate() {
             let (Some(Target::Song(a)), Some(Target::Song(b))) = (
                 duel["songAId"].as_str().and_then(|i| targets.get(i)),
@@ -282,7 +286,7 @@ pub fn import_stats_export(db: &mut Db, text: &str) -> Result<TransferReport> {
         "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![marker, now.to_string()],
     )?;
-    if let Some(i) = install.as_deref().filter(|_| !own) {
+    if let Some(i) = install.as_deref().filter(|_| !is_told) {
         tx.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
             params![install_marker(i), now.to_string()],
@@ -342,8 +346,8 @@ pub struct ExportOptions<'a> {
 /// This profile as a `nora-cmr-stats-export` file (format 1), readable by 1.x, the Android app and
 /// [`import_stats_export`].
 ///
-/// Day counters keep their sources: this device's own plays under its device id, imported 1.x days
-/// under the id they came with, so an import elsewhere merges them by maximum and never doubles. Own
+/// Day counters keep their sources: a device's plays under its device id, imported 1.x days under
+/// the id they came with, so an import elsewhere merges them by maximum and never doubles. Own
 /// days are written so that 1.x's `l - s` gives back the plays. History still waiting for its file
 /// travels too, under its fingerprint.
 pub fn export_stats(db: &Db, options: &ExportOptions<'_>) -> Result<String> {
@@ -351,7 +355,7 @@ pub fn export_stats(db: &Db, options: &ExportOptions<'_>) -> Result<String> {
     let device_id = db.device_id()?;
 
     // Fingerprints of every song and pending record the export mentions.
-    let mut fingerprints: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    let mut fingerprints: BTreeMap<String, Value> = BTreeMap::new();
     let mut stmt = conn.prepare(
         "SELECT v.song_id, v.title, t.duration_ms,
                 (SELECT group_concat(name, char(31)) FROM (SELECT name FROM variant_artists a
@@ -377,7 +381,7 @@ pub fn export_stats(db: &Db, options: &ExportOptions<'_>) -> Result<String> {
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mention = |key: &str, fingerprints: &mut std::collections::BTreeMap<String, Value>| {
+    let mention = |key: &str, fingerprints: &mut BTreeMap<String, Value>| {
         if fingerprints.contains_key(key) {
             return;
         }
@@ -408,17 +412,15 @@ pub fn export_stats(db: &Db, options: &ExportOptions<'_>) -> Result<String> {
     };
 
     // Day counters by track key, then source, then day.
-    let mut counters: std::collections::BTreeMap<
-        String,
-        std::collections::BTreeMap<String, serde_json::Map<String, Value>>,
-    > = std::collections::BTreeMap::new();
-    let mut hours: HashMap<(String, String), serde_json::Map<String, Value>> = HashMap::new();
+    let mut counters: BTreeMap<String, BTreeMap<String, serde_json::Map<String, Value>>> = BTreeMap::new();
+    let mut others = crate::plays::of_other_devices(conn, &device_id)?;
+    let mut hours: HashMap<(String, String), BTreeMap<i64, i64>> = HashMap::new();
     let mut stmt = conn.prepare("SELECT song_id, day, hour, plays FROM play_hourly")?;
     for row in stmt.query_map([], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
     })? {
         let (song, day, hour, plays) = row?;
-        hours.entry((song, day)).or_default().insert(hour.to_string(), json!(plays));
+        hours.entry((song, day)).or_default().insert(hour, plays);
     }
     let mut stmt = conn.prepare("SELECT song_id, day, plays, full, skips FROM play_daily")?;
     for row in stmt.query_map([], |r| {
@@ -431,11 +433,20 @@ pub fn export_stats(db: &Db, options: &ExportOptions<'_>) -> Result<String> {
         ))
     })? {
         let (song, day, plays, full, skips) = row?;
-        let mut c = json!({ "l": plays + skips, "f": full, "s": skips });
-        if let Some(h) = hours.remove(&(song.clone(), day.clone())) {
-            c["h"] = Value::Object(h);
+        let key = (song.clone(), day.clone());
+        let mut own = DayCount { plays, full, skips, hours: hours.remove(&key).unwrap_or_default() };
+        let others = others.remove(&key).unwrap_or_default();
+        let has_own = others.is_empty() || {
+            others.values().for_each(|o| own.take_away(o));
+            own.plays + own.skips > 0
+        };
+        for (device, count) in others.into_iter().chain(has_own.then(|| (device_id.clone(), own))) {
+            let mut c = json!({ "l": count.plays + count.skips, "f": count.full, "s": count.skips });
+            if !count.hours.is_empty() {
+                c["h"] = count.hours.iter().map(|(hour, n)| (hour.to_string(), json!(n))).collect();
+            }
+            counters.entry(song.clone()).or_default().entry(device).or_default().insert(day.clone(), c);
         }
-        counters.entry(song).or_default().entry(device_id.clone()).or_default().insert(day, c);
     }
     let mut stmt = conn.prepare("SELECT source_id, song_id, pending_id, day, l, f, s, hours FROM legacy_daily")?;
     for row in stmt.query_map([], |r| {
