@@ -18,6 +18,8 @@ pub enum Error {
     Image(String),
     #[error("the database has schema version {found}, newer than this build understands ({supported})")]
     SchemaTooNew { found: i64, supported: i64 },
+    #[error("the database has schema version {found}; Nemora brings it to {supported} when it opens it")]
+    SchemaTooOld { found: i64, supported: i64 },
     #[error("profile store {store} cannot be read: {reason}")]
     LegacyStore { store: String, reason: String },
 }

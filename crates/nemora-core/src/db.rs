@@ -51,8 +51,12 @@ impl Db {
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(2))?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != SCHEMA_VERSION {
-            return Err(Error::SchemaTooNew { found: version, supported: SCHEMA_VERSION });
+        let (found, supported) = (version, SCHEMA_VERSION);
+        if found < supported {
+            return Err(Error::SchemaTooOld { found, supported });
+        }
+        if found > supported {
+            return Err(Error::SchemaTooNew { found, supported });
         }
         Ok(Self { conn, generation: AtomicU64::new(0), orders: Mutex::new(HashMap::new()) })
     }
@@ -323,6 +327,11 @@ mod tests {
         drop(ro);
         assert!(Db::open_read_only(&dir.join("missing.db")).is_err(), "never created");
         assert!(!dir.join("missing.db").exists());
+        for other in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            Connection::open(&path).unwrap().pragma_update(None, "user_version", other).unwrap();
+            let refused = Db::open_read_only(&path).err().unwrap();
+            assert_eq!(matches!(refused, Error::SchemaTooOld { .. }), other < SCHEMA_VERSION, "{refused}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

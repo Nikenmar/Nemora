@@ -273,25 +273,11 @@ fn main() {
     nemora_core::workers::keep_few();
     // Into the web build's journal only as installed; any other run tells the console its warnings.
     system::journal::start(as_installed);
-    // A restore the settings staged takes the profile's place, and a new profile gets its database,
-    // before anything reads it (`startup::open` in the web build).
-    if let Some(profile) = args.profile.as_deref().filter(|_| args.play) {
-        let opened = nemora_shell::appdata::apply_staged(profile).map_err(|error| error.to_string()).and_then(|()| {
-            if profile.join("nemora.db").exists() {
-                return Ok(());
-            }
-            nemora_shell::app::App::open(profile).map(drop).map_err(|error| error.to_string())
-        });
-        if let Err(error) = opened {
-            eprintln!("the profile {}: {error}", profile.display());
-            std::process::exit(1);
-        }
-    }
-    // What the last run left for this one to do before the profile is opened.
     if let Some(profile) = args.profile.as_deref().filter(|_| args.play)
-        && let Err(error) = nemora_shell::appdata::apply_staged(profile)
+        && let Err(error) = nemora_shell::profile::make_ready(profile)
     {
-        eprintln!("what was left for this start: {error}");
+        eprintln!("{error}");
+        log::error!("{error}");
         std::process::exit(1);
     }
     // The view's state still only in WebView2, for someone who skipped the releases that saved it in
