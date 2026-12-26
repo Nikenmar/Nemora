@@ -50,7 +50,7 @@ const CHANGES: &str = "sync.changes";
 const BEHIND: &str = "sync.behind_since";
 /// An old answer goes by in minutes; a storage put back to an older state stays so.
 const BEHIND_FOR_GOOD: i64 = 3_600_000;
-/// The token of a push whose answer has not been seen.
+/// The tokens of pushes whose answer has not been seen, any of which may still arrive.
 const TOKEN_SENT: &str = "sync.token_sent";
 
 #[derive(Debug, thiserror::Error)]
@@ -149,7 +149,7 @@ pub fn sync(
     let mut with = |f: &mut dyn FnMut(&mut Db) -> Result<()>| library(f);
     let mut report = Report::default();
     for _ in 0..TRIES {
-        let mut at = storage.snapshot()?;
+        let at = storage.snapshot()?;
         // Whose storage it is comes before everything in it.
         let vault = match at.files.contains_key(VAULT) {
             true => storage.read(&at, &[VAULT.to_owned()])?.pop(),
@@ -181,7 +181,6 @@ pub fn sync(
             Pushed::Done(blobs) => {
                 with(&mut |db| db.with_write_tx_in(|db| sent(db, &out, &blobs)))?;
                 report.went = went;
-                at.files.clear();
                 return Ok(report);
             }
         }
@@ -304,7 +303,7 @@ fn merge(
             if *path == device_path(&me) {
                 // Somebody else goes by this name, or this library is behind what it sent.
                 let known = [db.meta(TOKEN)?, db.meta(TOKEN_SENT)?];
-                is_copy = !known.iter().flatten().any(|t| doc["token"] == t.as_str());
+                is_copy = !known.iter().flatten().flat_map(|t| t.split(' ')).any(|t| doc["token"] == t);
                 db.set_meta(TOKEN, doc["token"].as_str().unwrap_or(""))?;
             }
             docs::set_base(db.conn(), path, Some(&doc))?;
@@ -386,7 +385,9 @@ fn merge(
     }
     let now = now_ms();
     let token = crate::ids::random();
-    db.set_meta(TOKEN_SENT, &token)?;
+    let unanswered = db.meta(TOKEN_SENT)?.unwrap_or_default();
+    let last: Vec<&str> = std::iter::once(token.as_str()).chain(unanswered.split(' ')).take(8).collect();
+    db.set_meta(TOKEN_SENT, last.join(" ").trim_end())?;
     let mut changes = fact_files(&records, &me, at, now)?;
     changes.extend(
         docs.iter().map(|(path, doc)| Change {
@@ -489,16 +490,20 @@ fn fold_past_months(
         }
     }
     for (month, paths) in months {
+        let folded = format!("{folder}{month}.jsonl");
         let paths: Vec<String> = paths.into_iter().cloned().collect();
+        // It is there already when the clock was set back.
+        let before = at.files.contains_key(&folded).then(|| folded.clone());
+        let all: Vec<String> = before.into_iter().chain(paths.iter().cloned()).collect();
         let mut whole = first_line(&me);
-        for (path, bytes) in paths.iter().zip(storage.read(at, &paths)?) {
+        for (path, bytes) in all.iter().zip(storage.read(at, &all)?) {
             let text = String::from_utf8(bytes).map_err(|e| broken(path, e))?;
             for line in text.lines().skip(1) {
                 whole.push_str(line);
                 whole.push('\n');
             }
         }
-        out.changes.push(Change { path: format!("{folder}{month}.jsonl"), content: Some(whole.into_bytes()) });
+        out.changes.push(Change { path: folded, content: Some(whole.into_bytes()) });
         out.changes.extend(paths.into_iter().map(|path| Change { path, content: None }));
     }
     Ok(())
@@ -525,6 +530,7 @@ fn sent(db: &mut Db, out: &Outgoing, blobs: &[Option<String>]) -> Result<()> {
         }
     }
     db.set_meta(TOKEN, &out.token)?;
+    db.set_meta(TOKEN_SENT, "")?;
     Ok(())
 }
 

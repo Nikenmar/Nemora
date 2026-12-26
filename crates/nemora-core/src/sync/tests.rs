@@ -668,6 +668,68 @@ fn a_month_that_is_over_becomes_one_file() {
 }
 
 #[test]
+fn a_clock_set_back_writes_into_a_month_that_was_folded() {
+    let mut p = Pair::new();
+    let mut heard = 0;
+    for days in [0, 40, -40, 40] {
+        later(days * DAY);
+        for n in 0..2 {
+            later(300_000);
+            play(&mut p.a, n, 180_000, EndReason::Finished, StartReason::Auto);
+            settled(&mut p.a, &p.shelf);
+            heard += 1;
+        }
+    }
+    let mut new = library([]);
+    settled(&mut new, &p.shelf);
+    assert_eq!(dump(&mut new)["plays"].len(), heard);
+    p.meet();
+}
+
+/// A push whose connection broke, and which the storage takes a moment later.
+struct Late<'a> {
+    storage: Shaky,
+    waiting: &'a mut Option<Vec<Change>>,
+    breaks: bool,
+}
+
+impl Storage for Late<'_> {
+    fn snapshot(&mut self) -> Result<Snapshot> {
+        self.storage.snapshot()
+    }
+
+    fn read(&mut self, at: &Snapshot, paths: &[String]) -> Result<Vec<Vec<u8>>> {
+        self.storage.read(at, paths)
+    }
+
+    fn push(&mut self, onto: &Snapshot, changes: &[Change], message: &str) -> Result<Pushed> {
+        if std::mem::take(&mut self.breaks) {
+            *self.waiting = Some(changes.to_vec());
+            return Err(SyncError::Storage("the connection is gone".into()));
+        }
+        if let Some(late) = self.waiting.take() {
+            self.storage.push(onto, &late, message)?;
+        }
+        self.storage.push(onto, changes, message)
+    }
+}
+
+#[test]
+fn a_push_that_arrives_late_is_still_this_device() {
+    let mut p = Pair::new();
+    play(&mut p.a, 1, 180_000, EndReason::Finished, StartReason::Auto);
+    let (me, mut waiting) = (p.a.device_id().unwrap(), None);
+    let this = Device { name: "Test".into(), kind: "desktop" };
+    for breaks in [true, false] {
+        let mut storage = Late { storage: Shaky::steady(&p.shelf), waiting: &mut waiting, breaks };
+        assert_eq!(sync(|f| f(&mut p.a), &mut storage, &this).is_err(), breaks);
+    }
+    assert_eq!(p.a.device_id().unwrap(), me);
+    p.meet();
+    assert_eq!(dump(&mut p.b)["plays"].len(), 1);
+}
+
+#[test]
 fn a_repository_of_something_else_and_a_newer_storage_are_left_alone() {
     let mut db = library(0..2);
     let shelf = |files: &[(&str, &str)]| {

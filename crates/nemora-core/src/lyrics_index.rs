@@ -48,12 +48,13 @@ fn drop_song(tx: &rusqlite::Transaction<'_>, song_id: &str) -> rusqlite::Result<
     Ok(())
 }
 
-/// What the stored lyrics look like at a glance: (songs with lyrics, latest change). A caller keeps
+/// What the stored lyrics look like at a glance: how many songs have them, and the times of their
+/// changes added up (words from another device may be older than the latest here). A caller keeps
 /// it and calls [`sync`] only when it moves (about a millisecond, where a no-op sync reads every row).
 pub fn fingerprint(db: &Db) -> crate::Result<(i64, i64)> {
     Ok(db
         .conn()
-        .query_row("SELECT count(*), coalesce(max(updated_at), 0) FROM lyrics", [], |r| Ok((r.get(0)?, r.get(1)?)))?)
+        .query_row("SELECT count(*), coalesce(sum(updated_at), 0) FROM lyrics", [], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
 /// Brings the index up to the stored lyrics, at most `limit` songs at a time (a first build of a
