@@ -44,7 +44,7 @@ impl Shaky {
 
     fn fails(&mut self) -> Result<()> {
         match self.breaks > 0 && self.random.below(self.breaks) == 0 {
-            true => Err(SyncError::Storage("the connection is gone".into())),
+            true => Err(Trouble::Away("the connection is gone".into()).into()),
             false => Ok(()),
         }
     }
@@ -206,7 +206,7 @@ fn version_named(name: &str) -> versions::Version {
     serde_json::from_value(json!({ "name": name, "semitones": -2.0 })).unwrap()
 }
 
-fn sync_with(db: &mut Db, storage: &mut Shaky) -> Result<Report> {
+fn sync_with(db: &mut Db, storage: &mut impl Storage) -> Result<Report> {
     let this = Device { name: "Test".into(), kind: "desktop" };
     sync(|f| f(db), storage, &this)
 }
@@ -705,7 +705,7 @@ impl Storage for Late<'_> {
     fn push(&mut self, onto: &Snapshot, changes: &[Change], message: &str) -> Result<Pushed> {
         if std::mem::take(&mut self.breaks) {
             *self.waiting = Some(changes.to_vec());
-            return Err(SyncError::Storage("the connection is gone".into()));
+            return Err(Trouble::Away("the connection is gone".into()).into());
         }
         if let Some(late) = self.waiting.take() {
             self.storage.push(onto, &late, message)?;
@@ -1032,6 +1032,136 @@ fn in_the_end_every_library_is_the_same() {
     for seed in first..first + seeds {
         a_story(seed);
     }
+}
+
+/// The same through git, on three devices that sync at the same moments over a bad line.
+#[test]
+fn three_devices_at_once_through_a_repository() {
+    const SONGS: usize = 12;
+    let server = super::git::tests::Server::new();
+    let mut random = Random(7);
+    let faults = (0..60).map(|_| match random.below(8) {
+        0 => Some(super::git::tests::Fault::NoAnswer),
+        1 => Some(super::git::tests::Fault::Status(502)),
+        _ => None,
+    });
+    *server.faults.lock().unwrap() = faults.collect();
+    let mut libraries: Vec<(Db, BTreeSet<(i64, String)>)> = std::thread::scope(|scope| {
+        let devices: Vec<_> = (0..3u64)
+            .map(|i| {
+                let mut storage = server.open();
+                scope.spawn(move || {
+                    let mut random = Random(100 + i);
+                    set_thread_now(Some(START + i as i64));
+                    let mut player = Player { db: library(0..SONGS), off: 0, copy: None };
+                    for _ in 0..7 {
+                        for _ in 0..12 {
+                            later(1_000_000);
+                            do_something(&mut player, &mut random, SONGS);
+                        }
+                        let _ = sync_with(&mut player.db, &mut storage);
+                    }
+                    set_thread_now(None);
+                    let mine = player.db.device_id().unwrap();
+                    let own =
+                        facts::rows(player.db.conn(), "SELECT started_at, song_id, device_id FROM play_events", |r| {
+                            Ok(((r.get(0)?, r.get(1)?), r.get::<_, String>(2)?))
+                        });
+                    let own = own.unwrap().into_iter().filter(|(_, by)| *by == mine).map(|(play, _)| play);
+                    (own.collect(), player.db)
+                })
+            })
+            .collect();
+        devices.into_iter().map(|d| d.join().unwrap()).map(|(heard, db)| (db, heard)).collect()
+    });
+    server.faults.lock().unwrap().clear();
+    set_thread_now(Some(START + 30 * DAY));
+    for _ in 0..3 {
+        for (db, _) in &mut libraries {
+            sync_with(db, &mut server.open()).unwrap();
+        }
+    }
+    let before = server.git(&["rev-parse", "main"]);
+    for (db, _) in &mut libraries {
+        assert_eq!(sync_with(db, &mut server.open()).unwrap(), Report::default());
+    }
+    assert_eq!(server.git(&["rev-parse", "main"]), before, "nothing more to say");
+    server.git(&["fsck", "--strict"]);
+    server.git(&["gc", "-q"]);
+
+    let heard: BTreeSet<_> = libraries.iter().flat_map(|(_, heard)| heard.clone()).collect();
+    let [(first, _), others @ ..] = libraries.as_mut_slice() else { unreachable!() };
+    for (other, _) in others {
+        assert_same(first, other, "through git");
+    }
+    let mut new = library([]);
+    sync_with(&mut new, &mut server.open()).unwrap();
+    assert_same(first, &mut new, "a new device through git");
+    assert_eq!(started(first), heard, "every play once");
+    assert_eq!(dump(first)["plays"].len(), heard.len());
+    set_thread_now(None);
+}
+
+/// Two made-up libraries through a real server: `NEMORA_SYNC_URL`, a repository for trials that is
+/// empty or a storage of an earlier trial, and `NEMORA_SYNC_TOKEN`.
+#[test]
+#[ignore]
+fn two_libraries_meet_on_a_real_server() {
+    let of = |name| std::env::var(name).unwrap_or_default();
+    let (url, token) = (of("NEMORA_SYNC_URL"), of("NEMORA_SYNC_TOKEN"));
+    let mut open = [Git::new(&url, &token), Git::new(&url, &token)];
+    let mut libraries = [library(0..24), library(0..24)];
+    set_thread_now(Some(START));
+    let mut random = Random(1);
+    let clock = std::time::Instant::now;
+    for round in 0..4 {
+        for i in [0, 1, 0] {
+            for _ in 0..[200, 10][usize::from(round > 0)] {
+                later(1_000_000);
+                let mut player = Player { db: std::mem::replace(&mut libraries[i], library([])), off: 0, copy: None };
+                do_something(&mut player, &mut random, 24);
+                libraries[i] = player.db;
+            }
+            let start = clock();
+            let report = sync_with(&mut libraries[i], &mut open[i]).unwrap();
+            let sum = |m: &BTreeMap<String, usize>| m.values().sum::<usize>();
+            println!(
+                "{round} device {i}: {:?}, came {}, went {}",
+                start.elapsed(),
+                sum(&report.came),
+                sum(&report.went)
+            );
+        }
+    }
+    sync_with(&mut libraries[1], &mut open[1]).unwrap();
+    sync_with(&mut libraries[0], &mut open[0]).unwrap();
+    let start = clock();
+    assert_eq!(sync_with(&mut libraries[0], &mut open[0]).unwrap(), Report::default());
+    println!("nothing new: {:?}", start.elapsed());
+    let [a, b] = &mut libraries;
+    assert_same(a, b, "through the server");
+    let (mut new, start) = (library([]), clock());
+    sync_with(&mut new, &mut Git::new(&url, &token)).unwrap();
+    println!("a new device: {:?}", start.elapsed());
+    assert_same(a, &mut new, "a new device");
+
+    // Both at once: one is refused and comes again on top.
+    for db in [&mut *a, &mut *b] {
+        play(db, 1, 180_000, EndReason::Finished, StartReason::Auto);
+        later(1_000_000);
+    }
+    let now = now_ms();
+    std::thread::scope(|scope| {
+        for (db, storage) in [&mut *a, &mut *b].into_iter().zip(&mut open) {
+            scope.spawn(move || {
+                set_thread_now(Some(now));
+                println!("at once: {:?}", sync_with(db, storage).unwrap().went);
+            });
+        }
+    });
+    sync_with(a, &mut open[0]).unwrap();
+    sync_with(b, &mut open[1]).unwrap();
+    assert_same(a, b, "after both at once");
 }
 
 /// A copy of a real profile (`NEMORA_REAL_DB`: migrated in place, so never the profile itself) goes

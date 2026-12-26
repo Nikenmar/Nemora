@@ -27,6 +27,7 @@ nemora-app = { path = "crates/nemora-app" }
 any_ascii = "0.3.3"
 blake3 = "1.8"
 fancy-regex = "0.19"
+flate2 = "1.1"
 getrandom = "0.4"
 # Built for RGBA pixels alone: every other kind of them adds 3.6 MB to the program.
 fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
@@ -38,6 +39,8 @@ regex = "1.13"
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 0.10 shares its base with the sha2 that is here already.
+sha1 = "0.10"
 symphonia = { version = "0.6.1", default-features = false }
 thiserror = "2"
 unicode-normalization = "0.1.26"

@@ -19,6 +19,7 @@
 
 mod docs;
 mod facts;
+mod git;
 mod merge3;
 mod record;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{Value, json};
 
 pub use docs::Merged;
+pub use git::Git;
 use record::Record;
 
 use crate::db::{Db, now_ms};
@@ -57,9 +59,8 @@ const TOKEN_SENT: &str = "sync.token_sent";
 pub enum SyncError {
     #[error(transparent)]
     Library(#[from] crate::Error),
-    /// The network, the account, the storage's own refusal.
     #[error("storage: {0}")]
-    Storage(Box<dyn std::error::Error + Send + Sync>),
+    Storage(#[from] Trouble),
     #[error("the storage holds something that is not Nemora's")]
     NotOurs,
     #[error("the storage was written by a newer Nemora: update this one")]
@@ -71,6 +72,23 @@ pub enum SyncError {
     Behind,
     #[error("other devices were faster {TRIES} times")]
     Busy,
+}
+
+/// Why the storage did not do what it was asked.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Trouble {
+    /// No network, or the server is not itself: it will pass.
+    #[error("it cannot be reached: {0}")]
+    Away(String),
+    #[error("it does not know the token: sign in again")]
+    SignIn,
+    /// No such repository, or this account may not write to it.
+    #[error("it is closed to this account: {0}")]
+    NoAccess(String),
+    #[error("it refused the changes: {0}")]
+    Refused(String),
+    #[error("it answered something strange: {0}")]
+    Odd(String),
 }
 
 impl From<rusqlite::Error> for SyncError {
