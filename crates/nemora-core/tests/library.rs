@@ -131,19 +131,19 @@ fn lists_sort_scope_and_group_the_present_library() {
 
     // Plays order the list once facts exist.
     let apple = library::songs(&db, &SongScope::All, &SongSort::TitleAsc, 0, 1).unwrap().rows.remove(0);
-    for _ in 0..2 {
+    for start in [1_700_000_000_000, 1_700_000_010_000] {
         record(
             &mut db,
             &Session {
                 song_id: apple.song_id.clone(),
-                started_at: 1_700_000_000_000,
+                started_at: start,
                 utc_offset_min: 0,
                 duration_ms: apple.duration_ms,
                 source_kind: None,
                 source_id: None,
                 facts: vec![
-                    Fact::Play { at_ms: 1_700_000_000_000, position_ms: 0 },
-                    Fact::End { at_ms: 1_700_000_002_000, position_ms: 2000, reason: EndReason::Finished },
+                    Fact::Play { at_ms: start, position_ms: 0 },
+                    Fact::End { at_ms: start + 2_000, position_ms: 2000, reason: EndReason::Finished },
                 ],
             },
         )
