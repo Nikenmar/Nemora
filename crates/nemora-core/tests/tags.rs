@@ -1,7 +1,12 @@
 mod common;
 
+use nemora_core::error::Error;
 use nemora_core::identity::identify_path;
-use nemora_core::tags::{EDITABLE, TagEdit, read_details, read_tags, remove_pictures, write_tags};
+use nemora_core::safe_file;
+use nemora_core::tags::{
+    EDITABLE, TagEdit, read_details, read_tags, remove_pictures, write_tags, write_tags_to_copy,
+    write_tags_without_pictures,
+};
 
 #[test]
 fn an_edit_changes_the_tags_and_never_the_song() {
@@ -90,6 +95,64 @@ fn every_editable_format_takes_tags_and_keeps_its_audio() {
         assert_eq!(read_tags(&path).unwrap().cover, None, "{format}");
         assert_eq!(identify_path(&path).unwrap(), before, "{format}: the song is the same");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Whatever goes wrong while a file is changed, the file is what it was and nothing lies beside it.
+#[test]
+fn a_change_that_fails_leaves_the_file_as_it_was() {
+    if !common::ffmpeg_available() {
+        eprintln!("SKIPPED: ffmpeg is not on PATH");
+        return;
+    }
+    let root = common::temp_dir("tags-safe");
+    let path = root.join("a.flac");
+    common::flac(&path, 11, 3);
+    let other = root.join("other.flac");
+    common::flac(&other, 12, 3);
+    common::set_tags(&path, "Old", "Someone", None, Some(common::png(3)));
+    let before = std::fs::read(&path).unwrap();
+    let names = || {
+        let mut names: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+
+    // The disk is full, or the tags cannot be written, half way through.
+    let half = |copy: &std::path::Path| {
+        std::fs::write(copy, &before[..before.len() / 2])?;
+        Err(Error::Tags("no space left".into()))
+    };
+    assert!(safe_file::change(&path, half).is_err());
+    // The change ends well and the audio is another one, or cut short.
+    assert!(safe_file::change(&path, |copy| Ok(std::fs::copy(&other, copy).map(|_| ())?)).is_err());
+    assert!(safe_file::change(&path, |copy| Ok(std::fs::write(copy, &before[..200])?)).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(names(), ["a.flac", "other.flac"]);
+
+    // The user has said the file is not to change.
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    assert!(write_tags(&path, &TagEdit { title: "New".into(), ..Default::default() }).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).unwrap();
+
+    // A copy for somebody else to put in place: the song is only read.
+    let copy = root.join("copy.bin");
+    write_tags_to_copy(&path, &copy, &TagEdit { title: "New".into(), ..Default::default() }).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(identify_path(&copy).unwrap(), identify_path(&path).unwrap());
+    std::fs::rename(&copy, root.join("copy.flac")).unwrap();
+    let tags = read_tags(&root.join("copy.flac")).unwrap();
+    assert_eq!((tags.title.as_str(), tags.cover.is_some()), ("New", true));
+
+    write_tags_without_pictures(&path, &TagEdit { title: "Bare".into(), ..Default::default() }).unwrap();
+    let tags = read_tags(&path).unwrap();
+    assert_eq!((tags.title.as_str(), tags.cover), ("Bare", None));
+    assert_eq!(names(), ["a.flac", "copy.flac", "other.flac"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 

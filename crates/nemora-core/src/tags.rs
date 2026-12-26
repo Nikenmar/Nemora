@@ -8,12 +8,13 @@
 use std::path::Path;
 
 use lofty::config::{ParseOptions, ParsingMode};
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
 use lofty::picture::PictureType;
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 
 use crate::error::{Error, Result};
+use crate::safe_file;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedPicture {
@@ -158,15 +159,46 @@ pub struct TagEdit {
 }
 
 /// Writes a tag edit into the file. The audio is untouched, so the song keeps its id; the next scan
-/// sees the new tags as a new row of the same song.
+/// sees the new tags as a new row of the same song. On any failure the file stays as it was
+/// ([`safe_file`]).
 pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<()> {
+    safe_file::change(path, |copy| write_in_place(copy, path, edit))
+}
+
+/// [`write_tags`], and every picture out of the file ([`remove_pictures`]), as one change.
+pub fn write_tags_without_pictures(path: &Path, edit: &TagEdit) -> Result<()> {
+    safe_file::change(path, |copy| {
+        write_in_place(copy, path, edit)?;
+        remove_pictures_in_place(copy, path)
+    })
+}
+
+/// Leaves the file alone and makes `copy` what [`write_tags`] would have made of it: for a system
+/// where the file cannot be replaced by a rename.
+pub fn write_tags_to_copy(path: &Path, copy: &Path, edit: &TagEdit) -> Result<()> {
+    safe_file::changed_copy(path, copy, |copy| write_in_place(copy, path, edit))
+}
+
+fn tags_error(path: &Path, e: impl std::fmt::Display) -> Error {
+    Error::Tags(format!("{}: {e}", path.display()))
+}
+
+/// Opens `copy` as what the name of `original` says it is: a copy's own name says nothing.
+fn open_copy(copy: &Path, original: &Path) -> Result<TaggedFile> {
+    let options = ParseOptions::new().parsing_mode(ParsingMode::Relaxed);
+    let probe = Probe::open(copy).map_err(|e| tags_error(original, e))?.options(options);
+    let probe = match FileType::from_path(original) {
+        Some(kind) => probe.set_file_type(kind),
+        None => probe.guess_file_type().map_err(|e| tags_error(original, e))?,
+    };
+    probe.read().map_err(|e| tags_error(original, e))
+}
+
+fn write_in_place(copy: &Path, original: &Path, edit: &TagEdit) -> Result<()> {
     use lofty::config::WriteOptions;
     use lofty::picture::{MimeType, Picture};
 
-    let fail = |e: &dyn std::fmt::Display| Error::Tags(format!("{}: {e}", path.display()));
-    let mut file = Probe::open(path)
-        .and_then(|p| p.options(ParseOptions::new().parsing_mode(ParsingMode::Relaxed)).read())
-        .map_err(|e| fail(&e))?;
+    let mut file = open_copy(copy, original)?;
     if file.primary_tag_mut().is_none() {
         let tag_type = file.primary_tag_type();
         file.insert_tag(Tag::new(tag_type));
@@ -203,25 +235,24 @@ pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<()> {
         tag.remove_picture_type(PictureType::CoverFront);
         tag.push_picture(Picture::unchecked(data.clone()).pic_type(PictureType::CoverFront).mime_type(mime).build());
     }
-    file.save_to_path(path, WriteOptions::default()).map_err(|e| fail(&e))?;
-    Ok(())
+    file.save_to_path(copy, WriteOptions::default()).map_err(|e| tags_error(original, e))
 }
 
 /// Takes every picture out of the file. With the front cover alone gone, the next picture would be
-/// shown in its place.
+/// shown in its place. On any failure the file stays as it was ([`safe_file`]).
 pub fn remove_pictures(path: &Path) -> Result<()> {
+    safe_file::change(path, |copy| remove_pictures_in_place(copy, path))
+}
+
+fn remove_pictures_in_place(copy: &Path, original: &Path) -> Result<()> {
     use lofty::config::WriteOptions;
 
-    let fail = |e: &dyn std::fmt::Display| Error::Tags(format!("{}: {e}", path.display()));
-    let mut file = Probe::open(path)
-        .and_then(|p| p.options(ParseOptions::new().parsing_mode(ParsingMode::Relaxed)).read())
-        .map_err(|e| fail(&e))?;
+    let mut file = open_copy(copy, original)?;
     let Some(tag) = file.primary_tag_mut().filter(|tag| tag.picture_count() > 0) else { return Ok(()) };
     while tag.picture_count() > 0 {
         tag.remove_picture(0);
     }
-    file.save_to_path(path, WriteOptions::default()).map_err(|e| fail(&e))?;
-    Ok(())
+    file.save_to_path(copy, WriteOptions::default()).map_err(|e| tags_error(original, e))
 }
 
 /// Copies the tags and pictures of `from` into `to` (a file Nemora just wrote, such as a rendered

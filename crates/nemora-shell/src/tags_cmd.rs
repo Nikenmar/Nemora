@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use nemora_core::library::{self, SongRow};
-use nemora_core::tags::{TagEdit, read_details, read_tags, remove_pictures, write_tags};
+use nemora_core::tags::{TagEdit, read_details, read_tags, write_tags, write_tags_without_pictures};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -252,10 +252,8 @@ pub struct SongEdit {
 
 /// Writes the edit into the file at `path`, keeps the lyrics of its song in the library and rescans.
 pub fn tags_save(handle: &impl crate::Events, app: &App, path: &Path, song_id: &str, edit: &SongEdit) -> Res<()> {
-    write_tags(path, &edit.tags).map_err(fail)?;
-    if edit.removes_pictures {
-        remove_pictures(path).map_err(fail)?;
-    }
+    let write = if edit.removes_pictures { write_tags_without_pictures } else { write_tags };
+    write(path, &edit.tags).map_err(fail)?;
     match &edit.lyrics {
         LyricsEdit::Keep => {}
         LyricsEdit::Save(text) => {

@@ -36,6 +36,7 @@ pub mod queue;
 mod raw_field;
 pub mod recap;
 pub mod rediscover;
+pub mod safe_file;
 pub mod scan;
 pub mod search;
 pub mod settings;

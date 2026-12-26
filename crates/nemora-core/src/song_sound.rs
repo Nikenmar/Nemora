@@ -151,10 +151,9 @@ pub fn read_field(path: &Path) -> Result<Option<String>> {
 /// Writes the field (`Some`) or removes it (`None`), touching nothing else in the file. `Ok(false)`
 /// for a format with no place for it (WAV without ID3v2, AIFF, others): the library keeps the sound.
 ///
-/// The user's file is never edited in place, where a crash or a power cut would ruin it: the field
-/// goes into a copy beside it, the copy must hold the same song (the audio stream's id) and the
-/// field, and only then replaces the original in one rename. On any failure the original stays as
-/// it was and the copy is removed. A file that already says this changes nothing.
+/// The user's file is never edited in place ([`crate::safe_file`]); beside the same song, the copy
+/// that replaces it must hold the field and everything else the file held. On any failure the file
+/// stays as it was. A file that already says this changes nothing.
 pub fn write_field(path: &Path, text: Option<&str>) -> Result<bool> {
     if !has_place(path)? {
         return Ok(false);
@@ -162,41 +161,21 @@ pub fn write_field(path: &Path, text: Option<&str>) -> Result<bool> {
     if read_field(path)?.as_deref() == text {
         return Ok(true);
     }
-    // A rename would replace a read-only file all the same; the user has said it is not to change.
-    if std::fs::metadata(path)?.permissions().readonly() {
-        return Err(tags_error(path, "the file is read-only; it was left as it was"));
-    }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".nemora-tmp");
-    let copy = path.with_file_name(name);
-    let done = (|| -> Result<()> {
-        std::fs::copy(path, &copy)?;
-        write_in_place(&copy, text)?;
-        let same_song = crate::identity::identify_path(&copy).map_err(|e| tags_error(path, e))?
-            == crate::identity::identify_path(path).map_err(|e| tags_error(path, e))?;
-        if !same_song {
-            return Err(tags_error(path, "the audio changed while writing the tag; the file was left as it was"));
-        }
-        if read_field(&copy)?.as_deref() != text {
+    crate::safe_file::change(path, |copy| {
+        write_in_place(copy, text)?;
+        if read_field(copy)?.as_deref() != text {
             return Err(tags_error(path, "the field did not read back; the file was left as it was"));
         }
         // Everything else must be as it was, pictures included, or the original is not replaced.
-        if contents(&copy)? != contents(path)? {
+        if contents(copy)? != contents(path)? {
             return Err(tags_error(
                 path,
                 "writing the tag would have changed something else; the file was left as it was",
             ));
         }
-        // The power can go at any moment: the copy's bytes reach the disk before its name replaces the
-        // file, or a cut right after could leave the name on a file that is not all there.
-        File::options().write(true).open(&copy)?.sync_all()?;
-        std::fs::rename(&copy, path)?;
         Ok(())
-    })();
-    if done.is_err() && copy.exists() {
-        let _ = std::fs::remove_file(&copy);
-    }
-    done.map(|()| true)
+    })?;
+    Ok(true)
 }
 
 /// All a file's tags hold but the field: each tag's items and the bytes of its pictures, in a fixed
