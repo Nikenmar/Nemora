@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use nemora_app::equalizer;
 use nemora_app::json::{self, Json, Object};
 use nemora_app::model::Model;
-use nemora_app::playback::{Outside, Playback, Purpose, Request, Skip, Told};
+use nemora_app::playback::{LISTENING_KEY, Outside, Playback, Purpose, Request, Skip, Told};
 use nemora_app::player::{Engine, EngineEvent, ReverbSize};
 use nemora_app::queue::{Place, ShuffleMode, Update};
 use nemora_app::smart_shuffle::{Filter, Mode, Steer, Steered, Steering};
@@ -382,6 +382,8 @@ impl Life {
                             "startReason": start.as_str(),
                         }])
                     }
+                    // The native build's own: 3.0.5 lost what a killed process had heard.
+                    Request::Save { key: LISTENING_KEY, .. } => continue,
                     Request::Save { key, text } => {
                         json!(["save", key, serde_json::from_str::<Value>(&text).unwrap()])
                     }

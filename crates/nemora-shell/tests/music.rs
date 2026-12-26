@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use nemora_app::json::{self, Json};
 use nemora_app::outside::taskbar;
-use nemora_app::playback::{Request, Skip, Told};
+use nemora_app::playback::{LISTENING_KEY, Request, Skip, Told};
 use nemora_app::player::ReverbSize;
 use nemora_app::sound::Sound;
 use nemora_app::store;
@@ -239,6 +239,49 @@ fn what_played_is_recorded_and_comes_back_at_the_next_start() {
     });
     assert_eq!(heard.recv().unwrap(), (-2.0, (37.0, false)));
     stand.quit();
+}
+
+/// The profile as a killed process leaves it: nothing is closed, only what was written is there.
+#[test]
+fn what_a_killed_process_had_played_is_recorded_at_the_next_start() {
+    let place = Place::new("killed");
+    let host = place.open();
+    let songs = place.songs(&host);
+    let c = songs[2].clone();
+    let profile = place.dir.join("profile/nemora.db");
+    let left = place.dir.join("left");
+    std::fs::create_dir_all(&left).unwrap();
+
+    let stand = Stand::start(&host);
+    let song = c.clone();
+    stand.music().act(move |playback, desk| playback.create_queue(vec![song], "songs", None, Some(false), true, desk));
+    // Written when it began and every four seconds.
+    stand.wait("the song to be over five seconds in", |seen| seen.is_playing && seen.position > 5.0);
+    let db = rusqlite::Connection::open(&profile).unwrap();
+    db.execute("VACUUM INTO ?1", [left.join("nemora.db").to_str().unwrap()]).unwrap();
+    stand.quit();
+
+    let plays = |db: &Path| -> Vec<(String, i64, String)> {
+        let db = rusqlite::Connection::open(db).unwrap();
+        let sql = "SELECT song_id, heard_ms, end_reason FROM play_events WHERE heard_ms > 0 ORDER BY started_at";
+        let mut query = db.prepare(sql).unwrap();
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    assert_eq!(plays(&left.join("nemora.db")), [], "the process was killed before it recorded anything");
+    // Twice: what was recorded once is not left for the start after.
+    for _ in 0..2 {
+        let host = Native::new(App::open(&left).unwrap(), |_, _| {});
+        Stand::start(&host).quit();
+        let plays = plays(&left.join("nemora.db"));
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!((plays[0].0.as_str(), plays[0].2.as_str()), (c.as_str(), "app_closed"));
+        assert!((3_500..=5_500).contains(&plays[0].1), "{plays:?}");
+    }
+    // The process that closed by itself recorded its session once, and left nothing open.
+    assert_eq!(plays(&profile).len(), 1);
+    let texts = store::read_texts(&host.app().read()).unwrap();
+    assert_eq!(texts.local[LISTENING_KEY], "null");
 }
 
 #[test]

@@ -5,7 +5,8 @@
 //! Both platforms therefore count the same way. Facts are stored raw in `play_events`; the daily
 //! and hourly roll-ups are a cache that `rebuild_rollups` can recompute after a definition change.
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
 use crate::error::Result;
@@ -24,7 +25,7 @@ pub const SEEK_HOT_SPOT_MIN: i64 = 3;
 const SCROBBLE_MIN_TRACK_MS: i64 = 30_000;
 const SCROBBLE_CAP_MS: i64 = 240_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EndReason {
     Finished,
     UserNext,
@@ -74,7 +75,7 @@ impl EndReason {
 }
 
 /// One thing the player observed, with the media position at that moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fact {
     Play { at_ms: i64, position_ms: i64 },
     Pause { at_ms: i64, position_ms: i64 },
@@ -94,7 +95,7 @@ impl Fact {
 }
 
 /// Everything the player knows about one session of one song.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub song_id: String,
     pub started_at: i64,
@@ -207,7 +208,7 @@ pub struct Recorded {
 }
 
 /// Why a song started playing (`play_details.start_reason`, schema v2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum StartReason {
     /// The player advanced to it, or a play button built the queue it leads.
     Auto,
@@ -290,10 +291,18 @@ pub fn record(db: &mut Db, session: &Session) -> Result<Recorded> {
 }
 
 /// [`record`], with why the song started. Every seek of the session goes to `play_details`.
+///
+/// A session is stored once: the players keep the open one for the next start, should they be
+/// killed, and may hand it over again after it was stored.
 pub fn record_with(db: &mut Db, session: &Session, start: StartReason) -> Result<Recorded> {
     let device_id = db.device_id()?;
     let evaluation = evaluate(session);
     let tx = db.conn_mut().transaction()?;
+    let stored = "SELECT event_id FROM play_events WHERE song_id = ?1 AND started_at = ?2 AND device_id = ?3";
+    let stored = tx.query_row(stored, params![session.song_id, session.started_at, device_id], |r| r.get(0));
+    if let Some(event_id) = stored.optional()? {
+        return Ok(Recorded { event_id, evaluation });
+    }
     let seq: i64 =
         tx.query_row("SELECT coalesce(max(seq), 0) + 1 FROM play_events WHERE device_id = ?1", [&device_id], |r| {
             r.get(0)
@@ -700,6 +709,8 @@ mod tests {
             ];
             let r = record(&mut db, &s).unwrap();
             assert!(r.event_id.ends_with(&format!(":{}", i + 1)));
+            // Handed over again by a process that was killed: it is there already.
+            assert_eq!(record(&mut db, &s).unwrap(), r);
         }
         let snapshot = |db: &Db| -> Vec<(String, i64, i64, i64, i64, i64)> {
             db.conn()

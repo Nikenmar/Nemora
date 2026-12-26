@@ -17,7 +17,9 @@ use nemora_app::duels::{Candidate, Invites};
 use nemora_app::json::{self, Json};
 use nemora_app::model::{Action, ActionKind, Model};
 use nemora_app::persister::{Outcome, Persister};
-use nemora_app::playback::{Outside, Playback, Purpose, RESUME_KEY, Request, SOUND_KEY, Skip};
+use nemora_app::playback::{
+    LISTENING_KEY, Outside, Playback, Purpose, RESUME_KEY, Request, SOUND_KEY, Skip, left_open,
+};
 use nemora_app::player::{Engine, EngineEvent, ReverbSize};
 use nemora_app::sound::{Correction, FileWrites};
 use nemora_app::store::{self, NATIVE, Stamp};
@@ -124,6 +126,7 @@ impl<H: Host> Music<H> {
             .set_switched_sounds(own_sounds.into_iter().map(|(song, own)| (song, sounds::from_core(&own))).collect());
         let correction = Correction::from_saved(local(sounds::CORRECTION_KEY));
         let remembered = local(RESUME_KEY).map(str::to_owned);
+        let left_open = local(LISTENING_KEY).and_then(left_open);
 
         let runtime = tokio::runtime::Builder::new_current_thread().build().map_err(fail)?;
         let (inbox, messages) = channel();
@@ -148,6 +151,16 @@ impl<H: Host> Music<H> {
             invites: Invites::default(),
             since: Instant::now(),
         };
+        // Before anything is heard now, whose own text takes the place of this one.
+        if let Some((session, start)) = left_open {
+            desk.write(move |host, runtime| {
+                if let Err(error) = runtime.block_on(commands::record_session(host.clone(), host.app(), session, start))
+                {
+                    log::error!("the session of a process that was killed was not recorded: {error}");
+                }
+            });
+            desk.save(LISTENING_KEY, "null".to_owned());
+        }
         let outlets = Outlets::new(&playback)?;
         let saved = playback.model().local_storage().clone();
         let thread = std::thread::Builder::new()

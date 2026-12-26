@@ -39,9 +39,14 @@ pub const NATIVE: &str = "native";
 /// The web view's own `localStorage` keys kept beside the slices (`other/localKeys.ts` of 3.0.6):
 /// the playback sound, the headphone correction and the resume point, each as its text in
 /// `view.local.<key>`. Song Guessr's saved game is kept there too, by the native build alone until the
-/// web view writes it.
-pub const LOCAL_KEYS: [&str; 4] =
-    ["nemora.sound", "nemora.correction", "nemora.resumePosition", crate::guessr::STORAGE_KEY];
+/// web view writes it, and what is being heard, which is the native build's own.
+pub const LOCAL_KEYS: [&str; 5] = [
+    "nemora.sound",
+    "nemora.correction",
+    "nemora.resumePosition",
+    crate::guessr::STORAGE_KEY,
+    crate::playback::LISTENING_KEY,
+];
 const LOCAL_PREFIX: &str = "view.local.";
 
 /// Who writes, when, and the library's revision then.

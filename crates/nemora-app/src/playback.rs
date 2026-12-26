@@ -34,6 +34,9 @@ pub const SOUND_KEY: &str = "nemora.sound";
 /// The key of the position to resume at: the main state holds the whole queue, too heavy to write
 /// every few seconds.
 pub const RESUME_KEY: &str = "nemora.resumePosition";
+/// The key of what is being heard, written with the position: a process that is killed cannot close
+/// its session, so the next start records it ([`left_open`]).
+pub const LISTENING_KEY: &str = "nemora.listening";
 
 /// The engine, and what else is outside the model.
 pub trait Outside: Engine {
@@ -151,6 +154,29 @@ struct Listening {
     /// Where the song was heard last: the origin of a seek.
     last_position: i64,
     is_over: bool,
+}
+
+impl Listening {
+    /// The session, were it to end now; `None` for a song that is not recorded.
+    fn closed(&self, at_ms: i64, utc_offset_min: i64, position_ms: i64, reason: EndReason) -> Option<Session> {
+        let mut facts = self.facts.clone();
+        facts.push(Fact::End { at_ms, position_ms, reason });
+        (self.is_known && !self.song_id.is_empty()).then(|| Session {
+            song_id: self.song_id.clone(),
+            started_at: self.started_at,
+            utc_offset_min,
+            duration_ms: ms(self.duration),
+            source_kind: None,
+            source_id: None,
+            facts,
+        })
+    }
+}
+
+/// The session a killed process left open, from the text of [`LISTENING_KEY`]: it ended when it was
+/// written last. It is for [`Request::RecordSession`]'s way, and the key is to be cleared after.
+pub fn left_open(kept: &str) -> Option<(Session, StartReason)> {
+    serde_json::from_str(kept).ok()?
 }
 
 /// What has been tried for the files that fail now, by song id or path. Forgotten once music plays.
@@ -736,22 +762,26 @@ impl<O: Outside> Stage<'_, O> {
             (_, 0) => listening.last_position,
             (_, position) => position,
         };
-        let mut facts = std::mem::take(&mut listening.facts);
-        facts.push(Fact::End { at_ms, position_ms, reason });
-        if !listening.is_known || listening.song_id.is_empty() {
-            return;
-        }
-        let session = Session {
-            song_id: listening.song_id.clone(),
-            started_at: listening.started_at,
-            utc_offset_min,
-            duration_ms: ms(listening.duration),
-            source_kind: None,
-            source_id: None,
-            facts,
-        };
+        let Some(session) = listening.closed(at_ms, utc_offset_min, position_ms, reason) else { return };
         let start_reason = listening.start_reason;
         self.ask(Request::RecordSession(session, start_reason));
+        // After the session itself: were it lost in between, the next start would record it.
+        self.ask(Request::Save { key: LISTENING_KEY, text: "null".to_owned() });
+    }
+
+    /// Keeps what was heard so far, as if the application closed now.
+    fn keep_listening(&mut self, position: f64) {
+        let Some(listening) = self.core.listening.as_ref().filter(|listening| !listening.is_over) else { return };
+        if !listening.facts.iter().any(|fact| matches!(fact, Fact::Play { .. })) {
+            return;
+        }
+        let (at_ms, utc_offset_min) = (self.out.wall_clock(), self.out.utc_offset());
+        let session = listening.closed(at_ms, utc_offset_min, ms(position), EndReason::AppClosed);
+        let Some(session) = session else { return };
+        match serde_json::to_string(&(session, listening.start_reason)) {
+            Ok(text) => self.ask(Request::Save { key: LISTENING_KEY, text }),
+            Err(error) => log::warn!("what is being heard is not kept: {error}"),
+        }
     }
 
     /// Keeps where the song is for the next start; `at_once` on a pause, a seek and at the end.
@@ -766,6 +796,7 @@ impl<O: Outside> Stage<'_, O> {
             .collect();
         self.core.remembered_at = now;
         self.ask(Request::Save { key: RESUME_KEY, text: Json::Object(saved).stringify() });
+        self.keep_listening(player.position(now));
     }
 
     fn save_stopped_position(&mut self, player: &mut Player) {
