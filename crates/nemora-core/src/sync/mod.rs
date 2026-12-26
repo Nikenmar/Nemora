@@ -127,6 +127,10 @@ pub trait Storage {
     fn read(&mut self, at: &Snapshot, paths: &[String]) -> Result<Vec<Vec<u8>>>;
     /// Puts all the changes on top of the snapshot at once, or none of them.
     fn push(&mut self, onto: &Snapshot, changes: &[Change], message: &str) -> Result<Pushed>;
+    /// The revision it was last seen at, or was moved to, without asking.
+    fn seen_at(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// How a device calls itself for the others.
@@ -167,13 +171,7 @@ pub fn sync(
     let mut with = |f: &mut dyn FnMut(&mut Db) -> Result<()>| library(f);
     let mut report = Report::default();
     for _ in 0..TRIES {
-        let at = storage.snapshot()?;
-        // Whose storage it is comes before everything in it.
-        let vault = match at.files.contains_key(VAULT) {
-            true => storage.read(&at, &[VAULT.to_owned()])?.pop(),
-            false if at.files.keys().all(|p| is_harmless(p)) => None,
-            false => return Err(SyncError::NotOurs),
-        };
+        let (at, vault) = opened(storage)?;
         let mut place = Place::default();
         let mut wanted = Vec::new();
         with(&mut |db| {
@@ -204,6 +202,82 @@ pub fn sync(
         }
     }
     Err(SyncError::Busy)
+}
+
+/// What a sync would do now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    /// Nobody has put anything there yet.
+    pub is_empty: bool,
+    pub report: Report,
+    /// The other devices that take part, as [`devices`] tells them.
+    pub devices: Vec<(String, String, i64)>,
+}
+
+/// What [`sync`] would bring and send. Nothing is changed, neither here nor there: the same merge is
+/// done and taken back.
+pub fn look(
+    mut library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
+    storage: &mut dyn Storage,
+    this: &Device,
+) -> Result<Look> {
+    let (at, vault) = opened(storage)?;
+    let mut wanted = Vec::new();
+    library(&mut |db| {
+        wanted = undone(db, |db| {
+            meet(db, vault.as_deref())?;
+            unread(db, &at)
+        })?;
+        Ok(())
+    })?;
+    let contents = storage.read(&at, &wanted)?;
+    let files: Vec<(String, Vec<u8>)> = wanted.into_iter().zip(contents).collect();
+    let mut look = Look { is_empty: vault.is_none(), ..Look::default() };
+    library(&mut |db| {
+        look.report = Report::default();
+        look.devices = undone(db, |db| {
+            let place = meet(db, vault.as_deref())?;
+            if let Some(out) = merge(db, &at, &files, this, &place, &mut look.report)? {
+                look.report.went = count(&out);
+            }
+            Ok(devices(db)?)
+        })?;
+        Ok(())
+    })?;
+    Ok(look)
+}
+
+/// What the library has and the storage it knows has not, by kind as in a [`Report`].
+pub fn unsent(db: &mut Db) -> Result<BTreeMap<String, usize>> {
+    undone(db, |db| {
+        let (me, devices) = (db.device_id()?, told_devices(db.conn())?);
+        let records = facts::unsent(db.conn(), &me, &devices)?;
+        let docs = docs::unsent(db.conn(), &facts::Names::read(db.conn())?, &HashSet::new())?;
+        Ok(count(&Outgoing { changes: Vec::new(), records, docs, token: String::new() }))
+    })
+}
+
+/// Runs `f` and takes back everything it did to the library.
+fn undone<T>(db: &mut Db, f: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
+    let mut out = None;
+    let taken_back: Result<()> = db.with_write_tx_in(|db| {
+        out = Some(f(db));
+        // Any error rolls the transaction back; this one is seen by nobody.
+        Err(SyncError::Busy)
+    });
+    out.unwrap_or_else(|| Err(taken_back.err().unwrap_or(SyncError::Busy)))
+}
+
+/// The storage as it is now, and its `vault.json` if it has one. Whose storage it is comes before
+/// everything in it.
+fn opened(storage: &mut dyn Storage) -> Result<(Snapshot, Option<Vec<u8>>)> {
+    let at = storage.snapshot()?;
+    let vault = match at.files.contains_key(VAULT) {
+        true => storage.read(&at, &[VAULT.to_owned()])?.pop(),
+        false if at.files.keys().all(|p| is_harmless(p)) => None,
+        false => return Err(SyncError::NotOurs),
+    };
+    Ok((at, vault))
 }
 
 /// What a new repository may have before Nemora writes to it.
@@ -595,11 +669,12 @@ pub(crate) fn told_devices(conn: &rusqlite::Connection) -> crate::Result<HashSet
     Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The devices that take part, as the storage had them when it was last read: name, kind and the
-/// time each last gave something.
+/// The other devices that take part, as the storage had them when it was last read: name, kind and
+/// the time each last gave something.
 pub fn devices(db: &Db) -> crate::Result<Vec<(String, String, i64)>> {
     let docs = docs::bases(db.conn())?;
     let text = |v: &Value| v.as_str().unwrap_or("").to_owned();
-    let of = docs.iter().filter(|(path, _)| path.starts_with("devices/"));
+    let own = format!("devices/{}.json", db.device_id()?);
+    let of = docs.iter().filter(|(path, _)| path.starts_with("devices/") && **path != own);
     Ok(of.map(|(_, d)| (text(&d["name"]), text(&d["kind"]), d["last"].as_i64().unwrap_or(0))).collect())
 }

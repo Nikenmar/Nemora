@@ -55,11 +55,13 @@ pub enum PrivacyEntry {
     Spotify,
     /// `privacySettings.online.discord` — Deezer and iTunes for the cover in the Discord status.
     Discord,
+    /// `privacySettings.online.sync` — GitHub, for Nemora Cloud Sync.
+    Sync,
 }
 
 impl PrivacyEntry {
     /// All entries in the exact order shown by `PrivacyPrompt.tsx`.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Updates,
         Self::Lyrics,
         Self::Pages,
@@ -70,6 +72,7 @@ impl PrivacyEntry {
         Self::Agents,
         Self::Spotify,
         Self::Discord,
+        Self::Sync,
     ];
 
     /// The `privacySettings.online.<key>` identifier in `PrivacyPrompt.tsx` and the locale files.
@@ -85,6 +88,7 @@ impl PrivacyEntry {
             Self::Agents => "agents",
             Self::Spotify => "spotify",
             Self::Discord => "discord",
+            Self::Sync => "sync",
         }
     }
 
@@ -105,6 +109,7 @@ impl PrivacyEntry {
             Self::Agents => 7,
             Self::Spotify => 8,
             Self::Discord => 9,
+            Self::Sync => 10,
         }
     }
 }
@@ -126,7 +131,7 @@ impl fmt::Display for PrivacyEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivacyPolicy {
     allow_network: bool,
-    allowed_entries: [bool; 10],
+    allowed_entries: [bool; 11],
 }
 
 impl Default for PrivacyPolicy {
@@ -138,12 +143,12 @@ impl Default for PrivacyPolicy {
 impl PrivacyPolicy {
     /// Allows all [`PrivacyEntry`] categories, matching Nemora 3.0.5's current preferences.
     pub const fn allow_all() -> Self {
-        Self { allow_network: true, allowed_entries: [true; 10] }
+        Self { allow_network: true, allowed_entries: [true; 11] }
     }
 
     /// Refuses every outbound network request regardless of category.
     pub const fn deny_all() -> Self {
-        Self { allow_network: false, allowed_entries: [false; 10] }
+        Self { allow_network: false, allowed_entries: [false; 11] }
     }
 
     /// Derives the policy from `UserData` JSON (`nemora_app::user_data`).

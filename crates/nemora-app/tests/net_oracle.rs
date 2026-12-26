@@ -741,7 +741,8 @@ fn privacy_entry_list_matches_settings_privacy_prompt() {
             "autoEq",
             "agents",
             "spotify",
-            "discord"
+            "discord",
+            "sync"
         ]
     );
     for entry in PrivacyEntry::ALL {

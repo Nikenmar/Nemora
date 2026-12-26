@@ -355,6 +355,39 @@ fn plays_of_two_devices_become_one_history() {
 }
 
 #[test]
+fn a_look_tells_what_a_sync_then_does_and_changes_nothing() {
+    let mut p = Pair::new();
+    playlists::create(&p.a, "Road").unwrap();
+    playlists::set_favorite(&p.a, &song_id(2), true).unwrap();
+    play(&mut p.a, 1, 180_000, EndReason::Finished, StartReason::Auto);
+    settled(&mut p.a, &p.shelf);
+    later(1_000_000);
+    play(&mut p.b, 3, 180_000, EndReason::Finished, StartReason::Auto);
+    let this = Device { name: "Test".into(), kind: "desktop" };
+    let whole = |db: &mut Db| {
+        let rows = |sql| facts::rows(db.conn(), sql, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap();
+        let known = rows("SELECT kind, key FROM sync_known UNION SELECT path, blob FROM sync_files");
+        (rows("SELECT key, value FROM meta"), known, dump(db))
+    };
+    let (before, states) = (whole(&mut p.b), p.shelf.borrow().states.len());
+    let look = look(|f| f(&mut p.b), &mut Shaky::steady(&p.shelf), &this).unwrap();
+    assert!(whole(&mut p.b) == before && p.shelf.borrow().states.len() == states);
+    assert!(!look.is_empty);
+    assert_eq!(look.devices.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["Test"]);
+    let done = settled(&mut p.b, &p.shelf);
+    assert_eq!(look.report, done);
+    assert_eq!((done.came["play"], done.came["heart"], done.came["doc"], done.went["play"]), (1, 1, 1, 1));
+    assert!(unsent(&mut p.b).unwrap().is_empty());
+    playlists::create(&p.b, "Home").unwrap();
+    play(&mut p.b, 4, 180_000, EndReason::Finished, StartReason::Auto);
+    assert_eq!(unsent(&mut p.b).unwrap(), BTreeMap::from([("doc".to_owned(), 1), ("play".to_owned(), 1)]));
+
+    // A new storage: nothing there, and all of the library to give.
+    let look = super::look(|f| f(&mut p.b), &mut Shaky::steady(&Rc::default()), &this).unwrap();
+    assert!(look.is_empty && look.report.came.is_empty() && look.report.went["song"] == 10, "{look:?}");
+}
+
+#[test]
 fn a_device_without_the_files_knows_the_songs_by_name() {
     let mut p = Pair::new();
     play(&mut p.a, 3, 180_000, EndReason::Finished, StartReason::Auto);

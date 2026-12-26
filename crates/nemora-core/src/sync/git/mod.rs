@@ -253,6 +253,10 @@ impl Storage for Git {
         self.seen = Some(Seen::new(&commit.id, files, contents));
         Ok(Pushed::Done(ids))
     }
+
+    fn seen_at(&self) -> Option<&str> {
+        self.seen.as_ref().map(|s| s.at.revision.as_str())
+    }
 }
 
 /// A line of git's protocol: its length in four hexadecimal digits, then itself.

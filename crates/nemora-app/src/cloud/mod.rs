@@ -1,0 +1,817 @@
+//! Nemora Cloud Sync as an application has it: signing in, the repository, the first meeting, and
+//! from then on a sync now and again. What the libraries do with each other is `nemora_core::sync`.
+//!
+//! All of it happens on one thread of its own. The application gives it a [`Home`] (the library, a
+//! place for the token, ears) and [`Order`]s, and shows its [`Status`].
+
+pub mod github;
+pub mod rhythm;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use nemora_core::db::Db;
+use nemora_core::settings;
+use nemora_core::sync::{self, Device, Git, Report, Storage, SyncError, Trouble};
+use serde::{Deserialize, Serialize};
+
+use github::{Answer, Code, GitHub, Repository, Token};
+use rhythm::{Rhythm, Turn};
+
+/// `settings_device` key of what is kept between the starts. The token is not in it.
+const KEPT: &str = "cloud";
+/// How many of the last syncs are shown.
+const PAST: usize = 20;
+/// The library's changes are looked at this often.
+const STEP: Duration = Duration::from_secs(5);
+/// A token is renewed this long before it ends.
+const RENEWED_BEFORE: i64 = 10 * 60_000;
+/// While the user makes a repository and gives access to it, GitHub is asked about it this often, and
+/// not longer than this.
+const CHOOSING: (i64, i64) = (5_000, 30 * 60_000);
+
+/// What the application is for the cloud.
+pub trait Home: Send + 'static {
+    /// Lends the library for writing.
+    fn library(&self, work: &mut dyn FnMut(&mut Db) -> Result<(), SyncError>) -> Result<(), SyncError>;
+    /// Grows with every change of the library that somebody could notice.
+    fn revision(&self) -> u64;
+    /// Copies the library aside, before it meets others for the first time.
+    fn back_up(&self) -> Result<(), String>;
+    /// The token, kept where only this user of this device can read it.
+    fn secret(&self) -> Option<String>;
+    fn keep_secret(&self, secret: Option<&str>) -> Result<(), String>;
+    fn device(&self) -> Device;
+    /// The status is another one.
+    fn told(&self);
+    /// Something came: what is on the screen is to be read again.
+    fn came(&self, report: &Report);
+}
+
+/// What the user asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Order {
+    SignIn,
+    /// Out of signing in, choosing or meeting, back to how it was.
+    Cancel,
+    /// Look for repositories again.
+    Again,
+    /// Takes the repository of this name.
+    Choose(String),
+    /// Begins to sync with the repository that was looked at.
+    Join,
+    Sync,
+    /// Tells what a sync would do, and does nothing.
+    Look,
+    SetAutomatic(bool),
+    /// Forgets the account and the repository; the library stays as it is on both sides.
+    Leave,
+    /// The user is back at the window.
+    Woke,
+}
+
+enum Message {
+    Order(Order),
+    /// The last sync before the application goes.
+    Finish(Sender<()>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stage {
+    Off,
+    /// The user types this code on GitHub.
+    Code {
+        code: String,
+        page: String,
+    },
+    /// Signed in; a repository is to be chosen, or made and opened to Nemora first.
+    Choosing {
+        repositories: Vec<Repository>,
+        new_repository: String,
+        give_access: String,
+    },
+    /// What there is and what would come and go; `None` while it is looked at.
+    Meeting {
+        seen: Option<Seen>,
+    },
+    On,
+}
+
+/// What is being done at this moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    Asking,
+    Looking,
+    Syncing,
+}
+
+/// Why something did not go; [`Problem::key`] names the words for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// The network, or GitHub is not itself.
+    Away(String),
+    SignIn,
+    NoAccess(String),
+    Refused(String),
+    Odd(String),
+    /// The repository holds something else.
+    NotOurs,
+    /// Another device has a newer Nemora.
+    TooNew,
+    Broken(String),
+    Behind,
+    Busy,
+    /// The library itself.
+    Library(String),
+    /// The user said no on GitHub, or the code has ended.
+    Denied,
+    TooLate,
+}
+
+impl Problem {
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Away(_) => "away",
+            Self::SignIn => "signIn",
+            Self::NoAccess(_) => "noAccess",
+            Self::Refused(_) => "refused",
+            Self::Odd(_) => "odd",
+            Self::NotOurs => "notOurs",
+            Self::TooNew => "tooNew",
+            Self::Broken(_) => "broken",
+            Self::Behind => "behind",
+            Self::Busy => "busy",
+            Self::Library(_) => "library",
+            Self::Denied => "denied",
+            Self::TooLate => "tooLate",
+        }
+    }
+
+    /// What the other side said, in its own words.
+    pub fn said(&self) -> Option<&str> {
+        match self {
+            Self::Away(said) | Self::NoAccess(said) | Self::Refused(said) | Self::Odd(said) => Some(said),
+            Self::Broken(said) | Self::Library(said) => Some(said),
+            _ => None,
+        }
+    }
+
+    /// Whether it may be gone the next time, without the user.
+    fn will_pass(&self) -> bool {
+        matches!(self, Self::Away(_) | Self::Odd(_) | Self::Behind | Self::Busy | Self::Library(_))
+    }
+}
+
+impl From<Trouble> for Problem {
+    fn from(trouble: Trouble) -> Self {
+        match trouble {
+            Trouble::Away(said) => Self::Away(said),
+            Trouble::SignIn => Self::SignIn,
+            Trouble::NoAccess(said) => Self::NoAccess(said),
+            Trouble::Refused(said) => Self::Refused(said),
+            Trouble::Odd(said) => Self::Odd(said),
+        }
+    }
+}
+
+impl From<SyncError> for Problem {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Storage(trouble) => trouble.into(),
+            SyncError::Library(error) => Self::Library(error.to_string()),
+            SyncError::NotOurs => Self::NotOurs,
+            SyncError::TooNew => Self::TooNew,
+            broken @ SyncError::Broken { .. } => Self::Broken(broken.to_string()),
+            SyncError::Behind => Self::Behind,
+            SyncError::Busy => Self::Busy,
+        }
+    }
+}
+
+type Counts = BTreeMap<String, usize>;
+
+/// What was found in the storage, before a sync or instead of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    /// This device would be the first.
+    pub is_empty: bool,
+    pub devices: Vec<Member>,
+    pub came: Counts,
+    pub went: Counts,
+}
+
+/// Another device that takes part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    /// `desktop` or `phone`.
+    pub kind: String,
+    /// When it last gave something.
+    pub last: i64,
+}
+
+/// A sync that brought or sent something, or was asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Past {
+    pub at: i64,
+    pub came: Counts,
+    pub went: Counts,
+    /// The playlists and tierlists that both sides had changed.
+    #[serde(default)]
+    pub merged: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Status {
+    pub stage: Stage,
+    pub doing: Option<Doing>,
+    pub problem: Option<Problem>,
+    pub login: Option<String>,
+    pub repository: Option<Repository>,
+    pub is_automatic: bool,
+    /// When both sides were last found alike.
+    pub synced_at: Option<i64>,
+    /// The latest first.
+    pub past: Vec<Past>,
+    /// The answer to [`Order::Look`], until the next sync.
+    pub seen: Option<Seen>,
+    pub devices: Vec<Member>,
+    /// This build can sign in.
+    pub is_possible: bool,
+}
+
+/// What is kept between the starts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Kept {
+    login: String,
+    repository: Option<Repository>,
+    is_automatic: bool,
+    synced_at: Option<i64>,
+    past: Vec<Past>,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self { login: String::new(), repository: None, is_automatic: true, synced_at: None, past: Vec::new() }
+    }
+}
+
+/// Opens the storage at an address with a token.
+type Open = Box<dyn Fn(&str, &str) -> Box<dyn Storage + Send> + Send>;
+
+pub struct Cloud {
+    orders: Sender<Message>,
+    status: Arc<Mutex<Status>>,
+}
+
+impl Cloud {
+    pub fn start(home: impl Home, github: GitHub) -> std::io::Result<Self> {
+        Self::start_with(home, github, Box::new(|url, token| Box::new(Git::new(url, token))))
+    }
+
+    fn start_with(home: impl Home, github: GitHub, open: Open) -> std::io::Result<Self> {
+        let (orders, asked) = channel();
+        let worker = Worker::new(Box::new(home), github, open);
+        let status = Arc::clone(&worker.status);
+        std::thread::Builder::new().name("cloud-sync".into()).spawn(move || worker.run(&asked))?;
+        Ok(Self { orders, status })
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn order(&self, order: Order) {
+        let _ = self.orders.send(Message::Order(order));
+    }
+
+    /// Sends what is left, if there is anything, and waits no longer than this. What does not make it
+    /// goes with the next start.
+    pub fn finish(&self, within: Duration) {
+        let (done, is_done) = channel();
+        if self.orders.send(Message::Finish(done)).is_ok() {
+            let _ = is_done.recv_timeout(within);
+        }
+    }
+}
+
+/// A code that waits for the user.
+struct Waiting {
+    code: Code,
+    ends: i64,
+    ask_at: i64,
+}
+
+struct Worker {
+    home: Box<dyn Home>,
+    github: GitHub,
+    open: Open,
+    status: Arc<Mutex<Status>>,
+    kept: Kept,
+    token: Option<Token>,
+    waiting: Option<Waiting>,
+    /// Since when a repository is being chosen, and when GitHub was last asked about them.
+    choosing: Option<(i64, i64)>,
+    /// The repository that is being met, not yet kept.
+    meeting: Option<Repository>,
+    /// Repositories that were looked at and hold something else.
+    not_ours: Vec<String>,
+    /// With the address and the token it was opened with.
+    storage: Option<((String, String), Box<dyn Storage + Send>)>,
+    rhythm: Rhythm,
+    now: fn() -> i64,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+impl Worker {
+    fn new(home: Box<dyn Home>, github: GitHub, open: Open) -> Self {
+        let mut kept = Kept::default();
+        let mut devices = Vec::new();
+        let read = home.library(&mut |db| {
+            let saved = settings::device(db, KEPT)?.and_then(|v| serde_json::from_value(v).ok());
+            kept = saved.unwrap_or_default();
+            devices = members(sync::devices(db)?);
+            Ok(())
+        });
+        if let Err(error) = read {
+            log::warn!("cloud sync: what was kept: {error}");
+        }
+        let token: Option<Token> = home.secret().and_then(|s| serde_json::from_str(&s).ok());
+        let is_on = kept.repository.is_some();
+        let status = Status {
+            stage: if is_on { Stage::On } else { Stage::Off },
+            doing: None,
+            problem: (is_on && token.is_none()).then_some(Problem::SignIn),
+            login: is_on.then(|| kept.login.clone()),
+            repository: kept.repository.clone(),
+            is_automatic: kept.is_automatic,
+            synced_at: kept.synced_at,
+            past: kept.past.clone(),
+            seen: None,
+            devices,
+            is_possible: github.is_known(),
+        };
+        let rhythm = Rhythm::new(now_ms(), home.revision());
+        Self {
+            home,
+            github,
+            open,
+            status: Arc::new(Mutex::new(status)),
+            kept,
+            token,
+            waiting: None,
+            choosing: None,
+            meeting: None,
+            not_ours: Vec::new(),
+            storage: None,
+            rhythm,
+            now: now_ms,
+        }
+    }
+
+    fn run(mut self, orders: &Receiver<Message>) {
+        loop {
+            // Who does not sync costs nothing.
+            let is_idle = !self.is_running() && self.waiting.is_none() && self.choosing.is_none();
+            let next = if is_idle {
+                orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                orders.recv_timeout(STEP)
+            };
+            match next {
+                Ok(Message::Order(order)) => self.obey(order),
+                Ok(Message::Finish(done)) => {
+                    if self.is_running() && self.unsent().is_some() {
+                        self.sync(false);
+                    }
+                    let _ = done.send(());
+                    return;
+                }
+                Err(RecvTimeoutError::Timeout) => self.step(),
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn is_on(&self) -> bool {
+        self.kept.repository.is_some()
+    }
+
+    /// It syncs by itself.
+    fn is_running(&self) -> bool {
+        self.is_on() && self.kept.is_automatic && self.token.is_some()
+    }
+
+    fn say(&self, change: impl FnOnce(&mut Status)) {
+        {
+            let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = status.clone();
+            change(&mut status);
+            if *status == before {
+                return;
+            }
+        }
+        self.home.told();
+    }
+
+    /// Goes to a stage, with whatever was wrong before forgotten.
+    fn go(&self, stage: Stage) {
+        self.say(|status| {
+            status.stage = stage;
+            status.doing = None;
+            status.problem = None;
+        });
+    }
+
+    fn fail(&self, problem: Problem) {
+        log::warn!("cloud sync: {problem:?}");
+        self.say(|status| {
+            status.doing = None;
+            status.problem = Some(problem);
+        });
+    }
+
+    fn begin(&self, doing: Doing) {
+        self.say(|status| {
+            status.doing = Some(doing);
+            status.problem = None;
+        });
+    }
+
+    fn keep(&self) {
+        let kept = serde_json::to_value(&self.kept).unwrap_or_default();
+        let saved = self.home.library(&mut |db| Ok(settings::set_device(db, KEPT, &kept)?));
+        if let Err(error) = saved {
+            log::warn!("cloud sync: its state was not kept: {error}");
+        }
+        self.say(|status| {
+            status.login = Some(self.kept.login.clone()).filter(|login| !login.is_empty());
+            status.repository = self.kept.repository.clone();
+            status.is_automatic = self.kept.is_automatic;
+            status.synced_at = self.kept.synced_at;
+            status.past = self.kept.past.clone();
+        });
+    }
+
+    fn keep_token(&mut self, token: Option<Token>) {
+        let secret = token.as_ref().and_then(|t| serde_json::to_string(t).ok());
+        if let Err(error) = self.home.keep_secret(secret.as_deref()) {
+            // It holds until Nemora is closed.
+            log::warn!("cloud sync: the sign-in was not kept: {error}");
+        }
+        self.token = token;
+    }
+
+    // ----- what the user asks --------------------------------------------------------------------
+
+    fn obey(&mut self, order: Order) {
+        match order {
+            Order::SignIn => self.sign_in(),
+            Order::Cancel => self.cancel(),
+            Order::Again => self.choose(),
+            Order::Choose(name) => {
+                let known = match &self.status.lock().unwrap_or_else(PoisonError::into_inner).stage {
+                    Stage::Choosing { repositories, .. } => {
+                        repositories.iter().find(|r| r.name == name && r.is_private).cloned()
+                    }
+                    _ => None,
+                };
+                if let Some(repository) = known {
+                    self.meet(repository);
+                }
+            }
+            Order::Join => self.join(),
+            Order::Sync if self.is_on() => self.sync(true),
+            Order::Look if self.is_on() => self.look(),
+            Order::SetAutomatic(is_automatic) => {
+                self.kept.is_automatic = is_automatic;
+                self.keep();
+                self.rhythm = Rhythm::new((self.now)(), self.home.revision());
+            }
+            Order::Leave => {
+                self.keep_token(None);
+                self.storage = None;
+                self.kept = Kept::default();
+                self.keep();
+                self.say(|status| status.seen = None);
+                self.cancel();
+            }
+            Order::Woke if self.choosing.is_some() => self.choose(),
+            Order::Woke => self.rhythm.wake((self.now)()),
+            Order::Sync | Order::Look => {}
+        }
+    }
+
+    fn cancel(&mut self) {
+        (self.waiting, self.choosing, self.meeting) = (None, None, None);
+        self.not_ours.clear();
+        if self.is_on() {
+            self.go(Stage::On);
+            if self.token.is_none() {
+                self.say(|status| status.problem = Some(Problem::SignIn));
+            }
+        } else {
+            self.keep_token(None);
+            self.go(Stage::Off);
+        }
+    }
+
+    fn sign_in(&mut self) {
+        self.begin(Doing::Asking);
+        match self.github.code() {
+            Ok(code) => {
+                let now = (self.now)();
+                self.go(Stage::Code { code: code.user.clone(), page: code.page.clone() });
+                let (ends, ask_at) = (now + code.seconds * 1000, now + code.interval * 1000);
+                self.waiting = Some(Waiting { code, ends, ask_at });
+            }
+            Err(trouble) => self.fail(trouble.into()),
+        }
+    }
+
+    /// Whether the user has typed the code by now.
+    fn ask_about_code(&mut self) {
+        let now = (self.now)();
+        let Some(waiting) = self.waiting.as_mut().filter(|w| now >= w.ask_at) else { return };
+        let ended = |worker: &mut Self, problem| {
+            worker.cancel();
+            worker.fail(problem);
+        };
+        match self.github.answer(&waiting.code, now) {
+            Ok(Answer::NotYet(_)) if now >= waiting.ends => ended(self, Problem::TooLate),
+            Ok(Answer::NotYet(seconds)) => waiting.ask_at = now + seconds * 1000,
+            // The network may come back before the code ends.
+            Err(Trouble::Away(_)) if now < waiting.ends => waiting.ask_at = now + waiting.code.interval * 1000,
+            Ok(Answer::Yes(token)) => {
+                self.waiting = None;
+                self.keep_token(Some(token));
+                self.signed_in();
+            }
+            Ok(Answer::No) => ended(self, Problem::Denied),
+            Ok(Answer::TooLate) => ended(self, Problem::TooLate),
+            Err(trouble) => ended(self, trouble.into()),
+        }
+    }
+
+    fn signed_in(&mut self) {
+        let login = self.with_token(|github, token| github.login(token));
+        match login {
+            Ok(login) => self.kept.login = login,
+            Err(problem) => {
+                self.cancel();
+                return self.fail(problem);
+            }
+        }
+        if self.is_on() {
+            // Signed in again: everything else is as it was.
+            self.keep();
+            self.go(Stage::On);
+            self.sync(true);
+        } else {
+            self.say(|status| status.login = Some(self.kept.login.clone()));
+            self.go(self.choice(Vec::new()));
+            self.begin(Doing::Asking);
+            self.choose();
+        }
+    }
+
+    fn choice(&self, repositories: Vec<Repository>) -> Stage {
+        let (new_repository, give_access) = (self.github.new_repository(), self.github.give_access());
+        Stage::Choosing { repositories, new_repository, give_access }
+    }
+
+    /// Looks what repositories Nemora may use. One that is alone is taken without a question; one that
+    /// anybody can read never is, for what is listened to is nobody's business.
+    fn choose(&mut self) {
+        let now = (self.now)();
+        self.choosing = Some((self.choosing.map_or(now, |(since, _)| since), now));
+        self.meeting = None;
+        match self.with_token(|github, token| github.repositories(token)) {
+            Ok(mut found) if found.len() == 1 && found[0].is_private && !self.not_ours.contains(&found[0].name) => {
+                self.meet(found.remove(0));
+            }
+            Ok(found) => {
+                let stage = self.choice(found);
+                self.say(|status| {
+                    // What was wrong stays on the screen until something is different.
+                    if status.stage != stage || !matches!(status.problem, Some(Problem::NotOurs)) {
+                        status.problem = None;
+                    }
+                    (status.stage, status.doing, status.repository) = (stage, None, None);
+                });
+            }
+            Err(problem) => self.fail(problem),
+        }
+    }
+
+    /// Looks into a repository before anything is done with it.
+    fn meet(&mut self, repository: Repository) {
+        self.choosing = None;
+        self.go(Stage::Meeting { seen: None });
+        self.say(|status| status.repository = Some(repository.clone()));
+        self.begin(Doing::Looking);
+        self.meeting = Some(repository.clone());
+        match self.look_into() {
+            Ok(seen) => self.go(Stage::Meeting { seen: Some(seen) }),
+            Err(Problem::NotOurs) => {
+                // Back to the choice, with this one not taken again by itself.
+                self.not_ours.push(repository.name);
+                self.choose();
+                self.say(|status| status.problem = Some(Problem::NotOurs));
+            }
+            Err(problem) => self.fail(problem),
+        }
+    }
+
+    fn join(&mut self) {
+        let Some(repository) = self.meeting.clone() else { return };
+        self.begin(Doing::Syncing);
+        if let Err(error) = self.home.back_up() {
+            return self.fail(Problem::Library(error));
+        }
+        self.kept.repository = Some(repository);
+        self.meeting = None;
+        self.keep();
+        self.go(Stage::On);
+        self.sync(true);
+    }
+
+    fn look(&mut self) {
+        self.begin(Doing::Looking);
+        match self.look_into() {
+            Ok(seen) => self.say(|status| {
+                status.doing = None;
+                status.seen = Some(seen);
+            }),
+            Err(problem) => self.fail(problem),
+        }
+    }
+
+    // ----- by itself -----------------------------------------------------------------------------
+
+    fn step(&mut self) {
+        self.ask_about_code();
+        let now = (self.now)();
+        match self.choosing {
+            Some((since, _)) if now - since > CHOOSING.1 => self.choosing = None,
+            Some((_, asked)) if now - asked >= CHOOSING.0 => self.choose(),
+            _ => {}
+        }
+        if !self.is_running() {
+            return;
+        }
+        match self.rhythm.turn(now, self.home.revision()) {
+            Turn::Rest => {}
+            Turn::Count => {
+                let unsent = self.unsent();
+                self.rhythm.counted(unsent);
+            }
+            Turn::Ask => {
+                let known = self.storage.as_ref().and_then(|(_, s)| s.seen_at()).map(str::to_owned);
+                match self.with_storage(|storage, _, _| storage.snapshot()) {
+                    Ok(at) if Some(&at.revision) == known.as_ref() => self.rhythm.asked(now),
+                    Ok(_) => self.sync(false),
+                    Err(problem) => self.missed(problem),
+                }
+            }
+            Turn::Sync => self.sync(false),
+        }
+    }
+
+    /// `None` when everything is sent; otherwise whether the user's own work waits, and not only what
+    /// was played and found.
+    fn unsent(&self) -> Option<bool> {
+        let mut unsent = Counts::new();
+        let counted = self.home.library(&mut |db| {
+            unsent = sync::unsent(db)?;
+            Ok(())
+        });
+        if let Err(error) = counted {
+            log::warn!("cloud sync: what is unsent: {error}");
+        }
+        let is_slow = |kind: &String| ["play", "song", "sound", "day", "lost", "found"].contains(&kind.as_str());
+        (!unsent.is_empty()).then(|| !unsent.keys().all(is_slow))
+    }
+
+    fn missed(&mut self, problem: Problem) {
+        self.rhythm.failed((self.now)(), problem.will_pass());
+        self.fail(problem);
+    }
+
+    /// `is_asked`: the user wants to see that it was done, even when there was nothing to do.
+    fn sync(&mut self, is_asked: bool) {
+        self.begin(Doing::Syncing);
+        let revision = self.home.revision();
+        let report = self.with_storage(|storage, home, this| sync::sync(|f| home.library(f), storage, this));
+        let report = match report {
+            Ok(report) => report,
+            Err(problem) => return self.missed(problem),
+        };
+        if !report.came.is_empty() {
+            self.home.came(&report);
+        }
+        let now = (self.now)();
+        self.rhythm.synced(now, revision);
+        self.kept.synced_at = Some(now);
+        if is_asked || !report.came.is_empty() || !report.went.is_empty() {
+            let merged = report.merged.iter().map(|m| m.name.clone()).filter(|name| !name.is_empty()).collect();
+            self.kept.past.insert(0, Past { at: now, came: report.came, went: report.went, merged });
+            self.kept.past.truncate(PAST);
+        }
+        let mut devices = Vec::new();
+        let read = self.home.library(&mut |db| {
+            devices = members(sync::devices(db)?);
+            Ok(())
+        });
+        if let Err(error) = read {
+            log::warn!("cloud sync: the devices: {error}");
+        }
+        self.keep();
+        self.say(|status| {
+            status.doing = None;
+            status.problem = None;
+            status.seen = None;
+            status.devices = devices;
+        });
+    }
+
+    fn look_into(&mut self) -> Result<Seen, Problem> {
+        let look = self.with_storage(|storage, home, this| sync::look(|f| home.library(f), storage, this))?;
+        let (came, went) = (look.report.came, look.report.went);
+        Ok(Seen { is_empty: look.is_empty, devices: members(look.devices), came, went })
+    }
+
+    // ----- the way to GitHub ---------------------------------------------------------------------
+
+    /// A token that holds, a new one if it is about to end or `is_refused`.
+    fn token(&mut self, is_refused: bool) -> Result<String, Problem> {
+        let now = (self.now)();
+        let token = self.token.clone().ok_or(Problem::SignIn)?;
+        let ends = token.until.is_some_and(|until| until - now < RENEWED_BEFORE);
+        if !ends && !is_refused {
+            return Ok(token.access);
+        }
+        let renewal = token.renewal.ok_or(Problem::SignIn)?;
+        match self.github.renew(&renewal, now) {
+            Ok(token) => {
+                let access = token.access.clone();
+                self.keep_token(Some(token));
+                Ok(access)
+            }
+            Err(trouble) => {
+                if trouble == Trouble::SignIn {
+                    self.keep_token(None);
+                }
+                Err(trouble.into())
+            }
+        }
+    }
+
+    /// Does `work` with a token, and once more with a new one if it was refused.
+    fn with_token<T>(&mut self, work: impl Fn(&GitHub, &str) -> Result<T, Trouble>) -> Result<T, Problem> {
+        let token = self.token(false)?;
+        match work(&self.github, &token) {
+            Err(Trouble::SignIn) => {
+                let token = self.token(true)?;
+                Ok(work(&self.github, &token)?)
+            }
+            done => Ok(done?),
+        }
+    }
+
+    fn with_storage<T>(
+        &mut self,
+        mut work: impl FnMut(&mut dyn Storage, &dyn Home, &Device) -> Result<T, SyncError>,
+    ) -> Result<T, Problem> {
+        let repository = self.meeting.as_ref().or(self.kept.repository.as_ref());
+        let repository = repository.ok_or_else(|| Problem::NoAccess("no repository is chosen".into()))?;
+        let (url, this) = (repository.url.clone(), self.home.device());
+        let mut is_refused = false;
+        loop {
+            let with = (url.clone(), self.token(is_refused)?);
+            if self.storage.as_ref().is_none_or(|(was, _)| *was != with) {
+                self.storage = Some((with.clone(), (self.open)(&with.0, &with.1)));
+            }
+            let Some((_, storage)) = &mut self.storage else { return Err(Problem::SignIn) };
+            match work(storage.as_mut(), self.home.as_ref(), &this) {
+                Err(SyncError::Storage(Trouble::SignIn)) if !is_refused => is_refused = true,
+                done => return Ok(done?),
+            }
+        }
+    }
+}
+
+fn members(devices: Vec<(String, String, i64)>) -> Vec<Member> {
+    let mut members: Vec<Member> = devices.into_iter().map(|(name, kind, last)| Member { name, kind, last }).collect();
+    members.sort_by_key(|m| std::cmp::Reverse(m.last));
+    members
+}

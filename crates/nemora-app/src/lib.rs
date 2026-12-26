@@ -2,6 +2,7 @@
 //! what the web view keeps in its own state today and reads and writes
 //! it in the same format, so a profile moves between the web build and the native one.
 
+pub mod cloud;
 pub mod duels;
 pub mod equalizer;
 pub mod events;
