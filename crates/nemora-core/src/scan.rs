@@ -620,7 +620,7 @@ fn walk_with_fs<F: ScanFs>(
     }
 }
 
-fn is_supported(path: &Path) -> bool {
+pub(crate) fn is_supported(path: &Path) -> bool {
     if path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(crate::safe_file::SUFFIX.as_bytes())) {
         // A song on its way ([`crate::sync::music::PlainFolder::hidden`]).
         return false;

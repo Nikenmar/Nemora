@@ -267,7 +267,7 @@ fn files_that_are_alike_come_as_differences() {
     let ids: String = at.files.values().map(|id| format!("{id}\n")).collect();
     child.stdin.take().unwrap().write_all(ids.as_bytes()).unwrap();
     let pack = child.wait_with_output().unwrap().stdout;
-    let objects = object::unpack(&pack).unwrap();
+    let objects = object::unpack(&pack, 1 << 30).unwrap();
     assert_eq!(objects.len(), 40);
     let whole = object::pack(&objects.values().collect::<Vec<_>>()).unwrap();
     assert!(pack.len() * 4 < whole.len(), "{} of {}", pack.len(), whole.len());

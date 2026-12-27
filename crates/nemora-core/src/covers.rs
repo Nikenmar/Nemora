@@ -72,12 +72,15 @@ impl CoverStore {
 
     /// Keeps a picture another device gave by its [`largest`](Self::largest) thumbnail.
     pub fn take_in(&self, hash: &str, largest: &[u8]) -> Result<PictureSize> {
-        // The same bytes: encoded once more it would lose a little on every device.
-        let size = self.write_thumbnails(hash, largest)?;
-        if size.width.max(size.height) <= LARGEST && image::guess_format(largest).ok() == Some(image::ImageFormat::WebP)
-        {
-            write_atomically(&self.thumbnail_path(hash, LARGEST), largest)?;
+        // Looked at before it is unpacked: nothing but what `largest` gives is taken.
+        let reader = image::ImageReader::with_format(std::io::Cursor::new(largest), image::ImageFormat::WebP);
+        let (width, height) = reader.into_dimensions().map_err(|e| Error::Image(e.to_string()))?;
+        if width.max(height) > LARGEST {
+            return Err(Error::Image(format!("{width} by {height} is not a thumbnail")));
         }
+        let size = self.write_thumbnails(hash, largest)?;
+        // The same bytes: encoded once more it would lose a little on every device.
+        write_atomically(&self.thumbnail_path(hash, LARGEST), largest)?;
         Ok(size)
     }
 }

@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::genuine::{check, flaw};
 use super::pieces::{Part, Piece, Recipe, build, sliced};
 use super::standing::{Away, Mine, is_as_scanned, note_sent, recipe_of};
 use super::{Library, Pieces, Watch};
@@ -165,7 +166,11 @@ fn read_files(songs: &[Mine], files: &Mutex<Receiver<usize>>, signs: &Signs, say
         let mine = &songs[n];
         let read = match sliced(&mine.file) {
             _ if !signs.goes_on(0) => Err(String::new()),
-            Ok(read) if is_as_scanned(&mine.file, mine.size, mine.mtime) => Ok(read),
+            Ok(read) if is_as_scanned(&mine.file, mine.size, mine.mtime) => {
+                // What the others would refuse is not sent to them either.
+                let wrong = flaw(&mine.path, &read.0).map_or(Ok(()), |why| Err(why.to_owned()));
+                wrong.and_then(|()| check(&mine.file, &mine.path)).map(|()| read)
+            }
             Ok(_) => Err("the file is being changed".into()),
             Err(e) => Err(e.to_string()),
         };
@@ -424,11 +429,12 @@ pub fn take(
         if folder.has(path, &away.song) {
             return Ok(0);
         }
+        is_sound(path, recipe)?;
         shelf.whole(path, recipe)?;
         let mut coming = folder.begin(path, recipe.size)?;
         shelf.build(lane, path, recipe, &[], &mut *coming, watch)?;
         coming.flush()?;
-        is_song(coming.file(), &away.song, path)?;
+        is_music(coming.file(), &away.song, path)?;
         coming.keep()?;
         Ok(recipe.size)
     };
@@ -513,8 +519,13 @@ pub fn change(
         if !watch(0) {
             return Err(SyncError::Stopped);
         }
-        let done = shelf.whole(path, recipe).and_then(|()| {
+        let done = is_sound(path, recipe).and_then(|()| shelf.whole(path, recipe)).and_then(|()| {
             let (_, own) = sliced(&mine.file)?;
+            // The id of a song is that of its first minutes. Nobody puts another sound after them.
+            let is_own = |part: &Part| own.iter().any(|piece| piece.name == part.0);
+            if !recipe.parts.iter().filter(|part| part.is_audio()).all(is_own) {
+                return Err(SyncError::Broken { path: path.clone(), reason: "its sound is another there".into() });
+            }
             if !is_as_scanned(&mine.file, mine.size, mine.mtime) {
                 return Err(SyncError::Broken { path: path.clone(), reason: "the file is being changed".into() });
             }
@@ -524,7 +535,7 @@ pub fn change(
                     let mut to = io::BufWriter::with_capacity(1 << 20, File::create(copy)?);
                     shelf.build(storage, path, recipe, &own, &mut to, watch)?;
                     to.flush()?;
-                    is_song(copy, &mine.song, path)
+                    is_music(copy, &mine.song, path)
                 })();
                 // What it was is told below.
                 if built.is_ok() { Ok(()) } else { Err(crate::Error::Tags("it was not written".into())) }
@@ -540,8 +551,16 @@ pub fn change(
 /// it was.
 pub type Replace<'a> = dyn Fn(&Path, &mut dyn FnMut(&Path) -> crate::Result<()>) -> crate::Result<()> + 'a;
 
-fn is_song(file: &Path, song: &str, path: &str) -> Result<()> {
+/// Whether a song can be asked for at all, before anything of it is.
+fn is_sound(path: &str, recipe: &Recipe) -> Result<()> {
+    let broken = |reason: &str| Err(SyncError::Broken { path: path.to_owned(), reason: reason.to_owned() });
+    flaw(path, recipe).map_or(Ok(()), broken)
+}
+
+/// Whether what came is this song, and a music file and nothing else.
+fn is_music(file: &Path, song: &str, path: &str) -> Result<()> {
     let broken = |reason: String| SyncError::Broken { path: path.to_owned(), reason };
+    check(file, path).map_err(broken)?;
     let is = identify_path(file).map_err(|e| broken(e.to_string()))?.song_id.to_string();
     if is == song { Ok(()) } else { Err(broken("it is another song".into())) }
 }
@@ -784,10 +803,12 @@ pub fn safe_path(path: &str) -> PathBuf {
 }
 
 fn safe_name(name: &str) -> String {
-    const NOT_IN_WINDOWS: [&str; 6] = ["con", "prn", "aux", "nul", "com", "lpt"];
+    const NOT_IN_WINDOWS: [&str; 8] = ["con", "prn", "aux", "nul", "com", "lpt", "conin$", "conout$"];
     /// Bytes: 255 are the most a name may have, and a number or an ending may still come to it.
     const LONGEST: usize = 200;
-    let plain = |c: char| if c.is_control() || r#"<>:"|?*\"#.contains(c) { '_' } else { c };
+    // Signs that turn the direction of writing would show a name with another ending than it has.
+    let is_turn = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let plain = |c: char| if c.is_control() || is_turn(c) || r#"<>:"|?*\"#.contains(c) { '_' } else { c };
     let name: String = name.chars().map(plain).collect();
     // Windows drops points and spaces at the end; ".." is nothing but such.
     let name = name.trim_start().trim_end_matches(['.', ' ']);
@@ -799,7 +820,9 @@ fn safe_name(name: &str) -> String {
     while !stem.is_char_boundary(len) {
         len -= 1;
     }
-    let first = stem.split('.').next().unwrap_or("").trim_end_matches(|c: char| c.is_ascii_digit()).to_lowercase();
+    let first =
+        stem.split('.').next().unwrap_or("").trim_end_matches(|c: char| c.is_ascii_digit() || "¹²³".contains(c));
+    let first = first.trim_end().to_lowercase();
     let before = if NOT_IN_WINDOWS.contains(&first.as_str()) { "_" } else { "" };
     format!("{before}{}{extension}", &stem[..len])
 }

@@ -29,6 +29,11 @@ const NOTHING: &str = "0000000000000000000000000000000000000000";
 const AGENT: &str = concat!("Nemora ", env!("CARGO_PKG_VERSION"), " (https://github.com/Nikenmar/Nemora)");
 /// The most a server may answer with: years of listening are a few megabytes.
 const MAX_ANSWER: u64 = 512 << 20;
+/// And the most that may come out of it.
+const MAX_HELD: u64 = 1 << 30;
+/// GitHub itself advises far less; folders that name each other would never end.
+const MAX_FILES: usize = 2_000_000;
+const DEEPEST: usize = 16;
 /// Contents up to this size are kept until the branch moves, so that asking again whether there is
 /// anything new costs one request.
 const KEPT: usize = 16 << 10;
@@ -174,7 +179,7 @@ impl Git {
                 _ => {}
             }
         }
-        object::unpack(&pack).map_err(odd)
+        object::unpack(&pack, MAX_HELD).map_err(odd)
     }
 
     /// Every file of a commit, and when it was made.
@@ -186,6 +191,7 @@ impl Git {
         let root = object::tree_of(body).ok_or_else(|| lacks(commit))?;
         let mut files = BTreeMap::new();
         let mut folders = vec![(String::new(), root)];
+        let mut count = 0;
         while let Some((path, id)) = folders.pop() {
             // The empty folder is never sent: everybody has it.
             let body = match got.get(&id) {
@@ -194,6 +200,10 @@ impl Git {
                 None => return Err(lacks(&id)),
             };
             for (name, entry) in object::read_tree(body).map_err(odd)? {
+                count += 1;
+                if count > MAX_FILES || path.matches('/').count() > DEEPEST {
+                    return Err(odd("it has too many files".into()));
+                }
                 let inner = format!("{path}{name}");
                 match entry.mode == FOLDER {
                     true => folders.push((format!("{inner}/"), entry.id)),

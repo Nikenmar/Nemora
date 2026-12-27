@@ -294,6 +294,123 @@ pub(crate) mod kind {
     pub const HAVE: &str = "have";
 }
 
+/// Whoever can write to the storage can write anything into it. What no Nemora would have written is
+/// left there: a number that no sum can hold, a time after which nobody could change anything any more,
+/// a name that is a book.
+mod limits {
+    /// The year 2100.
+    pub const LATEST: i64 = 4_102_444_800_000;
+    /// A year in ms: no song and no listen is so long.
+    pub const LONG: i64 = 31_536_000_000;
+    pub const COUNT: i64 = 100_000_000;
+    pub const NAME: usize = 64 << 10;
+    pub const TEXT: usize = 4 << 20;
+    pub const SEMITONES: f64 = 120.0;
+    pub const NUMBER: f64 = 1e9;
+}
+pub(crate) use limits::LATEST;
+
+fn is_time(at: i64) -> bool {
+    (0..=LATEST).contains(&at)
+}
+
+fn is_long(ms: i64) -> bool {
+    (-limits::LONG..=limits::LONG).contains(&ms)
+}
+
+fn is_count(n: i64) -> bool {
+    (-limits::COUNT..=limits::COUNT).contains(&n)
+}
+
+fn is_number(n: f64) -> bool {
+    n.abs() <= limits::NUMBER
+}
+
+fn is_name(name: &str) -> bool {
+    name.len() <= limits::NAME
+}
+
+fn is_text(text: Option<&String>) -> bool {
+    text.is_none_or(|text| text.len() <= limits::TEXT)
+}
+
+impl Tags {
+    fn is_sane(&self) -> bool {
+        let names = [&self.artists, &self.album_artists, &self.genres];
+        let few = names.iter().all(|names| names.len() <= 1000 && names.iter().all(|name| is_name(name)));
+        let numbers = [self.year, self.track, self.disc].into_iter().flatten().all(is_count);
+        few && numbers && is_name(&self.signature) && is_name(&self.title) && self.album.as_deref().is_none_or(is_name)
+    }
+}
+
+impl Record {
+    /// Whether the library can take it in without harm.
+    pub fn is_sane(&self) -> bool {
+        // Ids of songs become names of files.
+        let is_song = |id: &str| crate::ids::decode(id).is_some();
+        let stamp = self.stamp();
+        if !is_time(stamp.at)
+            || !is_name(&stamp.by)
+            || !is_name(&self.key().1)
+            || !self.songs().into_iter().all(is_song)
+        {
+            return false;
+        }
+        match self {
+            Record::Song(s) => {
+                is_song(&s.id)
+                    && is_name(&s.codec)
+                    && [Some(s.rate), s.bits, Some(s.channels), s.bitrate].into_iter().flatten().all(is_count)
+                    && is_long(s.ms)
+                    && is_time(s.first)
+                    && is_time(s.last)
+                    && s.tags.as_ref().is_none_or(Tags::is_sane)
+            }
+            Record::Lost(l) => {
+                l.ms.is_none_or(is_long)
+                    && is_text(l.file.as_ref())
+                    && is_text(l.title.as_ref())
+                    && is_text(l.artists.as_ref())
+            }
+            Record::Found { .. } | Record::Heart(_) | Record::Hidden(_) | Record::Have(_) => true,
+            Record::Version(v) => v.is.as_ref().is_none_or(|v| {
+                let is_heard = v.semitones.abs() <= limits::SEMITONES && (0.0..=1.0).contains(&v.reverb);
+                is_heard && is_time(v.created) && is_name(&v.name) && is_name(&v.size)
+            }),
+            Record::Play(p) => {
+                let words = [Some(&p.ended), p.from.as_ref(), p.from_id.as_ref(), p.hot.as_ref(), p.began.as_ref()];
+                is_time(p.start)
+                    && is_time(p.end)
+                    && [p.zone, p.heard, p.ms, p.furthest].into_iter().all(is_long)
+                    && words.into_iter().chain([p.seeks.as_ref()]).all(is_text)
+            }
+            Record::Duel(d) => {
+                is_time(d.at)
+                    && is_name(&d.outcome)
+                    && d.skipped.as_deref().is_none_or(is_name)
+                    && [d.moved_a, d.moved_b].into_iter().flatten().all(is_number)
+            }
+            Record::Guess(g) => {
+                is_time(g.at)
+                    && is_name(&g.device)
+                    && g.attempts.is_none_or(is_count)
+                    && g.pool.as_deref().is_none_or(is_name)
+            }
+            Record::Day(d) => d
+                .songs
+                .iter()
+                .all(|c| [c.listens, c.full, c.skips].into_iter().all(is_count) && is_text(c.hours.as_ref())),
+            Record::Lyrics(l) => l.is.as_ref().is_none_or(|l| {
+                is_text(Some(&l.text)) && is_name(&l.source) && l.language.as_deref().is_none_or(is_name)
+            }),
+            Record::Sound(s) => is_time(s.at) && [s.energy, s.brightness, s.dynamics].into_iter().all(is_number),
+            Record::File(f) => {
+                [&f.is, &f.bin].into_iter().flatten().all(|is| super::music::flaw(&is.path, &is.recipe).is_none())
+            }
+        }
+    }
+}
+
 impl Duel {
     /// Its name; 1.x's duels have no id that holds between installs. A pair skipped in the moment it
     /// was judged is two entries.

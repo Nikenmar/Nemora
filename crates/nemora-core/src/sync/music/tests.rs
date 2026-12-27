@@ -867,3 +867,124 @@ fn a_path_from_elsewhere_stays_inside_the_folder() {
     let long = long.to_str().unwrap();
     assert!(long.len() < 210 && long.ends_with("ю.flac"));
 }
+
+/// What wants to come in under the name of a song, with nothing but its last step still to be done.
+#[test]
+fn only_music_is_taken_for_music() {
+    let folder = std::env::temp_dir().join(format!("nemora-genuine-{}", crate::ids::random()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("Song.wav");
+    let of = |bytes: &[u8], path: &str| {
+        std::fs::write(&file, bytes).unwrap();
+        super::genuine::check(&file, path)
+    };
+    wav(&file, 1);
+    tag(&file, "A song");
+    let song = std::fs::read(&file).unwrap();
+    assert_eq!(of(&song, "Song.wav"), Ok(()));
+    // The same sound under a name that something would start.
+    for path in ["Song.exe", "Song.wav.exe", "Song.bat", "Song.wav.lnk", "Song.scr", "Song", "Song.wav."] {
+        assert!(of(&song, path).is_err(), "{path}");
+    }
+    let mut program = b"MZ\x90\0\x03\0\0\0".to_vec();
+    program.resize(200_000, 0x5A);
+    assert!(of(&program, "Song.mp3").is_err());
+    // A program with a song after it, and one after a tag, as readers that look for the first frame like it.
+    let frames: Vec<u8> = {
+        // 128 kbit/s, 44.1 kHz: 417 bytes to a frame.
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x00];
+        frame.resize(417, 0x55);
+        frame.repeat(2000)
+    };
+    assert_eq!(of(&frames, "Song.mp3"), Ok(()));
+    assert!(of(&[&program[..], &frames].concat(), "Song.mp3").is_err());
+    let tag = b"ID3\x03\0\0\0\0\0\x0A\0\0\0\0\0\0\0\0\0\0";
+    assert_eq!(of(&[&tag[..], &frames].concat(), "Song.mp3"), Ok(()));
+    assert!(of(&[&tag[..], &program, &frames].concat(), "Song.mp3").is_err());
+    // Something large behind the sound, and in a picture's place.
+    let archive = [&b"PK\x03\x04"[..], &[0x33; 3 << 20]].concat();
+    assert!(of(&[&frames[..], &archive].concat(), "Song.mp3").is_err());
+    let mut picture = b"\0image/png\0\x03\0".to_vec();
+    let words = picture.len();
+    picture.extend(&archive);
+    let tagged = |picture: &[u8]| {
+        let len = (picture.len() as u32).to_be_bytes();
+        let safe = |n: usize| [21, 14, 7, 0].map(|shift| (n >> shift & 127) as u8);
+        [&b"ID3\x03\0\0"[..], &safe(picture.len() + 10), b"APIC", &len, &[0, 0], picture, &frames].concat()
+    };
+    assert!(of(&tagged(&picture), "Song.mp3").is_err());
+    picture[words..words + 8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    assert_eq!(of(&tagged(&picture), "Song.mp3"), Ok(()));
+    for nothing in [&b""[..], b"RIFF", b"fLaC", b"OggS", b"ID3", &[0; 100_000], &archive, b"\0\0\0\x18ftypM4A "] {
+        assert!(of(nothing, "Song.m4a").is_err());
+    }
+    // Damaged anywhere, it is refused or taken, and never ends the application.
+    let mut noise = 7u32;
+    for file in [&song, &tagged(&picture)] {
+        for _ in 0..60 {
+            let mut bytes = file[..file.len().min(400_000)].to_vec();
+            for _ in 0..20 {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let at = (noise >> 8) as usize % 600;
+                bytes[at] = noise as u8;
+            }
+            let _ = of(&bytes, "Song.mp3");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Somebody else has written into the library's picture of the storage, past all other guards.
+#[test]
+fn a_song_told_with_another_name_or_another_sound_does_no_harm() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("One.wav", 1, "One");
+    pc.scan();
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
+    let song = pc.song("One");
+    let tell = |path: &str| {
+        phone.db.borrow().conn().execute("UPDATE sync_music SET path = ?1", [path]).unwrap();
+    };
+    let away = [Away { song: song.clone(), size: 1 }];
+    tell("One.exe");
+    let taken = {
+        let folder = PlainFolder::new(phone.root.join("Music"));
+        take(&|f| f(&mut phone.db.borrow_mut()), &mut phone.music, &away, &folder, &mut yes).unwrap()
+    };
+    assert_eq!((taken.songs, taken.failed.len(), phone.files().len()), (0, 1, 0));
+
+    // The sound of a song that is here is never fetched, whatever the storage has for it.
+    std::fs::copy(pc.at("One.wav"), phone.at("One.wav")).unwrap();
+    tag(&phone.at("One.wav"), "One, as the phone has it");
+    phone.db.borrow().conn().execute("UPDATE sync_music SET path = 'One.wav'", []).unwrap();
+    let different = phone.standing().different;
+    settle(&mut phone.db.borrow_mut(), &different, false).unwrap();
+    let recipe: String = phone.db.borrow().conn().query_row("SELECT recipe FROM sync_music", [], |r| r.get(0)).unwrap();
+    let mut other: pieces::Recipe = serde_json::from_str(&recipe).unwrap();
+    let sound = other.parts.iter().position(|part| part.is_audio()).unwrap();
+    other.parts[sound].0 = format!("audio/{}", crate::ids::encode(&[9; 16]));
+    let put = |recipe: &str| phone.db.borrow().conn().execute("UPDATE sync_music SET recipe = ?1", [recipe]).unwrap();
+    let before = phone.files();
+    put(&serde_json::to_string(&other).unwrap());
+    let songs = phone.standing().to_change;
+    assert_eq!(songs.len(), 1);
+    let changed = {
+        let replace =
+            |file: &Path, make: &mut dyn FnMut(&Path) -> crate::Result<()>| crate::safe_file::change(file, make);
+        change(&|f| f(&mut phone.db.borrow_mut()), &mut phone.music, &songs, &replace, &mut yes).unwrap()
+    };
+    assert_eq!((changed.songs, changed.failed.len()), (0, 1));
+    assert_eq!(phone.files(), before);
+}
+
+#[test]
+fn a_name_from_elsewhere_ends_as_it_is_shown() {
+    let safe = |path: &str| safe_path(path).to_string_lossy().replace('\\', "/");
+    assert_eq!(safe("song\u{202E}3pm.wav"), "song_3pm.wav");
+    assert_eq!(safe("COM\u{b9}.mp3"), "_COM\u{b9}.mp3");
+    assert_eq!(safe("CONOUT$ .mp3"), "_CONOUT$ .mp3");
+    assert_eq!(safe("a.mp3:evil.exe"), "a.mp3_evil.exe");
+}

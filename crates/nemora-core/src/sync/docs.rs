@@ -58,7 +58,8 @@ fn is_same(a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 fn stamp(doc: &Value) -> (i64, &str) {
-    (doc["at"].as_i64().unwrap_or(0), doc["by"].as_str().unwrap_or(""))
+    // A time nobody can come after would make a document unchangeable.
+    (doc["at"].as_i64().unwrap_or(0).clamp(0, super::record::LATEST), doc["by"].as_str().unwrap_or(""))
 }
 
 /// The file's text: a field to a line, and each song of a list on a line of its own, so the history
@@ -666,10 +667,10 @@ fn write_ratings(conn: &Connection, doc: Option<&Value>, me: &str) -> Result<()>
     conn.execute("DELETE FROM elo_baseline", [])?;
     let now = now_ms();
     for (song, r) in doc.and_then(|d| d["songs"].as_object()).into_iter().flatten() {
-        let n = |i: usize| r[i].as_i64().unwrap_or(0);
+        let n = |i: usize| r[i].as_i64().unwrap_or(0).clamp(0, 100_000_000);
         conn.prepare_cached("INSERT INTO elo_baseline VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?.execute(params![
             song,
-            r[0].as_f64().unwrap_or(1200.0),
+            r[0].as_f64().filter(|rating| rating.abs() < 1e6).unwrap_or(1200.0),
             n(1),
             n(2),
             n(3),

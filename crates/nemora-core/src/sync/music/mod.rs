@@ -2,6 +2,7 @@
 
 mod bin;
 mod carry;
+mod genuine;
 mod layout;
 pub(crate) mod pieces;
 mod standing;
@@ -12,8 +13,12 @@ use std::collections::HashMap;
 use std::io::Write;
 
 pub(crate) use bin::keep_deleted;
-pub use bin::{KEPT_FOR, Kept, clean, discard, empty, in_bin, is_there, lacking, on_no_device, restore, stored};
+pub use bin::{
+    KEPT_FOR, Kept, clean, deleted_by_others, discard, empty, in_bin, is_there, keep_here, lacking, on_no_device,
+    restore, stored,
+};
 pub use carry::{Carried, Coming, Folder, Pace, PlainFolder, Replace, change, safe_path, send, take};
+pub(crate) use genuine::flaw;
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
 pub(crate) use standing::keep;

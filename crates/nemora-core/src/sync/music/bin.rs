@@ -100,6 +100,24 @@ pub(super) fn to_delete(conn: &Connection, files: &[(Mine, Option<String>)]) -> 
     Ok(waiting)
 }
 
+/// Of the songs that are still to be deleted here, those another device deleted.
+pub fn deleted_by_others(db: &Db) -> crate::Result<HashSet<String>> {
+    let mut stmt = db.conn().prepare("SELECT song_id FROM sync_bin WHERE NOT is_done AND updated_by <> ?1")?;
+    let songs = stmt.query_map([db.device_id()?], |r| r.get(0))?;
+    Ok(songs.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The user keeps the files here of songs that were deleted elsewhere: a device that sends its music
+/// sends them anew.
+pub fn keep_here(db: &mut Db, songs: &HashSet<String>) -> Result<()> {
+    db.with_write_tx_in(|db| {
+        for song in songs {
+            db.conn().execute("UPDATE sync_bin SET is_done = 1 WHERE song_id = ?1", [song])?;
+        }
+        Ok(())
+    })
+}
+
 /// Whether the storage has a file of one of these songs.
 pub fn is_there(db: &Db, songs: &[String]) -> crate::Result<bool> {
     let mut stmt = db.conn().prepare_cached("SELECT 1 FROM sync_music WHERE song_id = ?1")?;

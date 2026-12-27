@@ -175,7 +175,13 @@ pub fn pack(objects: &[&Object]) -> std::io::Result<Vec<u8>> {
 
 /// The objects of a pack by their ids. Similar ones come as a difference from another of the same pack
 /// (`REF_DELTA`); a difference named by its place (`OFS_DELTA`) is sent only to those who ask for it.
-pub fn unpack(pack: &[u8]) -> Result<HashMap<String, Object>, String> {
+/// A few bytes can stand for gigabytes: no more than `most` come out of it all.
+pub fn unpack(pack: &[u8], most: u64) -> Result<HashMap<String, Object>, String> {
+    let mut left = most;
+    let mut room = |size: u64| -> Result<(), String> {
+        left = left.checked_sub(size).ok_or("the pack holds too much")?;
+        Ok(())
+    };
     let head = pack.get(..12).filter(|h| h.starts_with(b"PACK\0\0\0\x02")).ok_or("it is not a pack")?;
     let count = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
     let end = pack.len().checked_sub(20).filter(|end| *end >= 12).ok_or("the pack is cut off")?;
@@ -203,6 +209,7 @@ pub fn unpack(pack: &[u8]) -> Result<HashMap<String, Object>, String> {
             }
             _ => None,
         };
+        room(size)?;
         let mut zlib = ZlibDecoder::new(rest);
         let mut body = Vec::new();
         zlib.by_ref().take(size + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
@@ -233,7 +240,7 @@ pub fn unpack(pack: &[u8]) -> Result<HashMap<String, Object>, String> {
         for (base, delta) in deltas {
             match found.get(&base) {
                 Some(base) => {
-                    let object = Object::new(base.kind, patched(&base.body, &delta)?);
+                    let object = Object::new(base.kind, patched(&base.body, &delta, &mut room)?);
                     found.insert(object.id.clone(), object);
                 }
                 None => later.push((base, delta)),
@@ -254,7 +261,7 @@ fn next(rest: &mut &[u8]) -> Result<u8, String> {
 }
 
 /// `base` with a difference applied: a row of "copy from there" and "put these bytes".
-fn patched(base: &[u8], mut delta: &[u8]) -> Result<Vec<u8>, String> {
+fn patched(base: &[u8], mut delta: &[u8], room: &mut dyn FnMut(u64) -> Result<(), String>) -> Result<Vec<u8>, String> {
     let mut size = || -> Result<usize, String> {
         let (mut size, mut shift) = (0u64, 0);
         loop {
@@ -270,8 +277,9 @@ fn patched(base: &[u8], mut delta: &[u8]) -> Result<Vec<u8>, String> {
     if from != base.len() {
         return Err("a difference from something else".into());
     }
+    room(to as u64)?;
     let mut out = Vec::new();
-    while !delta.is_empty() {
+    while !delta.is_empty() && out.len() <= to {
         let op = next(&mut delta)?;
         if op & 128 == 0 {
             // 0 is kept for the future and no server writes it.
@@ -321,7 +329,7 @@ mod tests {
         let large = Object::new(Kind::Blob, (0..300_000u32).map(|n| (n * 7 % 251) as u8).collect());
         let empty = Object::new(Kind::Blob, vec![]);
         let made = pack(&[&small, &large, &empty]).unwrap();
-        let back = unpack(&made).unwrap();
+        let back = unpack(&made, 1 << 20).unwrap();
         assert_eq!(back.len(), 3);
         for object in [small, large, empty] {
             assert_eq!(back[&object.id], object);
@@ -329,13 +337,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_that_would_fill_the_memory_is_refused() {
+        let made = pack(&[&Object::new(Kind::Blob, vec![0; 1 << 20])]).unwrap();
+        assert!(made.len() < 2000);
+        assert!(unpack(&made, 1 << 20).is_ok());
+        assert!(unpack(&made, (1 << 20) - 1).is_err());
+        // Copies of one byte, a hundred times what they are made of.
+        let delta = [&[1, 0x90, 78][..], &[0x90, 1].repeat(10_000)].concat();
+        assert!(patched(b"x", &delta, &mut |size| if size > 5000 { Err("much".into()) } else { Ok(()) }).is_err());
+    }
+
+    #[test]
     fn a_damaged_pack_is_refused_wherever_it_is_cut_or_changed() {
         let made = pack(&[&Object::new(Kind::Blob, b"some words, some words, some words".to_vec())]).unwrap();
         for n in 0..made.len() {
-            assert!(unpack(&made[..n]).is_err(), "cut at {n}");
+            assert!(unpack(&made[..n], 1 << 20).is_err(), "cut at {n}");
             let mut changed = made.clone();
             changed[n] ^= 1;
-            assert!(unpack(&changed).is_err(), "changed at {n}");
+            assert!(unpack(&changed, 1 << 20).is_err(), "changed at {n}");
         }
     }
 
@@ -343,10 +362,10 @@ mod tests {
     fn a_difference_is_applied_and_a_wrong_one_refused() {
         // 11 bytes of base, 9 of result: copy 6 from 0, put "you".
         let delta = [11, 9, 0x90, 6, 3, b'y', b'o', b'u'];
-        assert_eq!(patched(b"hello world", &delta).unwrap(), b"hello you");
-        assert!(patched(b"hello", &delta).is_err());
-        assert!(patched(b"hello world", &delta[..6]).is_err());
-        assert!(patched(b"hello world", &[11, 9, 0x91, 9, 6]).is_err());
+        assert_eq!(patched(b"hello world", &delta, &mut |_| Ok(())).unwrap(), b"hello you");
+        assert!(patched(b"hello", &delta, &mut |_| Ok(())).is_err());
+        assert!(patched(b"hello world", &delta[..6], &mut |_| Ok(())).is_err());
+        assert!(patched(b"hello world", &[11, 9, 0x91, 9, 6], &mut |_| Ok(())).is_err());
     }
 
     #[test]

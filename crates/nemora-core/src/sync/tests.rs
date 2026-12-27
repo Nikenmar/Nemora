@@ -119,7 +119,7 @@ impl Random {
 // ----- a device ----------------------------------------------------------------------------------
 
 fn song_id(n: usize) -> String {
-    format!("{:A>26}", n)
+    crate::ids::encode(&(n as u128).to_be_bytes())
 }
 
 fn library(songs: impl IntoIterator<Item = usize>) -> Db {
@@ -961,7 +961,7 @@ fn started(db: &Db) -> BTreeSet<(i64, String)> {
 fn started_in(shelf: &Shelf) -> BTreeSet<(i64, String)> {
     let files = shelf.states.last().into_iter().flatten().filter(|(p, _)| p.starts_with("facts/"));
     files
-        .flat_map(|(p, b)| parse_facts(p, b).unwrap())
+        .flat_map(|(p, b)| parse_facts(p, b).unwrap().0)
         .filter_map(|r| if let Record::Play(p) = r { Some((p.start, p.song)) } else { None })
         .collect()
 }
@@ -1097,8 +1097,7 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
         21 => {
             // Its pieces went into the storage, or its file is gone.
             let size = random.below(1000);
-            let is =
-                json!({ "path": format!("{size}.flac"), "size": size, "hash": "x", "parts": [["audio/x", 0, size]] });
+            let is = json!({ "path": format!("{size}.flac"), "size": size, "hash": "x", "parts": [[format!("audio/{}", song_id(9)), 0, size]] });
             music::note_sent(db, &song, &serde_json::from_value(is).unwrap()).unwrap();
         }
         22 => {
@@ -1366,7 +1365,8 @@ fn a_real_profile_goes_through_the_storage() {
     };
     timed("the first device gives everything", &mut db);
     let kept = dump(&mut db);
-    for (part, rows) in &before {
+    // Who has a song is told by giving it.
+    for (part, rows) in before.iter().filter(|(part, _)| **part != "who has it") {
         assert!(rows == &kept[part], "{part} changed by giving it");
     }
     let mut new = library([]);
@@ -1381,4 +1381,55 @@ fn a_real_profile_goes_through_the_storage() {
     }
     let documents = shelf.states.last().unwrap().iter().filter(|(p, _)| p.starts_with("docs/"));
     println!("documents: {} KB", documents.map(|(_, b)| b.len()).sum::<usize>() / 1024);
+}
+
+/// What somebody with the key to the storage could write by hand.
+#[test]
+fn lines_no_nemora_would_write_are_left_out_and_the_rest_is_taken() {
+    let song = song_id(1);
+    let good = format!(r#"{{"t":"heart","song":"{song}","on":true,"at":1780000000000,"by":"x"}}"#);
+    let part = format!("audio/{song}");
+    let file = |path: &str, size: u64, part: &str, len: u64| {
+        format!(
+            r#"{{"t":"file","song":"{song}","at":1,"by":"x","is":{{"path":"{path}","size":{size},"hash":"h","parts":[["{part}",0,{len}]]}}}}"#
+        )
+    };
+    let bad = [
+        // Nobody could ever take this heart back.
+        format!(r#"{{"t":"heart","song":"{song}","on":true,"at":{},"by":"x"}}"#, i64::MAX),
+        r#"{"t":"heart","song":"../../autostart","on":true,"at":1,"by":"x"}"#.to_owned(),
+        // No sum would hold it.
+        format!(
+            r#"{{"t":"play","id":"x:1","song":"{song}","start":1,"end":2,"zone":0,"heard":{},"ms":1,"furthest":1,"ended":"x"}}"#,
+            i64::MAX
+        ),
+        format!(
+            r#"{{"t":"version","id":"v","at":1,"by":"x","is":{{"song":"{song}","name":"n","semitones":1e300,"keep_pitch":false,"reverb":0.0,"size":"hall","created":1}}}}"#
+        ),
+        format!(
+            r#"{{"t":"lyrics","song":"{song}","at":1,"by":"x","is":{{"text":"{}","source":"x"}}}}"#,
+            "a".repeat(5 << 20)
+        ),
+        file("Song.exe", 5, &part, 5),
+        file("Song.mp3.lnk", 5, &part, 5),
+        file("Song", 5, &part, 5),
+        file(".mp3", 5, &part, 5),
+        file("Song.mp3", 5, &part, 6),
+        file("Song.mp3", u64::MAX, &part, u64::MAX),
+        file("Song.mp3", 5, "audio/../../x", 5),
+        file("Song.mp3", 300 << 20, &format!("tags/{song}"), 300 << 20),
+        file(
+            &"a/".repeat(100).replace("a/a", "a/b").chars().chain("Song.mp3".chars()).collect::<String>(),
+            5,
+            &part,
+            5,
+        ),
+    ];
+    let text = |lines: &[String]| format!("{}{}\n", first_line("x"), lines.join("\n")).into_bytes();
+    for bad in &bad {
+        let (records, left_out) = parse_facts("facts/x", &text(&[bad.clone(), good.clone()])).unwrap();
+        assert_eq!((records.len(), left_out), (1, 1), "{}", &bad[..bad.len().min(200)]);
+    }
+    let fine = file("Folder/Song.MP3", 5, &part, 5);
+    assert_eq!(parse_facts("facts/x", &text(&[good, fine])).unwrap().1, 0);
 }

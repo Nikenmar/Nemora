@@ -169,6 +169,8 @@ pub struct Report {
     pub merged: Vec<Merged>,
     /// This library goes on as a new device: it was a copy of one, or an older state of itself.
     pub is_renamed: bool,
+    /// Lines no Nemora would have written: they stay in the storage.
+    pub left_out: usize,
 }
 
 impl Report {
@@ -181,6 +183,7 @@ impl Report {
         }
         self.merged.extend(more.merged);
         self.is_renamed |= more.is_renamed;
+        self.left_out += more.left_out;
     }
 }
 
@@ -452,7 +455,9 @@ fn merge(
     let mut is_copy = false;
     for (path, bytes) in files {
         if path.starts_with("facts/") {
-            facts.push((path, parse_facts(path, bytes)?));
+            let (records, left_out) = parse_facts(path, bytes)?;
+            report.left_out += left_out;
+            facts.push((path, records));
         } else if docs::is_doc(path) {
             changed_docs.insert(path.clone(), Some(json_of(path, bytes)?));
         } else {
@@ -615,7 +620,8 @@ fn first_line(device: &str) -> String {
     format!("{}\n", json!({ "nemora": "facts", "format": FORMAT, "device": device }))
 }
 
-fn parse_facts(path: &str, bytes: &[u8]) -> Result<Vec<Record>> {
+/// The records of a file, and how many of its lines are left out ([`Record::is_sane`]).
+fn parse_facts(path: &str, bytes: &[u8]) -> Result<(Vec<Record>, usize)> {
     let text = std::str::from_utf8(bytes).map_err(|e| broken(path, e))?;
     let mut lines = text.lines();
     let first = json_of(path, lines.next().unwrap_or("").as_bytes())?;
@@ -625,10 +631,14 @@ fn parse_facts(path: &str, bytes: &[u8]) -> Result<Vec<Record>> {
     if first["format"].as_i64().unwrap_or(i64::MAX) > FORMAT {
         return Err(SyncError::TooNew);
     }
-    lines
-        .enumerate()
-        .map(|(n, line)| serde_json::from_str(line).map_err(|e| broken(path, format!("line {}: {e}", n + 2))))
-        .collect()
+    let read = |(n, line): (usize, &str)| {
+        serde_json::from_str::<Record>(line).map_err(|e| broken(path, format!("line {}: {e}", n + 2)))
+    };
+    let mut records = lines.enumerate().map(read).collect::<Result<Vec<_>>>()?;
+    let all = records.len();
+    records.retain(Record::is_sane);
+    let left_out = all - records.len();
+    Ok((records, left_out))
 }
 
 /// Puts this device's files of a month that is over into one, along with something that goes out
