@@ -1036,8 +1036,7 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
             let size = random.below(1000);
             let is =
                 json!({ "path": format!("{size}.flac"), "size": size, "hash": "x", "parts": [["audio/x", 0, size]] });
-            let stamp = record::Stamp { at: now_ms(), by: db.device_id().unwrap() };
-            music::keep(db.conn(), &song, &serde_json::from_value(is).unwrap(), &stamp).unwrap();
+            music::note_sent(db, &song, &serde_json::from_value(is).unwrap()).unwrap();
         }
         22 => {
             let sql = "UPDATE track_variants SET present = 1 - present WHERE song_id = ?1

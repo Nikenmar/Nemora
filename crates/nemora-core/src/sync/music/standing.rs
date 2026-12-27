@@ -290,14 +290,17 @@ pub fn wanted(db: &Db, away: Vec<Away>, wish: &Wish, since: i64) -> Result<Vec<A
     Ok(away.into_iter().filter(is_wanted).collect())
 }
 
-/// Notes that the storage has the file of a song now, as it was sent from here.
-pub(super) fn note_sent(db: &Db, mine: &Mine, recipe: Recipe) -> crate::Result<()> {
-    let before: Option<i64> = db
-        .conn()
-        .query_row("SELECT updated_at FROM sync_music WHERE song_id = ?1", [&mine.song], |r| r.get(0))
-        .optional()?;
-    let stamp = Stamp { at: before.map_or(now_ms(), |at| now_ms().max(at + 1)), by: db.device_id()? };
-    keep(db.conn(), &mine.song, &FileIs { path: mine.path.clone(), recipe }, &stamp)?;
-    db.conn().execute("UPDATE sync_music SET agreed = outline WHERE song_id = ?1", [&mine.song])?;
+/// Notes that the storage has the file of a song now, as it was sent from here. Whatever was known of
+/// it before is older, also when this device's clock is behind.
+pub(crate) fn note_sent(db: &Db, song: &str, is: &FileIs) -> crate::Result<()> {
+    let known: Option<i64> = db.conn().query_row(
+        "SELECT max(at) FROM (SELECT updated_at AS at FROM sync_music WHERE song_id = ?1
+           UNION ALL SELECT at FROM sync_known WHERE kind = 'file' AND key = ?1)",
+        [song],
+        |r| r.get(0),
+    )?;
+    let stamp = Stamp { at: known.map_or(now_ms(), |at| now_ms().max(at + 1)), by: db.device_id()? };
+    keep(db.conn(), song, is, &stamp)?;
+    db.conn().execute("UPDATE sync_music SET agreed = outline WHERE song_id = ?1", [song])?;
     Ok(())
 }

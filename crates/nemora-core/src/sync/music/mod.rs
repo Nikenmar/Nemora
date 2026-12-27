@@ -13,8 +13,8 @@ use std::io::Write;
 pub use carry::{Carried, Coming, Folder, PlainFolder, safe_path, send, take};
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
-pub(crate) use standing::keep;
 pub use standing::{Away, Mine, Standing, Wish, look_at_files, standing, wanted};
+pub(crate) use standing::{keep, note_sent};
 
 use super::Result;
 use crate::db::Db;

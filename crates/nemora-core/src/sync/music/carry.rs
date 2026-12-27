@@ -9,6 +9,7 @@ use super::pieces::{Part, Piece, Recipe, build, sliced};
 use super::standing::{Away, Mine, is_as_scanned, note_sent, recipe_of};
 use super::{Library, Pieces, Watch};
 use crate::identity::identify_path;
+use crate::sync::record::FileIs;
 use crate::sync::{Device, Result, SyncError, TRIES, Trouble};
 
 /// What is held of the small pieces of songs that are fetched together.
@@ -94,7 +95,7 @@ pub fn send(
     library(&mut |db| {
         db.with_write_tx_in(|db| {
             for (mine, recipe) in &ready {
-                note_sent(db, mine, recipe.clone())?;
+                note_sent(db, &mine.song, &FileIs { path: mine.path.clone(), recipe: recipe.clone() })?;
             }
             Ok(())
         })
