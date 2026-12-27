@@ -264,7 +264,7 @@ fn before_picture(frame: &[u8], version: u8) -> Option<usize> {
     };
     let description = frame.get(words..)?;
     let len = match wide {
-        true => description.chunks_exact(2).position(|c| c == [0, 0])? * 2 + 2,
+        true => description.as_chunks::<2>().0.iter().position(|c| *c == [0, 0])? * 2 + 2,
         false => description.iter().position(|b| *b == 0)? + 1,
     };
     Some(words + len)
