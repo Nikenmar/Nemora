@@ -414,12 +414,14 @@ pub(crate) fn collides(conn: &Connection, records: &[Record]) -> Result<bool> {
     }
     let own: Vec<Record> = plays(conn)?.into_iter().chain(duels(conn)?).collect();
     let (mut events, mut names) = (HashMap::new(), HashMap::new());
+    // Plays and duels are numbered apart: a device has a first of each.
     for (event, name) in own.iter().filter_map(event_of) {
-        events.insert(name, event);
+        events.insert((std::mem::discriminant(&event), name), event);
         names.insert(event, name);
     }
     Ok(records.iter().filter_map(event_of).any(|(event, name)| {
-        events.get(name).is_some_and(|mine| *mine != event) || names.get(&event).is_some_and(|mine| *mine != name)
+        events.get(&(std::mem::discriminant(&event), name)).is_some_and(|mine| *mine != event)
+            || names.get(&event).is_some_and(|mine| *mine != name)
     }))
 }
 

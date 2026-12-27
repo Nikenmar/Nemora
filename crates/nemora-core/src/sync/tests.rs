@@ -777,6 +777,8 @@ impl Storage for Late<'_> {
 fn a_push_that_arrives_late_is_still_this_device() {
     let mut p = Pair::new();
     play(&mut p.a, 1, 180_000, EndReason::Finished, StartReason::Auto);
+    // The first duel and the first play have one number.
+    elo::submit(&mut p.a, &song_id(1), &song_id(2), elo::Winner::A).unwrap();
     let (me, mut waiting) = (p.a.device_id().unwrap(), None);
     let this = Device { name: "Test".into(), kind: "desktop" };
     for breaks in [true, false] {
