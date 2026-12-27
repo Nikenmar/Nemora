@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use nemora_core::settings;
 use nemora_core::sync::SyncError;
-use nemora_core::sync::music::{self, Away, Carried, Mine, Pieces, Wish};
+use nemora_core::sync::music::{self, Away, Carried, Mine, Pace, Pieces, Wish};
 use serde::{Deserialize, Serialize};
 
 use super::access::Access;
@@ -33,11 +33,10 @@ const TOLD: i64 = 10 * MINUTE;
 const AGAIN: [i64; 5] = [MINUTE, 2 * MINUTE, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE];
 /// A song that did not go is not tried again before this, unless the user asks.
 const FAILED: i64 = 60 * MINUTE;
-/// A batch is as much as goes in half a minute: that is what a break costs, and GitHub sees no more
-/// than two a minute.
-const BATCH: Duration = Duration::from_secs(30);
-const LEAST: u64 = 8 << 20;
-const MOST: u64 = 512 << 20;
+/// What one push takes as long as no speed is known.
+const FIRST: u64 = 48 << 20;
+/// At the end of a round the line is not full, and a new token begins one anew.
+const ROUND: u64 = 16 << 30;
 /// Stays free on the disk.
 const SPARE: u64 = 1 << 30;
 /// How many of the songs that did not go are named.
@@ -90,7 +89,7 @@ pub struct Load {
 impl Load {
     /// Of songs that only have other tags the sound does not move, and the rest is next to nothing.
     fn to_send(songs: &[Mine]) -> Self {
-        Self { songs: songs.len(), bytes: songs.iter().filter(|mine| mine.is_new).map(|mine| mine.size).sum() }
+        Self { songs: songs.len(), bytes: songs.iter().map(Mine::new_len).sum() }
     }
 
     fn away(songs: &[Away]) -> Self {
@@ -227,7 +226,8 @@ impl Road {
     fn goes_on(&mut self, more: u64) -> bool {
         const SHOWN_EVERY: Duration = Duration::from_millis(400);
         const LOOKED_EVERY: Duration = Duration::from_secs(2);
-        const REMEMBERED: Duration = Duration::from_secs(8);
+        const REMEMBERED: Duration = Duration::from_secs(15);
+        const MUCH: u64 = 32 << 20;
         self.put_off.extend(self.errands.try_iter());
         if self.put_off.iter().any(Errand::stops) {
             return false;
@@ -248,8 +248,8 @@ impl Road {
             }
             let (first, before) = self.marks[0];
             let seconds = (now - first).as_secs_f64();
-            // A way begins with small questions, which say nothing of its speed.
-            if seconds >= 4.0 {
+            // A way begins with small questions and slow connections, which say nothing of its speed.
+            if seconds >= 12.0 || seconds >= 4.0 && self.gone >= MUCH {
                 self.moving.speed = ((self.gone - before) as f64 / seconds) as u64;
             }
             self.show();
@@ -287,8 +287,8 @@ pub(super) struct Carrier {
     came: HashSet<String>,
     failed: HashMap<String, i64>,
     failures: usize,
-    /// Bytes for one batch.
-    budget: u64,
+    /// Bytes for one push, as the last ones went.
+    push: u64,
     told: i64,
     pub(super) now: fn() -> i64,
 }
@@ -362,7 +362,7 @@ impl Carrier {
             came: HashSet::new(),
             failed: HashMap::new(),
             failures: 0,
-            budget: 4 * LEAST,
+            push: FIRST,
             told: 0,
             now: now_ms,
         };
@@ -661,9 +661,9 @@ impl Carrier {
         if !todo.send.is_empty() {
             self.road.begin(Way::Sending, Load::to_send(&todo.send));
             let this = self.home.device();
-            let song = |mine: &Mine| (mine.song.clone(), if mine.is_new { mine.size } else { 0 });
-            self.batches(&place, &todo.send, song, |library, storage, songs, budget, watch| {
-                music::send(library, storage, songs, &this, budget, watch)
+            let song = |mine: &Mine| (mine.song.clone(), mine.new_len());
+            self.batches(&place, &todo.send, song, |library, storage, songs, pace, watch| {
+                music::send(library, storage, songs, &this, pace, watch)
             })?;
         }
         Ok(())
@@ -676,7 +676,7 @@ impl Carrier {
         place: &str,
         songs: &[T],
         song: impl Fn(&T) -> (String, u64),
-        work: impl Fn(music::Library, &mut dyn Pieces, &[T], u64, music::Watch) -> Result<Carried, SyncError>,
+        work: impl Fn(music::Library, &mut dyn Pieces, &[T], Pace, music::Watch) -> Result<Carried, SyncError>,
     ) -> Result<(), End> {
         let way = self.road.moving.way;
         if self.road.moving.all.bytes > 0 {
@@ -684,12 +684,19 @@ impl Carrier {
         }
         let mut left = songs;
         while !left.is_empty() {
-            let (home, road, budget) = (Arc::clone(&self.home), &mut self.road, self.budget);
-            let began = Instant::now();
+            let (home, road, now) = (Arc::clone(&self.home), &mut self.road, self.now);
+            let (told, data) = (&mut self.told, &self.data);
+            let pace = Pace { push: self.push, round: ROUND };
             let carried =
                 with_open(&self.access, (self.now)(), place, &mut self.storage, self.open.as_ref(), |storage| {
                     let library = |work: &mut dyn FnMut(&mut _) -> _| home.library(work);
-                    work(&library, storage.as_mut(), left, budget, &mut |more| road.goes_on(more))
+                    work(&library, storage.as_mut(), left, pace, &mut |more| {
+                        if now() - *told >= TOLD {
+                            *told = now();
+                            let _ = data.send(Message::Carried);
+                        }
+                        road.goes_on(more)
+                    })
                 });
             let carried = match carried {
                 Err(Problem::Stopped) if way == Way::Taking => {
@@ -703,20 +710,12 @@ impl Carrier {
             left = rest;
             let bytes = done.iter().map(|one| song(one).1).sum();
             self.road.batch_is_done(Load { songs: done.len(), bytes });
-            if way == Way::Sending && carried.bytes >= LEAST / 2 {
-                let speed = carried.bytes as f64 / began.elapsed().as_secs_f64().max(0.001);
-                self.budget = ((speed * BATCH.as_secs_f64()) as u64).clamp(LEAST, MOST);
-            }
+            self.push = carried.push.unwrap_or(self.push);
             self.note_failed(&carried.failed);
             if way == Way::Taking {
                 let came = done.iter().map(|one| song(one).0).filter(|song| !self.failed.contains_key(song));
                 self.came.extend(came);
                 self.home.music_came();
-            }
-            let now = (self.now)();
-            if now - self.told >= TOLD {
-                self.told = now;
-                let _ = self.data.send(Message::Carried);
             }
         }
         Ok(())

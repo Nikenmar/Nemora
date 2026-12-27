@@ -30,6 +30,13 @@ pub struct Mine {
     pub(super) mtime: i64,
 }
 
+impl Mine {
+    /// About how much of it is new to the storage: other tags are next to nothing.
+    pub fn new_len(&self) -> u64 {
+        if self.is_new { self.size } else { 0 }
+    }
+}
+
 /// A song whose file is in the storage and not here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Away {

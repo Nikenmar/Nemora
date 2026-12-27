@@ -6,6 +6,7 @@
 //! never held as a whole.
 
 use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
+use std::time::Instant;
 
 use flate2::Compression;
 use flate2::bufread::ZlibDecoder;
@@ -23,12 +24,24 @@ const DIGESTS: Duration = Duration::from_secs(600);
 /// A connection over which nothing goes for this long is gone.
 const SILENCE: Duration = Duration::from_secs(60);
 
+/// Connections at the same time.
+const LANES: usize = 6;
+
 pub struct GitMusic {
+    lanes: Vec<Lane>,
+}
+
+/// One connection.
+struct Lane {
     git: Git,
+    /// What its branch has after the name of the device: two pushes into one branch would be in each
+    /// other's way.
+    suffix: String,
     /// By device.
     branches: BTreeMap<String, Branch>,
 }
 
+#[derive(Clone)]
 struct Branch {
     commit: String,
     files: BTreeMap<String, Entry>,
@@ -36,15 +49,60 @@ struct Branch {
 
 impl GitMusic {
     pub fn new(url: &str, token: &str) -> Self {
+        let suffix = |n| if n == 1 { String::new() } else { format!("-{n}") };
+        Self { lanes: (1..=LANES).map(|n| Lane::new(url, token, suffix(n))).collect() }
+    }
+}
+
+impl Lane {
+    /// Two connections to the same place may differ thirty times in speed, by the way each happens to
+    /// take. A slow one is not kept.
+    fn went(&mut self, bytes: u64, since: Instant) {
+        const ENOUGH: u64 = 4 << 20;
+        const SLOW: f64 = 3e6;
+        if bytes >= ENOUGH && (bytes as f64) < SLOW * since.elapsed().as_secs_f64() {
+            self.git.connect_anew();
+        }
+    }
+
+    fn new(url: &str, token: &str, suffix: String) -> Self {
         let mut git = Git::new(url, token);
         let config =
             Git::config().timeout_recv_response(Some(DIGESTS)).timeout_per_write(Some(SILENCE)).timeout_global(None);
         git.agent = config.build().into();
-        Self { git, branches: BTreeMap::new() }
+        Self { git, suffix, branches: BTreeMap::new() }
     }
 }
 
 impl Pieces for GitMusic {
+    fn there(&mut self) -> Result<HashMap<String, String>> {
+        let (first, others) = self.lanes.split_at_mut(1);
+        let there = first[0].there()?;
+        for lane in others {
+            let its = first[0].branches.iter().filter(|(device, _)| device.ends_with(&lane.suffix));
+            lane.branches = its.map(|(device, branch)| (device.clone(), branch.clone())).collect();
+        }
+        Ok(there)
+    }
+
+    fn put(&mut self, device: &str, pieces: &[Piece], message: &str, watch: Watch) -> Result<bool> {
+        self.lanes[0].put(device, pieces, message, watch)
+    }
+
+    fn lanes(&mut self) -> Vec<&mut (dyn Pieces + Send)> {
+        self.lanes.iter_mut().map(|lane| lane as _).collect()
+    }
+
+    fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>> {
+        self.lanes[0].small(ids)
+    }
+
+    fn get(&mut self, id: &str, to: &mut dyn Write, watch: Watch) -> Result<()> {
+        self.lanes[0].get(id, to, watch)
+    }
+}
+
+impl Pieces for Lane {
     fn there(&mut self) -> Result<HashMap<String, String>> {
         let refs = self.git.refs(BRANCHES)?;
         let mut before = std::mem::take(&mut self.branches);
@@ -61,6 +119,7 @@ impl Pieces for GitMusic {
     }
 
     fn put(&mut self, device: &str, pieces: &[Piece], message: &str, watch: Watch) -> Result<bool> {
+        let device = &format!("{device}{}", self.suffix);
         let empty = Branch { commit: String::new(), files: BTreeMap::new() };
         let mine = self.branches.get(device).unwrap_or(&empty);
         let mut files = mine.files.clone();
@@ -81,12 +140,14 @@ impl Pieces for GitMusic {
         let branch = format!("{BRANCHES}{device}");
         let mut ask = line(&format!("{old} {new} {branch}\0report-status agent=nemora"));
         ask.extend(b"0000");
+        let began = Instant::now();
         let mut body = Cursor::new(ask).chain(Packing::new(sources, watch));
         let answer = self.git.ask("git-receive-pack", SendBody::from_reader(&mut body));
         if let Some(why) = body.get_mut().1.why.take() {
             return Err(why);
         }
         let answer = read_whole(answer?)?;
+        self.went(pieces.iter().map(|piece| piece.len).sum(), began);
         let report: Vec<String> =
             lines(&answer)?.into_iter().flatten().map(|l| String::from_utf8_lossy(l).trim_end().to_owned()).collect();
         if report.contains(&format!("ok {branch}")) {
@@ -95,6 +156,10 @@ impl Pieces for GitMusic {
         }
         let now = self.git.refs(&branch)?.pop().map_or(NOTHING.to_owned(), |(_, id)| id);
         if now != old { Ok(false) } else { Err(Trouble::Refused(report.join("; ")).into()) }
+    }
+
+    fn lanes(&mut self) -> Vec<&mut (dyn Pieces + Send)> {
+        vec![self]
     }
 
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>> {
@@ -109,9 +174,15 @@ impl Pieces for GitMusic {
         ask.extend(line(&format!("want {id}\n")));
         ask.extend(line("done\n"));
         ask.extend(b"0000");
+        let (began, mut len) = (Instant::now(), 0);
         let answer = self.git.ask("git-upload-pack", ask.as_slice())?;
         let mut pack = BufReader::with_capacity(1 << 16, Bands { inner: answer.into_body().into_reader(), left: 0 });
-        match unpack_one(&mut pack, to, watch)? {
+        let is_whole = unpack_one(&mut pack, to, &mut |more| {
+            len += more;
+            watch(more)
+        })?;
+        self.went(len, began);
+        match is_whole {
             true => Ok(()),
             // Git may tell a piece as a difference from another, which has to be held to be read.
             false => {

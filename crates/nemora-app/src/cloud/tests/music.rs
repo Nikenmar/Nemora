@@ -51,6 +51,10 @@ impl Pieces for Shelf {
         Ok(true)
     }
 
+    fn lanes(&mut self) -> Vec<&mut (dyn Pieces + Send)> {
+        vec![self]
+    }
+
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>, SyncError> {
         let hub = self.0.hub()?;
         Ok(ids.iter().map(|id| ((*id).to_owned(), hub.pieces[*id][16..].to_vec())).collect())
@@ -65,6 +69,13 @@ impl Pieces for Shelf {
         to.write_all(first)?;
         if let Some(happens) = happens {
             happens();
+            // A real one takes longer than it takes to hear of it.
+            for _ in 0..500 {
+                if !watch(0) {
+                    return Err(SyncError::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         if !watch(first.len() as u64) {
             return Err(SyncError::Stopped);

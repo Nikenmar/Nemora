@@ -58,7 +58,8 @@ A device writes only into its own folder. `t` tells the kind:
 ## Music
 
 The pieces are not beside the facts. Each device puts its own into a branch `music/<device>`, so that
-nobody waits for anybody; what the storage has is all the branches together.
+nobody waits for anybody; what the storage has is all the branches together. A device that sends over
+several connections at once has a branch for each: `music/<device>-2`, `music/<device>-3` and so on.
 
 | Path | What |
 |---|---|

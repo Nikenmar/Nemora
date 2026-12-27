@@ -10,7 +10,7 @@ mod tests;
 use std::collections::HashMap;
 use std::io::Write;
 
-pub use carry::{Carried, Coming, Folder, PlainFolder, Replace, change, safe_path, send, take};
+pub use carry::{Carried, Coming, Folder, Pace, PlainFolder, Replace, change, safe_path, send, take};
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
 pub(crate) use standing::keep;
@@ -35,6 +35,9 @@ pub trait Pieces {
     /// Puts pieces there as this device's, all of them or none. `false`: somebody else goes by the
     /// same name and was faster; ask what is there and try again.
     fn put(&mut self, device: &str, pieces: &[Piece], message: &str, watch: Watch) -> Result<bool>;
+    /// Ways into this storage that can be used at the same time; [`Pieces::there`] was asked before.
+    /// One connection over a long distance does not fill the line.
+    fn lanes(&mut self) -> Vec<&mut (dyn Pieces + Send)>;
     /// The contents of pieces that are small enough to be held, by the same.
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>>;
     /// Writes the content of one piece as it comes.

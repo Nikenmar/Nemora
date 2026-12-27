@@ -76,6 +76,11 @@ impl Git {
             .timeout_recv_response(Some(Duration::from_secs(60)))
     }
 
+    /// The next question goes over a new connection.
+    fn connect_anew(&mut self) {
+        self.agent = self.agent.config().new_agent();
+    }
+
     /// Tokens live for hours; the storage outlives them.
     pub fn set_token(&mut self, token: &str) {
         self.authorization = format!("Basic {}", base64(format!("x-access-token:{token}").as_bytes()));

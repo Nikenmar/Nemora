@@ -69,10 +69,18 @@ impl Player {
     }
 
     /// The storage is met first: what is known of another one is forgotten then.
-    fn send(&mut self, budget: u64) -> Carried {
+    fn send(&mut self, round: u64) -> Carried {
         let songs = self.standing().to_send;
         self.sync();
-        send(&|f| f(&mut self.db.borrow_mut()), &mut self.music, &songs, &self.this, budget, &mut yes).unwrap()
+        send(
+            &|f| f(&mut self.db.borrow_mut()),
+            &mut self.music,
+            &songs,
+            &self.this,
+            Pace { push: u64::MAX, round },
+            &mut yes,
+        )
+        .unwrap()
     }
 
     fn take(&mut self, songs: &[Away], watch: Watch) -> Result<Carried> {
@@ -336,13 +344,100 @@ fn small_batches_come_to_the_same_and_a_break_leaves_no_file() {
         left > 0
     });
     assert!(matches!(stopped, Err(SyncError::Stopped)));
-    // The first is whole, of the second nothing is left.
-    assert_eq!(phone.files().len(), 1);
-    assert_eq!(phone.standing().away.len(), 4);
-    phone.wants(&Wish::All, 0);
+    // What came is whole, and of the others nothing is left.
     let mut all = pc.files();
     all.remove("broken.wav");
+    let came = phone.files();
+    assert!(came.len() < 5 && came.iter().all(|(name, bytes)| all[name] == *bytes));
+    assert_eq!(phone.standing().away.len(), 5 - came.len());
+    phone.wants(&Wish::All, 0);
     assert_eq!(phone.files(), all);
+}
+
+#[test]
+fn many_songs_go_over_all_lanes_and_come_back() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    for n in 1..=24 {
+        pc.has(&format!("{n}.wav"), n, &format!("Song {n}"));
+    }
+    let songs = pc.standing().to_send;
+    pc.sync();
+    // A stop in the middle: what was taken before it is not sent again.
+    let mut gone = 0;
+    let mut send = |player: &mut Player, songs: &[Mine], most: u64| {
+        let pace = Pace { push: 600_000, round: u64::MAX };
+        send(&|f| f(&mut player.db.borrow_mut()), &mut player.music, songs, &player.this, pace, &mut |more| {
+            gone += more;
+            gone < most
+        })
+    };
+    assert!(matches!(send(&mut pc, &songs, 1_000_000), Err(SyncError::Stopped)));
+    let left = pc.standing().to_send;
+    let sent = send(&mut pc, &left, u64::MAX).unwrap();
+    assert_eq!((sent.looked_at, sent.songs, sent.failed), (left.len(), left.len(), vec![]));
+    let branches = server.git(&["branch", "--list", "music/*"]);
+    assert!(branches.lines().count() > 1, "{branches}");
+    server.git(&["fsck", "--strict", "--full"]);
+    pc.sync();
+    phone.sync();
+    assert_eq!(phone.wants(&Wish::All, 0).len(), 24);
+    assert_eq!(phone.files(), pc.files());
+}
+
+/// `NEMORA_SYNC_MB` of noise goes there and comes back.
+#[test]
+#[ignore = "needs a server"]
+fn how_fast_music_goes_through_a_real_server() {
+    let of = |name| std::env::var(name).unwrap_or_default();
+    let (url, token) = (of("NEMORA_SYNC_URL"), of("NEMORA_SYNC_TOKEN"));
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    let mut noise = vec![0; 20 << 20];
+    for n in 0..of("NEMORA_SYNC_MB").parse::<u32>().unwrap() / 20 {
+        getrandom::fill(&mut noise).unwrap();
+        pc.has(&format!("{n}.wav"), n + 1, &format!("Noise {n}"));
+        // A longer sound than the others have: the header says so too.
+        let path = pc.at(&format!("{n}.wav"));
+        let len = noise.len() as u32;
+        let mut bytes = std::fs::read(&path).unwrap()[..44].to_vec();
+        bytes[4..8].copy_from_slice(&(36 + len).to_le_bytes());
+        bytes[40..44].copy_from_slice(&len.to_le_bytes());
+        bytes.extend(&noise);
+        std::fs::write(&path, bytes).unwrap();
+    }
+    let songs = pc.standing().to_send;
+    pc.sync();
+    (pc.music, phone.music) = (GitMusic::new(&url, &token), GitMusic::new(&url, &token));
+    let mut marks = Vec::new();
+    let mut gone = 0;
+    let began = std::time::Instant::now();
+    let mut watch = |more: u64| {
+        gone += more;
+        if began.elapsed().as_secs() / 3 > marks.len() as u64 {
+            marks.push(gone / 3_000_000);
+            gone = 0;
+        }
+        true
+    };
+    let pace = Pace { push: 48 << 20, round: u64::MAX };
+    let sent = send(&|f| f(&mut pc.db.borrow_mut()), &mut pc.music, &songs, &pc.this, pace, &mut watch).unwrap();
+    let speed = |bytes: u64, since: std::time::Instant| bytes as f64 / 1e6 / since.elapsed().as_secs_f64();
+    println!("sent {} songs, {:.1} MB/s, by 3 s: {marks:?}", sent.songs, speed(sent.bytes, began));
+    assert_eq!((sent.songs, sent.failed), (songs.len(), vec![]));
+    pc.sync();
+    phone.sync();
+    let away = phone.standing().away;
+    let mut left = &away[..];
+    while !left.is_empty() {
+        let began = std::time::Instant::now();
+        let taken = phone.take(left, &mut yes).unwrap();
+        println!("came {} songs, {:.1} MB/s", taken.songs, speed(taken.bytes, began));
+        assert_eq!((taken.songs, taken.failed), (taken.looked_at, vec![]));
+        left = &left[taken.looked_at..];
+    }
+    // Not told in full, should they differ.
+    assert!(phone.files() == pc.files());
 }
 
 #[test]
@@ -402,6 +497,28 @@ fn a_file_that_comes_never_takes_the_place_of_another() {
     let one = Away { song: phone.song("One"), size: 1 };
     let taken = phone.take(&[one], &mut yes).unwrap();
     assert_eq!((taken.songs, taken.bytes, phone.files().len()), (1, 0, 2));
+}
+
+#[test]
+fn two_songs_of_one_name_come_together() {
+    let server = Server::new();
+    let (mut pc, mut other) = (Player::new(&server, "PC"), Player::new(&server, "Other"));
+    let mut phone = Player::new(&server, "Phone");
+    pc.has("Song.wav", 1, "One");
+    other.has("song.wav", 2, "Two");
+    pc.send(u64::MAX);
+    pc.sync();
+    other.send(u64::MAX);
+    other.sync();
+    phone.sync();
+    let away = phone.standing().away;
+    assert_eq!(phone.take(&away, &mut yes).unwrap().looked_at, 1);
+    assert_eq!(phone.take(&away[1..], &mut yes).unwrap().songs, 1);
+    let mut came: Vec<Vec<u8>> = phone.files().into_values().collect();
+    let mut sent = vec![std::fs::read(pc.at("Song.wav")).unwrap(), std::fs::read(other.at("song.wav")).unwrap()];
+    came.sort();
+    sent.sort();
+    assert!(came == sent);
 }
 
 #[test]
