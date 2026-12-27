@@ -158,6 +158,7 @@ mod pretended {
                 let failed = vec![("Artist - Song".into(), "the file is being changed".into())];
                 Status { music: Music { is_paused: true, failed, ..takes }, is_automatic: false, ..on }
             }
+            "music-doubted" => Status { music: Music { doubted: 214, ..takes }, ..on },
             "music-full" => Status { music: Music { problem: Some(Problem::NoRoom(3 << 30)), ..takes }, ..on },
             "music-bin" => {
                 let song = |name: &str, megabytes: u64, days: i64| Stored {
