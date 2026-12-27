@@ -89,12 +89,13 @@ fn weave<'a, K: PartialEq, V>(out: &mut Vec<(&'a K, V)>, others: impl Iterator<I
     }
 }
 
-/// The same song twice in a playlist is two entries.
+/// The same song twice in a playlist is two entries. The tags it was added by only help to find its
+/// file: with other tags noted, or none, it is the same entry.
 fn numbered(list: &[Value]) -> Vec<(String, usize)> {
     let mut seen: HashMap<String, usize> = HashMap::new();
     list.iter()
         .map(|v| {
-            let text = v.to_string();
+            let text = if v["tags"].is_string() { &v["song"] } else { v }.to_string();
             let n = seen.entry(text.clone()).or_default();
             *n += 1;
             (text, *n)

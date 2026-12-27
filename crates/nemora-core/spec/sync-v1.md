@@ -54,7 +54,8 @@ A device writes only into its own folder. `t` tells the kind:
 A document changed on one side is taken; changed on both, it is merged with the state both had
 (`sync_docs`): fields one by one, lists by what each side added and removed, tierlists song by song.
 Removed here and changed there, it stays. Playlists made on two devices before they met are one if they
-have one name; tierlists, if half of their songs are the same as well.
+have one name; tierlists, if half of their songs are the same as well. A song of a playlist is the same
+entry whatever `tags` stand with it; another `version` is another entry.
 
 ## A library that came back, or was copied
 

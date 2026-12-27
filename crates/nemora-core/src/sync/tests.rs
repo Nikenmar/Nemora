@@ -548,6 +548,32 @@ fn playlists_made_apart_by_one_name_are_one() {
     );
 }
 
+/// An M3U8 brought into the phone notes the tags of every song, a playlist of 1.x has none.
+#[test]
+fn a_song_whose_entries_differ_in_the_noted_tags_alone_is_one() {
+    let mut p = Pair::new();
+    let noted = |n: usize| (song_id(n), Some(tags(n).signature()));
+    let plain = |n: usize| (song_id(n), None);
+    let on_a = playlists::create(&p.a, "Road").unwrap();
+    playlists::add(&mut p.a, &on_a, &[plain(1), plain(2), plain(3), plain(3)], None).unwrap();
+    later(1_000);
+    let on_b = playlists::create(&p.b, "Road").unwrap();
+    playlists::add(&mut p.b, &on_b, &[noted(3), noted(1), noted(4)], None).unwrap();
+    p.meet();
+    let songs = |db: &Db| -> Vec<String> {
+        playlists::items(db, &on_a, true).unwrap().into_iter().map(|i| i.song_id.unwrap()).collect()
+    };
+    let mut both = songs(&p.a);
+    assert_eq!(both, songs(&p.b));
+    both.sort();
+    assert_eq!(both, [1, 2, 3, 3, 4].map(song_id), "twice only where one of them had it twice");
+    // The same song put into a shared playlist on both, once with its tags noted.
+    playlists::add(&mut p.a, &on_a, &[plain(5)], None).unwrap();
+    playlists::add(&mut p.b, &on_a, &[noted(5)], None).unwrap();
+    p.meet();
+    assert_eq!(songs(&p.a).iter().filter(|s| **s == song_id(5)).count(), 1);
+}
+
 const PINNED: &str = "playlists.pinned";
 
 #[test]
