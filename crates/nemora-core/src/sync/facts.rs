@@ -505,21 +505,24 @@ fn music(conn: &Connection) -> Result<Vec<Record>> {
     found.into_iter().map(whole).collect()
 }
 
-/// The songs whose files have come to this device or gone from it.
+/// The songs whose files have come to this device or gone from it. One went when a scan missed it and
+/// not when the next sync says so: a wish made in between asks for it again.
 fn haves(conn: &Connection, me: &str) -> Result<Vec<Record>> {
     let now = now_ms();
     let mut found = conn.prepare(
-        "SELECT v.song_id, 1, k.at FROM (SELECT DISTINCT song_id FROM track_variants WHERE present = 1) v
+        "SELECT v.song_id, 1, k.at, NULL FROM (SELECT DISTINCT song_id FROM track_variants WHERE present = 1) v
            LEFT JOIN sync_known k ON k.kind = 'have' AND k.key = v.song_id || '/' || ?1
          WHERE k.key IS NULL OR k.gone
          UNION ALL
-         SELECT t.song_id, 0, k.at FROM tracks t
+         SELECT t.song_id, 0, k.at, (SELECT MAX(l.missing_since) FROM track_variants v JOIN locations l USING (variant_id)
+                                     WHERE v.song_id = t.song_id) FROM tracks t
            JOIN sync_known k ON k.kind = 'have' AND k.key = t.song_id || '/' || ?1
          WHERE NOT k.gone AND NOT EXISTS (SELECT 1 FROM track_variants v WHERE v.song_id = t.song_id AND v.present = 1)
          ORDER BY 1",
     )?;
     let found = found.query_map([me], |r| {
-        let at = r.get::<_, Option<i64>>(2)?.map_or(now, |at| now.max(at + 1));
+        let seen = r.get::<_, Option<i64>>(3)?.unwrap_or(now);
+        let at = r.get::<_, Option<i64>>(2)?.map_or(seen, |at| seen.max(at + 1));
         Ok(Record::Have(Have { song: r.get(0)?, on: r.get(1)?, stamp: Stamp { at, by: me.to_owned() } }))
     })?;
     Ok(found.collect::<rusqlite::Result<_>>()?)

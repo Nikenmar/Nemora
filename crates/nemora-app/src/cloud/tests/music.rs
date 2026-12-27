@@ -231,8 +231,10 @@ fn it_waits_for_room_for_a_folder_and_for_a_better_connection() {
     *b.room.lock().unwrap() = Some(1 << 30);
     b.ask(Order::TakeMusic(Wish::All));
     assert!(b.music().waits && b.files().is_empty());
-    *b.has_wifi.lock().unwrap() = true;
     b.run(MINUTE);
+    assert!(b.music().waits);
+    *b.has_wifi.lock().unwrap() = true;
+    b.run(5_000);
     assert_eq!((b.music().waits, b.music().problem), (false, Some(Problem::NoRoom(load(2).bytes))));
     *b.room.lock().unwrap() = Some(1 << 40);
     b.run(MINUTE);

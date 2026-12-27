@@ -298,8 +298,16 @@ fn a_device_gets_what_it_wants_and_what_was_deleted_stays_deleted() {
     // Known by the storage too, should the folder be taken out of the library.
     phone.db.borrow().conn().execute("DELETE FROM locations WHERE missing_since > 0", []).unwrap();
     assert_eq!(phone.wants(&Wish::All, before), [""; 0]);
-    // Wished for anew, it comes back.
+    // Wished for anew, it comes back, also when the storage hears only after the wish that it was gone.
     assert_eq!(phone.wants(&Wish::All, now_ms()), ["Two"]);
+    phone.sync();
+    std::fs::remove_file(phone.at("Two.wav")).unwrap();
+    phone.scan();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let wished_at = now_ms();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    phone.sync();
+    assert_eq!(phone.wants(&Wish::All, wished_at), ["Two"]);
 }
 
 #[test]

@@ -844,7 +844,7 @@ fn the_picture_of_a_playlist_comes_along() {
     let sync = |db: &mut Db, covers: &CoverStore| sync(|f| f(db), covers, &mut Shaky::steady(&p.shelf), &this).unwrap();
 
     // A list that was there before anybody could send a picture.
-    let list = playlists::create(&mut p.a, "Road").unwrap();
+    let list = playlists::create(&p.a, "Road").unwrap();
     let first = playlists::set_custom_cover(&p.a, &at_a, &list, &picture(10)).unwrap();
     sync(&mut p.a, &no_pictures());
     sync(&mut p.b, &at_b);

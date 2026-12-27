@@ -276,6 +276,8 @@ pub(super) struct Carrier {
     /// When the storage was last heard, and whether it was asked for that.
     heard: Option<i64>,
     waits_to_hear: bool,
+    /// There was something to carry, and the connection was not one for it.
+    waits_for_road: bool,
     is_asked: bool,
     is_resting: bool,
     /// The user's word on the songs that are different, to be done.
@@ -352,6 +354,7 @@ impl Carrier {
             changed: None,
             heard: None,
             waits_to_hear: false,
+            waits_for_road: false,
             is_asked: false,
             is_resting: false,
             settled: None,
@@ -500,11 +503,14 @@ impl Carrier {
         if self.changed.is_some_and(|(first, last)| now - last >= QUIET || now - first >= LONGEST) {
             self.due = Some(self.due.map_or(now, |due| due.min(now)));
         }
+        if self.waits_for_road && self.home.may_carry() {
+            self.due = Some(now);
+        }
         let is_due = self.due.is_some_and(|due| now >= due || due - now > AGAIN[AGAIN.len() - 1]);
         if !is_due {
             return;
         }
-        (self.due, self.changed) = (None, None);
+        (self.due, self.changed, self.waits_for_road) = (None, None, false);
         match self.pass() {
             Ok(()) => {
                 self.failures = 0;
@@ -544,7 +550,7 @@ impl Carrier {
         let (now, may_carry) = ((self.now)(), self.home.may_carry());
         self.say(|music| music.waits = !may_carry);
         if !may_carry {
-            (self.due, self.is_asked) = (Some(now + MINUTE), is_asked);
+            (self.waits_for_road, self.is_asked) = (true, is_asked);
             return Ok(());
         }
         if self.heard.is_none_or(|heard| now < heard || now - heard > FRESH) {
