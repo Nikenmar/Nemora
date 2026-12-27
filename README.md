@@ -61,6 +61,7 @@ Smart Shuffle learns how you listen and tells you why each song comes next.
 
 ### And more
 
+- **Cloud Sync.** Your listens, playlists, tierlists and favorites, and the music itself if you want, the same on all your computers through a private GitHub repository of your own. Nemora has no server.
 - **For you.** The mix of the day, Rediscover (songs you love but have not heard in a while), On repeat, Never heard, each one a click from a playlist.
 - **Lyrics.** Synced lyrics from your files or LRCLIB, fetched for the whole library in the background if you want. Search by a line, share a line as a card, translate.
 - **Tournaments.** Seed 8, 16 or 32 songs and play the bracket down to one winner.
