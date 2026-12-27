@@ -6,7 +6,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -77,9 +77,10 @@ impl Recipe {
 
 /// A piece in the file it was found in.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Piece {
+pub struct Piece {
     /// `<kind>/<name of the content>`, as in a [`Part`].
     pub name: String,
+    file: PathBuf,
     kind: Kind,
     spans: Vec<Span>,
     /// Without its head.
@@ -217,14 +218,14 @@ fn slice(path: &Path, longest: u64, with_sound: bool) -> io::Result<(Recipe, Vec
     for ((cut, name), (_, blob)) in cuts.into_iter().zip(names).zip(hashes) {
         if !pieces.iter().any(|piece| piece.name == name) {
             let blob = blob.finalize().iter().map(|b| format!("{b:02x}")).collect();
-            pieces.push(Piece { name, kind: cut.kind, spans: cut.spans, len: cut.len, blob });
+            pieces.push(Piece { name, file: path.to_owned(), kind: cut.kind, spans: cut.spans, len: cut.len, blob });
         }
     }
     Ok((Recipe { size, hash: name(&whole), parts }, pieces))
 }
 
 /// The bytes of a piece as the storage keeps them, read from the file as they are asked for.
-pub(crate) struct Reading {
+pub struct Reading {
     file: File,
     head: io::Cursor<[u8; HEAD]>,
     spans: std::vec::IntoIter<Span>,
@@ -232,9 +233,13 @@ pub(crate) struct Reading {
 }
 
 impl Piece {
-    pub fn read(&self, path: &Path) -> io::Result<Reading> {
+    pub fn is_tags(&self) -> bool {
+        self.kind == Kind::Tags
+    }
+
+    pub fn open(&self) -> io::Result<Reading> {
         let head = io::Cursor::new(head(self.kind, self.len));
-        Ok(Reading { file: File::open(path)?, head, spans: self.spans.clone().into_iter(), left: 0 })
+        Ok(Reading { file: File::open(&self.file)?, head, spans: self.spans.clone().into_iter(), left: 0 })
     }
 }
 
@@ -306,7 +311,6 @@ impl Write for Hashing<'_> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::path::PathBuf;
 
     use super::super::super::git::blob_id;
     use super::*;
@@ -365,10 +369,10 @@ mod tests {
         Ok(out)
     }
 
-    fn kept(path: &Path, pieces: &[Piece]) -> HashMap<String, Vec<u8>> {
+    fn kept(pieces: &[Piece]) -> HashMap<String, Vec<u8>> {
         let read = |piece: &Piece| {
             let mut bytes = Vec::new();
-            piece.read(path).unwrap().read_to_end(&mut bytes).unwrap();
+            piece.open().unwrap().read_to_end(&mut bytes).unwrap();
             assert_eq!(blob_id(&bytes), piece.blob);
             (piece.name.clone(), bytes)
         };
@@ -387,7 +391,7 @@ mod tests {
                 let (recipe, pieces) = slice(&path, longest, true).unwrap();
                 assert!(pieces.iter().all(|piece| piece.len <= longest));
                 assert_eq!(recipe.pieces().len(), pieces.len());
-                assert_eq!(built(&recipe, &kept(&path, &pieces)).unwrap(), bytes, "{n} by {longest}");
+                assert_eq!(built(&recipe, &kept(&pieces)).unwrap(), bytes, "{n} by {longest}");
             }
         }
     }
@@ -422,7 +426,7 @@ mod tests {
         let folder = Folder::new();
         let path = folder.file("song", &flac("A song", 5, 70_000));
         let (recipe, pieces) = sliced(&path).unwrap();
-        let good = kept(&path, &pieces);
+        let good = kept(&pieces);
         for name in good.keys() {
             let mut bad = good.clone();
             *bad.get_mut(name).unwrap().last_mut().unwrap() ^= 1;
@@ -465,7 +469,7 @@ mod tests {
             assert_eq!(recipe.outline(), outline);
             let by_name: HashMap<&str, &Piece> = pieces.iter().map(|piece| (piece.name.as_str(), piece)).collect();
             build::<io::Error>(&recipe, &mut io::sink(), |part, to| {
-                let mut from = by_name[part.0.as_str()].read(path)?;
+                let mut from = by_name[part.0.as_str()].open()?;
                 io::copy(&mut from.by_ref().take(HEAD as u64 + part.1), &mut io::sink())?;
                 io::copy(&mut from.take(part.2), to).map(|_| ())
             })

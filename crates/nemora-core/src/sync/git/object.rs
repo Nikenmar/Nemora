@@ -46,7 +46,7 @@ impl Object {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -129,22 +129,34 @@ pub fn tree_of(commit: &[u8]) -> Option<String> {
     Some(id.to_owned())
 }
 
-/// Objects as one stream, each whole.
-pub fn pack(objects: &[&Object]) -> std::io::Result<Vec<u8>> {
+/// How a pack of so many objects begins.
+pub fn pack_head(count: u32) -> Vec<u8> {
     let mut out = b"PACK".to_vec();
     out.extend(2u32.to_be_bytes());
-    out.extend((objects.len() as u32).to_be_bytes());
+    out.extend(count.to_be_bytes());
+    out
+}
+
+/// What stands in a pack before the compressed body of an object: four bits of the size beside the
+/// kind, then seven to a byte.
+pub fn head(kind: Kind, mut size: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut byte = ((kind as u8) << 4) | (size & 15) as u8;
+    size >>= 4;
+    while size > 0 {
+        out.push(byte | 128);
+        byte = (size & 127) as u8;
+        size >>= 7;
+    }
+    out.push(byte);
+    out
+}
+
+/// Objects as one stream, each whole.
+pub fn pack(objects: &[&Object]) -> std::io::Result<Vec<u8>> {
+    let mut out = pack_head(objects.len() as u32);
     for object in objects {
-        // Four bits of the size beside the kind, then seven to a byte.
-        let mut size = object.body.len();
-        let mut byte = ((object.kind as u8) << 4) | (size & 15) as u8;
-        size >>= 4;
-        while size > 0 {
-            out.push(byte | 128);
-            byte = (size & 127) as u8;
-            size >>= 7;
-        }
-        out.push(byte);
+        out.extend(head(object.kind, object.body.len() as u64));
         let mut zlib = ZlibEncoder::new(out, Compression::default());
         zlib.write_all(&object.body)?;
         out = zlib.finish()?;

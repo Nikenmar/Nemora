@@ -5,6 +5,7 @@
 //! The server moves the branch from the commit the device has seen to the new one, or refuses; there
 //! is no state in between, so neither a dropped connection nor a second device can leave half a sync.
 
+mod music;
 mod object;
 #[cfg(test)]
 pub(super) mod tests;
@@ -12,6 +13,12 @@ pub(super) mod tests;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
+use ureq::config::ConfigBuilder;
+use ureq::http::Response;
+use ureq::typestate::AgentScope;
+use ureq::{AsSendBody, Body};
+
+pub use music::GitMusic;
 use object::{Entry, FILE, FOLDER, Kind, Object};
 
 use super::{Change, Pushed, Result, Snapshot, Storage, SyncError, Trouble};
@@ -53,17 +60,20 @@ impl Seen {
 impl Git {
     /// `token` is GitHub's: of the app the user signed in with.
     pub fn new(url: &str, token: &str) -> Self {
-        let config = ureq::Agent::config_builder()
+        let config = Self::config().timeout_global(Some(Duration::from_secs(240)));
+        let mut git =
+            Self { agent: config.build().into(), url: url.to_owned(), authorization: String::new(), seen: None };
+        git.set_token(token);
+        git
+    }
+
+    fn config() -> ConfigBuilder<AgentScope> {
+        ureq::Agent::config_builder()
             .http_status_as_error(false)
             .user_agent(AGENT)
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_global(Some(Duration::from_secs(240)));
-        let mut git =
-            Self { agent: config.build().into(), url: url.to_owned(), authorization: String::new(), seen: None };
-        git.set_token(token);
-        git
     }
 
     /// Tokens live for hours; the storage outlives them.
@@ -72,7 +82,10 @@ impl Git {
     }
 
     fn post(&self, service: &str, body: &[u8]) -> Result<Vec<u8>> {
-        let away = |e: ureq::Error| SyncError::Storage(Trouble::Away(e.to_string()));
+        read_whole(self.ask(service, body)?)
+    }
+
+    fn ask(&self, service: &str, body: impl AsSendBody) -> Result<Response<Body>> {
         let mut answer = self
             .agent
             .post(&format!("{}/{service}", self.url))
@@ -81,41 +94,52 @@ impl Git {
             .header("Accept", &format!("application/x-{service}-result"))
             .header("Git-Protocol", "version=2")
             .send(body)
-            .map_err(away)?;
+            .map_err(|e| SyncError::Storage(Trouble::Away(e.to_string())))?;
         let status = answer.status().as_u16();
-        let bytes = answer.body_mut().with_config().limit(MAX_ANSWER).read_to_vec().map_err(away)?;
-        let says = || {
-            let text: String = String::from_utf8_lossy(&bytes).chars().filter(|c| !c.is_control()).take(200).collect();
-            format!("{status} {text}")
-        };
-        match status {
-            200 => Ok(bytes),
-            401 => Err(Trouble::SignIn.into()),
-            403 | 404 => Err(Trouble::NoAccess(says()).into()),
-            408 | 429 | 500.. => Err(Trouble::Away(says()).into()),
-            _ => Err(Trouble::Odd(says()).into()),
+        if status == 200 {
+            return Ok(answer);
         }
+        let bytes = answer.body_mut().with_config().limit(1 << 20).read_to_vec().unwrap_or_default();
+        let text: String = String::from_utf8_lossy(&bytes).chars().filter(|c| !c.is_control()).take(200).collect();
+        let says = format!("{status} {text}");
+        Err(match status {
+            401 => Trouble::SignIn,
+            403 | 404 => Trouble::NoAccess(says),
+            408 | 429 | 500.. => Trouble::Away(says),
+            _ => Trouble::Odd(says),
+        }
+        .into())
+    }
+
+    /// The branches whose names begin so, each with the commit it is at.
+    fn refs(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        let mut ask = line("command=ls-refs\n");
+        ask.extend(b"0001");
+        ask.extend(line(&format!("ref-prefix {prefix}\n")));
+        ask.extend(b"0000");
+        let answer = self.post("git-upload-pack", &ask)?;
+        let mut refs = Vec::new();
+        for line in lines(&answer)? {
+            let text = String::from_utf8_lossy(line.unwrap_or_default());
+            match text.trim_end().split_once(' ') {
+                Some(("ERR", reason)) => return Err(Trouble::Odd(reason.to_owned()).into()),
+                Some((id, name)) => refs.push((name.to_owned(), id.to_owned())),
+                None => {}
+            }
+        }
+        Ok(refs)
     }
 
     /// The commit the branch is at.
     fn head(&self) -> Result<Option<String>> {
-        let mut ask = line("command=ls-refs\n");
-        ask.extend(b"0001");
-        ask.extend(line("ref-prefix refs/heads/\n"));
-        ask.extend(b"0000");
-        let answer = self.post("git-upload-pack", &ask)?;
-        let mut other = false;
-        for line in lines(&answer)? {
-            let text = String::from_utf8_lossy(line.unwrap_or_default());
-            match text.trim_end().split_once(' ') {
-                Some((id, BRANCH)) => return Ok(Some(id.to_owned())),
-                Some(("ERR", reason)) => return Err(Trouble::Odd(reason.to_owned()).into()),
-                Some(_) => other = true,
-                None => {}
-            }
-        }
+        let refs = self.refs("refs/heads/")?;
         // Somebody's work on a branch of another name: this is not a place for Nemora.
-        if other { Err(SyncError::NotOurs) } else { Ok(None) }
+        let is_others = !refs.is_empty();
+        match refs.into_iter().find(|(name, _)| name == BRANCH) {
+            Some((_, id)) => Ok(Some(id)),
+            None if is_others => Err(SyncError::NotOurs),
+            None => Ok(None),
+        }
     }
 
     /// Objects by their ids; for a commit also its folders, without the files in them.
@@ -263,6 +287,11 @@ impl Storage for Git {
 #[cfg(test)]
 pub(super) fn blob_id(bytes: &[u8]) -> String {
     Object::new(Kind::Blob, bytes.to_vec()).id
+}
+
+fn read_whole(mut answer: Response<Body>) -> Result<Vec<u8>> {
+    let bytes = answer.body_mut().with_config().limit(MAX_ANSWER).read_to_vec();
+    bytes.map_err(|e| Trouble::Away(e.to_string()).into())
 }
 
 /// A line of git's protocol: its length in four hexadecimal digits, then itself.

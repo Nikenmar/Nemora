@@ -62,7 +62,7 @@ impl Server {
     }
 
     /// Requests since the last question.
-    fn asked(&self) -> u32 {
+    pub fn asked(&self) -> u32 {
         self.requests.swap(0, Ordering::Relaxed)
     }
 }
@@ -85,21 +85,33 @@ fn git(folder: &Path) -> Command {
 
 fn answer(mut stream: TcpStream, folder: &Path, fault: Option<Fault>) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
-    let (mut first, mut length, mut is_signed) = (String::new(), 0, false);
+    let (mut first, mut length, mut is_signed) = (String::new(), Some(0), false);
     reader.read_line(&mut first)?;
     loop {
         let mut header = String::new();
         reader.read_line(&mut header)?;
         let Some((name, value)) = header.trim_end().split_once(": ") else { break };
         match name.to_ascii_lowercase().as_str() {
-            "content-length" => length = value.parse().unwrap(),
+            "content-length" => length = Some(value.parse().unwrap()),
+            "transfer-encoding" => length = None,
             // x-access-token:secret
             "authorization" => is_signed = value == "Basic eC1hY2Nlc3MtdG9rZW46c2VjcmV0",
             _ => {}
         }
     }
-    let mut body = vec![0; length];
+    let mut body = vec![0; length.unwrap_or(0)];
     reader.read_exact(&mut body)?;
+    while length.is_none() {
+        let mut size = String::new();
+        reader.read_line(&mut size)?;
+        let Ok(size) = usize::from_str_radix(size.trim_end(), 16) else { return Ok(()) };
+        let mut chunk = vec![0; size + 2];
+        reader.read_exact(&mut chunk)?;
+        if size == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..size]);
+    }
     let mut status = if is_signed { 200 } else { 401 };
     if let Some(Fault::Status(other)) = fault {
         status = other;

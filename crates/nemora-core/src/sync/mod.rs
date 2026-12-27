@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{Value, json};
 
 pub use docs::Merged;
-pub use git::Git;
+pub use git::{Git, GitMusic};
 use record::Record;
 
 use crate::db::{Db, now_ms};
@@ -75,6 +75,9 @@ pub enum SyncError {
     Behind,
     #[error("other devices were faster {TRIES} times")]
     Busy,
+    /// It was told to.
+    #[error("it was stopped")]
+    Stopped,
 }
 
 /// Why the storage did not do what it was asked.
@@ -96,6 +99,13 @@ pub enum Trouble {
 
 impl From<rusqlite::Error> for SyncError {
     fn from(e: rusqlite::Error) -> Self {
+        SyncError::Library(e.into())
+    }
+}
+
+/// The files of this device; what goes wrong on the way to the storage is a [`Trouble`].
+impl From<std::io::Error> for SyncError {
+    fn from(e: std::io::Error) -> Self {
         SyncError::Library(e.into())
     }
 }
