@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::record::{
-    Counted, Day, Duel, Guess, Lost, Lyrics, LyricsAre, Play, Record, Song, Sound, Stamp, Switch, Tags, Version,
-    VersionIs, kind,
+    Counted, Day, Duel, File, FileIs, Guess, Have, Lost, Lyrics, LyricsAre, Play, Record, Song, Sound, Stamp, Switch,
+    Tags, Version, VersionIs, kind,
 };
 use crate::db::now_ms;
 use crate::error::Result;
@@ -94,6 +94,8 @@ pub(crate) fn unsent(conn: &Connection, me: &str, devices: &HashSet<String>) -> 
     out.extend(switches(conn, "blacklist_songs", kind::HIDDEN)?.into_iter().map(Record::Hidden));
     out.extend(lyrics(conn, me)?);
     out.extend(sounds(conn)?);
+    out.extend(music(conn)?);
+    out.extend(haves(conn, me)?);
     Ok(out)
 }
 
@@ -484,6 +486,45 @@ pub(crate) fn become_new_device(conn: &Connection, new: &str, records: &[Record]
     Ok(())
 }
 
+/// The files whose pieces this device has put into the storage.
+fn music(conn: &Connection) -> Result<Vec<Record>> {
+    let found = rows(
+        conn,
+        "SELECT m.song_id, m.updated_at, m.updated_by, m.path, m.recipe
+         FROM sync_music m LEFT JOIN sync_known k ON k.kind = 'file' AND k.key = m.song_id
+         WHERE k.key IS NULL OR k.at <> m.updated_at OR k.by <> m.updated_by ORDER BY m.song_id",
+        |r| {
+            let stamp = Stamp { at: r.get(1)?, by: r.get(2)? };
+            Ok((r.get(0)?, stamp, r.get(3)?, r.get::<_, String>(4)?))
+        },
+    )?;
+    let whole = |(song, stamp, path, recipe): (String, Stamp, String, String)| {
+        let is = Some(FileIs { path, recipe: serde_json::from_str(&recipe)? });
+        Ok(Record::File(File { song, stamp, is }))
+    };
+    found.into_iter().map(whole).collect()
+}
+
+/// The songs whose files have come to this device or gone from it.
+fn haves(conn: &Connection, me: &str) -> Result<Vec<Record>> {
+    let now = now_ms();
+    let mut found = conn.prepare(
+        "SELECT v.song_id, 1, k.at FROM (SELECT DISTINCT song_id FROM track_variants WHERE present = 1) v
+           LEFT JOIN sync_known k ON k.kind = 'have' AND k.key = v.song_id || '/' || ?1
+         WHERE k.key IS NULL OR k.gone
+         UNION ALL
+         SELECT t.song_id, 0, k.at FROM tracks t
+           JOIN sync_known k ON k.kind = 'have' AND k.key = t.song_id || '/' || ?1
+         WHERE NOT k.gone AND NOT EXISTS (SELECT 1 FROM track_variants v WHERE v.song_id = t.song_id AND v.present = 1)
+         ORDER BY 1",
+    )?;
+    let found = found.query_map([me], |r| {
+        let at = r.get::<_, Option<i64>>(2)?.map_or(now, |at| now.max(at + 1));
+        Ok(Record::Have(Have { song: r.get(0)?, on: r.get(1)?, stamp: Stamp { at, by: me.to_owned() } }))
+    })?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
 // ----- into the library --------------------------------------------------------------------------
 
 /// What came in, by [`kind`].
@@ -560,6 +601,9 @@ pub(crate) fn take_in(
             Record::Hidden(s) => take_switch(conn, "blacklist_songs", s, had.as_ref())?,
             Record::Lyrics(l) => take_lyrics(conn, l, had.as_ref(), me)?,
             Record::Sound(s) => take_sound(conn, s)?,
+            Record::File(f) => take_file(conn, f, had.as_ref())?,
+            // `sync_known` is where it is kept.
+            Record::Have(_) => false,
         };
         know(conn, record)?;
         if is_new {
@@ -875,4 +919,19 @@ fn take_sound(conn: &Connection, s: &Sound) -> Result<bool> {
         )?
         .execute(params![s.song, s.version, s.energy, s.brightness, s.dynamics, s.at])?
         > 0)
+}
+
+fn take_file(conn: &Connection, f: &File, had: Option<&Known>) -> Result<bool> {
+    let mine: Option<Stamp> = conn
+        .prepare_cached("SELECT updated_at, updated_by FROM sync_music WHERE song_id = ?1")?
+        .query_row([&f.song], |r| Ok(Stamp { at: r.get(0)?, by: r.get(1)? }))
+        .optional()?;
+    if mine.as_ref().is_some_and(|mine| mine_is_later(mine, had, &f.stamp)) {
+        return Ok(false);
+    }
+    let Some(is) = &f.is else {
+        return Ok(conn.execute("DELETE FROM sync_music WHERE song_id = ?1", [&f.song])? > 0);
+    };
+    super::music::keep(conn, &f.song, is, &f.stamp)?;
+    Ok(true)
 }

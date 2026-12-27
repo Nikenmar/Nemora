@@ -259,6 +259,8 @@ fn dump(db: &mut Db) -> BTreeMap<&'static str, Vec<String>> {
     out.insert("daily", rows("SELECT * FROM play_daily"));
     out.insert("hourly", rows("SELECT * FROM play_hourly"));
     out.insert("totals", rows("SELECT * FROM song_totals"));
+    out.insert("music", rows("SELECT song_id, path, recipe, size, outline, updated_at, updated_by FROM sync_music"));
+    out.insert("who has it", rows("SELECT key, at FROM sync_known WHERE kind = 'have' AND NOT gone"));
     let names = facts::Names::read(db.conn()).unwrap();
     let docs = docs::local(db.conn(), &names, &BTreeMap::new()).unwrap();
     let bare = |(path, mut doc): (String, Value)| {
@@ -939,7 +941,7 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
         all
     };
     let version = random.pick(&all_versions).cloned();
-    match random.below(22) {
+    match random.below(24) {
         0..=5 => {
             let (heard, end) = match random.below(3) {
                 0 => (180_000, EndReason::Finished),
@@ -1028,6 +1030,19 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
                 None => liked.push(artist),
             }
             playlists::set_shared_setting(db, "artists.liked", &json!(liked)).unwrap();
+        }
+        21 => {
+            // Its pieces went into the storage, or its file is gone.
+            let size = random.below(1000);
+            let is =
+                json!({ "path": format!("{size}.flac"), "size": size, "hash": "x", "parts": [["audio/x", 0, size]] });
+            let stamp = record::Stamp { at: now_ms(), by: db.device_id().unwrap() };
+            music::keep(db.conn(), &song, &serde_json::from_value(is).unwrap(), &stamp).unwrap();
+        }
+        22 => {
+            let sql = "UPDATE track_variants SET present = 1 - present WHERE song_id = ?1
+                       AND EXISTS (SELECT 1 FROM locations l WHERE l.variant_id = track_variants.variant_id)";
+            db.conn().execute(sql, [&song]).unwrap();
         }
         _ => crate::features::store(db, &song, 0.5, 0.25, 0.125).unwrap(),
     }

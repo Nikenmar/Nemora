@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::music::Recipe;
+
 /// When a state was made and by which device. The later one wins; two of one time go by the device,
 /// so every device decides alike.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -38,6 +40,10 @@ pub(crate) enum Record {
     Hidden(Switch),
     Lyrics(Lyrics),
     Sound(Sound),
+    /// A song's file, whose pieces are in the storage.
+    File(File),
+    /// Whether a device has the file of a song.
+    Have(Have),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -238,6 +244,33 @@ pub(crate) struct Sound {
     pub at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct File {
+    pub song: String,
+    #[serde(flatten)]
+    pub stamp: Stamp,
+    /// `None`: it was removed from the storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is: Option<FileIs>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct FileIs {
+    /// Inside a music folder, with `/`.
+    pub path: String,
+    #[serde(flatten)]
+    pub recipe: Recipe,
+}
+
+/// `by` is the device it speaks of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Have {
+    pub song: String,
+    pub on: bool,
+    #[serde(flatten)]
+    pub stamp: Stamp,
+}
+
 pub(crate) mod kind {
     pub const SONG: &str = "song";
     pub const LOST: &str = "lost";
@@ -251,6 +284,8 @@ pub(crate) mod kind {
     pub const HIDDEN: &str = "hidden";
     pub const LYRICS: &str = "lyrics";
     pub const SOUND: &str = "sound";
+    pub const FILE: &str = "file";
+    pub const HAVE: &str = "have";
 }
 
 impl Duel {
@@ -292,6 +327,8 @@ impl Record {
             Record::Hidden(s) => (kind::HIDDEN, s.song.clone()),
             Record::Lyrics(l) => (kind::LYRICS, l.song.clone()),
             Record::Sound(s) => (kind::SOUND, s.song.clone()),
+            Record::File(f) => (kind::FILE, f.song.clone()),
+            Record::Have(h) => (kind::HAVE, format!("{}/{}", h.song, h.stamp.by)),
         }
     }
 
@@ -301,6 +338,8 @@ impl Record {
             Record::Day(d) => d.stamp.clone(),
             Record::Heart(s) | Record::Hidden(s) => s.stamp.clone(),
             Record::Lyrics(l) => l.stamp.clone(),
+            Record::File(f) => f.stamp.clone(),
+            Record::Have(h) => h.stamp.clone(),
             Record::Sound(s) => Stamp { at: s.version, by: String::new() },
             _ => Stamp::default(),
         }
@@ -308,7 +347,13 @@ impl Record {
 
     /// The state it tells is that the thing was removed.
     pub fn is_gone(&self) -> bool {
-        matches!(self, Record::Version(Version { is: None, .. }) | Record::Lyrics(Lyrics { is: None, .. }))
+        matches!(
+            self,
+            Record::Version(Version { is: None, .. })
+                | Record::Lyrics(Lyrics { is: None, .. })
+                | Record::File(File { is: None, .. })
+                | Record::Have(Have { on: false, .. })
+        )
     }
 
     /// What it was, for a state without a stamp of its own.
@@ -346,6 +391,8 @@ impl Record {
             Record::Heart(s) | Record::Hidden(s) => vec![&s.song],
             Record::Lyrics(l) => vec![&l.song],
             Record::Sound(s) => vec![&s.song],
+            Record::File(f) => vec![&f.song],
+            Record::Have(h) => vec![&h.song],
         }
     }
 }

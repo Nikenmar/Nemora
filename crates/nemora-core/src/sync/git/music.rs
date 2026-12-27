@@ -17,7 +17,7 @@ use super::object::hex;
 use super::*;
 use crate::sync::music::{HEAD, Piece, Pieces, Watch, content_len, path_of, piece_at};
 
-const BRANCHES: &str = "refs/heads/music/";
+pub(super) const BRANCHES: &str = "refs/heads/music/";
 /// A server takes apart what was sent before it answers.
 const DIGESTS: Duration = Duration::from_secs(600);
 /// A connection over which nothing goes for this long is gone.

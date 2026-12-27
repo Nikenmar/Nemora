@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::ids;
 
 /// The schema this build creates and understands.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA_V1: &str = include_str!("db/schema_v1.sql");
 /// Forward migrations: the one at index `i` takes a file from version `i + 1` to `i + 2`.
@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/migration_v3.sql"),
     include_str!("db/migration_v4.sql"),
     include_str!("db/migration_v5.sql"),
+    include_str!("db/migration_v6.sql"),
 ];
 
 pub struct Db {

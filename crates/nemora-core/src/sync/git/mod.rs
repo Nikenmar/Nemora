@@ -134,7 +134,7 @@ impl Git {
     fn head(&self) -> Result<Option<String>> {
         let refs = self.refs("refs/heads/")?;
         // Somebody's work on a branch of another name: this is not a place for Nemora.
-        let is_others = !refs.is_empty();
+        let is_others = refs.iter().any(|(name, _)| !name.starts_with(music::BRANCHES));
         match refs.into_iter().find(|(name, _)| name == BRANCH) {
             Some((_, id)) => Ok(Some(id)),
             None if is_others => Err(SyncError::NotOurs),

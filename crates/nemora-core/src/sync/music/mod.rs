@@ -1,15 +1,26 @@
 //! The music itself: files cut into pieces, pieces in the storage, files put together again.
 
+mod carry;
 mod layout;
 pub(crate) mod pieces;
+mod standing;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 use std::io::Write;
 
+pub use carry::{Carried, Coming, Folder, PlainFolder, safe_path, send, take};
 pub use pieces::Piece;
-pub(crate) use pieces::{HEAD, content_len, path_of, piece_at};
+pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
+pub(crate) use standing::keep;
+pub use standing::{Away, Mine, Standing, Wish, look_at_files, standing, wanted};
 
 use super::Result;
+use crate::db::Db;
+
+/// Lends the library for the moments it is needed, never while a file or the network is waited for.
+pub type Library<'a> = &'a dyn Fn(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>;
 
 /// Told how many more bytes have gone by; says whether to go on.
 pub type Watch<'a> = &'a mut dyn FnMut(u64) -> bool;

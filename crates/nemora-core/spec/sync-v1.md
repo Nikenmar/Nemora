@@ -1,8 +1,9 @@
-# Nemora Cloud Sync: the storage, format 1
+# Nemora Cloud Sync: the storage, format 2
 
 What the devices of one library put into their shared storage. The code is `src/sync/`; how the files
 get there (git) is not its concern. Everything is UTF-8 text, so a person can read the storage and
-its history.
+its history. Format 2 added the music: the `file` and `have` facts and the pieces they speak of. A
+build that knows only format 1 leaves the storage alone and asks to be updated.
 
 ## Rules
 
@@ -21,7 +22,7 @@ its history.
 |---|---|
 | `vault.json` | `nemora: "vault"`, the storage's `id`, `format`, `needs` (the oldest format a reader must know), `changes` (how many syncs have written) |
 | `devices/<device>.json` | `name`, `kind`, `nemora` (its version), `last` (when it last wrote), `token` |
-| `facts/<device>/<YYYY-MM>/<n>.jsonl` | What this device adds, a JSON record to a line. The first line is `{"nemora":"facts","format":1,"device":…}` |
+| `facts/<device>/<YYYY-MM>/<n>.jsonl` | What this device adds, a JSON record to a line. The first line is `{"nemora":"facts","format":2,"device":…}` |
 | `facts/<device>/<YYYY-MM>.jsonl` | The same, once the month is over: its owner puts the files of that month into one |
 | `docs/playlists/<id>.json`, `docs/tierlists/<id>.json` | One list each |
 | `docs/settings/<name>.json` | `liked-artists`, `tournament`, `dismissed-suggestions`, `pinned-playlists` |
@@ -42,12 +43,47 @@ A device writes only into its own folder. `t` tells the kind:
 | `day` (1.x's counters) | install and day | The fuller day, never the sum |
 | `heart`, `hidden`, `lyrics`, `version` | song, or `uid` | The later `at`; of two alike the greater `by` |
 | `sound` | song | The newer analysis |
+| `file` | song | The later `at` |
+| `have` | song and device | Each device tells of itself only |
 
 - Lyrics the user wrote are not replaced by lyrics that were found, whichever is later.
 - A removed version stays removed. Removed lyrics may be written again.
 - A stamp never goes back: a change made after another gets a later `at` even if the clock is behind.
 - Days counted by a device that syncs itself are dropped: its plays are in the storage.
 - A file that speaks of a song nobody has described waits until somebody does.
+- `have` tells whether a device has a file of the song (`by`: the device, `on`). A song nobody has is
+  one that was deleted: it is not counted as missing.
+
+## Music
+
+The pieces are not beside the facts. Each device puts its own into a branch `music/<device>`, so that
+nobody waits for anybody; what the storage has is all the branches together.
+
+| Path | What |
+|---|---|
+| `audio/<2>/<name>.nmc` | The sound of a file, or 95 MiB of it |
+| `cover/<2>/<name>.nmc` | A picture of 16 KiB or more |
+| `tags/<2>/<name>.nmc` | Everything else in a file, as one piece |
+
+`<name>` is the first 128 bits of BLAKE3 over the content, written as a song id; `<2>` its first two
+characters. A piece begins with 16 bytes, `NMC`, the version 1, the kind (1 audio, 2 cover, 3 tags),
+three zeros and the length of the content in eight bytes, little-endian. It never changes.
+
+A `file` fact is written after its pieces are there:
+
+```json
+{"t":"file","song":"…","at":1798380300000,"by":"…","path":"Artist/Song.flac","size":31573291,"hash":"…",
+ "parts":[["tags/…",0,8412],["cover/…",0,170233],["tags/…",8412,4096],["audio/…",0,31390550]]}
+```
+
+- `parts` are stretches of pieces: the piece, from which byte, how many. One after another they are the
+  file, to the byte; `hash` is over all of it, made as the name of a piece.
+- `path` is inside a music folder, with `/`. The device that takes it changes what its system does not
+  allow and never leaves its folder.
+- Where the sound is in a file is a guess that need not be right: a wrong one only means that more is
+  sent after the tags were edited. The song id says what the sound is.
+- A file that came is put together aside, compared with `hash` and with the song id, and only then gets
+  its name.
 
 ## Documents
 

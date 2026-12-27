@@ -21,7 +21,7 @@ mod docs;
 mod facts;
 mod git;
 mod merge3;
-mod music;
+pub mod music;
 mod record;
 #[cfg(test)]
 mod tests;
@@ -37,7 +37,7 @@ use record::Record;
 use crate::db::{Db, now_ms};
 
 /// The storage's format this build writes, and the newest it can read.
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 2;
 const VAULT: &str = "vault.json";
 const README: &str = "README.md";
 /// A facts file is closed at about this size, so that no single one is slow to fetch.
@@ -362,7 +362,7 @@ fn meet(db: &mut Db, vault: Option<&[u8]>) -> Result<Place> {
     }
     if !is_met || is_behind {
         db.with_write_tx(|db| {
-            for table in ["sync_known", "sync_docs", "sync_files"] {
+            for table in ["sync_known", "sync_docs", "sync_files", "sync_music"] {
                 db.conn().execute(&format!("DELETE FROM {table}"), [])?;
             }
             // In the storage it began itself its own first push may be found.
@@ -670,8 +670,9 @@ fn sent(db: &mut Db, out: &Outgoing, blobs: &[Option<String>]) -> Result<()> {
 
 fn count(out: &Outgoing) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
-    for record in &out.records {
-        *counts.entry(record.key().0.to_owned()).or_default() += 1;
+    // Who has which file is for the devices, not for people.
+    for (kind, _) in out.records.iter().map(Record::key).filter(|(kind, _)| *kind != record::kind::HAVE) {
+        *counts.entry(kind.to_owned()).or_default() += 1;
     }
     if !out.docs.is_empty() {
         counts.insert("doc".to_owned(), out.docs.len());
@@ -681,7 +682,7 @@ fn count(out: &Outgoing) -> BTreeMap<String, usize> {
 
 /// The line the storage's history shows: "Phone: 42 plays, 3 hearts".
 fn message(this: &Device, went: &BTreeMap<String, usize>) -> String {
-    const WORDS: [(&str, &str, &str); 8] = [
+    const WORDS: [(&str, &str, &str); 9] = [
         ("play", "play", "plays"),
         ("duel", "duel", "duels"),
         ("guess", "round", "rounds"),
@@ -690,6 +691,7 @@ fn message(this: &Device, went: &BTreeMap<String, usize>) -> String {
         ("lyrics", "song's lyrics", "songs' lyrics"),
         ("song", "new song", "new songs"),
         ("day", "imported day", "imported days"),
+        ("file", "music file", "music files"),
     ];
     let named = WORDS.iter().filter_map(|(kind, one, many)| {
         let n = *went.get(*kind)?;

@@ -62,17 +62,6 @@ impl Recipe {
         }
         name(&hash)
     }
-
-    /// The pieces it needs, each once.
-    pub fn pieces(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for part in &self.parts {
-            if !out.contains(&part.0.as_str()) {
-                out.push(&part.0);
-            }
-        }
-        out
-    }
 }
 
 /// A piece in the file it was found in.
@@ -390,7 +379,8 @@ mod tests {
             for longest in [LONGEST, 50_000, 999] {
                 let (recipe, pieces) = slice(&path, longest, true).unwrap();
                 assert!(pieces.iter().all(|piece| piece.len <= longest));
-                assert_eq!(recipe.pieces().len(), pieces.len());
+                let named: std::collections::HashSet<&str> = recipe.parts.iter().map(|part| part.0.as_str()).collect();
+                assert_eq!(named.len(), pieces.len());
                 assert_eq!(built(&recipe, &kept(&pieces)).unwrap(), bytes, "{n} by {longest}");
             }
         }

@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::identity::identify_path;
 
 /// What a copy beside a song is called after the song; the scan does not take it for one.
-const SUFFIX: &str = ".nemora-tmp";
+pub(crate) const SUFFIX: &str = ".nemora-tmp";
 
 fn failed(path: &Path, e: impl std::fmt::Display) -> Error {
     Error::Tags(format!("{}: {e}", path.display()))

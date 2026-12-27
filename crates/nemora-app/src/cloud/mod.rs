@@ -199,6 +199,7 @@ impl From<SyncError> for Problem {
             broken @ SyncError::Broken { .. } => Self::Broken(broken.to_string()),
             SyncError::Behind => Self::Behind,
             SyncError::Busy => Self::Busy,
+            SyncError::Stopped => Self::Away(String::new()),
         }
     }
 }
