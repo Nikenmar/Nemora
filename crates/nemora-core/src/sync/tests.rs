@@ -790,6 +790,33 @@ fn a_push_that_arrives_late_is_still_this_device() {
     assert_eq!(dump(&mut p.b)["plays"].len(), 1);
 }
 
+/// The very first push makes the storage. Its answer is lost, and it was taken before the next sync
+/// (`true`) or in the middle of it.
+#[test]
+fn whoever_makes_the_storage_knows_itself_though_the_answer_was_lost() {
+    for before_the_next in [true, false] {
+        set_thread_now(Some(START));
+        let (shelf, mut waiting, mut a) = (Rc::<RefCell<Shelf>>::default(), None, library(0..4));
+        play(&mut a, 1, 180_000, EndReason::Finished, StartReason::Auto);
+        let me = a.device_id().unwrap();
+        let this = Device { name: "Test".into(), kind: "desktop" };
+        let mut first = Late { storage: Shaky::steady(&shelf), waiting: &mut waiting, breaks: true };
+        sync(|f| f(&mut a), &mut first, &this).unwrap_err();
+        if before_the_next {
+            let mut storage = Shaky::steady(&shelf);
+            let onto = storage.snapshot().unwrap();
+            storage.push(&onto, &waiting.take().unwrap(), "late").unwrap();
+        }
+        let mut next = Late { storage: Shaky::steady(&shelf), waiting: &mut waiting, breaks: false };
+        assert!(!sync(|f| f(&mut a), &mut next, &this).unwrap().is_renamed);
+        assert_eq!(a.device_id().unwrap(), me);
+        let mut b = library([]);
+        settled(&mut b, &shelf);
+        assert_eq!(devices(&b).unwrap().len(), 1, "one device wrote here");
+        assert_eq!(dump(&mut b)["plays"].len(), 1);
+    }
+}
+
 #[test]
 fn what_came_is_told_though_nothing_went() {
     let mut p = Pair::new();

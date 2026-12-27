@@ -46,6 +46,8 @@ const TRIES: usize = 6;
 
 /// `meta` keys.
 const STORAGE_ID: &str = "sync.storage";
+/// The storage this library began to make and has not seen yet: the answer may have been lost.
+const STORAGE_SENT: &str = "sync.storage_sent";
 const TOKEN: &str = "sync.token";
 /// How many changes the storage had when it was last seen, and since when it has fewer.
 const CHANGES: &str = "sync.changes";
@@ -320,8 +322,9 @@ struct Place {
 /// Checks that this build can read the storage. One this library has not met, one begun anew or put
 /// back to an older state has nothing it was known to have.
 fn meet(db: &mut Db, vault: Option<&[u8]>) -> Result<Place> {
+    let begun = db.meta(STORAGE_SENT)?;
     let place = match vault {
-        None => Place { id: crate::ids::random(), changes: 0 },
+        None => Place { id: begun.clone().unwrap_or_else(crate::ids::random), changes: 0 },
         Some(bytes) => {
             let doc = json_of(VAULT, bytes)?;
             if doc["nemora"] != "vault" {
@@ -351,11 +354,13 @@ fn meet(db: &mut Db, vault: Option<&[u8]>) -> Result<Place> {
             for table in ["sync_known", "sync_docs", "sync_files"] {
                 db.conn().execute(&format!("DELETE FROM {table}"), [])?;
             }
-            for key in [TOKEN, TOKEN_SENT, STORAGE_ID, CHANGES] {
+            // In the storage it began itself its own first push may be found.
+            let sent = (begun.as_ref() != Some(&place.id)).then_some(TOKEN_SENT);
+            for key in [TOKEN, STORAGE_ID, STORAGE_SENT, CHANGES].into_iter().chain(sent) {
                 db.conn().execute("DELETE FROM meta WHERE key = ?1", [key])?;
             }
             // A storage that is only about to be made is met once it is there.
-            if vault.is_some() { db.set_meta(STORAGE_ID, &place.id) } else { Ok(()) }
+            db.set_meta(if vault.is_some() { STORAGE_ID } else { STORAGE_SENT }, &place.id)
         })?;
     }
     db.conn().execute("DELETE FROM meta WHERE key = ?1", [BEHIND])?;
@@ -642,6 +647,7 @@ fn sent(db: &mut Db, out: &Outgoing, blobs: &[Option<String>]) -> Result<()> {
                 let doc = json_of(VAULT, bytes)?;
                 db.set_meta(STORAGE_ID, doc["id"].as_str().unwrap_or_default())?;
                 db.set_meta(CHANGES, &doc["changes"].to_string())?;
+                db.conn().execute("DELETE FROM meta WHERE key = ?1", [STORAGE_SENT]).map_err(crate::Error::from)?;
             }
             path => mark_read(db, path, blob.as_deref())?,
         }
