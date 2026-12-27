@@ -2,6 +2,34 @@
 
 What changed in each Nemora release. The newest is first. Nemora shows the short version of these notes in Settings › About › What's new.
 
+## 3.2.0 · 2026-12-27
+
+- Nemora Cloud Sync keeps your listens, playlists, tierlists, favorites, duels and lyrics the same on all your computers. They are kept in a private repository of your own on GitHub: Nemora has no server, and nothing is sent until you sign in. It is in Settings › Nemora Cloud Sync
+- Cloud Sync can carry the music too. You choose on every computer whether it sends its songs and what it downloads: nothing, everything, or the playlists you pick. Only real audio files are let into your folder
+- A song can be deleted on all your computers at once. It stays in a bin for 30 days, and you can bring it back
+- Playlists can be pinned on the Playlists page. Drag one pinned playlist onto another to change their order
+- Nemora's own playlists have a place of their own on the Playlists page, below yours
+- Editing tags cannot damage a song any more. The new tags are written into a copy, which takes the place of the file once it is checked
+- If Nemora is closed by force, what you heard of the song that was playing still counts
+- A search or an artist's name with a < in it is shown whole
+- The window that adds songs to playlists keeps its buttons in sight while you scroll a long list
+
+An update on top of any 3.x release. It installs as an update like any release.
+
+### Before you update
+
+- **Going back.** 3.2.0 changes the format of the library, and 3.1.1 or older cannot open it afterwards. A copy of the library from before the update is kept in `%APPDATA%\Nemora\backups`.
+- **One Nemora everywhere.** Cloud Sync works between computers that all have 3.2.0 or newer.
+
+### Cloud Sync
+
+- **What you need.** A free GitHub account and an empty private repository. Settings › Nemora Cloud Sync leads you through both, and Nemora gets access to that one repository only.
+- **The first sync.** You see what will come and what will be sent before anything happens. The libraries are put together, nothing is overwritten, and a copy of yours is saved first.
+- **When it syncs.** When Nemora starts and closes, a minute after your changes, and every 15 minutes while music plays. You can turn that off and sync by hand.
+- **How much music.** GitHub advises to keep a repository under 10 GB. A bigger library works, but GitHub may ask you to make it smaller.
+- **If many songs are deleted.** When other computers delete more than 20 songs in a day, Nemora asks you before it deletes them here.
+- **Your account.** Whoever can get into your GitHub account can change what is kept there. Turn on two-factor sign-in on GitHub.
+
 ## 3.1.1 · 2026-12-23
 
 - Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files

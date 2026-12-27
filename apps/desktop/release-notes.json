@@ -1,45 +1,79 @@
 {
   "latestVersion": {
-    "version": "3.1.1-stable",
-    "releaseDate": "2026-12-23T17:00:00.000Z",
+    "version": "3.2.0-stable",
+    "releaseDate": "2026-12-27T17:00:00.000Z",
     "notes": {
       "new": [
         {
-          "note": "Resolve conflicts, a new button on the Artists page, goes through the artists' names that clash: one name spelled in two ways, such as AC/DC and Ac Dc, or one name for several artists. You see the songs of each name and pick what stays. Your pick is written into the tags of the songs' files"
+          "note": "Nemora Cloud Sync keeps your listens, playlists, tierlists, favorites, duels and lyrics the same on all your computers. They are kept in a private repository of your own on GitHub: Nemora has no server, and nothing is sent until you sign in. It is in Settings › Nemora Cloud Sync"
         },
         {
-          "note": "Rediscover is a new list every day, drawn from all the songs you love and have not heard for a month. It used to be the same top songs for weeks"
+          "note": "Cloud Sync can carry the music too. You choose on every computer whether it sends its songs and what it downloads: nothing, everything, or the playlists you pick. Only real audio files are let into your folder"
         },
         {
-          "note": "Settings › Storage shows what Nemora itself takes, with artists' pictures and backups on lines of their own. It used to count the files of every other program on the drive"
+          "note": "A song can be deleted on all your computers at once. It stays in a bin for 30 days, and you can bring it back"
         },
         {
-          "note": "The peak lamp, the small dot beside Reset in Slowed & reverb, is gone"
+          "note": "Playlists can be pinned on the Playlists page. Drag one pinned playlist onto another to change their order"
+        },
+        {
+          "note": "Nemora's own playlists have a place of their own on the Playlists page, below yours"
         }
       ],
       "fixed": [
         {
-          "note": "Resolving a conflict on an artist's page opens the artist whose name stays, not Home"
+          "note": "Editing tags cannot damage a song any more. The new tags are written into a copy, which takes the place of the file once it is checked"
         },
         {
-          "note": "A favourite artist stays a favourite when you join the spellings of the name or separate one name into several artists"
+          "note": "If Nemora is closed by force, what you heard of the song that was playing still counts"
         },
         {
-          "note": "Cards on Home show their play button every time you point at them, not every other time"
+          "note": "A search or an artist's name with a < in it is shown whole"
         },
         {
-          "note": "Covers in Recently added songs are as sharp as the rest of Home"
-        },
-        {
-          "note": "Duels and other windows no longer show a scrollbar when everything fits"
-        },
-        {
-          "note": "Scrolling a tierlist is smooth, and its covers are there before you get to them"
+          "note": "The window that adds songs to playlists keeps its buttons in sight while you scroll a long list"
         }
       ]
     }
   },
   "versions": [
+    {
+      "version": "3.2.0-stable",
+      "releaseDate": "2026-12-27T17:00:00.000Z",
+      "notes": {
+        "new": [
+          {
+            "note": "Nemora Cloud Sync keeps your listens, playlists, tierlists, favorites, duels and lyrics the same on all your computers. They are kept in a private repository of your own on GitHub: Nemora has no server, and nothing is sent until you sign in. It is in Settings › Nemora Cloud Sync"
+          },
+          {
+            "note": "Cloud Sync can carry the music too. You choose on every computer whether it sends its songs and what it downloads: nothing, everything, or the playlists you pick. Only real audio files are let into your folder"
+          },
+          {
+            "note": "A song can be deleted on all your computers at once. It stays in a bin for 30 days, and you can bring it back"
+          },
+          {
+            "note": "Playlists can be pinned on the Playlists page. Drag one pinned playlist onto another to change their order"
+          },
+          {
+            "note": "Nemora's own playlists have a place of their own on the Playlists page, below yours"
+          }
+        ],
+        "fixed": [
+          {
+            "note": "Editing tags cannot damage a song any more. The new tags are written into a copy, which takes the place of the file once it is checked"
+          },
+          {
+            "note": "If Nemora is closed by force, what you heard of the song that was playing still counts"
+          },
+          {
+            "note": "A search or an artist's name with a < in it is shown whole"
+          },
+          {
+            "note": "The window that adds songs to playlists keeps its buttons in sight while you scroll a long list"
+          }
+        ]
+      }
+    },
     {
       "version": "3.1.1-stable",
       "releaseDate": "2026-12-23T17:00:00.000Z",
