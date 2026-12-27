@@ -190,10 +190,9 @@ fn playlists(conn: &Connection, names: &Names, bases: &Docs, out: &mut Docs) -> 
     for row in rows {
         let (id, mut doc) = row?;
         let path = path(PLAYLISTS, &id);
-        // A cover this device has not got is still the playlist's.
+        // Nobody takes a cover away: where there is none, this device has not got it yet.
         if !doc.contains_key("cover")
-            && let Some(cover) = bases.get(&path).and_then(|b| b["cover"].as_str())
-            && !has_cover(conn, cover)?
+            && let Some(cover) = cover_of(bases, &id)
         {
             doc.insert("cover".into(), cover.into());
         }
@@ -203,7 +202,12 @@ fn playlists(conn: &Connection, names: &Names, bases: &Docs, out: &mut Docs) -> 
     Ok(())
 }
 
-fn has_cover(conn: &Connection, hash: &str) -> Result<bool> {
+/// The hash of the picture this playlist has in the storage.
+pub(super) fn cover_of<'a>(bases: &'a Docs, playlist: &str) -> Option<&'a str> {
+    bases.get(&path(PLAYLISTS, playlist))?["cover"].as_str()
+}
+
+pub(super) fn has_cover(conn: &Connection, hash: &str) -> Result<bool> {
     Ok(conn.prepare_cached("SELECT 1 FROM covers WHERE cover_hash = ?1")?.exists([hash])?)
 }
 

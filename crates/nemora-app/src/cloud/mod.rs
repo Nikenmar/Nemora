@@ -18,6 +18,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::settings;
 pub use nemora_core::sync::music::Wish;
@@ -44,6 +45,8 @@ const CHOOSING: (i64, i64) = (5_000, 30 * 60_000);
 pub trait Home: Send + Sync + 'static {
     /// Lends the library for writing.
     fn library(&self, work: &mut dyn FnMut(&mut Db) -> Result<(), SyncError>) -> Result<(), SyncError>;
+    /// Where the library keeps its pictures.
+    fn covers(&self) -> CoverStore;
     /// Grows with every change of the library that somebody could notice.
     fn revision(&self) -> u64;
     /// Copies the library aside, before it meets others for the first time.
@@ -897,8 +900,10 @@ impl Worker {
         self.begin(Doing::Syncing);
         let revision = self.home.revision();
         let mut report = Report::default();
-        let done =
-            self.with_storage(|storage, home, this| sync::sync_into(|f| home.library(f), storage, this, &mut report));
+        let covers = self.home.covers();
+        let done = self.with_storage(|storage, home, this| {
+            sync::sync_into(|f| home.library(f), &covers, storage, this, &mut report)
+        });
         if !report.came.is_empty() {
             self.home.came(&report);
         }

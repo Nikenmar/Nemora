@@ -9,6 +9,7 @@ use rusqlite::params;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::covers::CoverStore;
 use crate::plays::{EndReason, Fact, Session, StartReason};
 use crate::time::set_thread_now;
 use crate::{elo, guessr, lyrics, playlists, plays, versions};
@@ -206,9 +207,14 @@ fn version_named(name: &str) -> versions::Version {
     serde_json::from_value(json!({ "name": name, "semitones": -2.0 })).unwrap()
 }
 
+/// Of a device that has not a single picture.
+fn no_pictures() -> CoverStore {
+    CoverStore::new("no such folder")
+}
+
 fn sync_with(db: &mut Db, storage: &mut impl Storage) -> Result<Report> {
     let this = Device { name: "Test".into(), kind: "desktop" };
-    sync(|f| f(db), storage, &this)
+    sync(|f| f(db), &no_pictures(), storage, &this)
 }
 
 fn settled(db: &mut Db, shelf: &Rc<RefCell<Shelf>>) -> Report {
@@ -265,7 +271,7 @@ fn dump(db: &mut Db) -> BTreeMap<&'static str, Vec<String>> {
     let docs = docs::local(db.conn(), &names, &BTreeMap::new()).unwrap();
     let bare = |(path, mut doc): (String, Value)| {
         let map = doc.as_object_mut().unwrap();
-        // Pictures come with the music, not with the lists.
+        // Which of the pictures are here is told by the store of covers.
         for key in ["at", "by", "cover"] {
             map.remove(key);
         }
@@ -785,7 +791,7 @@ fn a_push_that_arrives_late_is_still_this_device() {
     let this = Device { name: "Test".into(), kind: "desktop" };
     for breaks in [true, false] {
         let mut storage = Late { storage: Shaky::steady(&p.shelf), waiting: &mut waiting, breaks };
-        assert_eq!(sync(|f| f(&mut p.a), &mut storage, &this).is_err(), breaks);
+        assert_eq!(sync(|f| f(&mut p.a), &no_pictures(), &mut storage, &this).is_err(), breaks);
     }
     assert_eq!(p.a.device_id().unwrap(), me);
     p.meet();
@@ -803,20 +809,73 @@ fn whoever_makes_the_storage_knows_itself_though_the_answer_was_lost() {
         let me = a.device_id().unwrap();
         let this = Device { name: "Test".into(), kind: "desktop" };
         let mut first = Late { storage: Shaky::steady(&shelf), waiting: &mut waiting, breaks: true };
-        sync(|f| f(&mut a), &mut first, &this).unwrap_err();
+        sync(|f| f(&mut a), &no_pictures(), &mut first, &this).unwrap_err();
         if before_the_next {
             let mut storage = Shaky::steady(&shelf);
             let onto = storage.snapshot().unwrap();
             storage.push(&onto, &waiting.take().unwrap(), "late").unwrap();
         }
         let mut next = Late { storage: Shaky::steady(&shelf), waiting: &mut waiting, breaks: false };
-        assert!(!sync(|f| f(&mut a), &mut next, &this).unwrap().is_renamed);
+        assert!(!sync(|f| f(&mut a), &no_pictures(), &mut next, &this).unwrap().is_renamed);
         assert_eq!(a.device_id().unwrap(), me);
         let mut b = library([]);
         settled(&mut b, &shelf);
         assert_eq!(devices(&b).unwrap().len(), 1, "one device wrote here");
         assert_eq!(dump(&mut b)["plays"].len(), 1);
     }
+}
+
+#[test]
+fn the_picture_of_a_playlist_comes_along() {
+    let mut p = Pair::new();
+    let this = Device { name: "Test".into(), kind: "desktop" };
+    let folder = std::env::temp_dir().join(format!("nemora-pictures-{}", crate::ids::random()));
+    let [at_a, at_b] = ["a", "b"].map(|name| CoverStore::new(folder.join(name)));
+    let picture = |shade: u8| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(700, 700, image::Rgb([shade; 3]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        png.into_inner()
+    };
+    let cover = |db: &Db, id: &str| -> Option<String> {
+        db.conn().query_row("SELECT cover_hash FROM playlists WHERE playlist_id = ?1", [id], |r| r.get(0)).unwrap()
+    };
+    let sync = |db: &mut Db, covers: &CoverStore| sync(|f| f(db), covers, &mut Shaky::steady(&p.shelf), &this).unwrap();
+
+    // A list that was there before anybody could send a picture.
+    let list = playlists::create(&mut p.a, "Road").unwrap();
+    let first = playlists::set_custom_cover(&p.a, &at_a, &list, &picture(10)).unwrap();
+    sync(&mut p.a, &no_pictures());
+    sync(&mut p.b, &at_b);
+    assert_eq!(cover(&p.b, &list), None);
+    assert!(sync(&mut p.b, &at_b).went.is_empty(), "a picture that is not here is no edit");
+    let sent = sync(&mut p.a, &at_a);
+    assert!(sent.went.is_empty(), "{sent:?}");
+    assert_eq!(sync(&mut p.b, &at_b).came, [("doc".to_owned(), 1)].into());
+    assert_eq!(cover(&p.b, &list), Some(first.clone()));
+    assert_eq!(at_b.largest(&first), at_a.largest(&first));
+    assert!(at_b.has_thumbnails(&first));
+
+    // Another one, chosen on the other side.
+    let second = playlists::set_custom_cover(&p.b, &at_b, &list, &picture(200)).unwrap();
+    sync(&mut p.b, &at_b);
+    assert_eq!(sync(&mut p.a, &at_a).came, [("doc".to_owned(), 1)].into());
+    assert_eq!(cover(&p.a, &list), Some(second.clone()));
+    assert_eq!(at_a.largest(&second), at_b.largest(&second));
+    for (db, covers) in [(&mut p.a, &at_a), (&mut p.b, &at_b)] {
+        assert_eq!(sync(db, covers), Report::default(), "all is said");
+    }
+
+    // One whose picture a song has brought here before the storage could.
+    let third = playlists::set_custom_cover(&p.a, &at_a, &list, &picture(90)).unwrap();
+    sync(&mut p.a, &no_pictures());
+    sync(&mut p.b, &at_b);
+    let song = "INSERT INTO covers (cover_hash, origin, created_at) VALUES (?1, 'embedded', 1)";
+    p.b.conn().execute(song, [&third]).unwrap();
+    assert!(sync(&mut p.b, &at_b).went.is_empty());
+    assert_eq!(cover(&p.b, &list), Some(third));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
@@ -828,7 +887,7 @@ fn what_came_is_told_though_nothing_went() {
     let (mut waiting, mut report) = (None, Report::default());
     let this = Device { name: "Test".into(), kind: "desktop" };
     let mut storage = Late { storage: Shaky::steady(&p.shelf), waiting: &mut waiting, breaks: true };
-    assert!(sync_into(|f| f(&mut p.b), &mut storage, &this, &mut report).is_err());
+    assert!(sync_into(|f| f(&mut p.b), &no_pictures(), &mut storage, &this, &mut report).is_err());
     assert_eq!((report.came["play"], report.went.len()), (1, 0));
 }
 

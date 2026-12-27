@@ -189,6 +189,9 @@ impl Home for House {
     fn library(&self, work: &mut dyn FnMut(&mut Db) -> Result<(), SyncError>) -> Result<(), SyncError> {
         work(&mut self.db.lock().unwrap())
     }
+    fn covers(&self) -> CoverStore {
+        CoverStore::new(self.root.join("covers"))
+    }
     fn revision(&self) -> u64 {
         self.db.lock().unwrap().generation()
     }

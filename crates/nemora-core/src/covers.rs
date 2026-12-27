@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 
 /// Thumbnail edges in pixels: list rows, and grids / phone player / tierlists / the car.
 pub const THUMB_SIZES: [u32; 2] = [128, 512];
+const LARGEST: u32 = THUMB_SIZES[1];
 
 const WEBP_QUALITY: f32 = 80.0;
 
@@ -62,6 +63,22 @@ impl CoverStore {
             source = thumb;
         }
         Ok(PictureSize { width, height })
+    }
+
+    /// The largest thumbnail as it is, for a device that has not got the picture.
+    pub fn largest(&self, hash: &str) -> Option<Vec<u8>> {
+        fs::read(self.thumbnail_path(hash, LARGEST)).ok()
+    }
+
+    /// Keeps a picture another device gave by its [`largest`](Self::largest) thumbnail.
+    pub fn take_in(&self, hash: &str, largest: &[u8]) -> Result<PictureSize> {
+        // The same bytes: encoded once more it would lose a little on every device.
+        let size = self.write_thumbnails(hash, largest)?;
+        if size.width.max(size.height) <= LARGEST && image::guess_format(largest).ok() == Some(image::ImageFormat::WebP)
+        {
+            write_atomically(&self.thumbnail_path(hash, LARGEST), largest)?;
+        }
+        Ok(size)
     }
 }
 

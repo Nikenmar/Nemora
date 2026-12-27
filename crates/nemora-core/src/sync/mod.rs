@@ -10,6 +10,7 @@
 //!   writes only in its own folder and never changes a file, except that it puts the files of a month
 //!   that is over into one.
 //! - **Documents** (`docs/...`): playlists, tierlists, a few settings, 1.x's ratings; see [`docs`].
+//! - `pictures/<hash>.webp`: what the user gave playlists for a cover; see [`pictures`].
 //! - `devices/<device>.json`: its name, and a token that tells a device from a copy of it.
 //!
 //! What can be computed (roll-ups, ratings, Smart Shuffle's signals) does not travel: every device
@@ -22,6 +23,7 @@ mod facts;
 mod git;
 mod merge3;
 pub mod music;
+mod pictures;
 mod record;
 #[cfg(test)]
 mod tests;
@@ -34,6 +36,7 @@ pub use docs::Merged;
 pub use git::{Git, GitMusic};
 use record::Record;
 
+use crate::covers::CoverStore;
 use crate::db::{Db, now_ms};
 
 /// The storage's format this build writes, and the newest it can read.
@@ -191,17 +194,19 @@ struct Outgoing {
 /// the moments it is needed, never while the network is waited for.
 pub fn sync(
     library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
+    covers: &CoverStore,
     storage: &mut dyn Storage,
     this: &Device,
 ) -> Result<Report> {
     let mut report = Report::default();
-    sync_into(library, storage, this, &mut report)?;
+    sync_into(library, covers, storage, this, &mut report)?;
     Ok(report)
 }
 
 /// [`sync`] that tells in `report` what came even when it breaks off later: what was taken in stays.
 pub fn sync_into(
     mut library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
+    covers: &CoverStore,
     storage: &mut dyn Storage,
     this: &Device,
     report: &mut Report,
@@ -218,12 +223,27 @@ pub fn sync_into(
         })?;
         let contents = storage.read(&at, &wanted)?;
         let files: Vec<(String, Vec<u8>)> = wanted.into_iter().zip(contents).collect();
-        let (mut outgoing, mut taken) = (None, Report::default());
+        let (mut outgoing, mut taken, mut pictures) = (None, Report::default(), Vec::new());
         with(&mut |db| {
-            outgoing = db.with_write_tx_in(|db| merge(db, &at, &files, this, &place, &mut taken))?;
-            Ok(())
+            db.with_write_tx_in(|db| {
+                outgoing = merge(db, &at, &files, this, &place, Some(covers), &mut taken)?;
+                pictures = pictures::wanted(db, &at)?;
+                Ok(())
+            })
         })?;
         report.add(taken);
+        if !pictures.is_empty() {
+            let brought = storage.read(&at, &pictures::paths(&pictures))?;
+            let mut changed = 0;
+            with(&mut |db| {
+                changed = db.with_write_tx_in(|db| pictures::take_in(db, covers, &pictures, &brought))?;
+                Ok(())
+            })?;
+            if changed > 0 {
+                // Mostly the playlists themselves have come just now and are counted.
+                report.came.entry("doc".to_owned()).or_insert(changed);
+            }
+        }
         let Some(mut out) = outgoing else { return Ok(()) };
         fold_past_months(&mut *storage, &mut with, &at, &mut out)?;
         // What goes out must be here for good: after a power cut a library that is behind the
@@ -275,7 +295,7 @@ pub fn look(
         look.report = Report::default();
         look.devices = undone(db, |db| {
             let place = meet(db, vault.as_deref())?;
-            if let Some(out) = merge(db, &at, &files, this, &place, &mut look.report)? {
+            if let Some(out) = merge(db, &at, &files, this, &place, None, &mut look.report)? {
                 look.report.went = count(&out);
             }
             Ok(devices(db)?)
@@ -414,12 +434,14 @@ fn device_path(id: &str) -> String {
 }
 
 /// Merges the files that were read and answers what is to be sent, all in the caller's transaction.
+/// `covers` has the pictures to send along.
 fn merge(
     db: &mut Db,
     at: &Snapshot,
     files: &[(String, Vec<u8>)],
     this: &Device,
     place: &Place,
+    covers: Option<&CoverStore>,
     report: &mut Report,
 ) -> Result<Option<Outgoing>> {
     let mut me = db.device_id()?;
@@ -512,8 +534,9 @@ fn merge(
     // And what the storage has not.
     let records = facts::unsent(db.conn(), &me, &devices)?;
     let docs = docs::unsent(db.conn(), &names, &waiting)?;
+    let pictures = covers.map(|covers| pictures::unsent(db.conn(), covers, at)).transpose()?.unwrap_or_default();
     let is_known_there = at.files.contains_key(&device_path(&me));
-    if records.is_empty() && docs.is_empty() && is_known_there {
+    if records.is_empty() && docs.is_empty() && pictures.is_empty() && is_known_there {
         return Ok(None);
     }
     let now = now_ms();
@@ -528,6 +551,7 @@ fn merge(
             content: doc.as_ref().map(|d| docs::text(d).into_bytes()),
         }),
     );
+    changes.extend(pictures);
     let about = json!({
         "name": this.name, "kind": this.kind, "nemora": crate::VERSION, "last": now, "token": token,
     });
@@ -548,6 +572,7 @@ const ABOUT: &str = "# Nemora Cloud Sync\n\n\
     playlists, tierlists, favorites and lyrics of one library on several devices.\n\n\
     - `facts/` what happened, by device and month; files here are only added.\n\
     - `docs/` playlists, tierlists and settings, one file each.\n\
+    - `pictures/` the pictures of playlists.\n\
     - `devices/` the devices that take part.\n\n\
     Do not edit it by hand: Nemora reads it back.\n";
 

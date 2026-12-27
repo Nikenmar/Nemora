@@ -58,7 +58,8 @@ impl Player {
     }
 
     fn sync(&mut self) -> Report {
-        sync(|f| f(&mut self.db.borrow_mut()), &mut self.data, &self.this).unwrap()
+        sync(|f| f(&mut self.db.borrow_mut()), &CoverStore::new(self.root.join("covers")), &mut self.data, &self.this)
+            .unwrap()
     }
 
     fn standing(&self) -> Standing {
@@ -431,10 +432,12 @@ fn a_song_keeps_its_place_in_the_storage_wherever_it_lies_here() {
     pc.has("Artist/One.wav", 1, "One");
     pc.send(u64::MAX);
     pc.sync();
-    phone.has("Nemora/Artist/One.wav", 1, "One");
+    // The very file: the same tags may be written in another order.
+    std::fs::create_dir_all(phone.at("Nemora/Artist")).unwrap();
+    std::fs::copy(pc.at("Artist/One.wav"), phone.at("Nemora/Artist/One.wav")).unwrap();
     phone.standing();
     phone.sync();
-    phone.standing();
+    assert_eq!(phone.standing().same, 1);
     tag(&phone.at("Nemora/Artist/One.wav"), "One, corrected");
     later(&phone.at("Nemora/Artist/One.wav"), 1);
     assert_eq!(phone.send(u64::MAX).songs, 1);

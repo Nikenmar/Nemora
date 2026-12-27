@@ -27,6 +27,7 @@ build that knows only format 1 leaves the storage alone and asks to be updated.
 | `docs/playlists/<id>.json`, `docs/tierlists/<id>.json` | One list each |
 | `docs/settings/<name>.json` | `liked-artists`, `tournament`, `dismissed-suggestions`, `pinned-playlists` |
 | `docs/ratings.json` | Ratings brought from 1.x, with the installs they came from |
+| `pictures/<hash>.webp` | A picture the user gave a playlist, fitted into 512 × 512. `<hash>` is the BLAKE3 of the picture as it was chosen, and the playlist's `cover` |
 
 Nemora writes to a storage that is empty or holds only a README, a licence and `.git*` files. One with
 `needs` above what the build knows is left alone until Nemora is updated.

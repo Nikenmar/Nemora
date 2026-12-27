@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use nemora_app::cloud::github::GitHub;
 use nemora_app::cloud::{Cloud, Home};
 use nemora_app::net::NetClient;
+use nemora_core::covers::CoverStore;
 use nemora_core::db::Db;
 use nemora_core::settings;
 use nemora_core::sync::music::{Coming, Folder, PlainFolder};
@@ -47,6 +48,10 @@ impl<H: Host> Desktop<H> {
 impl<H: Host> Home for Desktop<H> {
     fn library(&self, work: &mut dyn FnMut(&mut Db) -> Result<(), SyncError>) -> Result<(), SyncError> {
         self.0.app().lend(work)
+    }
+
+    fn covers(&self) -> CoverStore {
+        CoverStore::new(self.0.app().profile.join("covers"))
     }
 
     fn revision(&self) -> u64 {
