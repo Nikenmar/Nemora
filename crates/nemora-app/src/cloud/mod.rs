@@ -119,8 +119,9 @@ pub enum Order {
     Settle {
         is_mine: bool,
     },
-    /// The user has allowed the files of [`Music::locked`] to be changed.
-    Unlocked,
+    /// What there is to do with the music is to be done now: the user has allowed the files of
+    /// [`Music::locked`] to be changed, or the system gives its time for what the user began.
+    Carry,
     PauseMusic(bool),
 }
 
@@ -664,7 +665,7 @@ impl Worker {
             | Order::TakeMusic(_)
             | Order::MusicInto(_)
             | Order::Settle { .. }
-            | Order::Unlocked
+            | Order::Carry
             | Order::PauseMusic(_) => {}
         }
     }

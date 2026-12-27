@@ -335,7 +335,7 @@ fn a_locked_file_waits_for_its_user_and_the_others_do_not() {
     b.run(3 * MINUTE);
     assert_eq!((b.music().locked.len(), is_as_a(&b, "2.wav")), (1, false));
     b.locked.lock().unwrap().clear();
-    b.ask(Order::Unlocked);
+    b.ask(Order::Carry);
     assert!(is_as_a(&b, "2.wav"));
     assert_eq!((b.music().locked.len(), b.weighed().same, b.files().len()), (0, 2, 2));
 }
@@ -349,6 +349,12 @@ fn without_the_automatic_it_goes_with_the_user() {
     assert!(hub.lock().unwrap().pieces.is_empty());
     a.ask(Order::Sync);
     assert_eq!((hub.lock().unwrap().puts, a.weighed().same), (1, 1));
+    // What was begun goes on in a process the system starts for it.
+    a.has([2]);
+    let mut a = a.again(&hub);
+    a.ask(Order::Hidden);
+    a.ask(Order::Carry);
+    assert_eq!((hub.lock().unwrap().puts, a.weighed().same), (2, 2));
 }
 
 #[test]

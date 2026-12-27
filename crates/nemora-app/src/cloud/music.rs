@@ -70,7 +70,7 @@ impl Errand {
                 | Order::TakeMusic(_)
                 | Order::MusicInto(_)
                 | Order::Settle { .. }
-                | Order::Unlocked
+                | Order::Carry
                 | Order::PauseMusic(_)
                 | Order::Leave => true,
                 Order::SetAutomatic(is_automatic) => !is_automatic,
@@ -155,7 +155,7 @@ pub struct Music {
     pub problem: Option<Problem>,
     /// Songs that did not go, and why.
     pub failed: Vec<(String, String)>,
-    /// Files that would get other tags if the user allowed it ([`Order::Unlocked`]).
+    /// Files that would get other tags if the user allowed it ([`Order::Carry`]).
     pub locked: Arc<[PathBuf]>,
 }
 
@@ -248,7 +248,8 @@ impl Road {
             }
             let (first, before) = self.marks[0];
             let seconds = (now - first).as_secs_f64();
-            if seconds >= 1.0 {
+            // A way begins with small questions, which say nothing of its speed.
+            if seconds >= 4.0 {
                 self.moving.speed = ((self.gone - before) as f64 / seconds) as u64;
             }
             self.show();
@@ -435,7 +436,7 @@ impl Carrier {
                 Order::MusicInto(folder) => self.choose(|kept| kept.folder = Some(folder)),
                 Order::PauseMusic(is_paused) => self.choose(|kept| kept.is_paused = is_paused),
                 Order::Settle { is_mine } => (self.settled, self.due) = (Some(is_mine), Some(now)),
-                Order::Unlocked => (self.is_asked, self.due) = (true, Some(now)),
+                Order::Carry => (self.is_asked, self.waits_to_hear, self.due) = (true, false, Some(now)),
                 Order::SetAutomatic(_) => self.due = Some(now),
                 Order::Woke => {
                     self.is_resting = false;
