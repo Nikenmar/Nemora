@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use super::pieces::{Recipe, outline};
 use super::{Library, Watch};
@@ -24,6 +25,8 @@ pub struct Mine {
     /// Inside its music folder, with `/`.
     pub(super) path: String,
     pub size: u64,
+    /// The storage has no file of this song at all, and not only one with other tags.
+    pub is_new: bool,
     pub(super) mtime: i64,
 }
 
@@ -48,7 +51,8 @@ pub struct Standing {
 }
 
 /// What a device wants of the storage's music.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Wish {
     #[default]
     Nothing,
@@ -192,10 +196,11 @@ fn weigh(conn: &Connection) -> Result<Standing> {
         let (uri, folder): (String, Option<String>) = (r.get(3)?, r.get(4)?);
         let mine = Mine {
             song: r.get(0)?,
-            name: artists.filter(|a| !a.is_empty()).map_or(title.clone(), |a| format!("{a} - {title}")),
+            name: named(title, artists),
             path: inside(&uri, folder.as_deref()),
             file: uri.into(),
             size: r.get::<_, i64>(5)? as u64,
+            is_new: false,
             mtime: r.get(6)?,
         };
         Ok((mine, r.get::<_, Option<String>>(7)?))
@@ -216,7 +221,7 @@ fn weigh(conn: &Connection) -> Result<Standing> {
     }
     out.same = same.len();
     let mut seen = same;
-    for (mine, outline) in files {
+    for (mut mine, outline) in files {
         // A file nobody could look at is left alone until somebody can.
         let Some(outline) = outline else {
             if !seen.contains(&mine.song) {
@@ -228,6 +233,7 @@ fn weigh(conn: &Connection) -> Result<Standing> {
             continue;
         }
         let Some(t) = there.get(&mine.song) else {
+            mine.is_new = true;
             out.to_send.push(mine);
             continue;
         };
@@ -288,6 +294,44 @@ pub fn wanted(db: &Db, away: Vec<Away>, wish: &Wish, since: i64) -> Result<Vec<A
     let is_wanted =
         |away: &Away| wanted.as_ref().is_none_or(|w| w.contains(&away.song)) && !deleted.contains(&away.song);
     Ok(away.into_iter().filter(is_wanted).collect())
+}
+
+/// The user's word on songs whose two files were never the same: those of this device go out, or the
+/// others' tags come here. From then on they are [`Standing::to_send`] or [`Standing::to_change`].
+pub fn settle(db: &mut Db, songs: &[Mine], is_mine: bool) -> Result<()> {
+    let sql = match is_mine {
+        true => "UPDATE sync_music SET agreed = outline WHERE song_id = ?1 AND ?2 <> ''",
+        false => "UPDATE sync_music SET agreed = (SELECT outline FROM sync_outlines WHERE uri = ?2) WHERE song_id = ?1",
+    };
+    db.with_write_tx_in(|db| {
+        let mut agree = db.conn().prepare(sql)?;
+        for mine in songs {
+            agree.execute(params![mine.song, mine.file.to_string_lossy()])?;
+        }
+        Ok(())
+    })
+}
+
+/// "Artist - Title" of a song, as it was told by whoever has it.
+pub fn name_of(db: &Db, song: &str) -> Result<String> {
+    let found: Option<(String, Option<String>)> = db
+        .conn()
+        .query_row(
+            "SELECT v.title, (SELECT group_concat(name, ', ') FROM (SELECT name FROM variant_artists a
+                WHERE a.variant_id = v.variant_id AND a.role = 'artist' ORDER BY a.position))
+             FROM track_variants v WHERE v.song_id = ?1 ORDER BY v.present DESC, v.variant_id LIMIT 1",
+            [song],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(found.map_or_else(|| song.to_owned(), |(title, artists)| named(title, artists)))
+}
+
+fn named(title: String, artists: Option<String>) -> String {
+    match artists.filter(|a| !a.is_empty()) {
+        Some(artists) => format!("{artists} - {title}"),
+        None => title,
+    }
 }
 
 /// Notes that the storage has the file of a song now, as it was sent from here. Whatever was known of

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::pieces::{Part, Piece, Recipe, build, sliced};
@@ -116,6 +116,16 @@ fn message(this: &Device, songs: &[(&Mine, Recipe)]) -> String {
 pub trait Folder {
     /// A new file of this size for a song that was at `path` in its music folder elsewhere.
     fn begin(&self, path: &str, size: u64) -> io::Result<Box<dyn Coming>>;
+
+    /// Whether this song already lies where it would be put: the library may not have seen it yet.
+    fn has(&self, _path: &str, _song: &str) -> bool {
+        false
+    }
+
+    /// How many bytes still fit, where that is known.
+    fn room(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// A file that is not all there yet. The library does not see it, and dropped it leaves nothing.
@@ -150,70 +160,155 @@ pub fn take(
         }
         Ok(())
     })?;
-    let there = storage.there()?;
-    let small: HashSet<&str> = recipes
-        .iter()
-        .flat_map(|(.., recipe)| recipe.parts.iter().filter(|part| !part.is_audio()))
-        .filter_map(|part| there.get(&part.0).map(String::as_str))
-        .collect();
-    let small: Vec<&str> = small.into_iter().collect();
-    let held = if small.is_empty() { HashMap::new() } else { storage.small(&small)? };
+    let mut shelf = Shelf::open(storage, recipes.iter().map(|(.., recipe)| recipe))?;
     for (away, path, recipe) in &recipes {
-        match fetch(storage, &there, &held, away, path, recipe, folder, watch) {
-            Ok(()) => {
-                out.songs += 1;
-                out.bytes += recipe.size;
-            }
-            // Of this song only: the others may be all right.
-            Err(error @ (SyncError::Broken { .. } | SyncError::Storage(Trouble::Odd(_)))) => {
-                out.failed.push((away.song.clone(), error.to_string()));
-            }
-            Err(error) => return Err(error),
+        if folder.has(path, &away.song) {
+            out.songs += 1;
+            continue;
         }
+        let done = shelf.whole(path, recipe).and_then(|()| {
+            let mut coming = folder.begin(path, recipe.size)?;
+            shelf.build(path, recipe, &[], &mut *coming, watch)?;
+            coming.flush()?;
+            is_song(coming.file(), &away.song, path)?;
+            Ok(coming.keep()?)
+        });
+        out.count(&away.song, recipe.size, done)?;
     }
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fetch(
+/// Gives files of this device the tags and pictures that the storage has for their songs; their own
+/// sound stays and is not fetched. `replace` puts what is written beside a file in its place
+/// ([`crate::safe_file::change`]).
+pub fn change(
+    library: Library,
     storage: &mut dyn Pieces,
-    there: &HashMap<String, String>,
-    held: &HashMap<String, Vec<u8>>,
-    away: &Away,
-    path: &str,
-    recipe: &Recipe,
-    folder: &dyn Folder,
+    songs: &[Mine],
+    replace: &Replace,
     watch: Watch,
-) -> Result<()> {
+) -> Result<Carried> {
+    let mut out = Carried::default();
+    let mut recipes: Vec<(&Mine, String, Recipe)> = Vec::new();
+    library(&mut |db| {
+        for mine in songs.iter().take(TOGETHER) {
+            recipes.extend(recipe_of(db, &mine.song)?.map(|(path, recipe)| (mine, path, recipe)));
+            out.looked_at += 1;
+        }
+        Ok(())
+    })?;
+    let mut shelf = Shelf::open(storage, recipes.iter().map(|(.., recipe)| recipe))?;
+    for (mine, path, recipe) in &recipes {
+        if !watch(0) {
+            return Err(SyncError::Stopped);
+        }
+        let done = shelf.whole(path, recipe).and_then(|()| {
+            let (_, own) = sliced(&mine.file)?;
+            if !is_as_scanned(&mine.file, mine.size, mine.mtime) {
+                return Err(SyncError::Broken { path: path.clone(), reason: "the file is being changed".into() });
+            }
+            let mut built = Ok(());
+            let replaced = replace(&mine.file, &mut |copy| {
+                built = (|| {
+                    let mut to = io::BufWriter::with_capacity(1 << 20, File::create(copy)?);
+                    shelf.build(path, recipe, &own, &mut to, watch)?;
+                    to.flush()?;
+                    is_song(copy, &mine.song, path)
+                })();
+                // What it was is told below.
+                if built.is_ok() { Ok(()) } else { Err(crate::Error::Tags("it was not written".into())) }
+            });
+            built.and_then(|()| replaced.map_err(|e| SyncError::Broken { path: path.clone(), reason: e.to_string() }))
+        });
+        out.count(&mine.song, recipe.size, done)?;
+    }
+    Ok(out)
+}
+
+/// Puts in the place of a file what a function writes at the path it is given, or leaves the file as
+/// it was.
+pub type Replace<'a> = dyn Fn(&Path, &mut dyn FnMut(&Path) -> crate::Result<()>) -> crate::Result<()> + 'a;
+
+fn is_song(file: &Path, song: &str, path: &str) -> Result<()> {
     let broken = |reason: String| SyncError::Broken { path: path.to_owned(), reason };
-    if let Some(part) = recipe.parts.iter().find(|part| !there.contains_key(&part.0)) {
-        return Err(broken(format!("{} is not there", part.0)));
-    }
-    let mut coming = folder.begin(path, recipe.size)?;
-    let done = build::<SyncError>(recipe, &mut *coming, |Part(piece, at, len), to| {
-        let id = &there[piece];
-        if let Some(bytes) = held.get(id) {
-            let bytes = usize::try_from(*at).ok().and_then(|at| bytes.get(at..)?.get(..usize::try_from(*len).ok()?));
-            let bytes = bytes.ok_or_else(|| broken(format!("{piece} is too short")))?;
-            watch(*len);
-            return Ok(to.write_all(bytes)?);
+    let is = identify_path(file).map_err(|e| broken(e.to_string()))?.song_id.to_string();
+    if is == song { Ok(()) } else { Err(broken("it is another song".into())) }
+}
+
+impl Carried {
+    /// Notes how it went with one song. What is wrong with this one only does not stop the others.
+    fn count(&mut self, song: &str, size: u64, done: Result<()>) -> Result<()> {
+        match done {
+            Ok(()) => {
+                self.songs += 1;
+                self.bytes += size;
+            }
+            Err(error @ (SyncError::Broken { .. } | SyncError::Storage(Trouble::Odd(_)))) => {
+                self.failed.push((song.to_owned(), error.to_string()));
+            }
+            Err(error) => return Err(error),
         }
-        let mut window = Window { skip: *at, left: *len, to };
-        storage.get(id, &mut window, watch)
-    });
-    match done {
-        // The pieces came and are not what the recipe says.
-        Err(SyncError::Library(crate::Error::Io(e))) if e.kind() == io::ErrorKind::InvalidData => {
-            return Err(broken(e.to_string()));
+        Ok(())
+    }
+}
+
+/// The storage with what some songs need of it: their small pieces are held already.
+struct Shelf<'a> {
+    storage: &'a mut dyn Pieces,
+    there: HashMap<String, String>,
+    held: HashMap<String, Vec<u8>>,
+}
+
+impl<'a> Shelf<'a> {
+    fn open<'r>(storage: &'a mut dyn Pieces, recipes: impl Iterator<Item = &'r Recipe>) -> Result<Self> {
+        let there = storage.there()?;
+        let small: HashSet<&str> = recipes
+            .flat_map(|recipe| recipe.parts.iter().filter(|part| !part.is_audio()))
+            .filter_map(|part| there.get(&part.0).map(String::as_str))
+            .collect();
+        let small: Vec<&str> = small.into_iter().collect();
+        let held = if small.is_empty() { HashMap::new() } else { storage.small(&small)? };
+        Ok(Self { storage, there, held })
+    }
+
+    /// Whether every piece of a song is there.
+    fn whole(&self, path: &str, recipe: &Recipe) -> Result<()> {
+        match recipe.parts.iter().find(|part| !self.there.contains_key(&part.0)) {
+            Some(part) => {
+                let reason = format!("{} is not there", part.0);
+                Err(SyncError::Broken { path: path.to_owned(), reason })
+            }
+            None => Ok(()),
         }
-        done => done?,
     }
-    coming.flush()?;
-    let is = identify_path(coming.file()).map_err(|e| broken(e.to_string()))?.song_id.to_string();
-    if is != away.song {
-        return Err(broken("it is another song".into()));
+
+    /// Writes the file of a recipe, from pieces of a file that is here where they are the same.
+    fn build(&mut self, path: &str, recipe: &Recipe, own: &[Piece], to: &mut dyn Write, watch: Watch) -> Result<()> {
+        let broken = |reason: String| SyncError::Broken { path: path.to_owned(), reason };
+        let done = build::<SyncError>(recipe, to, |Part(piece, at, len), to| {
+            if let Some(own) = own.iter().find(|own| own.name == *piece) {
+                io::copy(&mut own.content(*at)?.take(*len), to)?;
+                return Ok(());
+            }
+            let id = &self.there[piece];
+            if let Some(bytes) = self.held.get(id) {
+                let stretch = usize::try_from(*at).ok().zip(usize::try_from(*len).ok());
+                let bytes = stretch.and_then(|(at, len)| bytes.get(at..)?.get(..len));
+                let bytes = bytes.ok_or_else(|| broken(format!("{piece} is too short")))?;
+                watch(*len);
+                return Ok(to.write_all(bytes)?);
+            }
+            let mut window = Window { skip: *at, left: *len, to };
+            self.storage.get(id, &mut window, watch)
+        });
+        match done {
+            // The pieces came and are not what the recipe says.
+            Err(SyncError::Library(crate::Error::Io(e))) if e.kind() == io::ErrorKind::InvalidData => {
+                Err(broken(e.to_string()))
+            }
+            done => done,
+        }
     }
-    Ok(coming.keep()?)
 }
 
 /// A stretch of what is written goes on, the rest is dropped.
@@ -259,6 +354,12 @@ impl Folder for PlainFolder {
         let file = io::BufWriter::with_capacity(1 << 20, File::create(&part)?);
         Ok(Box::new(PlainFile { part, place, file, is_kept: false }))
     }
+
+    fn has(&self, path: &str, song: &str) -> bool {
+        let place = self.0.join(safe_path(path));
+        let is_it = |file: &PathBuf| identify_path(file).is_ok_and(|is| is.song_id.to_string() == song);
+        names(&place).take_while(|file| file.exists()).any(|file| is_it(&file))
+    }
 }
 
 impl Write for PlainFile {
@@ -280,7 +381,8 @@ impl Coming for PlainFile {
         self.file.flush()?;
         // A name on a file whose bytes are not on the disk yet would outlive a power cut without them.
         self.file.get_ref().sync_all()?;
-        let place = free_name(&self.place);
+        // Nothing is ever written over.
+        let place = names(&self.place).find(|path| !path.exists()).unwrap_or_default();
         std::fs::rename(&self.part, place)?;
         self.is_kept = true;
         Ok(())
@@ -295,10 +397,10 @@ impl Drop for PlainFile {
     }
 }
 
-/// `Song.flac`, or `Song (2).flac` when that is somebody else's: nothing is ever written over.
-fn free_name(place: &Path) -> PathBuf {
+/// `Song.flac`, then `Song (2).flac` for when that is somebody else's, and so on.
+fn names(place: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     let (stem, extension) = (place.file_stem().unwrap_or_default(), place.extension());
-    let numbered = |n: u32| {
+    let numbered = move |n: u32| {
         let mut name = stem.to_owned();
         name.push(format!(" ({n})"));
         if let Some(extension) = extension {
@@ -307,7 +409,7 @@ fn free_name(place: &Path) -> PathBuf {
         }
         place.with_file_name(name)
     };
-    std::iter::once(place.to_owned()).chain((2..).map(numbered)).find(|path| !path.exists()).unwrap_or_default()
+    std::iter::once(place.to_owned()).chain((2..).map(numbered))
 }
 
 /// A path from another system as one that is allowed here and stays inside its folder.

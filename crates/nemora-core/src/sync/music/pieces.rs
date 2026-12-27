@@ -230,6 +230,22 @@ impl Piece {
         let head = io::Cursor::new(head(self.kind, self.len));
         Ok(Reading { file: File::open(&self.file)?, head, spans: self.spans.clone().into_iter(), left: 0 })
     }
+
+    /// Its content without the head, from this byte on.
+    pub(super) fn content(&self, from: u64) -> io::Result<Reading> {
+        let mut reading = self.open()?;
+        reading.head.set_position(HEAD as u64);
+        let mut skip = from;
+        while let Some(span) = reading.spans.as_slice().first().copied().filter(|_| skip > 0) {
+            reading.spans.next();
+            if span.len > skip {
+                reading.file.seek(SeekFrom::Start(span.at + skip))?;
+                reading.left = span.len - skip;
+            }
+            skip = skip.saturating_sub(span.len);
+        }
+        Ok(reading)
+    }
 }
 
 impl Read for Reading {

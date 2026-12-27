@@ -79,6 +79,12 @@ impl Player {
         take(&|f| f(&mut self.db.borrow_mut()), &mut self.music, songs, &folder, watch)
     }
 
+    fn change(&mut self, songs: &[Mine]) -> Carried {
+        let replace =
+            |file: &Path, make: &mut dyn FnMut(&Path) -> crate::Result<()>| crate::safe_file::change(file, make);
+        change(&|f| f(&mut self.db.borrow_mut()), &mut self.music, songs, &replace, &mut yes).unwrap()
+    }
+
     /// Fetches what is wanted; the titles that came.
     fn wants(&mut self, wish: &Wish, since: i64) -> Vec<String> {
         let away = self.standing().away;
@@ -201,6 +207,15 @@ fn a_song_both_have_is_not_carried_and_other_tags_wait_for_the_user() {
     let there = phone.standing();
     assert_eq!((there.same, there.different.len()), (1, 1));
     assert!(there.to_send.is_empty() && there.away.is_empty() && there.to_change.is_empty());
+
+    settle(&mut phone.db.borrow_mut(), &there.different, true).unwrap();
+    assert_eq!(names(&phone.standing().to_send), ["Somebody - Two, as the phone has it"]);
+    phone.db.borrow().conn().execute("UPDATE sync_music SET agreed = NULL", []).unwrap();
+    settle(&mut phone.db.borrow_mut(), &there.different, false).unwrap();
+    let theirs = phone.standing().to_change;
+    assert_eq!(phone.change(&theirs).songs, 1);
+    assert_eq!(phone.files()["Two.wav"], pc.files()["Two.wav"]);
+    assert_eq!(phone.standing().same, 2);
 }
 
 #[test]
@@ -224,13 +239,30 @@ fn edited_tags_are_sent_without_the_sound() {
     let there = phone.standing();
     assert_eq!(names(&there.to_change), ["Somebody - One"]);
     assert!(there.to_send.is_empty() && there.different.is_empty());
+    let changed = phone.change(&there.to_change);
+    assert_eq!((changed.songs, changed.failed), (1, vec![]));
+    assert_eq!(phone.files(), pc.files());
+    assert_eq!(phone.standing(), Standing { same: 1, ..Standing::default() });
+
+    // Another edit, and one here before it came.
+    tag(&pc.at("One.wav"), "One, once more");
+    later(&pc.at("One.wav"), 2);
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
 
     // Both changed it: the later one is right.
     tag(&phone.at("One.wav"), "One of the phone");
     later(&phone.at("One.wav"), 5);
     assert_eq!(names(&phone.standing().to_send), ["Somebody - One of the phone"]);
     later(&phone.at("One.wav"), -5);
-    assert_eq!(names(&phone.standing().to_change), ["Somebody - One of the phone"]);
+    let theirs = phone.standing().to_change;
+    assert_eq!(names(&theirs), ["Somebody - One of the phone"]);
+    // Changed again since it was looked at: it is left alone.
+    tag(&phone.at("One.wav"), "One, just now");
+    let changed = phone.change(&theirs);
+    assert_eq!((changed.looked_at, changed.songs, changed.failed.len()), (1, 0, 1));
+    assert_eq!(phone.files().len(), 1);
 }
 
 #[test]
@@ -355,6 +387,12 @@ fn a_file_that_comes_never_takes_the_place_of_another() {
     let files = phone.files();
     assert_eq!(files["Song.wav"], two);
     assert_eq!(files["Song (2).wav"], std::fs::read(pc.at("Song.wav")).unwrap());
+
+    // It lies there, and the library has not seen it yet.
+    phone.db.borrow().conn().execute("DELETE FROM locations WHERE uri LIKE '%(2)%'", []).unwrap();
+    let one = Away { song: phone.song("One"), size: 1 };
+    let taken = phone.take(&[one], &mut yes).unwrap();
+    assert_eq!((taken.songs, taken.bytes, phone.files().len()), (1, 0, 2));
 }
 
 #[test]
