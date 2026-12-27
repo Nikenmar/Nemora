@@ -44,6 +44,6 @@ sha1 = "0.10"
 symphonia = { version = "0.6.1", default-features = false }
 thiserror = "2"
 unicode-normalization = "0.1.26"
-ureq = { version = "3.4", features = ["json"] }
+ureq = { version = "3.6", features = ["json"] }
 wana_kana = "5"
 webp = "0.3.1"
