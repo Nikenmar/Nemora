@@ -96,7 +96,7 @@ impl<H: Host> Home for Desktop<H> {
         let folders = settings::music_folders(&self.0.app().read()).unwrap_or_default();
         let paths: Vec<PathBuf> = folders.into_iter().map(|folder| folder.path).collect();
         let found = paths.iter().find(|path| Some(path.as_path()) == chosen).or(paths.first())?.clone();
-        Some((found.clone(), Box::new(OnDisk(PlainFolder(found)))))
+        Some((found.clone(), Box::new(OnDisk(PlainFolder::new(found)))))
     }
 }
 
@@ -114,7 +114,7 @@ impl Folder for OnDisk {
 
     fn room(&self) -> Option<u64> {
         // Nobody can say what a network folder has left: it is found out on the way.
-        let (free, all) = crate::appdata::disk(&self.0.0);
+        let (free, all) = crate::appdata::disk(self.0.root());
         (all > 0).then_some(free)
     }
 }

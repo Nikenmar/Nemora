@@ -70,6 +70,7 @@ impl Errand {
                 | Order::TakeMusic(_)
                 | Order::MusicInto(_)
                 | Order::Settle { .. }
+                | Order::Unlocked
                 | Order::PauseMusic(_)
                 | Order::Leave => true,
                 Order::SetAutomatic(is_automatic) => !is_automatic,
@@ -154,6 +155,8 @@ pub struct Music {
     pub problem: Option<Problem>,
     /// Songs that did not go, and why.
     pub failed: Vec<(String, String)>,
+    /// Files that would get other tags if the user allowed it ([`Order::Unlocked`]).
+    pub locked: Arc<[PathBuf]>,
 }
 
 /// What the user chose, between the starts.
@@ -166,6 +169,8 @@ struct Kept {
     chosen_at: i64,
     folder: Option<PathBuf>,
     is_paused: bool,
+    /// The user took the others' tags, though nothing else is taken here, and not all are here yet.
+    takes_tags: bool,
 }
 
 /// The way under way: what is told of it, and whether somebody wants it to stop.
@@ -275,8 +280,6 @@ pub(super) struct Carrier {
     is_resting: bool,
     /// The user's word on the songs that are different, to be done.
     settled: Option<bool>,
-    /// The user took the others' tags, though nothing else is taken here.
-    takes_tags: bool,
     /// Songs that came and that the library has not seen yet.
     came: HashSet<String>,
     failed: HashMap<String, i64>,
@@ -352,7 +355,6 @@ impl Carrier {
             is_asked: false,
             is_resting: false,
             settled: None,
-            takes_tags: false,
             came: HashSet::new(),
             failed: HashMap::new(),
             failures: 0,
@@ -404,13 +406,17 @@ impl Carrier {
         });
     }
 
-    /// Keeps what the user has just said and does it at once.
-    fn choose(&mut self, change: impl FnOnce(&mut Kept)) {
+    fn keep(&mut self, change: impl FnOnce(&mut Kept)) {
         change(&mut self.kept);
         let kept = serde_json::to_value(&self.kept).unwrap_or_default();
         if let Err(error) = self.home.library(&mut |db| Ok(settings::set_device(db, KEPT, &kept)?)) {
             log::warn!("cloud music: the choice was not kept: {error}");
         }
+    }
+
+    /// Keeps what the user has just said and does it at once.
+    fn choose(&mut self, change: impl FnOnce(&mut Kept)) {
+        self.keep(change);
         self.show_choice();
         self.say(|music| music.moving = None);
         self.failed.clear();
@@ -426,6 +432,7 @@ impl Carrier {
                 Order::MusicInto(folder) => self.choose(|kept| kept.folder = Some(folder)),
                 Order::PauseMusic(is_paused) => self.choose(|kept| kept.is_paused = is_paused),
                 Order::Settle { is_mine } => (self.settled, self.due) = (Some(is_mine), Some(now)),
+                Order::Unlocked => (self.is_asked, self.due) = (true, Some(now)),
                 Order::SetAutomatic(_) => self.due = Some(now),
                 Order::Woke => {
                     self.is_resting = false;
@@ -579,26 +586,36 @@ impl Carrier {
             wanted = music::wanted(db, standing.away.clone(), &self.kept.wish, self.kept.chosen_at)?;
             Ok(())
         })?;
-        self.takes_tags = settled.map_or(self.takes_tags, |is_mine| !is_mine);
+        let takes_tags = settled.map_or(self.kept.takes_tags, |is_mine| !is_mine) && !standing.to_change.is_empty();
+        if takes_tags != self.kept.takes_tags {
+            self.keep(|kept| kept.takes_tags = takes_tags);
+        }
+        let to_change = standing.to_change.len();
+        if !takes_tags && self.kept.wish == Wish::Nothing {
+            standing.to_change.clear();
+        }
+        let files: Vec<PathBuf> = standing.to_change.iter().map(|mine| mine.file.clone()).collect();
+        let locked = if files.is_empty() { files } else { self.home.locked(&files) };
+        let is_locked: HashSet<&PathBuf> = locked.iter().collect();
+        standing.to_change.retain(|mine| !is_locked.contains(&mine.file));
         let away: HashSet<&str> = standing.away.iter().map(|away| away.song.as_str()).collect();
         self.came.retain(|song| away.contains(song.as_str()));
         wanted.retain(|away: &Away| !self.came.contains(&away.song));
         let weighed = Weighed {
             same: standing.same,
             to_send: Load::to_send(&standing.to_send),
-            to_change: standing.to_change.len(),
+            to_change,
             different: standing.different.len(),
             away: Load::away(&standing.away),
             wanted: Load::away(&wanted),
         };
         self.show_choice();
-        self.say(|music| (music.weighed, music.moving) = (Some(weighed), None));
+        self.say(|music| (music.weighed, music.moving, music.locked) = (Some(weighed), None, locked.into()));
         let now = (self.now)();
         self.failed.retain(|_, at| (0..FAILED).contains(&(now - *at)));
         let goes = |song: &String| self.is_asked || !self.failed.contains_key(song);
-        let takes_tags = self.takes_tags || self.kept.wish != Wish::Nothing;
         Ok(Todo {
-            change: standing.to_change.into_iter().filter(|mine| takes_tags && goes(&mine.song)).collect(),
+            change: standing.to_change.into_iter().filter(|mine| goes(&mine.song)).collect(),
             take: wanted.into_iter().filter(|away| goes(&away.song)).collect(),
             send: standing.to_send.into_iter().filter(|mine| self.kept.sends && goes(&mine.song)).collect(),
         })
@@ -615,7 +632,6 @@ impl Carrier {
             self.batches(&place, &todo.change, song, |library, storage, songs, _, watch| {
                 music::change(library, storage, songs, &replace, watch)
             })?;
-            self.takes_tags = false;
             self.home.music_came();
         }
         if !todo.take.is_empty() {

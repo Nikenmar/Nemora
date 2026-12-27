@@ -621,6 +621,10 @@ fn walk_with_fs<F: ScanFs>(
 }
 
 fn is_supported(path: &Path) -> bool {
+    if path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(crate::safe_file::SUFFIX.as_bytes())) {
+        // A song on its way ([`crate::sync::music::PlainFolder::hidden`]).
+        return false;
+    }
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| SUPPORTED_EXTENSIONS.iter().any(|s| s.eq_ignore_ascii_case(e)))

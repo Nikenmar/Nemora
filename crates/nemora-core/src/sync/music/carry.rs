@@ -1,6 +1,7 @@
 //! Songs on their way: from this device's files into the storage and back.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use super::pieces::{Part, Piece, Recipe, build, sliced};
 use super::standing::{Away, Mine, is_as_scanned, note_sent, recipe_of};
 use super::{Library, Pieces, Watch};
 use crate::identity::identify_path;
+use crate::safe_file::SUFFIX;
 use crate::sync::record::FileIs;
 use crate::sync::{Device, Result, SyncError, TRIES, Trouble};
 
@@ -335,7 +337,56 @@ impl Write for Window<'_> {
 }
 
 /// A plain folder: the file is written beside its place and takes it in one rename.
-pub struct PlainFolder(pub PathBuf);
+pub struct PlainFolder {
+    root: PathBuf,
+    is_hidden: bool,
+}
+
+impl PlainFolder {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root, is_hidden: false }
+    }
+
+    /// For Android, which takes nothing into its folder for music that is not called like music: a
+    /// file on its way is hidden there by the beginning of its name.
+    pub fn hidden(root: PathBuf) -> Self {
+        Self { root, is_hidden: true }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// What a file is called while it is on its way.
+    fn part(&self, name: &OsStr) -> OsString {
+        let mut part = OsString::new();
+        match self.is_hidden {
+            true => part.extend([OsStr::new(SUFFIX), OsStr::new("-"), name]),
+            false => part.extend([name, OsStr::new(SUFFIX)]),
+        }
+        part
+    }
+
+    /// Takes away what a process that was ended left on its way.
+    pub fn sweep(&self) {
+        fn sweep(folder: &Path, is_part: &dyn Fn(&[u8]) -> bool) {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => sweep(&entry.path(), is_part),
+                    Ok(kind) if kind.is_file() && is_part(entry.file_name().as_encoded_bytes()) => {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let is_hidden = self.is_hidden;
+        sweep(&self.root, &|name| match is_hidden {
+            true => name.starts_with(SUFFIX.as_bytes()),
+            false => name.ends_with(SUFFIX.as_bytes()),
+        });
+    }
+}
 
 struct PlainFile {
     part: PathBuf,
@@ -346,17 +397,15 @@ struct PlainFile {
 
 impl Folder for PlainFolder {
     fn begin(&self, path: &str, _: u64) -> io::Result<Box<dyn Coming>> {
-        let place = self.0.join(safe_path(path));
-        std::fs::create_dir_all(place.parent().unwrap_or(&self.0))?;
-        let mut part = place.file_name().unwrap_or_default().to_owned();
-        part.push(crate::safe_file::SUFFIX);
-        let part = place.with_file_name(part);
+        let place = self.root.join(safe_path(path));
+        std::fs::create_dir_all(place.parent().unwrap_or(&self.root))?;
+        let part = place.with_file_name(self.part(place.file_name().unwrap_or_default()));
         let file = io::BufWriter::with_capacity(1 << 20, File::create(&part)?);
         Ok(Box::new(PlainFile { part, place, file, is_kept: false }))
     }
 
     fn has(&self, path: &str, song: &str) -> bool {
-        let place = self.0.join(safe_path(path));
+        let place = self.root.join(safe_path(path));
         let is_it = |file: &PathBuf| identify_path(file).is_ok_and(|is| is.song_id.to_string() == song);
         names(&place).take_while(|file| file.exists()).any(|file| is_it(&file))
     }

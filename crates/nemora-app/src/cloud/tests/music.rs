@@ -13,10 +13,10 @@ pub struct Drive(pub PathBuf, pub Option<u64>);
 
 impl Folder for Drive {
     fn begin(&self, path: &str, size: u64) -> std::io::Result<Box<dyn Coming>> {
-        PlainFolder(self.0.clone()).begin(path, size)
+        PlainFolder::new(self.0.clone()).begin(path, size)
     }
     fn has(&self, path: &str, song: &str) -> bool {
-        PlainFolder(self.0.clone()).has(path, song)
+        PlainFolder::new(self.0.clone()).has(path, song)
     }
     fn room(&self) -> Option<u64> {
         self.1
@@ -312,6 +312,33 @@ fn edited_tags_follow_and_different_ones_wait_for_a_word() {
 }
 
 #[test]
+fn a_locked_file_waits_for_its_user_and_the_others_do_not() {
+    let (hub, mut a, mut b) = two(3);
+    a.ask(Order::SendMusic(true));
+    b.has([1, 2]);
+    b.tag(1, "Mine");
+    b.tag(2, "Mine too");
+    b.locked.lock().unwrap().push("2.wav");
+    b.ask(Order::Sync);
+    b.ask(Order::Settle { is_mine: false });
+    let is_as_a = |b: &Pc, song: &str| {
+        let bytes = |pc: &Pc| std::fs::read(pc.root.join("Music").join(song)).unwrap();
+        bytes(&a) == bytes(b)
+    };
+    assert_eq!((is_as_a(&b, "1.wav"), is_as_a(&b, "2.wav")), (true, false));
+    assert_eq!((&*b.music().locked, b.music().problem), (&[b.root.join("Music/2.wav")][..], None));
+    // Nothing else is taken here, and it is known all the same after another start.
+    let mut b = b.again(&hub);
+    b.locked.lock().unwrap().push("2.wav");
+    b.run(3 * MINUTE);
+    assert_eq!((b.music().locked.len(), is_as_a(&b, "2.wav")), (1, false));
+    b.locked.lock().unwrap().clear();
+    b.ask(Order::Unlocked);
+    assert!(is_as_a(&b, "2.wav"));
+    assert_eq!((b.music().locked.len(), b.weighed().same, b.files().len()), (0, 2, 2));
+}
+
+#[test]
 fn without_the_automatic_it_goes_with_the_user() {
     let (hub, mut a, _b) = two(1);
     a.ask(Order::SetAutomatic(false));
@@ -362,6 +389,7 @@ fn real_music_goes_through_a_real_repository() {
             root: root.clone(),
             room: Arc::default(),
             has_wifi: Arc::new(Mutex::new(true)),
+            locked: Arc::default(),
             db: Arc::new(Mutex::new(db)),
             secret: Arc::new(Mutex::new(Some(serde_json::json!({ "access": of("NEMORA_SYNC_TOKEN") }).to_string()))),
             told: Arc::default(),

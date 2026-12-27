@@ -66,6 +66,10 @@ pub trait Home: Send + Sync + 'static {
     /// Files of songs came or have other tags: the library is to look at its folders, if it does not
     /// by itself.
     fn music_came(&self) {}
+    /// Which of these music files may not be changed before the user has allowed it to the system.
+    fn locked(&self, _files: &[PathBuf]) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// Puts in the place of a music file what a function writes beside it.
     fn replace_file(&self, file: &Path, make: &mut MakeFile) -> nemora_core::Result<()> {
         nemora_core::safe_file::change(file, make)
@@ -112,6 +116,8 @@ pub enum Order {
     Settle {
         is_mine: bool,
     },
+    /// The user has allowed the files of [`Music::locked`] to be changed.
+    Unlocked,
     PauseMusic(bool),
 }
 
@@ -655,6 +661,7 @@ impl Worker {
             | Order::TakeMusic(_)
             | Order::MusicInto(_)
             | Order::Settle { .. }
+            | Order::Unlocked
             | Order::PauseMusic(_) => {}
         }
     }

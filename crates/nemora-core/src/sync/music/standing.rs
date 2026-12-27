@@ -22,7 +22,7 @@ pub struct Mine {
     /// "Artist - Title", for people.
     pub name: String,
     pub file: PathBuf,
-    /// Inside its music folder, with `/`.
+    /// Inside its music folder, with `/`; where the storage knows the song already, as it is there.
     pub(super) path: String,
     pub size: u64,
     /// The storage has no file of this song at all, and not only one with other tags.
@@ -166,16 +166,17 @@ pub fn standing(db: &mut Db) -> Result<Standing> {
 
 fn weigh(conn: &Connection) -> Result<Standing> {
     struct There {
+        path: String,
         size: u64,
         outline: String,
         at: i64,
         agreed: Option<String>,
     }
     let mut there: HashMap<String, There> = {
-        let mut stmt = conn.prepare("SELECT song_id, size, outline, updated_at, agreed FROM sync_music")?;
+        let mut stmt = conn.prepare("SELECT song_id, size, outline, updated_at, agreed, path FROM sync_music")?;
         let rows = stmt.query_map([], |r| {
             let size = r.get::<_, i64>(1)? as u64;
-            Ok((r.get(0)?, There { size, outline: r.get(2)?, at: r.get(3)?, agreed: r.get(4)? }))
+            Ok((r.get(0)?, There { path: r.get(5)?, size, outline: r.get(2)?, at: r.get(3)?, agreed: r.get(4)? }))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -237,6 +238,8 @@ fn weigh(conn: &Connection) -> Result<Standing> {
             out.to_send.push(mine);
             continue;
         };
+        // Other tags do not move it to where it happens to lie here.
+        mine.path.clone_from(&t.path);
         match &t.agreed {
             None => out.different.push(mine),
             Some(agreed) if *agreed == t.outline => out.to_send.push(mine),
@@ -294,6 +297,17 @@ pub fn wanted(db: &Db, away: Vec<Away>, wish: &Wish, since: i64) -> Result<Vec<A
     let is_wanted =
         |away: &Away| wanted.as_ref().is_none_or(|w| w.contains(&away.song)) && !deleted.contains(&away.song);
     Ok(away.into_iter().filter(is_wanted).collect())
+}
+
+/// The songs whose file the storage has, or another device. One that is in neither is nowhere: only
+/// what was known of it is left.
+pub fn somewhere_else(db: &Db) -> crate::Result<HashSet<String>> {
+    let mut stmt = db.conn().prepare(
+        "SELECT song_id FROM sync_music
+         UNION SELECT substr(key, 1, 26) FROM sync_known WHERE kind = 'have' AND NOT gone AND substr(key, 28) <> ?1",
+    )?;
+    let songs = stmt.query_map([db.device_id()?], |r| r.get(0))?;
+    Ok(songs.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The user's word on songs whose two files were never the same: those of this device go out, or the

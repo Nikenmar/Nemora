@@ -13,10 +13,10 @@ use std::io::Write;
 pub use carry::{Carried, Coming, Folder, PlainFolder, Replace, change, safe_path, send, take};
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
-pub use standing::{Away, Mine, Standing, Wish, look_at_files, name_of, settle, standing, wanted};
 pub(crate) use standing::keep;
 #[cfg(test)]
 pub(crate) use standing::note_sent;
+pub use standing::{Away, Mine, Standing, Wish, look_at_files, name_of, settle, somewhere_else, standing, wanted};
 
 use super::Result;
 use crate::db::Db;

@@ -75,7 +75,7 @@ impl Player {
     }
 
     fn take(&mut self, songs: &[Away], watch: Watch) -> Result<Carried> {
-        let folder = PlainFolder(self.root.join("Music"));
+        let folder = PlainFolder::new(self.root.join("Music"));
         take(&|f| f(&mut self.db.borrow_mut()), &mut self.music, songs, &folder, watch)
     }
 
@@ -393,6 +393,87 @@ fn a_file_that_comes_never_takes_the_place_of_another() {
     let one = Away { song: phone.song("One"), size: 1 };
     let taken = phone.take(&[one], &mut yes).unwrap();
     assert_eq!((taken.songs, taken.bytes, phone.files().len()), (1, 0, 2));
+}
+
+#[test]
+fn a_song_on_its_way_is_no_song_of_the_library_and_is_swept_when_it_is_left() {
+    let server = Server::new();
+    let phone = Player::new(&server, "Phone");
+    phone.has("Artist/.nemora.wav", 1, "It is only called so");
+    wav(&phone.at("sound"), 2);
+    let sound = std::fs::read(phone.at("sound")).unwrap();
+    for (folder, on_its_way) in [
+        (PlainFolder::new(phone.root.join("Music")), "Artist/Song.wav.nemora-tmp"),
+        (PlainFolder::hidden(phone.root.join("Music")), "Artist/.nemora-tmp-Song.wav"),
+    ] {
+        let mut coming = folder.begin("Artist/Song.wav", 0).unwrap();
+        coming.write_all(&sound).unwrap();
+        coming.flush().unwrap();
+        assert_eq!(coming.file(), phone.at(on_its_way));
+        phone.scan();
+        assert_eq!(phone.db.borrow().conn().query_row("SELECT count(*) FROM locations", [], |r| r.get(0)), Ok(1));
+        // The process ends here.
+        std::mem::forget(coming);
+        folder.sweep();
+        assert_eq!(phone.files().len(), 2, "{:?}", phone.files().keys());
+        let mut coming = folder.begin("Artist/Song.wav", 0).unwrap();
+        coming.write_all(&sound).unwrap();
+        coming.keep().unwrap();
+        assert!(std::fs::read(phone.at("Artist/Song.wav")).unwrap() == sound);
+        std::fs::remove_file(phone.at("Artist/Song.wav")).unwrap();
+    }
+}
+
+#[test]
+fn a_song_keeps_its_place_in_the_storage_wherever_it_lies_here() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("Artist/One.wav", 1, "One");
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.has("Nemora/Artist/One.wav", 1, "One");
+    phone.standing();
+    phone.sync();
+    phone.standing();
+    tag(&phone.at("Nemora/Artist/One.wav"), "One, corrected");
+    later(&phone.at("Nemora/Artist/One.wav"), 1);
+    assert_eq!(phone.send(u64::MAX).songs, 1);
+    let kept: String = phone.db.borrow().conn().query_row("SELECT path FROM sync_music", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, "Artist/One.wav");
+}
+
+#[test]
+fn a_song_is_somewhere_else_as_long_as_a_file_of_it_is() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("One.wav", 1, "One");
+    pc.has("Two.wav", 2, "Two");
+    phone.has("Two too.wav", 2, "Two");
+    pc.scan();
+    phone.scan();
+    pc.sync();
+    phone.sync();
+    let elsewhere = |player: &Player| {
+        let mut songs: Vec<_> =
+            somewhere_else(&player.db.borrow()).unwrap().iter().map(|song| player.title(song)).collect();
+        songs.sort();
+        songs
+    };
+    assert_eq!(elsewhere(&phone), ["One", "Two"], "only told of, not sent");
+    pc.sync();
+    assert_eq!(elsewhere(&pc), ["Two"]);
+
+    std::fs::remove_file(pc.at("Two.wav")).unwrap();
+    pc.scan();
+    pc.sync();
+    phone.sync();
+    assert_eq!(elsewhere(&phone), ["One"], "its own file is not elsewhere");
+    pc.send(u64::MAX);
+    std::fs::remove_file(pc.at("One.wav")).unwrap();
+    pc.scan();
+    pc.sync();
+    phone.sync();
+    assert_eq!((elsewhere(&phone), elsewhere(&pc)), (vec!["One".to_owned()], vec!["One".into(), "Two".into()]));
 }
 
 #[test]

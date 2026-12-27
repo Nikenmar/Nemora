@@ -175,6 +175,8 @@ struct House {
     root: PathBuf,
     room: Arc<Mutex<Option<u64>>>,
     has_wifi: Arc<Mutex<bool>>,
+    /// Names of files that are not to be changed.
+    locked: Shared<Vec<&'static str>>,
     db: Shared<Db>,
     secret: Shared<Option<String>>,
     /// Copies made aside, and times something came.
@@ -221,6 +223,10 @@ impl Home for House {
     fn may_carry(&self) -> bool {
         *self.has_wifi.lock().unwrap()
     }
+    fn locked(&self, files: &[PathBuf]) -> Vec<PathBuf> {
+        let locked = self.locked.lock().unwrap();
+        files.iter().filter(|file| locked.iter().any(|name| file.ends_with(name))).cloned().collect()
+    }
 }
 
 struct Pc {
@@ -231,6 +237,7 @@ struct Pc {
     root: Root,
     room: Arc<Mutex<Option<u64>>>,
     has_wifi: Arc<Mutex<bool>>,
+    locked: Shared<Vec<&'static str>>,
     worker: Worker,
     /// What the thread of the music asks of the other.
     orders: Receiver<Message>,
@@ -264,12 +271,13 @@ impl Pc {
     /// Nemora started on a library that is there already.
     fn with(name: &'static str, hub: &Shared<Hub>, db: Shared<Db>, secret: Shared<Option<String>>, root: Root) -> Self {
         let (told, page) = (Arc::default(), Arc::new(OnceLock::new()));
-        let (room, has_wifi) = (Arc::default(), Arc::new(Mutex::new(true)));
+        let (room, has_wifi, locked) = (Arc::default(), Arc::new(Mutex::new(true)), Arc::default());
         let house = House {
             name,
             root: root.to_path_buf(),
             room: Arc::clone(&room),
             has_wifi: Arc::clone(&has_wifi),
+            locked: Arc::clone(&locked),
             db: Arc::clone(&db),
             secret: Arc::clone(&secret),
             told: Arc::clone(&told),
@@ -291,7 +299,7 @@ impl Pc {
         page.set(Arc::clone(&worker.status)).unwrap();
         worker.now = || CLOCK.get();
         worker.rhythm = Rhythm::new(CLOCK.get(), 0, 5_000);
-        Self { name, db, secret, told, root, room, has_wifi, worker, orders, errands, carrier }
+        Self { name, db, secret, told, root, room, has_wifi, locked, worker, orders, errands, carrier }
     }
 
     fn again(self, hub: &Shared<Hub>) -> Self {
