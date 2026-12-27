@@ -22,6 +22,8 @@ fn wait(ms: i64) {
 #[derive(Default)]
 struct Hub {
     is_away: bool,
+    /// It answers, but what is sent does not arrive.
+    is_deaf: bool,
     /// What it says to a code; nothing: the user has not typed it.
     word: Option<&'static str>,
     /// The tokens that hold, and how many there ever were.
@@ -137,6 +139,9 @@ impl Storage for Shelf {
 
     fn push(&mut self, _: &Snapshot, changes: &[Change], _: &str) -> Result<Pushed, SyncError> {
         let mut hub = self.hub()?;
+        if hub.is_deaf {
+            return Err(Trouble::Away("gone in the middle".into()).into());
+        }
         let mut files = hub.states.last().cloned().unwrap_or_default();
         for Change { path, content } in changes {
             match content {
@@ -426,6 +431,28 @@ fn without_a_network_it_tries_later_and_nothing_is_lost() {
     assert_eq!(a.status().seen.unwrap().went["doc"], 1);
     a.worker.obey(Order::Sync);
     assert_eq!((hub.lock().unwrap().states.len(), a.status().seen), (3, None));
+}
+
+#[test]
+fn what_came_is_shown_at_once_though_the_connection_broke_after_it() {
+    let hub = hub();
+    let (mut a, mut b) = (Pc::new("A", &hub), Pc::new("B", &hub));
+    a.join();
+    b.join();
+    a.create("Road");
+    a.worker.obey(Order::Sync);
+    b.create("Sea");
+    hub.lock().unwrap().is_deaf = true;
+    let times = b.told.lock().unwrap().1;
+    b.worker.obey(Order::Sync);
+    assert!(matches!(b.status().problem, Some(Problem::Away(_))));
+    assert_eq!((b.told.lock().unwrap().1, b.playlists().len()), (times + 1, 2));
+
+    hub.lock().unwrap().is_deaf = false;
+    b.worker.obey(Order::Sync);
+    let latest = &b.status().past[0];
+    assert_eq!((latest.came["doc"], latest.went["doc"]), (1, 1), "the journal has it once");
+    assert_eq!(b.told.lock().unwrap().1, times + 1);
 }
 
 #[test]

@@ -327,6 +327,8 @@ struct Worker {
     /// With the address and the token it was opened with.
     storage: Option<((String, String), Box<dyn Storage + Send>)>,
     rhythm: Rhythm,
+    /// What came with syncs that broke off later; it is told with the next that does not.
+    brought: Report,
     now: fn() -> i64,
 }
 
@@ -376,6 +378,7 @@ impl Worker {
             not_ours: Vec::new(),
             storage: None,
             rhythm,
+            brought: Report::default(),
             now: now_ms,
         }
     }
@@ -509,6 +512,7 @@ impl Worker {
                 self.keep_token(None);
                 self.storage = None;
                 self.kept = Kept::default();
+                self.brought = Report::default();
                 self.keep();
                 self.say(|status| status.seen = None);
                 self.cancel();
@@ -720,14 +724,17 @@ impl Worker {
     fn sync(&mut self, is_asked: bool) {
         self.begin(Doing::Syncing);
         let revision = self.home.revision();
-        let report = self.with_storage(|storage, home, this| sync::sync(|f| home.library(f), storage, this));
-        let report = match report {
-            Ok(report) => report,
-            Err(problem) => return self.missed(problem),
-        };
+        let mut report = Report::default();
+        let done =
+            self.with_storage(|storage, home, this| sync::sync_into(|f| home.library(f), storage, this, &mut report));
         if !report.came.is_empty() {
             self.home.came(&report);
         }
+        self.brought.add(report);
+        if let Err(problem) = done {
+            return self.missed(problem);
+        }
+        let report = std::mem::take(&mut self.brought);
         let now = (self.now)();
         self.rhythm.synced(now, revision);
         self.kept.synced_at = Some(now);

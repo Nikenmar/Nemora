@@ -153,6 +153,19 @@ pub struct Report {
     pub is_renamed: bool,
 }
 
+impl Report {
+    /// What happened after this belongs to it too.
+    pub fn add(&mut self, more: Report) {
+        for (all, more) in [(&mut self.came, more.came), (&mut self.went, more.went)] {
+            for (kind, n) in more {
+                *all.entry(kind).or_default() += n;
+            }
+        }
+        self.merged.extend(more.merged);
+        self.is_renamed |= more.is_renamed;
+    }
+}
+
 /// What is about to go to the storage.
 struct Outgoing {
     changes: Vec<Change>,
@@ -164,12 +177,23 @@ struct Outgoing {
 /// Takes what is new, merges it and gives what the storage has not. `library` lends the database for
 /// the moments it is needed, never while the network is waited for.
 pub fn sync(
-    mut library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
+    library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
     storage: &mut dyn Storage,
     this: &Device,
 ) -> Result<Report> {
-    let mut with = |f: &mut dyn FnMut(&mut Db) -> Result<()>| library(f);
     let mut report = Report::default();
+    sync_into(library, storage, this, &mut report)?;
+    Ok(report)
+}
+
+/// [`sync`] that tells in `report` what came even when it breaks off later: what was taken in stays.
+pub fn sync_into(
+    mut library: impl FnMut(&mut dyn FnMut(&mut Db) -> Result<()>) -> Result<()>,
+    storage: &mut dyn Storage,
+    this: &Device,
+    report: &mut Report,
+) -> Result<()> {
+    let mut with = |f: &mut dyn FnMut(&mut Db) -> Result<()>| library(f);
     for _ in 0..TRIES {
         let (at, vault) = opened(storage)?;
         let mut place = Place::default();
@@ -181,12 +205,13 @@ pub fn sync(
         })?;
         let contents = storage.read(&at, &wanted)?;
         let files: Vec<(String, Vec<u8>)> = wanted.into_iter().zip(contents).collect();
-        let mut outgoing = None;
+        let (mut outgoing, mut taken) = (None, Report::default());
         with(&mut |db| {
-            outgoing = db.with_write_tx_in(|db| merge(db, &at, &files, this, &place, &mut report))?;
+            outgoing = db.with_write_tx_in(|db| merge(db, &at, &files, this, &place, &mut taken))?;
             Ok(())
         })?;
-        let Some(mut out) = outgoing else { return Ok(report) };
+        report.add(taken);
+        let Some(mut out) = outgoing else { return Ok(()) };
         fold_past_months(&mut *storage, &mut with, &at, &mut out)?;
         // What goes out must be here for good: after a power cut a library that is behind the
         // storage would give the same numbers to other plays.
@@ -196,8 +221,8 @@ pub fn sync(
             Pushed::Moved => continue,
             Pushed::Done(blobs) => {
                 with(&mut |db| db.with_write_tx_in(|db| sent(db, &out, &blobs)))?;
-                report.went = went;
-                return Ok(report);
+                report.add(Report { went, ..Report::default() });
+                return Ok(());
             }
         }
     }

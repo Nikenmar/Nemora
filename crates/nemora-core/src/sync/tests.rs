@@ -763,6 +763,19 @@ fn a_push_that_arrives_late_is_still_this_device() {
 }
 
 #[test]
+fn what_came_is_told_though_nothing_went() {
+    let mut p = Pair::new();
+    play(&mut p.a, 1, 180_000, EndReason::Finished, StartReason::Auto);
+    settled(&mut p.a, &p.shelf);
+    play(&mut p.b, 2, 180_000, EndReason::Finished, StartReason::Auto);
+    let (mut waiting, mut report) = (None, Report::default());
+    let this = Device { name: "Test".into(), kind: "desktop" };
+    let mut storage = Late { storage: Shaky::steady(&p.shelf), waiting: &mut waiting, breaks: true };
+    assert!(sync_into(|f| f(&mut p.b), &mut storage, &this, &mut report).is_err());
+    assert_eq!((report.came["play"], report.went.len()), (1, 0));
+}
+
+#[test]
 fn a_repository_of_something_else_and_a_newer_storage_are_left_alone() {
     let mut db = library(0..2);
     let shelf = |files: &[(&str, &str)]| {
