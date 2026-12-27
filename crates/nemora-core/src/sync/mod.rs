@@ -21,6 +21,7 @@ mod docs;
 mod facts;
 mod git;
 mod merge3;
+mod music;
 mod record;
 #[cfg(test)]
 mod tests;

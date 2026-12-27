@@ -259,6 +259,12 @@ impl Storage for Git {
     }
 }
 
+/// The id git gives a file of this content.
+#[cfg(test)]
+pub(super) fn blob_id(bytes: &[u8]) -> String {
+    Object::new(Kind::Blob, bytes.to_vec()).id
+}
+
 /// A line of git's protocol: its length in four hexadecimal digits, then itself.
 fn line(text: &str) -> Vec<u8> {
     format!("{:04x}{text}", text.len() + 4).into_bytes()
