@@ -12,8 +12,9 @@ use serde_json::Value;
 use crate::net::client::encode_form_body;
 use crate::net::{HttpRequest, HttpResponse, PrivacyEntry, TransportError};
 
-/// The app "Nemora Cloud Sync" on GitHub.
-const CLIENT: &str = "";
+/// The app "Nemora Cloud Sync" on GitHub, https://github.com/apps/nemora-cloud-sync. Its id is no secret: a
+/// sign-in by a code needs nothing else.
+const CLIENT: &str = "Iv23liYWEzN42Vk1FGpg";
 const APP: &str = "nemora-cloud-sync";
 /// What a new repository is called unless the user says otherwise.
 const REPOSITORY: &str = "nemora-vault";
