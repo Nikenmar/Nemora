@@ -42,6 +42,11 @@ impl Prompt {
         self
     }
 
+    /// The room a dialog of the full width has for its content.
+    pub fn room(window: &Window) -> Pixels {
+        css(WIDTH).min(window.viewport_size().width * 0.92) - tw(7.0) * 2.0 - css(1.0) * 2.0
+    }
+
     /// Gives the keyboard to a control of the content when the dialog appears.
     pub fn focusing(mut self, take_focus: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.take_focus = Some(Rc::new(take_focus));

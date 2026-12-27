@@ -16,7 +16,7 @@ use crate::parts::Parts;
 use crate::playlists::notice;
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::cut;
-use crate::primitives::{Button, Checkbox, Variant, text};
+use crate::primitives::{Button, Checkbox, Variant, scrollbar, text};
 use crate::shelf;
 use crate::theme::Tokens;
 use crate::things::{self, Thing};
@@ -24,6 +24,11 @@ use crate::words::Words;
 
 /// The corners of a card.
 const PANEL: f32 = 12.0;
+/// The least width of a card, and the room between two.
+const LEAST: f32 = 150.0;
+const GAP: f32 = 8.0;
+/// What of the dialog's height its frame, the title and the buttons take.
+const AROUND: f32 = 250.0;
 
 /// The dialog for these songs.
 pub fn open(songs: Vec<String>, parts: &Parts, window: &mut Window, cx: &mut App) {
@@ -35,6 +40,7 @@ pub fn open(songs: Vec<String>, parts: &Parts, window: &mut Window, cx: &mut App
             chosen: HashSet::new(),
             is_under_way: false,
             parts: parts.clone(),
+            scroll: ScrollHandle::new(),
             _reading: Task::ready(()),
         };
         // A song alone shows where it is by now.
@@ -98,6 +104,7 @@ struct AddToPlaylists {
     chosen: HashSet<String>,
     is_under_way: bool,
     parts: Parts,
+    scroll: ScrollHandle,
     _reading: Task<()>,
 }
 
@@ -148,7 +155,14 @@ impl AddToPlaylists {
         });
     }
 
-    fn card(&self, at: usize, list: &Thing, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn card(
+        &self,
+        at: usize,
+        list: &Thing,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let t = cx.global::<Tokens>().clone();
         let is_chosen = self.chosen.contains(list.id.as_ref());
         let id = ElementId::from(("to-playlist", at));
@@ -162,43 +176,48 @@ impl AddToPlaylists {
                 let _ = prompt.update(cx, |prompt, cx| prompt.toggle(&id, cx));
             })
         };
-        let side = css(0.7 * (208.0 - 32.0));
         let cover = self.parts.covers.picture(list.cover.as_deref(), list.stock, css(8.0));
-        let (ink, hover) = (if is_chosen { t.on_accent } else { t.ink }, t.surface_2);
+        let (ink, hover) = (if is_chosen { t.ink } else { t.ink_dim }, t.surface_2);
         let count = cx.global::<Words>().count("common.songWithCount", list.song_count);
         div()
             .id(id)
             .debug_selector(|| format!("to-playlist-{at}"))
             .relative()
             .flex_none()
-            .mb(tw(6.0))
-            .mr(tw(4.0))
-            .w(css(152.0))
-            .h(css(208.0))
-            .p(tw(4.0))
+            .w(width)
+            .p(tw(2.5))
             .flex()
             .flex_col()
-            .justify_between()
+            .gap(tw(2.0))
             .rounded(css(PANEL))
             .cursor_pointer()
-            .map(|d| if is_chosen { d.bg(t.accent) } else { d.hover(move |s| s.bg(hover)) })
+            .map(|d| if is_chosen { d.bg(t.accent_soft) } else { d.hover(move |s| s.bg(hover)) })
             .track_focus(&focus.handle)
             .on_click(toggle(list.id.clone()))
             .child(
                 div()
                     .relative()
-                    .size(side)
+                    .size(width - tw(2.5) * 2.0)
                     .child(cover)
-                    .child(div().absolute().bottom(tw(3.0)).right(tw(3.0)).child(check)),
+                    // Over a bright cover an empty box alone is not seen.
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(tw(2.0))
+                            .right(tw(2.0))
+                            .rounded(css(5.0))
+                            .bg(Rgba { a: 0.75, ..t.surface_1 })
+                            .child(check),
+                    ),
             )
             .child(
                 div()
                     .min_w_0()
                     .child(
-                        cut(text(list.title.clone(), 20.0, 28.0, 400.0, ink))
+                        cut(text(list.title.clone(), 13.5, 18.0, 500.0, t.ink))
                             .child(Tip::of_cut_text(("to-playlist-tip", at), list.title.clone())),
                     )
-                    .child(text(count, 14.0, 20.0, 300.0, ink)),
+                    .child(text(count, 12.0, 16.0, 400.0, ink).mt(tw(0.5))),
             )
             .children(ring)
     }
@@ -208,11 +227,28 @@ impl Render for AddToPlaylists {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, words) = (cx.global::<Tokens>().clone(), cx.global::<Words>().clone());
         let playlists = self.playlists.clone();
-        let cards: Vec<_> = playlists.iter().enumerate().map(|(at, list)| self.card(at, list, window, cx)).collect();
+        // The cards share the whole width, less the scrollbar's.
+        let (room, gap) = (Prompt::room(window) - px(scrollbar::ROOM), css(GAP));
+        let columns = ((room + gap) / (css(LEAST) + gap)).floor().max(1.0);
+        let width = ((room - gap * (columns - 1.0)) / columns).floor();
+        let cards: Vec<_> =
+            playlists.iter().enumerate().map(|(at, list)| self.card(at, list, width, window, cx)).collect();
+        let tallest = (window.viewport_size().height * 0.86 - css(AROUND)).max(css(LEAST));
+        let list = div()
+            .id("to-playlists")
+            .debug_selector(|| "to-playlists".into())
+            .max_h(tallest)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .flex()
+            .flex_wrap()
+            .gap(gap)
+            .children(cards);
+        let bar = scrollbar::scrollbar("to-playlists-scrollbar", &self.scroll, cx);
         let title = words.count("addSongsToPlaylistsPrompt.selectPlaylistsToAdd", self.songs.len());
         let about = (self.songs.len() > 1).then(|| {
             let said = words.t("addSongsToPlaylistsPrompt.duplicationNotice");
-            text(format!("• {said}"), 13.5, 18.0, 400.0, t.ink).whitespace_normal()
+            text(said, 13.5, 18.0, 400.0, t.ink_dim).mb(tw(4.0)).whitespace_normal()
         });
         let chosen = words.count("common.selectionWithCount", self.chosen.len());
         div()
@@ -221,9 +257,11 @@ impl Render for AddToPlaylists {
             .flex_col()
             .child(text(title, 20.0, 26.0, 600.0, t.ink).mt(tw(1.0)).mb(tw(4.0)).pr(tw(4.0)).whitespace_normal())
             .children(about)
-            .when(!cards.is_empty(), |d| d.child(div().mt(tw(4.0)).flex().flex_wrap().children(cards)))
+            .when(!playlists.is_empty(), |d| d.child(div().relative().child(list).child(bar)))
             .child(
                 buttons()
+                    .mt(tw(5.0))
+                    .pr(px(scrollbar::ROOM))
                     .child(text(chosen, 13.5, 18.0, 400.0, t.echo).mr(tw(8.0)))
                     .child(
                         Button::new("to-playlists-cancel")
