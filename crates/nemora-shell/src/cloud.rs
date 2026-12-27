@@ -52,12 +52,7 @@ impl<H: Host> Home for Desktop<H> {
 
     fn back_up(&self) -> Result<(), String> {
         let app = self.0.app();
-        let folder = app.profile.join("backups");
-        std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-        let day = nemora_core::time::local_day(nemora_core::time::now_ms(), 0);
-        let names = std::iter::once(String::new()).chain((2..).map(|n| format!("-{n}")));
-        let path = names.map(|n| folder.join(format!("nemora-before-sync-{day}{n}.db"))).find(|path| !path.exists());
-        path.map_or(Ok(()), |path| app.read().backup_to(&path).map_err(|error| error.to_string()))
+        nemora_app::cloud::back_up(&app.read(), &app.profile)
     }
 
     fn secret(&self) -> Option<String> {

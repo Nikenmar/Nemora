@@ -10,6 +10,7 @@ pub mod rhythm;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -72,10 +73,15 @@ pub enum Order {
     Leave,
     /// The user is back at the window.
     Woke,
+    /// The screens are gone, but music goes on: what is played goes out, what is new elsewhere can
+    /// wait until somebody looks.
+    Hidden,
 }
 
 enum Message {
     Order(Order),
+    /// Nobody looks and nothing plays; answered with whether something still waits to go out.
+    Rest(Sender<bool>),
     /// The last sync before the application goes.
     Finish(Sender<()>),
 }
@@ -196,6 +202,36 @@ impl From<SyncError> for Problem {
 /// How many of each kind of the storage's records; `doc` stands for playlists, tierlists and settings.
 pub type Counts = BTreeMap<String, usize>;
 
+/// What the user knows these kinds as, in the order they are told (`cloudSync.kinds` of the
+/// catalogues), each with those of the storage.
+const NAMED: [(&str, &[&str]); 9] = [
+    ("plays", &["play", "day"]),
+    ("edits", &["doc"]),
+    ("favorites", &["heart"]),
+    ("hidden", &["hidden"]),
+    ("lyrics", &["lyrics"]),
+    ("versions", &["version", "sound"]),
+    ("duels", &["duel"]),
+    ("rounds", &["guess"]),
+    ("songs", &["song", "lost", "found"]),
+];
+
+/// The counts by the names the user knows, without those that are nothing.
+pub fn named(counts: &Counts) -> Vec<(&'static str, usize)> {
+    let of = |kinds: &[&str]| kinds.iter().filter_map(|kind| counts.get(*kind)).sum::<usize>();
+    NAMED.iter().map(|(name, kinds)| (*name, of(kinds))).filter(|(_, count)| *count > 0).collect()
+}
+
+/// Copies the library into the profile's `backups`, for [`Home::back_up`].
+pub fn back_up(db: &Db, profile: &Path) -> Result<(), String> {
+    let folder = profile.join("backups");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let day = nemora_core::time::local_day(nemora_core::time::now_ms(), 0);
+    let names = std::iter::once(String::new()).chain((2..).map(|n| format!("-{n}")));
+    let path = names.map(|n| folder.join(format!("nemora-before-sync-{day}{n}.db"))).find(|path| !path.exists());
+    path.map_or(Ok(()), |path| db.backup_to(&path).map_err(|error| error.to_string()))
+}
+
 /// What was found in the storage, before a sync or instead of one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
@@ -293,6 +329,13 @@ impl Cloud {
         let _ = self.orders.send(Message::Order(order));
     }
 
+    /// Sends what is left and then asks GitHub for nothing until [`Order::Woke`] or [`Order::Hidden`].
+    /// Waits no longer than this. Whether something still waits, and would go at a better moment.
+    pub fn rest(&self, within: Duration) -> bool {
+        let (done, is_done) = channel();
+        self.orders.send(Message::Rest(done)).is_ok() && is_done.recv_timeout(within).unwrap_or(true)
+    }
+
     /// Sends what is left, if there is anything, and waits no longer than this. What does not make it
     /// goes with the next start.
     pub fn finish(&self, within: Duration) {
@@ -327,6 +370,10 @@ struct Worker {
     /// With the address and the token it was opened with.
     storage: Option<((String, String), Box<dyn Storage + Send>)>,
     rhythm: Rhythm,
+    /// Nobody looks at the screens.
+    is_hidden: bool,
+    /// Nor does anything play: it sleeps.
+    is_resting: bool,
     /// What came with syncs that broke off later; it is told with the next that does not.
     brought: Report,
     now: fn() -> i64,
@@ -378,6 +425,8 @@ impl Worker {
             not_ours: Vec::new(),
             storage: None,
             rhythm,
+            is_hidden: false,
+            is_resting: false,
             brought: Report::default(),
             now: now_ms,
         }
@@ -386,7 +435,8 @@ impl Worker {
     fn run(mut self, orders: &Receiver<Message>) {
         loop {
             // Who does not sync costs nothing.
-            let is_idle = !self.is_running() && self.waiting.is_none() && self.choosing.is_none();
+            let is_asleep = self.is_resting || !self.is_running();
+            let is_idle = is_asleep && self.waiting.is_none() && self.choosing.is_none();
             let next = if is_idle {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
@@ -394,6 +444,9 @@ impl Worker {
             };
             match next {
                 Ok(Message::Order(order)) => self.obey(order),
+                Ok(Message::Rest(done)) => {
+                    let _ = done.send(self.rest());
+                }
                 Ok(Message::Finish(done)) => {
                     if self.is_running() && self.unsent().is_some() {
                         self.sync(false);
@@ -517,8 +570,14 @@ impl Worker {
                 self.say(|status| status.seen = None);
                 self.cancel();
             }
-            Order::Woke if self.choosing.is_some() => self.choose(),
-            Order::Woke => self.rhythm.wake((self.now)()),
+            Order::Woke => {
+                (self.is_hidden, self.is_resting) = (false, false);
+                match self.choosing {
+                    Some(_) => self.choose(),
+                    None => self.rhythm.wake((self.now)()),
+                }
+            }
+            Order::Hidden => (self.is_hidden, self.is_resting) = (true, false),
             Order::Sync | Order::Look => {}
         }
     }
@@ -679,11 +738,12 @@ impl Worker {
             Some((_, asked)) if now - asked >= CHOOSING.0 => self.choose(),
             _ => {}
         }
-        if !self.is_running() {
+        if self.is_resting || !self.is_running() {
             return;
         }
         match self.rhythm.turn(now, self.home.revision()) {
             Turn::Rest => {}
+            Turn::Ask if self.is_hidden => {}
             Turn::Count => {
                 let unsent = self.unsent();
                 self.rhythm.counted(unsent);
@@ -698,6 +758,17 @@ impl Worker {
             }
             Turn::Sync => self.sync(false),
         }
+    }
+
+    /// The last sync for now. Whether it left something that would go at a better moment.
+    fn rest(&mut self) -> bool {
+        self.is_resting = true;
+        let problem = |worker: &Self| worker.status.lock().unwrap_or_else(PoisonError::into_inner).problem.clone();
+        if !self.is_running() || problem(self).is_some_and(|problem| !problem.will_pass()) || self.unsent().is_none() {
+            return false;
+        }
+        self.sync(false);
+        problem(self).is_some_and(|problem| problem.will_pass())
     }
 
     /// `None` when everything is sent; otherwise whether the user's own work waits, and not only what

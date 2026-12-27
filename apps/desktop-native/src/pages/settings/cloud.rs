@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use nemora_app::cloud::github::Repository;
-use nemora_app::cloud::{Counts, Doing, Member, Order, Past, Problem, Seen, Stage, Status};
+use nemora_app::cloud::{Counts, Doing, Member, Order, Past, Problem, Seen, Stage, Status, named};
 use nemora_i18n::Options;
 
 use super::{Saved, placed};
@@ -17,18 +17,6 @@ use crate::words::Words;
 
 /// How many of the latest syncs are shown.
 const SHOWN: usize = 6;
-/// The kinds of what comes and goes, as they are named to the user: each with those of the storage.
-const KINDS: [(&str, &[&str]); 9] = [
-    ("plays", &["play", "day"]),
-    ("edits", &["doc"]),
-    ("favorites", &["heart"]),
-    ("hidden", &["hidden"]),
-    ("lyrics", &["lyrics"]),
-    ("versions", &["version", "sound"]),
-    ("duels", &["duel"]),
-    ("rounds", &["guess"]),
-    ("songs", &["song", "lost", "found"]),
-];
 
 pub struct Cloud {
     parts: Parts,
@@ -317,14 +305,10 @@ fn members(devices: &[Member], t: &Tokens, cx: &App) -> Div {
 
 /// "Listens 12 · Songs 3", or "nothing".
 fn counted(counts: &Counts, words: &Words) -> String {
-    let parts: Vec<String> = KINDS
-        .iter()
-        .filter_map(|(name, kinds)| {
-            let count: usize = kinds.iter().filter_map(|kind| counts.get(*kind)).sum();
-            let name = words.t(&format!("cloudSync.kinds.{name}"));
-            (count > 0).then(|| format!("{name} {}", words.number(count as f64)))
-        })
-        .collect();
+    let part = |(name, count)| {
+        format!("{} {}", words.t(&format!("cloudSync.kinds.{name}")), words.number(count as f64))
+    };
+    let parts: Vec<String> = named(counts).into_iter().map(part).collect();
     if parts.is_empty() { words.t("cloudSync.nothing").to_string() } else { parts.join(" · ") }
 }
 

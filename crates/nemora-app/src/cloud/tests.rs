@@ -456,6 +456,57 @@ fn what_came_is_shown_at_once_though_the_connection_broke_after_it() {
 }
 
 #[test]
+fn a_phone_in_a_pocket_only_sends_and_one_that_is_put_down_asks_for_nothing() {
+    let hub = hub();
+    let (mut a, mut b) = (Pc::new("A", &hub), Pc::new("B", &hub));
+    a.join();
+    b.join();
+    let states = || hub.lock().unwrap().states.len();
+    b.worker.obey(Order::Hidden);
+    a.create("Road");
+    a.worker.obey(Order::Sync);
+    let before = states();
+    b.run(20 * MINUTE);
+    assert_eq!(b.playlists(), [""; 0], "nobody looks");
+    b.create("Sea");
+    b.run(2 * MINUTE);
+    assert_eq!((states(), b.playlists().len()), (before + 1, 2), "what goes out brings the rest along");
+
+    // Put down: everything goes at once, and then nothing happens.
+    b.create("Night");
+    assert!(!b.worker.rest());
+    assert_eq!(states(), before + 2);
+    b.create("Home");
+    b.run(60 * MINUTE);
+    assert_eq!(states(), before + 2);
+    // Without a network it waits for a better moment, and is not lost.
+    hub.lock().unwrap().is_away = true;
+    assert!(b.worker.rest());
+    hub.lock().unwrap().is_away = false;
+    assert!(!b.worker.rest());
+    assert_eq!(states(), before + 3);
+
+    a.create("Rain");
+    a.worker.obey(Order::Sync);
+    wait(MINUTE);
+    b.worker.obey(Order::Woke);
+    b.run(5_000);
+    assert!(b.playlists().contains(&"Rain".to_owned()), "back at the screen it asks at once");
+
+    // Only the user can mend this, so nothing waits for a better moment.
+    hub.lock().unwrap().tokens.clear();
+    b.create("Dawn");
+    assert!(!b.worker.rest());
+    assert_eq!(b.status().problem, Some(Problem::SignIn));
+}
+
+#[test]
+fn kinds_are_told_by_the_names_the_user_knows() {
+    let counts = [("song", 2), ("play", 3), ("day", 4), ("lost", 1)].map(|(kind, n)| (kind.to_owned(), n));
+    assert_eq!(named(&counts.into()), [("plays", 7), ("songs", 3)]);
+}
+
+#[test]
 fn the_last_sync_goes_out_before_the_application() {
     let hub = hub();
     let mut a = Pc::new("A", &hub);
