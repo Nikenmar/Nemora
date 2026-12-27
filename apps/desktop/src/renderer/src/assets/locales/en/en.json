@@ -365,7 +365,7 @@
   },
   "cloudSync": {
     "title": "Nemora Cloud Sync",
-    "intro": "Your listens, playlists, tierlists, favorites, duels and lyrics, the same on every device. They are kept in a private repository of your own on GitHub: Nemora has no server, and nobody else sees them. The music files stay where they are.",
+    "intro": "Your listens, playlists, tierlists, favorites, duels and lyrics, the same on every device. They are kept in a private repository of your own on GitHub: Nemora has no server, and nobody else sees them. The music can go along: you choose that on every device.",
     "signIn": "Sign in with GitHub",
     "notHere": "This build cannot sign in.",
     "codeHint": "Enter this code on GitHub's page and allow Nemora Cloud Sync. Then come back: this page goes on by itself.",
@@ -405,7 +405,8 @@
       "lyrics": "Lyrics",
       "versions": "Versions",
       "duels": "Duels",
-      "rounds": "SongGuessr rounds"
+      "rounds": "SongGuessr rounds",
+      "music": "Music files"
     },
     "problem": {
       "away": "GitHub cannot be reached. Nemora will try again by itself.",
@@ -420,7 +421,41 @@
       "busy": "Other devices are writing right now. Nemora will try again.",
       "library": "The library could not be written.",
       "denied": "You did not allow it on GitHub.",
-      "tooLate": "The code has run out. Ask for a new one."
+      "tooLate": "The code has run out. Ask for a new one.",
+      "noFolder": "The library has no folder for the music. Add one in the settings.",
+      "noRoom": "There is not enough room on the disk: {{size}} more is needed."
+    },
+    "music": {
+      "title": "Music",
+      "hint": "The files themselves, in the same repository. A song that both sides have is not sent again, whatever its file is called, and edited tags go without the sound.",
+      "send": "Send the music of this computer",
+      "toSend": "Not sent yet: {{what}}",
+      "isBig": "GitHub advises to keep a repository under 10 GB. A bigger one works, but GitHub may ask to make it smaller.",
+      "take": "What to download here",
+      "nothing": "Nothing",
+      "everything": "Everything",
+      "chosen": "Chosen",
+      "favorites": "Favorites",
+      "away": "In the repository and not here: {{what}}",
+      "willTake": "To download: {{what}}",
+      "folder": "Into the folder",
+      "both": "Here and in the repository: {{what}}",
+      "different": "Other tags in the repository: {{what}}",
+      "differentHint": "The sound is the same. Nobody can say which tags are better, so you choose.",
+      "theirs": "Use those of the repository",
+      "mine": "Send mine",
+      "looking": "Looking at the files…",
+      "sending": "Sending the music",
+      "taking": "Downloading the music",
+      "changing": "Updating the tags",
+      "progress": "{{done}} of {{all}}",
+      "left": "{{time}} left",
+      "pause": "Pause",
+      "resume": "Continue",
+      "isPaused": "The music is on pause.",
+      "waits": "The music waits for Wi-Fi.",
+      "byHand": "Syncing by itself is off, so the music goes when you press “Sync now”.",
+      "failed": "Did not go: {{what}}"
     }
   },
   "privacySettings": {

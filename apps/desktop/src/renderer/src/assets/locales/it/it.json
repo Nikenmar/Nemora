@@ -389,7 +389,7 @@
   },
   "cloudSync": {
     "title": "Nemora Cloud Sync",
-    "intro": "Ascolti, playlist, tierlist, preferiti, duelli e testi, uguali su tutti i tuoi dispositivi. Sono conservati in un tuo repository privato su GitHub: Nemora non ha un server e nessun altro li vede. I file musicali restano dove sono.",
+    "intro": "Ascolti, playlist, tierlist, preferiti, duelli e testi, uguali su tutti i tuoi dispositivi. Sono conservati in un tuo repository privato su GitHub: Nemora non ha un server e nessun altro li vede. Anche la musica può seguirli: si sceglie su ogni dispositivo.",
     "signIn": "Accedi con GitHub",
     "notHere": "In questa build non si può accedere.",
     "codeHint": "Inserisci questo codice nella pagina di GitHub e autorizza Nemora Cloud Sync. Poi torna qui: la pagina prosegue da sola.",
@@ -429,7 +429,8 @@
       "lyrics": "Testi",
       "versions": "Versioni",
       "duels": "Duelli",
-      "rounds": "Round di SongGuessr"
+      "rounds": "Round di SongGuessr",
+      "music": "File musicali"
     },
     "problem": {
       "away": "GitHub non è raggiungibile. Nemora riproverà da solo.",
@@ -444,7 +445,41 @@
       "busy": "Altri dispositivi stanno scrivendo. Nemora riproverà.",
       "library": "Impossibile scrivere nella libreria.",
       "denied": "Non l'hai autorizzato su GitHub.",
-      "tooLate": "Il codice è scaduto. Chiedine uno nuovo."
+      "tooLate": "Il codice è scaduto. Chiedine uno nuovo.",
+      "noFolder": "La libreria non ha una cartella per la musica. Aggiungine una nelle impostazioni.",
+      "noRoom": "Non c’è abbastanza spazio sul disco: mancano {{size}}."
+    },
+    "music": {
+      "title": "Musica",
+      "hint": "I file stessi, nello stesso repository. Un brano presente da entrambe le parti non viene inviato di nuovo, comunque si chiami il file, e i tag corretti viaggiano senza il suono.",
+      "send": "Invia la musica di questo computer",
+      "toSend": "Non ancora inviati: {{what}}",
+      "isBig": "GitHub consiglia di tenere un repository sotto i 10 GB. Uno più grande funziona, ma GitHub può chiedere di ridurlo.",
+      "take": "Cosa scaricare qui",
+      "nothing": "Niente",
+      "everything": "Tutto",
+      "chosen": "A scelta",
+      "favorites": "Preferiti",
+      "away": "Nel repository e non qui: {{what}}",
+      "willTake": "Da scaricare: {{what}}",
+      "folder": "Nella cartella",
+      "both": "Qui e nel repository: {{what}}",
+      "different": "Altri tag nel repository: {{what}}",
+      "differentHint": "Il suono è lo stesso. Solo tu puoi dire quali tag sono migliori.",
+      "theirs": "Usa quelli del repository",
+      "mine": "Invia i miei",
+      "looking": "Controllo i file…",
+      "sending": "Invio della musica",
+      "taking": "Download della musica",
+      "changing": "Aggiornamento dei tag",
+      "progress": "{{done}} di {{all}}",
+      "left": "ancora {{time}}",
+      "pause": "Pausa",
+      "resume": "Continua",
+      "isPaused": "La musica è in pausa.",
+      "waits": "La musica aspetta il Wi-Fi.",
+      "byHand": "La sincronizzazione automatica è disattivata: la musica parte con «Sincronizza ora».",
+      "failed": "Non riusciti: {{what}}"
     }
   },
   "privacySettings": {

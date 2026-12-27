@@ -343,7 +343,7 @@
   },
   "cloudSync": {
     "title": "Nemora Cloud Sync",
-    "intro": "让收听记录、播放列表、榜单、收藏、对决和歌词在所有设备上保持一致。它们保存在你自己的 GitHub 私有仓库中：Nemora 没有服务器，其他人都看不到。音乐文件留在原处。",
+    "intro": "让收听记录、播放列表、榜单、收藏、对决和歌词在所有设备上保持一致。它们保存在你自己的 GitHub 私有仓库中：Nemora 没有服务器，其他人都看不到。音乐也可以一起走：在每台设备上自行选择。",
     "signIn": "使用 GitHub 登录",
     "notHere": "此版本无法登录。",
     "codeHint": "在 GitHub 页面输入此代码，并允许 Nemora Cloud Sync。然后回到这里，页面会自动继续。",
@@ -383,7 +383,8 @@
       "lyrics": "歌词",
       "versions": "版本",
       "duels": "对决",
-      "rounds": "SongGuessr 回合"
+      "rounds": "SongGuessr 回合",
+      "music": "音乐文件"
     },
     "problem": {
       "away": "无法连接 GitHub。Nemora 会自动重试。",
@@ -398,7 +399,41 @@
       "busy": "其他设备正在写入。Nemora 会重试。",
       "library": "无法写入音乐库。",
       "denied": "你没有在 GitHub 上允许访问。",
-      "tooLate": "代码已过期。请获取新代码。"
+      "tooLate": "代码已过期。请获取新代码。",
+      "noFolder": "音乐库里没有可放音乐的文件夹。请在设置中添加。",
+      "noRoom": "磁盘空间不足：还需要 {{size}}。"
+    },
+    "music": {
+      "title": "音乐",
+      "hint": "文件本身，放在同一个仓库里。两边都有的歌曲不会再传一遍，不管文件叫什么；改过的标签单独传，不带声音。",
+      "send": "发送这台电脑上的音乐",
+      "toSend": "尚未发送：{{what}}",
+      "isBig": "GitHub 建议仓库小于 10 GB。更大的也能用，但 GitHub 可能会要求缩小。",
+      "take": "下载到这里的内容",
+      "nothing": "无",
+      "everything": "全部",
+      "chosen": "所选",
+      "favorites": "收藏",
+      "away": "仓库里有、这里没有：{{what}}",
+      "willTake": "待下载：{{what}}",
+      "folder": "存入文件夹",
+      "both": "这里和仓库里都有：{{what}}",
+      "different": "仓库里的标签不同：{{what}}",
+      "differentHint": "声音是一样的。哪边的标签更好，只有你能决定。",
+      "theirs": "用仓库里的",
+      "mine": "发送我的",
+      "looking": "正在查看文件…",
+      "sending": "正在发送音乐",
+      "taking": "正在下载音乐",
+      "changing": "正在更新标签",
+      "progress": "{{done}} / {{all}}",
+      "left": "还剩 {{time}}",
+      "pause": "暂停",
+      "resume": "继续",
+      "isPaused": "音乐已暂停。",
+      "waits": "音乐正在等待 Wi-Fi。",
+      "byHand": "自动同步已关闭，按“立即同步”时才会传输音乐。",
+      "failed": "未成功：{{what}}"
     }
   },
   "privacySettings": {

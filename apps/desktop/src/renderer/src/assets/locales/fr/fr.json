@@ -389,7 +389,7 @@
   },
   "cloudSync": {
     "title": "Nemora Cloud Sync",
-    "intro": "Vos écoutes, playlists, tierlists, favoris, duels et paroles, identiques sur tous vos appareils. Ils sont conservés dans un dépôt privé à vous sur GitHub : Nemora n'a pas de serveur et personne d'autre ne les voit. Les fichiers de musique restent où ils sont.",
+    "intro": "Vos écoutes, playlists, tierlists, favoris, duels et paroles, identiques sur tous vos appareils. Ils sont conservés dans un dépôt privé à vous sur GitHub : Nemora n'a pas de serveur et personne d'autre ne les voit. La musique peut suivre : cela se choisit sur chaque appareil.",
     "signIn": "Se connecter avec GitHub",
     "notHere": "Cette version ne permet pas de se connecter.",
     "codeHint": "Saisissez ce code sur la page de GitHub et autorisez Nemora Cloud Sync. Revenez ensuite : cette page continue toute seule.",
@@ -429,7 +429,8 @@
       "lyrics": "Paroles",
       "versions": "Versions",
       "duels": "Duels",
-      "rounds": "Manches SongGuessr"
+      "rounds": "Manches SongGuessr",
+      "music": "Fichiers de musique"
     },
     "problem": {
       "away": "GitHub est injoignable. Nemora réessaiera tout seul.",
@@ -444,7 +445,41 @@
       "busy": "D'autres appareils écrivent en ce moment. Nemora va réessayer.",
       "library": "Impossible d'écrire dans la bibliothèque.",
       "denied": "Vous ne l'avez pas autorisé sur GitHub.",
-      "tooLate": "Le code a expiré. Demandez-en un nouveau."
+      "tooLate": "Le code a expiré. Demandez-en un nouveau.",
+      "noFolder": "La bibliothèque n'a pas de dossier pour la musique. Ajoutez-en un dans les réglages.",
+      "noRoom": "Pas assez de place sur le disque : il manque {{size}}."
+    },
+    "music": {
+      "title": "Musique",
+      "hint": "Les fichiers eux-mêmes, dans le même dépôt. Un morceau présent des deux côtés n'est pas renvoyé, quel que soit le nom du fichier, et les tags corrigés partent sans le son.",
+      "send": "Envoyer la musique de cet ordinateur",
+      "toSend": "Pas encore envoyé : {{what}}",
+      "isBig": "GitHub conseille de garder un dépôt sous 10 Go. Un plus gros fonctionne, mais GitHub peut demander de le réduire.",
+      "take": "À télécharger ici",
+      "nothing": "Rien",
+      "everything": "Tout",
+      "chosen": "Au choix",
+      "favorites": "Favoris",
+      "away": "Dans le dépôt et pas ici : {{what}}",
+      "willTake": "À télécharger : {{what}}",
+      "folder": "Dans le dossier",
+      "both": "Ici et dans le dépôt : {{what}}",
+      "different": "Autres tags dans le dépôt : {{what}}",
+      "differentHint": "Le son est le même. Vous seul pouvez dire quels tags sont les meilleurs.",
+      "theirs": "Prendre ceux du dépôt",
+      "mine": "Envoyer les miens",
+      "looking": "Examen des fichiers…",
+      "sending": "Envoi de la musique",
+      "taking": "Téléchargement de la musique",
+      "changing": "Mise à jour des tags",
+      "progress": "{{done}} sur {{all}}",
+      "left": "encore {{time}}",
+      "pause": "Pause",
+      "resume": "Continuer",
+      "isPaused": "La musique est en pause.",
+      "waits": "La musique attend le Wi-Fi.",
+      "byHand": "La synchronisation automatique est désactivée : la musique partira avec « Synchroniser ».",
+      "failed": "Échec : {{what}}"
     }
   },
   "privacySettings": {

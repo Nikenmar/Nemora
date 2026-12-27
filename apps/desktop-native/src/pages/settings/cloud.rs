@@ -6,12 +6,15 @@ use nemora_app::cloud::github::Repository;
 use nemora_app::cloud::{Counts, Doing, Member, Order, Past, Problem, Seen, Stage, Status, named};
 use nemora_i18n::Options;
 
+use super::cloud_music::{Lists, music};
+use super::storage::size_words;
 use super::{Saved, placed};
 use crate::css::{css, tw};
 use crate::parts::Parts;
 use crate::primitives::link::cut;
 use crate::primitives::{Button, Checkbox, Size, Variant, busy, icon, text};
 use crate::prompts::open_link;
+use crate::shelf::Changed;
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -19,7 +22,10 @@ use crate::words::Words;
 const SHOWN: usize = 6;
 
 pub struct Cloud {
-    parts: Parts,
+    pub(super) parts: Parts,
+    /// What the music can be chosen by.
+    pub(super) lists: Lists,
+    pub(super) _reading: Task<()>,
 }
 
 pub fn body(saved: &Entity<Saved>, window: &mut Window, cx: &mut App) -> Div {
@@ -32,11 +38,19 @@ impl Cloud {
     fn new(parts: Parts, cx: &mut Context<Self>) -> Self {
         cx.observe_global::<Words>(|_, cx| cx.notify()).detach();
         cx.observe(&parts.cloud, |_, _, cx| cx.notify()).detach();
-        Self { parts }
+        cx.subscribe(&parts.shelf, |cloud, _, Changed(batch), cx| {
+            if batch.playlists_catalog || batch.playlists_general || batch.music_folders {
+                cloud.read_lists(cx);
+            }
+        })
+        .detach();
+        let mut cloud = Self { parts, lists: Lists::default(), _reading: Task::ready(()) };
+        cloud.read_lists(cx);
+        cloud
     }
 
     /// A button that asks the service for something.
-    fn ask(&self, id: &'static str, words: &str, order: Order, cx: &App) -> Button {
+    pub(super) fn ask(&self, id: &'static str, words: &str, order: Order, cx: &App) -> Button {
         let cloud = self.parts.cloud.clone();
         Button::new(id)
             .label(cx.global::<Words>().t(words))
@@ -194,6 +208,7 @@ impl Cloud {
             .child(buttons)
             .children(seen.map(|words| words.mt(tw(3.0))))
             .child(self.automatic(status, t, cx).mt(tw(5.0)))
+            .child(music(self, status, t, cx).mt(tw(5.0)))
             .child(members(&status.devices, t, cx).mt(tw(5.0)))
             .children(journal)
             .child(self.leave(is_busy, t, cx).mt(tw(5.0)))
@@ -250,16 +265,16 @@ impl Render for Cloud {
     }
 }
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().flex_wrap().items_center().gap(tw(2.0))
 }
 
 /// Grey words that take as many lines as they need.
-fn small(words: impl Into<SharedString>, t: &Tokens) -> Div {
+pub(super) fn small(words: impl Into<SharedString>, t: &Tokens) -> Div {
     text(words, 12.0, 16.0, 400.0, t.ink_dim).whitespace_normal()
 }
 
-fn said(key: &str, t: &Tokens, cx: &App) -> Div {
+pub(super) fn said(key: &str, t: &Tokens, cx: &App) -> Div {
     small(cx.global::<Words>().t(key), t)
 }
 
@@ -267,7 +282,7 @@ fn heading(words: impl Into<SharedString>, t: &Tokens) -> Div {
     text(words, 13.5, 18.0, 500.0, t.ink)
 }
 
-fn title(key: &str, t: &Tokens, cx: &App) -> Div {
+pub(super) fn title(key: &str, t: &Tokens, cx: &App) -> Div {
     heading(cx.global::<Words>().t(key), t)
 }
 
@@ -277,8 +292,12 @@ fn at_work(key: &str, t: &Tokens, cx: &App) -> Div {
 }
 
 /// What went wrong, and what GitHub said to it.
-fn wrong(problem: &Problem, t: &Tokens, cx: &App) -> Div {
-    let words = cx.global::<Words>().t(&format!("cloudSync.problem.{}", problem.key()));
+pub(super) fn wrong(problem: &Problem, t: &Tokens, cx: &App) -> Div {
+    let (words, key) = (cx.global::<Words>(), format!("cloudSync.problem.{}", problem.key()));
+    let words = match problem {
+        Problem::NoRoom(bytes) => words.with(&key, &Options::new().text("size", size_words(*bytes as f64, words))),
+        _ => words.t(&key),
+    };
     let words = text(words, 13.5, 18.0, 400.0, t.ink).whitespace_normal();
     let detail = problem.said().map(|said| small(said.to_owned(), t));
     div()
@@ -305,9 +324,8 @@ fn members(devices: &[Member], t: &Tokens, cx: &App) -> Div {
 
 /// "Listens 12 · Songs 3", or "nothing".
 fn counted(counts: &Counts, words: &Words) -> String {
-    let part = |(name, count)| {
-        format!("{} {}", words.t(&format!("cloudSync.kinds.{name}")), words.number(count as f64))
-    };
+    let part =
+        |(name, count)| format!("{} {}", words.t(&format!("cloudSync.kinds.{name}")), words.number(count as f64));
     let parts: Vec<String> = named(counts).into_iter().map(part).collect();
     if parts.is_empty() { words.t("cloudSync.nothing").to_string() } else { parts.join(" · ") }
 }

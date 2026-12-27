@@ -26,9 +26,11 @@ impl CloudSync {
         self.status.as_ref()
     }
 
-    pub fn order(&self, order: Order, cx: &Context<Self>) {
+    pub fn order(&mut self, order: Order, cx: &mut Context<Self>) {
         if let Some(cloud) = self.deck.read(cx).live().and_then(Live::cloud) {
             cloud.order(order);
+            self.status = Some(cloud.status());
+            cx.notify();
         }
     }
 
@@ -61,7 +63,8 @@ impl CloudSync {
 #[cfg(feature = "parity")]
 mod pretended {
     use nemora_app::cloud::github::Repository;
-    use nemora_app::cloud::{Counts, Doing, Member, Past, Problem, Seen, Stage, Status};
+    use nemora_app::cloud::music::{Load, Moving, Music, Way, Weighed};
+    use nemora_app::cloud::{Counts, Doing, Member, Past, Problem, Seen, Stage, Status, Wish};
 
     /// 27 December 2026, 14:05 in London.
     const NOW: i64 = 1_798_380_300_000;
@@ -89,6 +92,7 @@ mod pretended {
             seen: None,
             devices: Vec::new(),
             is_possible: true,
+            music: Music::default(),
         };
         let laptop = Member { name: "LAPTOP".into(), kind: "desktop".into(), last: NOW - 3 * HOUR };
         let phone = Member { name: "Pixel 9".into(), kind: "phone".into(), last: NOW - 20 * HOUR };
@@ -119,7 +123,46 @@ mod pretended {
             ],
             ..status.clone()
         };
+        let load = |songs, megabytes: u64| Load { songs, bytes: megabytes << 20 };
+        let folder = Some(r"E:\Music".into());
+        let sends = Music {
+            sends: true,
+            folder: folder.clone(),
+            weighed: Some(Weighed { same: 312, to_send: load(1487, 30_412), ..Weighed::default() }),
+            ..Music::default()
+        };
+        let takes = Music {
+            wish: Wish::Some { favorites: true, playlists: Vec::new() },
+            folder,
+            weighed: Some(Weighed {
+                same: 1204,
+                different: 24,
+                away: load(571, 11_920),
+                wanted: load(96, 2_140),
+                ..Weighed::default()
+            }),
+            ..Music::default()
+        };
+        let moving = |way, done, all, speed: u64| Some(Moving { way, done, all, speed: speed << 20 });
         Some(match stage {
+            "music" => Status { music: Music { sends: false, ..sends }, ..on },
+            "music-sends" => {
+                let moving = moving(Way::Sending, load(312, 6_144), load(1799, 36_556), 26);
+                Status { music: Music { moving, ..sends }, ..on }
+            }
+            "music-takes" => {
+                let moving = moving(Way::Taking, load(4, 96), load(100, 2_236), 14);
+                Status { music: Music { moving, ..takes }, ..on }
+            }
+            "music-waits" => {
+                let failed = vec![("Artist - Song".into(), "the file is being changed".into())];
+                Status { music: Music { is_paused: true, failed, ..takes }, is_automatic: false, ..on }
+            }
+            "music-full" => Status { music: Music { problem: Some(Problem::NoRoom(3 << 30)), ..takes }, ..on },
+            "music-done" => {
+                let weighed = Some(Weighed { same: 1799, ..Weighed::default() });
+                Status { music: Music { weighed, wish: Wish::All, ..sends }, ..on }
+            }
             "off" => status,
             "impossible" => Status { is_possible: false, ..status },
             "code" => Status {

@@ -366,7 +366,7 @@
   },
   "cloudSync": {
     "title": "Nemora Cloud Sync",
-    "intro": "Wiedergaben, Playlists, Tierlists, Favoriten, Duelle und Songtexte sind auf allen deinen Geräten gleich. Sie liegen in deinem eigenen privaten Repository auf GitHub: Nemora hat keinen Server, und niemand sonst sieht sie. Die Musikdateien bleiben, wo sie sind.",
+    "intro": "Wiedergaben, Playlists, Tierlists, Favoriten, Duelle und Songtexte sind auf allen deinen Geräten gleich. Sie liegen in deinem eigenen privaten Repository auf GitHub: Nemora hat keinen Server, und niemand sonst sieht sie. Die Musik kann mitkommen: Das wählst du auf jedem Gerät.",
     "signIn": "Mit GitHub anmelden",
     "notHere": "In diesem Build ist keine Anmeldung möglich.",
     "codeHint": "Gib diesen Code auf der Seite von GitHub ein und erlaube Nemora Cloud Sync. Komm dann zurück: Hier geht es von selbst weiter.",
@@ -406,7 +406,8 @@
       "lyrics": "Songtexte",
       "versions": "Versionen",
       "duels": "Duelle",
-      "rounds": "SongGuessr-Runden"
+      "rounds": "SongGuessr-Runden",
+      "music": "Musikdateien"
     },
     "problem": {
       "away": "GitHub ist nicht erreichbar. Nemora versucht es von selbst erneut.",
@@ -421,7 +422,41 @@
       "busy": "Gerade schreiben andere Geräte. Nemora versucht es erneut.",
       "library": "In die Bibliothek konnte nicht geschrieben werden.",
       "denied": "Du hast es auf GitHub nicht erlaubt.",
-      "tooLate": "Der Code ist abgelaufen. Fordere einen neuen an."
+      "tooLate": "Der Code ist abgelaufen. Fordere einen neuen an.",
+      "noFolder": "Die Bibliothek hat keinen Ordner für die Musik. Füge in den Einstellungen einen hinzu.",
+      "noRoom": "Auf dem Laufwerk ist zu wenig Platz: Es fehlen {{size}}."
+    },
+    "music": {
+      "title": "Musik",
+      "hint": "Die Dateien selbst, im selben Repository. Ein Song, den beide Seiten haben, wird nicht noch einmal übertragen, egal wie seine Datei heißt, und geänderte Tags gehen ohne den Ton.",
+      "send": "Musik dieses Computers senden",
+      "toSend": "Noch nicht gesendet: {{what}}",
+      "isBig": "GitHub rät, ein Repository unter 10 GB zu halten. Ein größeres funktioniert, aber GitHub kann darum bitten, es zu verkleinern.",
+      "take": "Was hierher geladen wird",
+      "nothing": "Nichts",
+      "everything": "Alles",
+      "chosen": "Ausgewähltes",
+      "favorites": "Favoriten",
+      "away": "Im Repository, aber nicht hier: {{what}}",
+      "willTake": "Noch zu laden: {{what}}",
+      "folder": "In den Ordner",
+      "both": "Hier und im Repository: {{what}}",
+      "different": "Andere Tags im Repository: {{what}}",
+      "differentHint": "Der Ton ist derselbe. Welche Tags besser sind, kannst nur du sagen.",
+      "theirs": "Die aus dem Repository nehmen",
+      "mine": "Meine senden",
+      "looking": "Dateien werden angesehen…",
+      "sending": "Musik wird gesendet",
+      "taking": "Musik wird geladen",
+      "changing": "Tags werden aktualisiert",
+      "progress": "{{done}} von {{all}}",
+      "left": "noch {{time}}",
+      "pause": "Pause",
+      "resume": "Fortsetzen",
+      "isPaused": "Die Musik ist angehalten.",
+      "waits": "Die Musik wartet auf WLAN.",
+      "byHand": "Die automatische Synchronisierung ist aus, also geht die Musik erst mit „Jetzt synchronisieren“.",
+      "failed": "Nicht geklappt: {{what}}"
     }
   },
   "privacySettings": {

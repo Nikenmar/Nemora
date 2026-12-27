@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use nemora_core::db::Db;
 use nemora_core::settings;
-use nemora_core::sync::music::{Folder, Pieces, Wish};
+pub use nemora_core::sync::music::Wish;
+use nemora_core::sync::music::{Folder, Pieces};
 use nemora_core::sync::{self, Device, Git, GitMusic, Report, Storage, SyncError, Trouble};
 use serde::{Deserialize, Serialize};
 
@@ -379,9 +380,21 @@ impl Cloud {
     }
 
     pub fn order(&self, order: Order) {
+        // What was chosen shows at once, though the thread may still have to come to an end somewhere.
+        match &order {
+            Order::SendMusic(sends) => self.choose(|music| music.sends = *sends),
+            Order::TakeMusic(wish) => self.choose(|music| music.wish = wish.clone()),
+            Order::MusicInto(folder) => self.choose(|music| music.folder = Some(folder.clone())),
+            Order::PauseMusic(is_paused) => self.choose(|music| music.is_paused = *is_paused),
+            _ => {}
+        }
         // The music is told first: it may have to stop before the other thread changes something.
         let _ = self.errands.send(Errand::Order(order.clone()));
         let _ = self.orders.send(Message::Order(order));
+    }
+
+    fn choose(&self, change: impl FnOnce(&mut Music)) {
+        change(&mut self.status.lock().unwrap_or_else(PoisonError::into_inner).music);
     }
 
     /// Sends what is left and then asks GitHub for nothing until [`Order::Woke`] or [`Order::Hidden`].

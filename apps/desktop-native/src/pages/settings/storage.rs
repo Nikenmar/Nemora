@@ -114,7 +114,7 @@ pub fn body(saved: &Entity<Saved>, window: &mut Window, cx: &mut App) -> Div {
 }
 
 /// Words of a size a person reads.
-fn size_words(bytes: f64, words: &Words) -> String {
+pub(super) fn size_words(bytes: f64, words: &Words) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024.0 {
         return words.count("data.byteWithCount", bytes as usize).to_string();

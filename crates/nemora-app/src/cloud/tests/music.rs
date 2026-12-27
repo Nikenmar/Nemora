@@ -146,7 +146,8 @@ fn two(songs: u32) -> (Shared<Hub>, Pc, Pc) {
     b.has([]);
     a.join();
     b.join();
-    (a.carry(), b.carry());
+    a.carry();
+    b.carry();
     (hub, a, b)
 }
 
