@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use access::Access;
 use github::{Answer, Code, GitHub, Repository};
-use music::{Carrier, Errand, Music};
+use music::{Carrier, Errand, Moving, Music};
 use rhythm::{Rhythm, Turn};
 
 /// `settings_device` key of what is kept between the starts. The token is not in it.
@@ -394,7 +394,10 @@ impl Cloud {
     }
 
     fn choose(&self, change: impl FnOnce(&mut Music)) {
-        change(&mut self.status.lock().unwrap_or_else(PoisonError::into_inner).music);
+        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut status.music);
+        // What was counted for the choice before says nothing of this one.
+        status.music.moving.get_or_insert(Moving::looking());
     }
 
     /// Sends what is left and then asks GitHub for nothing until [`Order::Woke`] or [`Order::Hidden`].
@@ -897,7 +900,7 @@ impl Worker {
             return self.missed(problem);
         }
         let report = std::mem::take(&mut self.brought);
-        self.tell_music(report.came.contains_key("file"), is_asked);
+        let has_new = report.came.contains_key("file");
         let now = (self.now)();
         self.rhythm.synced(now, revision);
         self.kept.synced_at = Some(now);
@@ -921,6 +924,8 @@ impl Worker {
             status.seen = None;
             status.devices = devices;
         });
+        // Only now does the status say that the storage is known.
+        self.tell_music(has_new, is_asked);
     }
 
     fn look_into(&mut self) -> Result<Seen, Problem> {

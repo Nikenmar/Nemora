@@ -132,6 +132,12 @@ pub struct Moving {
     pub speed: u64,
 }
 
+impl Moving {
+    pub(super) fn looking() -> Self {
+        Self { way: Way::Looking, done: Load::default(), all: Load::default(), speed: 0 }
+    }
+}
+
 /// What the page shows of the music.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Music {
@@ -170,8 +176,10 @@ struct Road {
     /// What came in while something moved.
     put_off: VecDeque<Errand>,
     moving: Moving,
-    /// Bytes that have gone by in this batch, beyond those that are done.
+    /// Bytes that have gone by in this batch, beyond those that are done, and what the songs that are
+    /// next weigh.
     batch: u64,
+    ahead: Vec<u64>,
     shown: Instant,
     looked: Instant,
     /// Bytes that have gone by since the way began, and how many there were when, for the speed.
@@ -184,6 +192,7 @@ impl Road {
         self.moving = Moving { way, done: Load::default(), all, speed: 0 };
         (self.batch, self.gone, self.shown) = (0, 0, Instant::now());
         self.marks = VecDeque::from([(self.shown, 0)]);
+        self.ahead.clear();
         // Looking is mostly over before anybody could read what it says.
         if way != Way::Looking {
             self.show();
@@ -194,6 +203,9 @@ impl Road {
         self.shown = Instant::now();
         let mut moving = self.moving.clone();
         moving.done.bytes = (moving.done.bytes + self.batch).min(moving.all.bytes);
+        let mut left = self.batch;
+        let is_whole = |size: &&u64| left.checked_sub(**size).map(|rest| left = rest).is_some();
+        moving.done.songs += self.ahead.iter().take_while(is_whole).count();
         say(&self.status, self.home.as_ref(), |status| status.music.moving = Some(moving));
     }
 
@@ -202,6 +214,7 @@ impl Road {
         self.moving.done.songs += done.songs;
         self.moving.done.bytes += done.bytes;
         self.batch = 0;
+        self.ahead.drain(..done.songs.min(self.ahead.len()));
         self.show();
     }
 
@@ -313,8 +326,9 @@ impl Carrier {
             status: Arc::clone(&status),
             errands,
             put_off: VecDeque::new(),
-            moving: Moving { way: Way::Looking, done: Load::default(), all: Load::default(), speed: 0 },
+            moving: Moving::looking(),
             batch: 0,
+            ahead: Vec::new(),
             shown: now,
             looked: now,
             gone: 0,
@@ -398,6 +412,7 @@ impl Carrier {
             log::warn!("cloud music: the choice was not kept: {error}");
         }
         self.show_choice();
+        self.say(|music| music.moving = None);
         self.failed.clear();
         self.due = Some((self.now)());
     }
@@ -637,6 +652,9 @@ impl Carrier {
         work: impl Fn(music::Library, &mut dyn Pieces, &[T], u64, music::Watch) -> Result<Carried, SyncError>,
     ) -> Result<(), End> {
         let way = self.road.moving.way;
+        if self.road.moving.all.bytes > 0 {
+            self.road.ahead = songs.iter().map(|one| song(one).1).collect();
+        }
         let mut left = songs;
         while !left.is_empty() {
             let (home, road, budget) = (Arc::clone(&self.home), &mut self.road, self.budget);

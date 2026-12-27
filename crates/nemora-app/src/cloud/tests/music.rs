@@ -339,3 +339,81 @@ fn a_song_that_does_not_go_is_named_and_left_alone_for_a_while() {
     b.ask(Order::Sync);
     assert_eq!((b.files().len(), b.music().failed), (2, vec![]));
 }
+
+/// The whole service with its threads, the clock and GitHub as they are: songs of a folder go out from
+/// one device and come to another. `NEMORA_SYNC_URL`, `NEMORA_SYNC_TOKEN`, `NEMORA_MUSIC`.
+#[test]
+#[ignore = "needs a repository of its own and real music"]
+fn real_music_goes_through_a_real_repository() {
+    let of = |name| std::env::var(name).unwrap();
+    let start = |name: &'static str, music: Option<&Path>| {
+        let root = std::env::temp_dir().join(format!("nemora-real-{}", nemora_core::ids::random()));
+        let folder = music.map_or_else(|| root.join("Music"), Path::to_owned);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut db = Db::open_in_memory().unwrap();
+        settings::add_music_folder(&db, &folder).unwrap();
+        let covers = CoverStore::new(root.join("covers"));
+        nemora_core::scan::scan_folders(&mut db, &covers, std::slice::from_ref(&folder)).unwrap();
+        let repository = Repository { name: "test".into(), url: of("NEMORA_SYNC_URL"), is_private: true };
+        let kept = Kept { repository: Some(repository), ..Kept::default() };
+        settings::set_device(&db, KEPT, &serde_json::to_value(kept).unwrap()).unwrap();
+        let house = House {
+            name,
+            root: root.clone(),
+            room: Arc::default(),
+            has_wifi: Arc::new(Mutex::new(true)),
+            db: Arc::new(Mutex::new(db)),
+            secret: Arc::new(Mutex::new(Some(serde_json::json!({ "access": of("NEMORA_SYNC_TOKEN") }).to_string()))),
+            told: Arc::default(),
+            page: Arc::default(),
+        };
+        let cloud = Cloud::start(house, GitHub::new(|_| panic!("nobody signs in here"))).unwrap();
+        (cloud, Root(root))
+    };
+    let until = |cloud: &Cloud, what: &str, is_done: &dyn Fn(&Status) -> bool| {
+        let began = std::time::Instant::now();
+        let mut said = String::new();
+        loop {
+            let status = cloud.status();
+            let line = format!("{:?} {:?} {:?}", status.music.moving, status.problem, status.music.problem);
+            if line != said && began.elapsed().as_millis() % 2000 < 150 {
+                println!("{what} {:>5.1} s: {line}", began.elapsed().as_secs_f64());
+                said = line;
+            }
+            if is_done(&status) {
+                println!("{what}: {:.1} s, {:?}", began.elapsed().as_secs_f64(), status.music.weighed);
+                return;
+            }
+            assert!(began.elapsed() < Duration::from_secs(900), "{status:?}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let music = PathBuf::from(of("NEMORA_MUSIC"));
+    let (a, _at_a) = start("A", Some(&music));
+    until(&a, "A knows", &|status| status.music.weighed.is_some());
+    a.order(Order::SendMusic(true));
+    let is_still = |status: &Status| status.music.moving.is_none() && status.doing.is_none();
+    until(&a, "A sends", &|status| is_still(status) && status.music.weighed.as_ref().unwrap().to_send.songs == 0);
+    assert!(a.status().music.failed.is_empty(), "{:?}", a.status().music.failed);
+    // The others are told by the other thread.
+    std::thread::sleep(Duration::from_secs(4));
+    until(&a, "A tells", &|status| status.doing.is_none());
+
+    let (b, at_b) = start("B", None);
+    until(&b, "B knows", &|status| status.music.weighed.is_some());
+    b.order(Order::TakeMusic(Wish::All));
+    let is_here = |status: &Status| status.music.weighed.as_ref().is_some_and(|w| w.away.songs == 0);
+    until(&b, "B takes", &|status| is_still(status) && is_here(status));
+    let mut files = 0;
+    for entry in std::fs::read_dir(&music).unwrap() {
+        let path = entry.unwrap().path();
+        let came = std::fs::read(at_b.join("Music").join(path.file_name().unwrap())).unwrap();
+        assert!(came == std::fs::read(&path).unwrap(), "{}", path.display());
+        files += 1;
+    }
+    println!("{files} files are the same to the byte");
+    let began = std::time::Instant::now();
+    a.finish(Duration::from_secs(10));
+    b.finish(Duration::from_secs(10));
+    println!("closed in {:.1} s", began.elapsed().as_secs_f64());
+}

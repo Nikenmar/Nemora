@@ -294,7 +294,7 @@ fn folder(cloud: &Cloud, music: &Music, words: &Words, t: &Tokens) -> Option<Div
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Load, Words, time_left, weight};
 
     #[test]
     fn the_time_left_is_told_roughly() {
