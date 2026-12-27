@@ -76,6 +76,7 @@ impl Errand {
                 | Order::Carry
                 | Order::PauseMusic(_)
                 | Order::DeleteEverywhere(_)
+                | Order::DeleteHere(_)
                 | Order::Restore(_)
                 | Order::EmptyBin(_)
                 | Order::Leave => true,
@@ -92,6 +93,9 @@ pub struct Load {
     pub songs: usize,
     pub bytes: u64,
 }
+
+/// More songs than this in a day are not deleted by the word of another device alone.
+const MANY: usize = 20;
 
 impl Load {
     /// Of songs that only have other tags the sound does not move, and the rest is next to nothing.
@@ -165,6 +169,8 @@ pub struct Music {
     pub locked: Arc<[PathBuf]>,
     /// Files of songs that were deleted everywhere, which go when the user allows it to the system.
     pub to_delete: Arc<[PathBuf]>,
+    /// So many songs were deleted on another device that the user is asked first ([`Order::DeleteHere`]).
+    pub doubted: usize,
     /// All songs in the storage.
     pub stored: Load,
     /// Those of them that are on no device.
@@ -187,6 +193,8 @@ struct Kept {
     takes_tags: bool,
     /// When what nobody needs was last taken out of the storage.
     tidied_at: i64,
+    /// Songs deleted here by the word of other devices, and since when they are counted.
+    obeyed: (i64, usize),
 }
 
 /// The way under way: what is told of it, and whether somebody wants it to stop.
@@ -304,6 +312,9 @@ pub(super) struct Carrier {
     lacking: HashSet<String>,
     /// Songs that came and that the library has not seen yet.
     came: HashSet<String>,
+    /// Songs deleted elsewhere that wait for the user's word, and those it was given for.
+    doubted: HashSet<String>,
+    allowed: HashSet<String>,
     failed: HashMap<String, i64>,
     failures: usize,
     /// Bytes for one push, as the last ones went.
@@ -380,6 +391,8 @@ impl Carrier {
             settled: None,
             lacking: HashSet::new(),
             came: HashSet::new(),
+            doubted: HashSet::new(),
+            allowed: HashSet::new(),
             failed: HashMap::new(),
             failures: 0,
             push: FIRST,
@@ -462,6 +475,17 @@ impl Carrier {
                 Order::Settle { is_mine } => (self.settled, self.due) = (Some(is_mine), Some(now)),
                 Order::Carry => (self.is_asked, self.waits_to_hear, self.due) = (true, false, Some(now)),
                 Order::DeleteEverywhere(songs) => self.change_bin(|db| music::discard(db, &songs)),
+                Order::DeleteHere(goes) => {
+                    let songs = std::mem::take(&mut self.doubted);
+                    match goes {
+                        true => {
+                            self.allowed.extend(songs);
+                            self.due = Some(now);
+                        }
+                        false => self.change_bin(|db| music::keep_here(db, &songs)),
+                    }
+                    self.say(|music| music.doubted = 0);
+                }
                 Order::Restore(songs) => {
                     self.is_asked = true;
                     self.change_bin(|db| music::restore(db, &songs));
@@ -497,6 +521,8 @@ impl Carrier {
                 (self.storage, self.due, self.heard, self.settled) = (None, None, None, None);
                 self.lacking.clear();
                 self.came.clear();
+                self.doubted.clear();
+                self.allowed.clear();
                 self.say(|music| *music = Music::default());
             }
             Errand::Rest => self.is_resting = true,
@@ -654,6 +680,31 @@ impl Carrier {
         Ok(())
     }
 
+    /// What of the songs deleted everywhere may go without a question. A storage that was spoiled, or a
+    /// device in wrong hands, does not empty the folders of all the others.
+    fn undoubted(&mut self, mut songs: Vec<Mine>, by_others: &HashSet<String>) -> Vec<Mine> {
+        let now = (self.now)();
+        let (since, before) = self.kept.obeyed;
+        let is_today = (0..TIDY).contains(&(now - since));
+        let before = if is_today { before } else { 0 };
+        self.allowed.retain(|song| by_others.contains(song));
+        let asks = |mine: &Mine| by_others.contains(&mine.song) && !self.allowed.contains(&mine.song);
+        let told: HashSet<String> = songs.iter().filter(|mine| asks(mine)).map(|mine| mine.song.clone()).collect();
+        if told.len() + before > MANY {
+            songs.retain(|mine| !told.contains(&mine.song));
+            self.doubted = told;
+            return songs;
+        }
+        self.doubted.clear();
+        if !told.is_empty() {
+            // Files that wait for the system's word are not counted again when it comes.
+            let count = before + told.len();
+            self.allowed.extend(told);
+            self.keep(|kept| kept.obeyed = (if is_today { since } else { now }, count));
+        }
+        songs
+    }
+
     /// Deletes what the user has deleted everywhere; what waits for a word to the system.
     fn delete(&mut self, files: &[Mine]) -> Vec<PathBuf> {
         let files: Vec<PathBuf> = files.iter().map(|mine| mine.file.clone()).filter(|file| file.exists()).collect();
@@ -682,6 +733,7 @@ impl Carrier {
         let settled = self.settled.take();
         let (mut standing, mut wanted): (music::Standing, Vec<Away>) = Default::default();
         let (mut stored, mut alone, mut bin) = Default::default();
+        let mut by_others = HashSet::new();
         self.home.library(&mut |db| {
             standing = music::standing(db, &self.lacking)?;
             if let Some(is_mine) = settled {
@@ -691,10 +743,13 @@ impl Carrier {
             }
             wanted = music::wanted(db, standing.away.clone(), &self.kept.wish, self.kept.chosen_at)?;
             stored = music::stored(db)?;
+            by_others = music::deleted_by_others(db)?;
             (alone, bin) = (music::on_no_device(db)?, music::in_bin(db)?);
             Ok(())
         })?;
-        let to_delete = self.delete(&standing.to_delete);
+        let goes = self.undoubted(standing.to_delete, &by_others);
+        let to_delete = self.delete(&goes);
+        let doubted = self.doubted.len();
         let takes_tags = settled.map_or(self.kept.takes_tags, |is_mine| !is_mine) && !standing.to_change.is_empty();
         if takes_tags != self.kept.takes_tags {
             self.keep(|kept| kept.takes_tags = takes_tags);
@@ -722,6 +777,7 @@ impl Carrier {
         self.say(|music| {
             (music.weighed, music.moving, music.locked) = (Some(weighed), None, locked.into());
             (music.to_delete, music.alone, music.bin) = (to_delete.into(), alone.into(), bin.into());
+            music.doubted = doubted;
             music.stored = Load { songs: stored.0, bytes: stored.1 };
         });
         let now = (self.now)();

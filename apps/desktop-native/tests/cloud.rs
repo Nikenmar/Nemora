@@ -78,7 +78,7 @@ fn answer(mut stream: TcpStream, own: &str, folder: &Path) -> std::io::Result<()
     let path = first.split(' ').nth(1).unwrap().split('?').next().unwrap();
     let said = match path {
         "/login/device/code" => json!({
-            "device_code": "d", "user_code": "WDJB-MJHT", "verification_uri": own, "expires_in": 900, "interval": 1,
+            "device_code": "d", "user_code": "WDJB-MJHT", "verification_uri": format!("{own}/login/device"), "expires_in": 900, "interval": 1,
         }),
         "/login/oauth/access_token" => json!({ "access_token": "made up" }),
         "/api/user" => json!({ "login": "listener" }),

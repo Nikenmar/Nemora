@@ -128,6 +128,8 @@ pub enum Order {
     PauseMusic(bool),
     /// Deletes songs on every device and in the storage, where they are kept in a bin for a while.
     DeleteEverywhere(Vec<String>),
+    /// The user's word on [`Music::doubted`]: they go here too, or they stay.
+    DeleteHere(bool),
     /// Takes songs out of that bin: they come back to the devices that had them.
     Restore(Vec<String>),
     /// Gives up songs of the bin for good.
@@ -677,6 +679,7 @@ impl Worker {
             | Order::Carry
             | Order::PauseMusic(_)
             | Order::DeleteEverywhere(_)
+            | Order::DeleteHere(_)
             | Order::Restore(_)
             | Order::EmptyBin(_) => {}
         }
@@ -925,6 +928,9 @@ impl Worker {
             return self.missed(problem);
         }
         let report = std::mem::take(&mut self.brought);
+        if report.left_out > 0 {
+            log::warn!("cloud sync: {} lines no Nemora would have written were left out", report.left_out);
+        }
         let has_new = report.came.contains_key("file");
         let now = (self.now)();
         self.rhythm.synced(now, revision);

@@ -485,6 +485,48 @@ fn real_music_goes_through_a_real_repository() {
 }
 
 #[test]
+fn many_songs_deleted_elsewhere_go_only_with_the_users_word() {
+    let (_hub, mut a, mut b) = two(23);
+    for pc in [&mut a, &mut b] {
+        pc.ask(Order::SendMusic(true));
+        pc.ask(Order::TakeMusic(Wish::All));
+        pc.ask(Order::Sync);
+    }
+    b.run(2 * MINUTE);
+    a.run(6 * MINUTE);
+    b.run(6 * MINUTE);
+    assert_eq!((a.files().len(), b.files().len()), (23, 23));
+    let songs: Vec<String> = {
+        use nemora_core::library::{SongScope, SongSort, songs};
+        let rows = songs(&a.db.lock().unwrap(), &SongScope::All, &SongSort::TitleAsc, 0, 50).unwrap().rows;
+        rows.into_iter().map(|row| row.song_id).collect()
+    };
+
+    // A few go by themselves; those after them are too many for one day.
+    a.ask(Order::DeleteEverywhere(songs[..2].to_vec()));
+    b.run(6 * MINUTE);
+    assert_eq!((b.files().len(), b.music().doubted), (21, 0));
+    a.ask(Order::DeleteEverywhere(songs[2..22].to_vec()));
+    // Where the user said so, nobody asks.
+    assert_eq!((a.files().len(), a.music().doubted), (1, 0));
+    b.run(6 * MINUTE);
+    assert_eq!((b.files().len(), b.music().doubted), (21, 20));
+
+    // They stay, and come back to the device that has lost them.
+    b.ask(Order::DeleteHere(false));
+    b.run(6 * MINUTE);
+    assert_eq!((b.files().len(), b.music().doubted, b.music().stored.songs), (21, 0, 21));
+    a.run(6 * MINUTE);
+    assert_eq!(a.files().len(), 21);
+
+    a.ask(Order::DeleteEverywhere(songs[2..22].to_vec()));
+    b.run(6 * MINUTE);
+    assert_eq!((b.files().len(), b.music().doubted), (21, 20));
+    b.ask(Order::DeleteHere(true));
+    assert_eq!((b.files().len(), b.music().doubted), (1, 0));
+}
+
+#[test]
 fn a_song_deleted_everywhere_goes_from_all_devices_and_from_the_storage() {
     let (hub, mut a, mut b) = two(3);
     a.ask(Order::SendMusic(true));

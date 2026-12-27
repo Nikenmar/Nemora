@@ -111,6 +111,7 @@ pub fn music(cloud: &Cloud, status: &Status, t: &Tokens, cx: &Context<Cloud>) ->
         .children(state(cloud, music, &weighed, t, cx).map(|state| state.mt(tw(3.0))))
         .children(by_hand)
         .children(failed)
+        .children((music.doubted > 0).then(|| doubted(cloud, music, t, cx)))
         .children((weighed.different > 0 || is_told_of_edits(music, &weighed)).then(|| different(cloud, music, t, cx)))
         .child(giving(cloud, music, &weighed, words, t))
         .child(taking(cloud, music, &weighed, words, t))
@@ -194,6 +195,20 @@ fn way(moving: &Moving, stop: Option<Button>, t: &Tokens, cx: &App) -> Div {
         .bg(t.surface_2)
         .child(div().h_full().rounded_full().bg(t.accent).w(relative(part_done.clamp(0.0, 1.0) as f32)));
     div().child(head).child(bar).child(tabular(small(parts.join(" · "), t)))
+}
+
+/// Many songs were deleted on another device: whether they go here too.
+fn doubted(cloud: &Cloud, music: &Music, t: &Tokens, cx: &App) -> Div {
+    let words = cx.global::<Words>();
+    let what = Options::new().text("what", words.count("common.songWithCount", music.doubted).to_string());
+    let said_so = text(words.with("cloudSync.music.doubted", &what), 13.5, 18.0, 400.0, t.ink);
+    let keep = cloud.ask("cloud-music-stay", "cloudSync.music.stay", Order::DeleteHere(false), cx);
+    let delete = cloud.ask("cloud-music-go", "cloudSync.music.go", Order::DeleteHere(true), cx);
+    div()
+        .mt(tw(4.0))
+        .child(row().child(icon("delete", 18.0, false, t.ink_dim)).child(said_so))
+        .child(said("cloudSync.music.doubtedHint", t, cx).mt(tw(1.0)))
+        .child(row().mt(tw(2.0)).child(keep).child(delete))
 }
 
 fn different(cloud: &Cloud, music: &Music, t: &Tokens, cx: &App) -> Div {
