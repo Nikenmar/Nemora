@@ -1,5 +1,6 @@
 //! The music itself: files cut into pieces, pieces in the storage, files put together again.
 
+mod bin;
 mod carry;
 mod layout;
 pub(crate) mod pieces;
@@ -10,6 +11,8 @@ mod tests;
 use std::collections::HashMap;
 use std::io::Write;
 
+pub(crate) use bin::keep_deleted;
+pub use bin::{KEPT_FOR, Kept, clean, discard, empty, in_bin, is_there, lacking, on_no_device, restore, stored};
 pub use carry::{Carried, Coming, Folder, Pace, PlainFolder, Replace, change, safe_path, send, take};
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
@@ -40,6 +43,10 @@ pub trait Pieces {
     fn lanes(&mut self) -> Vec<&mut (dyn Pieces + Send)>;
     /// The contents of pieces that are small enough to be held, by the same.
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>>;
+    /// Takes away the pieces of which `pieces` says so, by their name and the time anything was last put
+    /// where they are; how many went. What was put there meanwhile stays, with all that is beside it.
+    /// [`Pieces::there`] was asked before.
+    fn drop(&mut self, pieces: &dyn Fn(&str, i64) -> bool, message: &str) -> Result<usize>;
     /// Writes the content of one piece as it comes.
     fn get(&mut self, id: &str, to: &mut dyn Write, watch: Watch) -> Result<()>;
 }

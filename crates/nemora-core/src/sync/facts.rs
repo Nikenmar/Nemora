@@ -486,21 +486,23 @@ pub(crate) fn become_new_device(conn: &Connection, new: &str, records: &[Record]
     Ok(())
 }
 
-/// The files whose pieces this device has put into the storage.
+/// The files whose pieces this device has put into the storage, and those it deleted everywhere.
 fn music(conn: &Connection) -> Result<Vec<Record>> {
     let found = rows(
         conn,
-        "SELECT m.song_id, m.updated_at, m.updated_by, m.path, m.recipe
-         FROM sync_music m LEFT JOIN sync_known k ON k.kind = 'file' AND k.key = m.song_id
+        "SELECT m.* FROM (SELECT song_id, updated_at, updated_by, path, recipe, 0 AS is_gone, 0 AS is_over FROM sync_music
+                          UNION ALL SELECT song_id, updated_at, updated_by, path, recipe, 1, is_over FROM sync_bin) m
+           LEFT JOIN sync_known k ON k.kind = 'file' AND k.key = m.song_id
          WHERE k.key IS NULL OR k.at <> m.updated_at OR k.by <> m.updated_by ORDER BY m.song_id",
         |r| {
-            let stamp = Stamp { at: r.get(1)?, by: r.get(2)? };
-            Ok((r.get(0)?, stamp, r.get(3)?, r.get::<_, String>(4)?))
+            let file = File { song: r.get(0)?, stamp: Stamp { at: r.get(1)?, by: r.get(2)? }, is: None, bin: None, over: r.get(6)? };
+            Ok((file, r.get(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?))
         },
     )?;
-    let whole = |(song, stamp, path, recipe): (String, Stamp, String, String)| {
-        let is = Some(FileIs { path, recipe: serde_json::from_str(&recipe)? });
-        Ok(Record::File(File { song, stamp, is }))
+    let whole = |(mut file, path, recipe, is_gone): (File, String, Option<String>, bool)| {
+        let is = recipe.map(|recipe| Ok::<_, crate::Error>(FileIs { path, recipe: serde_json::from_str(&recipe)? }));
+        *(if is_gone { &mut file.bin } else { &mut file.is }) = is.transpose()?;
+        Ok(Record::File(file))
     };
     found.into_iter().map(whole).collect()
 }
@@ -604,7 +606,7 @@ pub(crate) fn take_in(
             Record::Hidden(s) => take_switch(conn, "blacklist_songs", s, had.as_ref())?,
             Record::Lyrics(l) => take_lyrics(conn, l, had.as_ref(), me)?,
             Record::Sound(s) => take_sound(conn, s)?,
-            Record::File(f) => take_file(conn, f, had.as_ref())?,
+            Record::File(f) => take_file(conn, f, had.as_ref(), me)?,
             // `sync_known` is where it is kept.
             Record::Have(_) => false,
         };
@@ -924,17 +926,20 @@ fn take_sound(conn: &Connection, s: &Sound) -> Result<bool> {
         > 0)
 }
 
-fn take_file(conn: &Connection, f: &File, had: Option<&Known>) -> Result<bool> {
+fn take_file(conn: &Connection, f: &File, had: Option<&Known>, me: &str) -> Result<bool> {
     let mine: Option<Stamp> = conn
-        .prepare_cached("SELECT updated_at, updated_by FROM sync_music WHERE song_id = ?1")?
+        .prepare_cached(
+            "SELECT updated_at, updated_by FROM sync_music WHERE song_id = ?1
+             UNION ALL SELECT updated_at, updated_by FROM sync_bin WHERE song_id = ?1",
+        )?
         .query_row([&f.song], |r| Ok(Stamp { at: r.get(0)?, by: r.get(1)? }))
         .optional()?;
     if mine.as_ref().is_some_and(|mine| mine_is_later(mine, had, &f.stamp)) {
         return Ok(false);
     }
-    let Some(is) = &f.is else {
-        return Ok(conn.execute("DELETE FROM sync_music WHERE song_id = ?1", [&f.song])? > 0);
-    };
-    super::music::keep(conn, &f.song, is, &f.stamp)?;
+    match &f.is {
+        Some(is) => super::music::keep(conn, &f.song, is, &f.stamp)?,
+        None => super::music::keep_deleted(conn, f, me)?,
+    }
     Ok(true)
 }

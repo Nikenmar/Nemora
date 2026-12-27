@@ -117,7 +117,7 @@ impl Git {
     }
 
     /// The branches whose names begin so, each with the commit it is at.
-    fn refs(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+    pub(super) fn refs(&self, prefix: &str) -> Result<Vec<(String, String)>> {
         let mut ask = line("command=ls-refs\n");
         ask.extend(b"0001");
         ask.extend(line(&format!("ref-prefix {prefix}\n")));
@@ -177,12 +177,13 @@ impl Git {
         object::unpack(&pack).map_err(odd)
     }
 
-    /// Every file of a commit.
-    fn files_of(&self, commit: &str) -> Result<BTreeMap<String, Entry>> {
+    /// Every file of a commit, and when it was made.
+    fn files_of(&self, commit: &str) -> Result<(BTreeMap<String, Entry>, i64)> {
         let odd = |reason: String| SyncError::Storage(Trouble::Odd(reason));
         let got = self.fetch(&[commit], &["deepen 1", "filter blob:none"])?;
         let lacks = |id: &str| odd(format!("{id} did not come"));
-        let root = got.get(commit).and_then(|c| object::tree_of(&c.body)).ok_or_else(|| lacks(commit))?;
+        let body = &got.get(commit).ok_or_else(|| lacks(commit))?.body;
+        let root = object::tree_of(body).ok_or_else(|| lacks(commit))?;
         let mut files = BTreeMap::new();
         let mut folders = vec![(String::new(), root)];
         while let Some((path, id)) = folders.pop() {
@@ -200,7 +201,8 @@ impl Git {
                 }
             }
         }
-        Ok(files)
+        // Of an unknown time: as new as can be.
+        Ok((files, object::time_of(body).unwrap_or(i64::MAX)))
     }
 
     fn seen(&mut self, at: &Snapshot) -> Result<&mut Seen> {
@@ -217,7 +219,7 @@ impl Storage for Git {
         };
         if self.seen.as_ref().is_none_or(|s| s.at.revision != head) {
             self.seen = None;
-            self.seen = Some(Seen::new(&head, self.files_of(&head)?, HashMap::new()));
+            self.seen = Some(Seen::new(&head, self.files_of(&head)?.0, HashMap::new()));
         }
         Ok(self.seen.as_ref().map(|s| s.at.clone()).unwrap_or_default())
     }

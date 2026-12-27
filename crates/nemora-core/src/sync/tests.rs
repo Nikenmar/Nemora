@@ -266,6 +266,7 @@ fn dump(db: &mut Db) -> BTreeMap<&'static str, Vec<String>> {
     out.insert("hourly", rows("SELECT * FROM play_hourly"));
     out.insert("totals", rows("SELECT * FROM song_totals"));
     out.insert("music", rows("SELECT song_id, path, recipe, size, outline, updated_at, updated_by FROM sync_music"));
+    out.insert("bin", rows("SELECT song_id, path, recipe, size, is_over, updated_at, updated_by FROM sync_bin"));
     out.insert("who has it", rows("SELECT key, at FROM sync_known WHERE kind = 'have' AND NOT gone"));
     let names = facts::Names::read(db.conn()).unwrap();
     let docs = docs::local(db.conn(), &names, &BTreeMap::new()).unwrap();
@@ -1000,7 +1001,7 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
         all
     };
     let version = random.pick(&all_versions).cloned();
-    match random.below(24) {
+    match random.below(25) {
         0..=5 => {
             let (heard, end) = match random.below(3) {
                 0 => (180_000, EndReason::Finished),
@@ -1101,6 +1102,14 @@ fn do_something(player: &mut Player, random: &mut Random, songs: usize) {
             let sql = "UPDATE track_variants SET present = 1 - present WHERE song_id = ?1
                        AND EXISTS (SELECT 1 FROM locations l WHERE l.variant_id = track_variants.variant_id)";
             db.conn().execute(sql, [&song]).unwrap();
+        }
+        23 => {
+            let songs = [song];
+            match random.below(4) {
+                0 => music::restore(db, &songs).unwrap(),
+                1 => music::empty(db, &songs).unwrap(),
+                _ => music::discard(db, &songs).unwrap(),
+            }
         }
         _ => crate::features::store(db, &song, 0.5, 0.25, 0.125).unwrap(),
     }

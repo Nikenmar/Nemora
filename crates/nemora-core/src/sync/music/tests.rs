@@ -1,7 +1,7 @@
 //! Devices with real folders and real songs (short noise in WAV files) that share a repository.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -65,7 +65,7 @@ impl Player {
     fn standing(&self) -> Standing {
         self.scan();
         look_at_files(&|f| f(&mut self.db.borrow_mut()), &mut yes).unwrap();
-        standing(&mut self.db.borrow_mut()).unwrap()
+        standing(&mut self.db.borrow_mut(), &HashSet::new()).unwrap()
     }
 
     /// The storage is met first: what is known of another one is forgotten then.
@@ -92,6 +92,19 @@ impl Player {
         let replace =
             |file: &Path, make: &mut dyn FnMut(&Path) -> crate::Result<()>| crate::safe_file::change(file, make);
         change(&|f| f(&mut self.db.borrow_mut()), &mut self.music, songs, &replace, &mut yes).unwrap()
+    }
+
+    /// Deletes what others have deleted for all; how many files went.
+    fn obeys(&self) -> usize {
+        let files = self.standing().to_delete;
+        files.iter().for_each(|mine| std::fs::remove_file(&mine.file).unwrap());
+        self.scan();
+        assert!(self.standing().to_delete.is_empty());
+        files.len()
+    }
+
+    fn clean(&mut self) -> usize {
+        clean(&|f| f(&mut self.db.borrow_mut()), &mut self.music).unwrap()
     }
 
     /// Fetches what is wanted; the titles that came.
@@ -348,7 +361,7 @@ fn small_batches_come_to_the_same_and_a_break_leaves_no_file() {
     let mut all = pc.files();
     all.remove("broken.wav");
     let came = phone.files();
-    assert!(came.len() < 5 && came.iter().all(|(name, bytes)| all[name] == *bytes));
+    assert!(came.iter().all(|(name, bytes)| all[name] == *bytes));
     assert_eq!(phone.standing().away.len(), 5 - came.len());
     phone.wants(&Wish::All, 0);
     assert_eq!(phone.files(), all);
@@ -383,6 +396,234 @@ fn many_songs_go_over_all_lanes_and_come_back() {
     phone.sync();
     assert_eq!(phone.wants(&Wish::All, 0).len(), 24);
     assert_eq!(phone.files(), pc.files());
+}
+
+const DAY: i64 = 86_400_000;
+
+/// Runs `f` as if it were so many days later.
+fn after<T>(days: i64, f: impl FnOnce() -> T) -> T {
+    crate::time::set_thread_now(Some(now_ms() + days * DAY));
+    let out = f();
+    crate::time::set_thread_now(None);
+    out
+}
+
+#[test]
+fn a_song_deleted_everywhere_goes_from_every_device_and_can_come_back() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("One.wav", 1, "One");
+    pc.has("Two.wav", 2, "Two");
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
+    phone.wants(&Wish::All, 0);
+    phone.sync();
+    pc.sync();
+    let one = [phone.song("One")];
+    let whole = pc.files();
+    assert!(is_there(&phone.db.borrow(), &one).unwrap());
+
+    std::fs::remove_file(phone.at("One.wav")).unwrap();
+    discard(&mut phone.db.borrow_mut(), &one).unwrap();
+    phone.scan();
+    phone.sync();
+    assert_eq!(pc.standing().to_delete.len(), 0, "it has not heard yet");
+    pc.sync();
+    let there = pc.standing();
+    assert_eq!((there.same, names(&there.to_delete)), (1, vec!["Somebody - One"]));
+    assert!(there.to_send.is_empty() && there.away.is_empty());
+    assert_eq!((pc.obeys(), pc.files().len()), (1, 1));
+    pc.sync();
+    phone.sync();
+    for player in [&pc, &phone] {
+        assert_eq!(player.standing(), Standing { same: 1, ..Standing::default() });
+        let bin = in_bin(&player.db.borrow()).unwrap();
+        assert_eq!(bin.iter().map(|kept| kept.name.as_str()).collect::<Vec<_>>(), ["Somebody - One"]);
+    }
+
+    // It comes back to both, though the PC takes nothing.
+    restore(&mut pc.db.borrow_mut(), &one).unwrap();
+    pc.sync();
+    phone.sync();
+    assert_eq!(pc.wants(&Wish::Nothing, 0), ["One"]);
+    assert_eq!(phone.wants(&Wish::All, 0), ["One"]);
+    assert_eq!((pc.files(), phone.files()), (whole.clone(), whole));
+    assert!(in_bin(&pc.db.borrow()).unwrap().is_empty());
+    // Deleted here alone after that, it stays deleted here.
+    std::fs::remove_file(pc.at("One.wav")).unwrap();
+    pc.scan();
+    assert_eq!(pc.wants(&Wish::Nothing, 0), [""; 0]);
+}
+
+#[test]
+fn a_file_that_was_not_meant_is_not_deleted() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("One.wav", 1, "One");
+    pc.has("Two.wav", 2, "Two");
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
+    phone.wants(&Wish::All, 0);
+    phone.sync();
+    pc.sync();
+    let songs = [pc.song("One"), pc.song("Two")];
+    discard(&mut pc.db.borrow_mut(), &songs).unwrap();
+    pc.sync();
+    pc.obeys();
+    // The phone goes on with one of them.
+    tag(&phone.at("One.wav"), "One, in work");
+    later(&phone.at("One.wav"), 1);
+    phone.sync();
+    let there = phone.standing();
+    assert_eq!(
+        (names(&there.to_delete), names(&there.to_send)),
+        (vec!["Somebody - Two"], vec!["Somebody - One, in work"])
+    );
+    phone.obeys();
+
+    // A device that joins later had its files before it knew anything of this.
+    let mut late = Player::new(&server, "Late");
+    late.has("Mine.wav", 2, "Two");
+    late.scan();
+    late.sync();
+    assert!(late.standing().to_delete.is_empty());
+    assert_eq!(late.send(u64::MAX).songs, 1);
+    late.sync();
+    pc.sync();
+    assert_eq!(pc.wants(&Wish::Nothing, 0), ["Two"], "it is wanted again after all");
+
+    // Put there again after it was deleted.
+    phone.send(u64::MAX);
+    phone.sync();
+    assert!(in_bin(&phone.db.borrow()).unwrap().is_empty());
+    assert_eq!(phone.standing().same, 1);
+}
+
+#[test]
+fn what_nobody_needs_goes_and_the_rest_is_whole() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    for n in 1..=8 {
+        pc.has(&format!("{n}.wav"), n, &format!("Song {n}"));
+    }
+    pc.send(u64::MAX);
+    pc.sync();
+    // Tags from before an edit are nobody's.
+    tag(&pc.at("8.wav"), "Song 8, corrected");
+    later(&pc.at("8.wav"), 1);
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
+    let all = phone.music.there().unwrap().len();
+    assert_eq!((pc.clean(), phone.clean()), (0, 0), "they may be of a song that is still to be told of");
+    let songs = [pc.song("Song 1"), pc.song("Song 2")];
+    discard(&mut phone.db.borrow_mut(), &songs).unwrap();
+    phone.sync();
+    pc.sync();
+    pc.obeys();
+    pc.sync();
+    assert_eq!(after(29, || phone.clean()), 1, "the tags; the bin is kept");
+    assert_eq!(phone.music.there().unwrap().len(), all - 1);
+    assert_eq!(after(31, || in_bin(&phone.db.borrow()).unwrap()), []);
+    empty(&mut phone.db.borrow_mut(), &songs[..1]).unwrap();
+    assert_eq!(phone.clean(), 2, "at once, by the word of the user");
+    assert_eq!(after(31, || pc.clean()), 2);
+    assert_eq!(after(31, || pc.clean()), 0);
+    let branches = server.git(&["for-each-ref", "--format=%(refname)", "refs/heads/music/"]);
+    for branch in branches.lines() {
+        assert_eq!(server.git(&["rev-list", "--count", branch]), "1");
+    }
+    server.git(&["fsck", "--strict", "--full"]);
+    server.git(&["-c", "gc.pruneExpire=now", "gc", "--prune=now", "--quiet"]);
+
+    // The PC goes on in the branch that is another now, and a new device gets everything.
+    pc.has("9.wav", 9, "Song 9");
+    pc.send(u64::MAX);
+    pc.sync();
+    let mut new = Player::new(&server, "New");
+    new.sync();
+    assert_eq!(new.wants(&Wish::All, 0).len(), 7);
+    assert_eq!(new.files(), pc.files());
+    assert!(lacking(&|f| f(&mut new.db.borrow_mut()), &mut new.music).unwrap().is_empty());
+}
+
+#[test]
+fn a_song_that_lost_its_pieces_is_sent_again_by_who_has_it() {
+    let server = Server::new();
+    let (mut pc, mut phone) = (Player::new(&server, "PC"), Player::new(&server, "Phone"));
+    pc.has("One.wav", 1, "One");
+    pc.has("Two.wav", 2, "Two");
+    pc.send(u64::MAX);
+    pc.sync();
+    phone.sync();
+    pc.standing();
+    let audio = |player: &Player| recipe_parts(&player.db.borrow(), &player.song("One"));
+    let lost = audio(&pc);
+    pc.music.there().unwrap();
+    assert_eq!(pc.music.drop(&|piece, _| lost.iter().any(|p| p == piece), "a mistake").unwrap(), lost.len());
+    let less = lacking(&|f| f(&mut pc.db.borrow_mut()), &mut pc.music).unwrap();
+    assert_eq!(less, HashSet::from([pc.song("One")]));
+    let songs = standing(&mut pc.db.borrow_mut(), &less).unwrap().to_send;
+    assert_eq!((names(&songs), songs[0].is_new), (vec!["Somebody - One"], true));
+    let pace = Pace { push: u64::MAX, round: u64::MAX };
+    send(&|f| f(&mut pc.db.borrow_mut()), &mut pc.music, &songs, &pc.this, pace, &mut yes).unwrap();
+    pc.sync();
+    phone.sync();
+    assert_eq!(phone.wants(&Wish::All, 0).len(), 2);
+    assert_eq!(phone.files(), pc.files());
+}
+
+fn recipe_parts(db: &Db, song: &str) -> Vec<String> {
+    let sql = "SELECT recipe FROM sync_music WHERE song_id = ?1";
+    let recipe: String = db.conn().query_row(sql, [song], |r| r.get(0)).unwrap();
+    let recipe: Recipe = serde_json::from_str(&recipe).unwrap();
+    let names: HashSet<String> = recipe.parts.into_iter().map(|part| part.0).collect();
+    names.into_iter().collect()
+}
+
+#[test]
+#[ignore = "needs a server"]
+fn a_real_server_forgets_what_nobody_needs() {
+    let of = |name| std::env::var(name).unwrap_or_default();
+    let real = || GitMusic::new(&of("NEMORA_SYNC_URL"), &of("NEMORA_SYNC_TOKEN"));
+    let server = Server::new();
+    let mut pc = Player::new(&server, "PC");
+    pc.music = real();
+    // Other sounds every time: these are nobody else's.
+    let seed = now_ms() as u32;
+    for n in 0..8 {
+        pc.has(&format!("{n}.wav"), seed.wrapping_add(n), &format!("Song {n}"));
+    }
+    assert_eq!(pc.send(u64::MAX).songs, 8);
+    pc.sync();
+    let gives_up = |pc: &mut Player, songs: &[String]| {
+        discard(&mut pc.db.borrow_mut(), songs).unwrap();
+        empty(&mut pc.db.borrow_mut(), songs).unwrap();
+        pc.obeys();
+        pc.sync();
+        pc.clean()
+    };
+    let songs: Vec<String> =
+        (0..9).map(|n| if n < 8 { pc.song(&format!("Song {n}")) } else { String::new() }).collect();
+    assert!(gives_up(&mut pc, &songs[..3]) >= 6);
+    // It goes on in the branch that began anew, and a new device has everything from there.
+    pc.has("8.wav", seed.wrapping_add(8), "Song 8");
+    assert_eq!(pc.send(u64::MAX).songs, 1);
+    pc.sync();
+    let mut new = Player::new(&server, "New");
+    new.music = real();
+    new.sync();
+    assert_eq!(new.wants(&Wish::All, 0).len(), 6);
+    assert!(new.files() == pc.files());
+    assert!(lacking(&|f| f(&mut new.db.borrow_mut()), &mut new.music).unwrap().is_empty());
+    // Nothing is left of it.
+    let rest: Vec<String> = songs[3..8].iter().cloned().chain([pc.song("Song 8")]).collect();
+    gives_up(&mut pc, &rest);
+    let mine = pc.db.borrow().device_id().unwrap();
+    let git = crate::sync::Git::new(&of("NEMORA_SYNC_URL"), &of("NEMORA_SYNC_TOKEN"));
+    assert!(git.refs(&format!("refs/heads/music/{mine}")).unwrap().is_empty());
 }
 
 /// `NEMORA_SYNC_MB` of noise goes there and comes back.

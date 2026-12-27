@@ -207,6 +207,12 @@ pub(super) fn cover_of<'a>(bases: &'a Docs, playlist: &str) -> Option<&'a str> {
     bases.get(&path(PLAYLISTS, playlist))?["cover"].as_str()
 }
 
+/// The pictures of all playlists in the storage.
+pub(super) fn covers(bases: &Docs) -> impl Iterator<Item = String> {
+    let lists = bases.iter().filter(|(path, _)| path.starts_with(PLAYLISTS));
+    lists.filter_map(|(_, doc)| Some(doc["cover"].as_str()?.to_owned()))
+}
+
 pub(super) fn has_cover(conn: &Connection, hash: &str) -> Result<bool> {
     Ok(conn.prepare_cached("SELECT 1 FROM covers WHERE cover_hash = ?1")?.exists([hash])?)
 }

@@ -82,10 +82,22 @@ A `file` fact is written after its pieces are there:
   file, to the byte; `hash` is over all of it, made as the name of a piece.
 - `path` is inside a music folder, with `/`. The device that takes it changes what its system does not
   allow and never leaves its folder.
+- Deleted on every device, a song has a fact without all of these, with `"bin":{"path":…,"size":…,…}` in
+  their place: it can come back for 30 days. `"over":true`: the user did not want to wait. Only a device
+  that is known to have the song deletes its file for this; one that has changed it since, or joins later
+  with a file of its own, sends it again.
 - Where the sound is in a file is a guess that need not be right: a wrong one only means that more is
   sent after the tags were edited. The song id says what the sound is.
 - A file that came is put together aside, compared with `hash` and with the song id, and only then gets
   its name.
+
+Pieces are taken away by any device that has read all facts a moment before: at once those only songs
+use that are gone for good; those no song speaks of a week after anything was last put into their branch,
+for its device may not have told of them yet, and only while they are less than a fifth of all. A branch
+something goes from begins anew with one commit without a parent, by compare-and-swap; one with nothing
+left is deleted. A device that finds a piece of a `file` fact missing and has the song sends it again.
+
+A picture in `pictures/` no playlist names goes along with another push.
 
 ## Documents
 

@@ -4,7 +4,7 @@
 //! shows it anywhere, written once and never changed. One that is not here yet, or cannot be read,
 //! stands in nobody's way: the playlist shows its songs' covers until the picture comes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{Connection, params};
 
@@ -23,6 +23,21 @@ pub(super) fn unsent(conn: &Connection, covers: &CoverStore, at: &Snapshot) -> R
     let hashes = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let new = hashes.into_iter().filter(|hash| !at.files.contains_key(&path(hash)));
     Ok(new.filter_map(|hash| Some(Change { path: path(&hash), content: Some(covers.largest(&hash)?) })).collect())
+}
+
+/// The pictures no playlist has any more, here or in the storage: they go along with something else.
+pub(super) fn unused(conn: &Connection, at: &Snapshot) -> Result<Vec<Change>> {
+    let names = at.files.keys().filter_map(|p| Some((p, p.strip_prefix("pictures/")?.strip_suffix(".webp")?)));
+    let names: Vec<(&String, &str)> = names.collect();
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt =
+        conn.prepare("SELECT cover_hash FROM playlists WHERE cover_hash IS NOT NULL AND deleted_at IS NULL")?;
+    let mut used = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+    used.extend(docs::covers(&docs::bases(conn)?));
+    let unused = names.into_iter().filter(|(_, hash)| !used.contains(*hash));
+    Ok(unused.map(|(path, _)| Change { path: path.clone(), content: None }).collect())
 }
 
 /// The playlists without the picture their document names, by its hash.

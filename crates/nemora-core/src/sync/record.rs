@@ -249,9 +249,15 @@ pub(crate) struct File {
     pub song: String,
     #[serde(flatten)]
     pub stamp: Stamp,
-    /// `None`: it was removed from the storage.
+    /// `None`: it was deleted on every device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is: Option<FileIs>,
+    /// What it was then: for so long as its pieces are kept, it can come back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bin: Option<FileIs>,
+    /// The bin was emptied.
+    #[serde(default, skip_serializing_if = "no")]
+    pub over: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

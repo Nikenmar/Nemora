@@ -55,6 +55,8 @@ pub struct Standing {
     /// Two files of one song that have never been the same: nobody can say whose tags are better.
     pub different: Vec<Mine>,
     pub away: Vec<Away>,
+    /// Every file of songs that were deleted on another device for all of them.
+    pub to_delete: Vec<Mine>,
 }
 
 /// What a device wants of the storage's music.
@@ -88,6 +90,7 @@ pub(crate) fn keep(conn: &Connection, song: &str, is: &FileIs, stamp: &Stamp) ->
         stamp.at,
         stamp.by
     ])?;
+    super::bin::out_of(conn, song)?;
     Ok(())
 }
 
@@ -166,12 +169,13 @@ fn inside(uri: &str, folder: Option<&str>) -> String {
     steps.collect::<Vec<_>>().join("/")
 }
 
-/// Weighs the two sides against each other; [`look_at_files`] comes first.
-pub fn standing(db: &mut Db) -> Result<Standing> {
-    db.with_write_tx_in(|db| weigh(db.conn()))
+/// Weighs the two sides against each other; [`look_at_files`] comes first. Songs in `lacking` are not
+/// whole in the storage: who has them sends them again.
+pub fn standing(db: &mut Db, lacking: &HashSet<String>) -> Result<Standing> {
+    db.with_write_tx_in(|db| weigh(db.conn(), lacking))
 }
 
-fn weigh(conn: &Connection) -> Result<Standing> {
+fn weigh(conn: &Connection, lacking: &HashSet<String>) -> Result<Standing> {
     struct There {
         path: String,
         size: u64,
@@ -213,12 +217,21 @@ fn weigh(conn: &Connection) -> Result<Standing> {
         };
         Ok((mine, r.get::<_, Option<String>>(7)?))
     })?;
-    let files: Vec<(Mine, Option<String>)> = files.collect::<rusqlite::Result<_>>()?;
+    let mut files: Vec<(Mine, Option<String>)> = files.collect::<rusqlite::Result<_>>()?;
 
     let mut out = Standing::default();
+    let deleted = super::bin::to_delete(conn, &files)?;
+    files.retain(|(mine, _)| match deleted.contains(&mine.song) {
+        true => {
+            out.to_delete.push(mine.clone());
+            false
+        }
+        false => true,
+    });
     // A song may have several files here; one that is as in the storage speaks for them all.
     let same: HashSet<String> = files
         .iter()
+        .filter(|(mine, _)| !lacking.contains(&mine.song))
         .filter(|(mine, outline)| there.get(&mine.song).is_some_and(|t| outline.as_ref() == Some(&t.outline)))
         .map(|(mine, _)| mine.song.clone())
         .collect();
@@ -247,7 +260,9 @@ fn weigh(conn: &Connection) -> Result<Standing> {
         };
         // Other tags do not move it to where it happens to lie here.
         mine.path.clone_from(&t.path);
+        mine.is_new = lacking.contains(&mine.song);
         match &t.agreed {
+            _ if mine.is_new && outline == t.outline => out.to_send.push(mine),
             None => out.different.push(mine),
             Some(agreed) if *agreed == t.outline => out.to_send.push(mine),
             Some(agreed) if *agreed == outline => out.to_change.push(mine),
@@ -271,14 +286,15 @@ fn weigh(conn: &Connection) -> Result<Standing> {
 }
 
 /// Which of the songs that are away this device wants. A song that was here after the wish was made
-/// and is gone was deleted by its owner: it does not come back by itself.
+/// and is gone was deleted by its owner: it does not come back by itself. One that was in the bin and
+/// was taken out comes back to where it was, whatever is wished.
 pub fn wanted(db: &Db, away: Vec<Away>, wish: &Wish, since: i64) -> Result<Vec<Away>> {
     let songs = |sql: &str, param: &dyn rusqlite::ToSql| -> Result<HashSet<String>> {
         let mut stmt = db.conn().prepare(sql)?;
         Ok(stmt.query_map([param], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     };
     let wanted = match wish {
-        Wish::Nothing => return Ok(Vec::new()),
+        Wish::Nothing => Some(HashSet::new()),
         Wish::All => None,
         Wish::Some { favorites, playlists } => {
             let mut some = songs("SELECT song_id FROM favorites WHERE value = 1 AND ?1", favorites)?;
@@ -301,8 +317,14 @@ pub fn wanted(db: &Db, away: Vec<Away>, wish: &Wish, since: i64) -> Result<Vec<A
          WHERE kind = 'have' AND gone AND at > ?1 AND by = (SELECT value FROM meta WHERE key = 'device_id')",
         &since,
     )?);
-    let is_wanted =
-        |away: &Away| wanted.as_ref().is_none_or(|w| w.contains(&away.song)) && !deleted.contains(&away.song);
+    let back = songs(
+        "SELECT m.song_id FROM sync_music m WHERE m.back_at > ?1 AND NOT EXISTS (
+           SELECT 1 FROM locations l JOIN track_variants v USING (variant_id)
+           WHERE v.song_id = m.song_id AND l.missing_since > m.back_at)",
+        &0,
+    )?;
+    let is_wished = |song: &str| wanted.as_ref().is_none_or(|w| w.contains(song)) && !deleted.contains(song);
+    let is_wanted = |away: &Away| back.contains(&away.song) || is_wished(&away.song);
     Ok(away.into_iter().filter(is_wanted).collect())
 }
 
@@ -360,6 +382,7 @@ fn named(title: String, artists: Option<String>) -> String {
 pub(crate) fn note_sent(db: &Db, song: &str, is: &FileIs) -> crate::Result<()> {
     let known: Option<i64> = db.conn().query_row(
         "SELECT max(at) FROM (SELECT updated_at AS at FROM sync_music WHERE song_id = ?1
+           UNION ALL SELECT updated_at FROM sync_bin WHERE song_id = ?1
            UNION ALL SELECT at FROM sync_known WHERE kind = 'file' AND key = ?1)",
         [song],
         |r| r.get(0),

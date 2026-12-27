@@ -56,6 +56,8 @@ const TOKEN: &str = "sync.token";
 /// How many changes the storage had when it was last seen, and since when it has fewer.
 const CHANGES: &str = "sync.changes";
 const BEHIND: &str = "sync.behind_since";
+/// How many files of the storage could not be taken in yet: they speak of songs nobody described.
+const WAITING: &str = "sync.waiting";
 /// An old answer goes by in minutes; a storage put back to an older state stays so.
 const BEHIND_FOR_GOOD: i64 = 3_600_000;
 /// The tokens of pushes whose answer has not been seen, any of which may still arrive.
@@ -382,7 +384,7 @@ fn meet(db: &mut Db, vault: Option<&[u8]>) -> Result<Place> {
     }
     if !is_met || is_behind {
         db.with_write_tx(|db| {
-            for table in ["sync_known", "sync_docs", "sync_files", "sync_music"] {
+            for table in ["sync_known", "sync_docs", "sync_files", "sync_music", "sync_bin"] {
                 db.conn().execute(&format!("DELETE FROM {table}"), [])?;
             }
             // In the storage it began itself its own first push may be found.
@@ -510,6 +512,8 @@ fn merge(
     let mut devices: HashSet<String> = at.files.keys().filter_map(|p| of_facts(p).or_else(|| of_devices(p))).collect();
     devices.insert(me.clone());
 
+    db.set_meta(WAITING, &waiting.len().to_string())?;
+
     let has_news = !records.is_empty() || !changed_docs.is_empty();
     for (kind, n) in facts::take_in(db.conn(), records, &me, &devices)? {
         *report.came.entry(kind.to_owned()).or_default() += n;
@@ -552,6 +556,9 @@ fn merge(
         }),
     );
     changes.extend(pictures);
+    if waiting.is_empty() {
+        changes.extend(pictures::unused(db.conn(), at)?);
+    }
     let about = json!({
         "name": this.name, "kind": this.kind, "nemora": crate::VERSION, "last": now, "token": token,
     });

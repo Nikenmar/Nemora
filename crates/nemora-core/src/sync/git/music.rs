@@ -45,6 +45,8 @@ struct Lane {
 struct Branch {
     commit: String,
     files: BTreeMap<String, Entry>,
+    /// When something was last put there.
+    at: i64,
 }
 
 impl GitMusic {
@@ -97,6 +99,10 @@ impl Pieces for GitMusic {
         self.lanes[0].small(ids)
     }
 
+    fn drop(&mut self, pieces: &dyn Fn(&str, i64) -> bool, message: &str) -> Result<usize> {
+        self.lanes[0].drop(pieces, message)
+    }
+
     fn get(&mut self, id: &str, to: &mut dyn Write, watch: Watch) -> Result<()> {
         self.lanes[0].get(id, to, watch)
     }
@@ -110,7 +116,10 @@ impl Pieces for Lane {
             let Some(device) = name.strip_prefix(BRANCHES) else { continue };
             let branch = match before.remove(device).filter(|branch| branch.commit == commit) {
                 Some(branch) => branch,
-                None => Branch { files: self.git.files_of(&commit)?, commit },
+                None => {
+                    let (files, at) = self.git.files_of(&commit)?;
+                    Branch { commit, files, at }
+                }
             };
             self.branches.insert(device.to_owned(), branch);
         }
@@ -120,7 +129,7 @@ impl Pieces for Lane {
 
     fn put(&mut self, device: &str, pieces: &[Piece], message: &str, watch: Watch) -> Result<bool> {
         let device = &format!("{device}{}", self.suffix);
-        let empty = Branch { commit: String::new(), files: BTreeMap::new() };
+        let empty = Branch { commit: String::new(), files: BTreeMap::new(), at: 0 };
         let mine = self.branches.get(device).unwrap_or(&empty);
         let mut files = mine.files.clone();
         for piece in pieces {
@@ -151,10 +160,11 @@ impl Pieces for Lane {
         let report: Vec<String> =
             lines(&answer)?.into_iter().flatten().map(|l| String::from_utf8_lossy(l).trim_end().to_owned()).collect();
         if report.contains(&format!("ok {branch}")) {
-            self.branches.insert(device.to_owned(), Branch { commit: new, files });
+            self.branches.insert(device.to_owned(), Branch { commit: new, files, at: now_ms() });
             return Ok(true);
         }
-        let now = self.git.refs(&branch)?.pop().map_or(NOTHING.to_owned(), |(_, id)| id);
+        let now = self.git.refs(&branch)?.into_iter().find(|(name, _)| *name == branch);
+        let now = now.map_or(NOTHING.to_owned(), |(_, id)| id);
         if now != old { Ok(false) } else { Err(Trouble::Refused(report.join("; ")).into()) }
     }
 
@@ -165,6 +175,58 @@ impl Pieces for Lane {
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>> {
         let got = self.git.fetch(ids, &[])?;
         got.into_values().map(|blob| Ok((blob.id, content(blob.body)?))).collect()
+    }
+
+    /// A branch something goes from begins anew with one commit: what only its past had, GitHub throws
+    /// away in its own time. The pieces that stay are there already and are not sent.
+    fn drop(&mut self, pieces: &dyn Fn(&str, i64) -> bool, message: &str) -> Result<usize> {
+        let mut count = 0;
+        for (device, branch) in self.branches.clone() {
+            let mut files = branch.files.clone();
+            files.retain(|path, _| !piece_at(path).is_some_and(|piece| pieces(&piece, branch.at)));
+            let less = branch.files.len() - files.len();
+            if less == 0 {
+                continue;
+            }
+            let name = format!("{BRANCHES}{device}");
+            let mut objects = Vec::new();
+            let mut new = NOTHING.to_owned();
+            if !files.is_empty() {
+                let known: HashSet<String> = object::trees_of(&branch.files).into_iter().map(|t| t.id).collect();
+                let trees = object::trees_of(&files);
+                let root = trees.last().map(|t| t.id.clone()).unwrap_or_default();
+                // As old as what it stands for: nobody has put anything there.
+                let commit = object::commit(&root, None, message, branch.at.min(now_ms()));
+                new.clone_from(&commit.id);
+                let mut is_in = HashSet::new();
+                objects.push(commit);
+                objects.extend(trees.into_iter().filter(|t| !known.contains(&t.id) && is_in.insert(t.id.clone())));
+            }
+            let mut ask = line(&format!("{} {new} {name}\0report-status delete-refs agent=nemora", branch.commit));
+            ask.extend(b"0000");
+            if !objects.is_empty() {
+                let objects: Vec<&Object> = objects.iter().collect();
+                ask.extend(object::pack(&objects).map_err(|e| odd(e.to_string()))?);
+            }
+            let answer = self.git.post("git-receive-pack", &ask)?;
+            let report = lines(&answer)?;
+            let is_done =
+                report.iter().flatten().any(|l| String::from_utf8_lossy(l).trim_end() == format!("ok {name}"));
+            if !is_done {
+                // Its device has put something there meanwhile: another day.
+                if self.git.refs(&name)?.iter().find(|(n, _)| *n == name).map(|(_, id)| id) != Some(&branch.commit) {
+                    continue;
+                }
+                let said = report.iter().flatten().map(|l| String::from_utf8_lossy(l).trim_end().to_owned());
+                return Err(Trouble::Refused(said.collect::<Vec<_>>().join("; ")).into());
+            }
+            count += less;
+            match files.is_empty() {
+                true => drop(self.branches.remove(&device)),
+                false => drop(self.branches.insert(device, Branch { commit: new, files, at: branch.at })),
+            }
+        }
+        Ok(count)
     }
 
     fn get(&mut self, id: &str, to: &mut dyn Write, watch: Watch) -> Result<()> {

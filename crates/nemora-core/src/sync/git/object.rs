@@ -129,6 +129,13 @@ pub fn tree_of(commit: &[u8]) -> Option<String> {
     Some(id.to_owned())
 }
 
+/// When a commit was made, in ms.
+pub fn time_of(commit: &[u8]) -> Option<i64> {
+    let line = commit.split(|b| *b == b'\n').find(|line| line.starts_with(b"committer "))?;
+    let seconds: i64 = std::str::from_utf8(line).ok()?.rsplit(' ').nth(1)?.parse().ok()?;
+    Some(seconds * 1000)
+}
+
 /// How a pack of so many objects begins.
 pub fn pack_head(count: u32) -> Vec<u8> {
     let mut out = b"PACK".to_vec();
