@@ -95,7 +95,8 @@ pub fn set_preference(db: &Db, key: &str, value: Value) -> nemora_core::Result<(
     set(db, "preferences", &preferences)
 }
 
-/// The playlists pinned to the sidebar, in the order they were pinned.
+/// The playlists pinned to the sidebar, in the order they were pinned. Of this desktop alone; the
+/// ones pinned on every device are `nemora_core::playlists::pinned`.
 pub fn pinned_playlists(db: &Db) -> nemora_core::Result<Vec<String>> {
     Ok(serde_json::from_value(get(db)?["preferences"]["pinnedPlaylists"].take()).unwrap_or_default())
 }

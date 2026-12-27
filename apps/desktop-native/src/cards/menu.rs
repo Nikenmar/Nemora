@@ -51,14 +51,24 @@ pub fn of(thing: &Thing, kind: Kind, parts: &Parts, window: &Window, cx: &App) -
     let is_playlist = kind == Kind::Playlists;
     // The application keeps three of them itself.
     let is_own = is_playlist && (is_many || !things::is_system(&id));
+    if is_playlist {
+        let pins = parts.pins.read(cx);
+        let is_first = ids.iter().all(|id| pins.is_first(id));
+        let (key, icon) = if is_first { ("playlist.unpin", "keep_off") } else { ("playlist.pin", "keep") };
+        let ids = ids.clone();
+        let pin = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
+            parts.pins.update(cx, |pins, cx| pins.toggle_first(&ids, cx));
+        });
+        menu = menu.item(item(words.t(key), icon, pin));
+    }
     if is_playlist && !is_many {
         let is_pinned = parts.pins.read(cx).pinned().iter().any(|pinned| pinned.id == id);
-        let (key, icon) = if is_pinned { ("sideBar.unpin", "keep_off") } else { ("sideBar.pin", "keep") };
+        let key = if is_pinned { "sideBar.unpin" } else { "sideBar.pin" };
         let id = id.clone();
         let pin = Box::new(move |parts: &Parts, _: &mut Window, cx: &mut App| {
             parts.pins.update(cx, |pins, cx| pins.toggle(&id, cx));
         });
-        menu = menu.item(item(words.t(key), icon, pin));
+        menu = menu.item(item(words.t(key), "dock_to_right", pin));
     }
     menu = menu.line();
 

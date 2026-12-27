@@ -13,3 +13,12 @@ CREATE TABLE sync_bin (
   is_done    INTEGER NOT NULL,               -- 0: this device still has files to delete for it
   was_here   INTEGER NOT NULL                -- 1: this device had a file of it, and gets it back
 ) STRICT;
+-- The playlists pinned to the desktop's sidebar were synced as the pinned playlists of all devices,
+-- and are its own from here on: a library that synced them goes on with that list.
+INSERT INTO settings_shared (key, value, updated_at, updated_by)
+SELECT 'playlists.pinned', json_extract(p.value, '$.pinnedPlaylists'), p.updated_at, p.updated_by
+FROM settings_shared p JOIN sync_docs d ON d.path = 'docs/settings/pinned-playlists.json'
+WHERE p.key = 'preferences' AND json_type(p.value, '$.pinnedPlaylists') = 'array'
+  AND (json_extract(p.value, '$.pinnedPlaylists') <> json_extract(d.body, '$.value')
+       OR NOT EXISTS (SELECT 1 FROM settings_shared WHERE key = 'playlists.pinned'))
+ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by;

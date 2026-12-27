@@ -25,7 +25,7 @@ build that knows only format 1 leaves the storage alone and asks to be updated.
 | `facts/<device>/<YYYY-MM>/<n>.jsonl` | What this device adds, a JSON record to a line. The first line is `{"nemora":"facts","format":2,"device":…}` |
 | `facts/<device>/<YYYY-MM>.jsonl` | The same, once the month is over: its owner puts the files of that month into one |
 | `docs/playlists/<id>.json`, `docs/tierlists/<id>.json` | One list each |
-| `docs/settings/<name>.json` | `liked-artists`, `tournament`, `dismissed-suggestions`, `pinned-playlists` |
+| `docs/settings/<name>.json` | `liked-artists`, `tournament`, `dismissed-suggestions`, `pinned-playlists` (the ids in the user's order; what a desktop has in its sidebar is its own) |
 | `docs/ratings.json` | Ratings brought from 1.x, with the installs they came from |
 | `pictures/<hash>.webp` | A picture the user gave a playlist, fitted into 512 × 512. `<hash>` is the BLAKE3 of the picture as it was chosen, and the playlist's `cover` |
 

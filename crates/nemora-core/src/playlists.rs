@@ -123,6 +123,20 @@ pub fn restore(db: &Db, id: &str) -> Result<()> {
     touch_playlist(db, id)
 }
 
+/// The pinned playlists, in the user's order and the same on every device: the setting they are kept in.
+pub const PINNED: &str = "playlists.pinned";
+
+/// The pinned playlists in their order; those the library no longer has may still be among them.
+pub fn pinned(db: &Db) -> Result<Vec<String>> {
+    Ok(shared_setting(db, PINNED)?.and_then(|ids| serde_json::from_value(ids).ok()).unwrap_or_default())
+}
+
+pub fn pin(db: &Db, ids: &[String]) -> Result<()> {
+    set_shared_setting(db, PINNED, &serde_json::json!(ids))?;
+    db.touch();
+    Ok(())
+}
+
 pub fn set_pinned(db: &Db, id: &str, position: Option<i64>) -> Result<()> {
     db.conn().execute("UPDATE playlists SET pinned_position = ?2 WHERE playlist_id = ?1", params![id, position])?;
     touch_playlist(db, id)

@@ -248,7 +248,9 @@
     "deleteSelectedPlaylists": "選択したプレイリストを削除",
     "deletePlaylist_other": "プレイリストを削除",
     "selectedPlaylistCount": "{{count}} 件選択: $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "このプレイリストは空のようです。"
+    "empty": "このプレイリストは空のようです。",
+    "pin": "ピン留め",
+    "unpin": "ピン留めを外す"
   },
   "album": {
     "selectedAlbumCount": "{{count}} 件選択: $t(common.album, {\"count\":{{count}}})"

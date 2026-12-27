@@ -251,7 +251,10 @@ impl Cards {
                     .overflow_hidden()
                     .child(closer(&id, touch, cover, window, cx))
                     .child(corner),
-            );
+            )
+            .children(thing.is_pinned.then(|| {
+                badge("keep", &t).debug_selector(|| format!("playlist-pinned-{at}")).top(tw(1.5)).left(tw(1.5))
+            }));
         let cover = motion::named_cover(&painted, touch.is_over, lifted(&id, touch, false, cover, window, cx));
         let title = text(thing.title.clone(), 13.5, 18.0, 500.0, t.ink);
         let title = self.title(at, &painted, thing.title.clone(), title, window, cx);
@@ -345,20 +348,7 @@ impl Cards {
         let picture = covers.online_picture(thing.online.as_ref(), thing.cover.as_deref(), thing.stock, side / 2.0);
         let shadow = BoxShadow::new(px(0.0), css(8.0), Rgba { a: 0.3, ..t.shade }.into()).blur_radius(css(22.0) / 2.0);
         let heart = thing.is_liked.then(|| {
-            div()
-                .debug_selector(|| format!("artist-liked-{at}"))
-                .absolute()
-                .bottom(tw(1.0))
-                .right(tw(1.0))
-                .size(tw(7.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(t.surface_3)
-                .text_color(t.echo)
-                .shadow(vec![shadow_float(&t)])
-                .child(glyph("favorite", 15.0, true))
+            badge("favorite", &t).debug_selector(|| format!("artist-liked-{at}")).bottom(tw(1.0)).right(tw(1.0))
         });
         let round = div()
             .relative()
@@ -460,6 +450,21 @@ impl Cards {
         };
         size(css(width), height)
     }
+}
+
+/// A round sign in a corner of a picture.
+fn badge(icon: &'static str, t: &Tokens) -> Div {
+    div()
+        .absolute()
+        .size(tw(7.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(t.surface_3)
+        .text_color(t.echo)
+        .shadow(vec![shadow_float(t)])
+        .child(glyph(icon, 15.0, true))
 }
 
 /// `rounded-cover` and `rounded-panel`.

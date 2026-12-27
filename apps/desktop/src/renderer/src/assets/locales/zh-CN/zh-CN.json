@@ -248,7 +248,9 @@
     "deleteSelectedPlaylists": "删除所选播放列表",
     "deletePlaylist_other": "删除播放列表",
     "selectedPlaylistCount": "已选择 {{count}} 项：$t(common.playlist, {\"count\":{{count}}})",
-    "empty": "此播放列表似乎是空的。"
+    "empty": "此播放列表似乎是空的。",
+    "pin": "置顶",
+    "unpin": "取消置顶"
   },
   "album": {
     "selectedAlbumCount": "已选择 {{count}} 项：$t(common.album, {\"count\":{{count}}})"

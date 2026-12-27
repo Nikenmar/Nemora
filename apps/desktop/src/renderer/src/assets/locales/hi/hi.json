@@ -268,7 +268,9 @@
     "deletePlaylist_one": "प्लेलिस्ट हटाएँ",
     "deletePlaylist_other": "प्लेलिस्ट हटाएँ",
     "selectedPlaylistCount": "{{count}} चयनित: $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "लगता है यह प्लेलिस्ट खाली है।"
+    "empty": "लगता है यह प्लेलिस्ट खाली है।",
+    "pin": "पिन करें",
+    "unpin": "अनपिन करें"
   },
   "album": {
     "selectedAlbumCount": "{{count}} चयनित: $t(common.album, {\"count\":{{count}}})"

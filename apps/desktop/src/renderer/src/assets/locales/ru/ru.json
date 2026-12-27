@@ -308,7 +308,9 @@
     "deletePlaylist_many": "Удалить плейлисты",
     "deletePlaylist_other": "Удалить плейлисты",
     "selectedPlaylistCount": "Выбрано: {{count}} $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "Похоже, этот плейлист пуст."
+    "empty": "Похоже, этот плейлист пуст.",
+    "pin": "Закрепить",
+    "unpin": "Открепить"
   },
   "album": {
     "selectedAlbumCount": "Выбрано: {{count}} $t(common.album, {\"count\":{{count}}})"

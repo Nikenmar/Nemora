@@ -248,7 +248,9 @@
     "deleteSelectedPlaylists": "선택한 재생목록 삭제",
     "deletePlaylist_other": "재생목록 삭제",
     "selectedPlaylistCount": "{{count}}개 선택: $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "이 재생목록은 비어 있는 것 같습니다."
+    "empty": "이 재생목록은 비어 있는 것 같습니다.",
+    "pin": "고정",
+    "unpin": "고정 해제"
   },
   "album": {
     "selectedAlbumCount": "{{count}}개 선택: $t(common.album, {\"count\":{{count}}})"

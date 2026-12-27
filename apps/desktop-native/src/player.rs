@@ -525,13 +525,20 @@ impl Live {
         }
     }
 
-    /// The playlists pinned to the sidebar.
-    pub fn pinned(&self) -> Result<Vec<Pinned>, String> {
+    /// The playlists pinned to the sidebar, and the ids of those pinned to the top of their page.
+    pub fn pinned(&self) -> Result<(Vec<Pinned>, Vec<String>), String> {
         let app = self.host.app();
         data::pinned(&app.read(), &app.covers)
     }
 
-    /// Pins a playlist after the others, or unpins it.
+    /// Keeps the playlists pinned to the top of their page, on every device.
+    pub fn pin_first(&self, playlists: &[String]) {
+        if let Err(error) = self.host.app().write(|db| nemora_core::playlists::pin(db, playlists)) {
+            log::warn!("pin playlists: {error}");
+        }
+    }
+
+    /// Pins a playlist to the sidebar after the others, or unpins it.
     pub fn toggle_pin(&self, playlist: &str) {
         let toggled = self.host.app().write(|db| nemora_app::user_data::toggle_pinned_playlist(db, playlist));
         if let Err(error) = toggled {

@@ -339,12 +339,13 @@ pub fn load(profile: &Path, source: &ViewSource, playing: Option<&str>, progress
     })
 }
 
-/// The playlists pinned to the sidebar, in the order they were pinned; the gone ones are left out.
-pub fn pinned(db: &Db, covers: &CoverStore) -> Result<Vec<Pinned>, String> {
-    let read = || -> nemora_core::Result<Vec<Pinned>> {
+/// The playlists pinned to the sidebar, in the order they were pinned, without the gone ones; and
+/// the ids of those pinned to the top of their page.
+pub fn pinned(db: &Db, covers: &CoverStore) -> Result<(Vec<Pinned>, Vec<String>), String> {
+    let read = || -> nemora_core::Result<_> {
         let ids = nemora_app::user_data::pinned_playlists(db)?;
         let mut playlists = if ids.is_empty() { Vec::new() } else { nemora_core::playlists::list(db)? };
-        Ok(ids
+        let pinned = ids
             .into_iter()
             .filter_map(|id| {
                 if matches!(id.as_str(), "Favorites" | "History" | "Rediscover") {
@@ -355,13 +356,14 @@ pub fn pinned(db: &Db, covers: &CoverStore) -> Result<Vec<Pinned>, String> {
                 let cover = hash.map(|hash| covers.thumbnail_path(&hash, ROW_THUMB)).filter(|path| path.is_file());
                 Some(Pinned { id, name: playlist.name, cover })
             })
-            .collect())
+            .collect();
+        Ok((pinned, nemora_core::playlists::pinned(db)?))
     };
     read().map_err(|e| format!("read the pinned playlists: {e}"))
 }
 
 /// [`pinned`] of a profile that is only read.
-pub fn pinned_of(profile: &Path) -> Result<Vec<Pinned>, String> {
+pub fn pinned_of(profile: &Path) -> Result<(Vec<Pinned>, Vec<String>), String> {
     let db = Db::open_read_only(&profile.join("nemora.db")).map_err(|e| format!("open the profile: {e}"))?;
     pinned(&db, &CoverStore::new(profile.join("covers")))
 }

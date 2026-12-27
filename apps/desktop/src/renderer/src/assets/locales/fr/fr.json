@@ -288,7 +288,9 @@
     "deletePlaylist_many": "Supprimer les playlists",
     "deletePlaylist_other": "Supprimer les playlists",
     "selectedPlaylistCount": "{{count}} sélectionnées : $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "Cette playlist semble vide."
+    "empty": "Cette playlist semble vide.",
+    "pin": "Épingler",
+    "unpin": "Désépingler"
   },
   "album": {
     "selectedAlbumCount": "{{count}} sélectionnés : $t(common.album, {\"count\":{{count}}})"

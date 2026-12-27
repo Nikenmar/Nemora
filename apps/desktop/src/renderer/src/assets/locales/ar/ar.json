@@ -348,7 +348,9 @@
     "deletePlaylist_many": "حذف قوائم التشغيل",
     "deletePlaylist_other": "حذف قوائم التشغيل",
     "selectedPlaylistCount": "المحدد: {{count}} $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "يبدو أن قائمة التشغيل هذه فارغة."
+    "empty": "يبدو أن قائمة التشغيل هذه فارغة.",
+    "pin": "تثبيت",
+    "unpin": "إلغاء التثبيت"
   },
   "album": {
     "selectedAlbumCount": "المحدد: {{count}} $t(common.album, {\"count\":{{count}}})"

@@ -131,6 +131,15 @@ fn songs_go_to_playlists_by_the_dialog_and_by_the_mouse(cx: &mut TestAppContext)
     stand.right_click("playlist-0");
     stand.click("menu: Pin to sidebar");
     stand.wait_for("pinned-playlist");
+    assert!(!stand.has("playlist-pinned-0"), "the sidebar is one thing, the page another");
+    // One pinned on the page goes before the others; its place in the sidebar is not asked for.
+    stand.right_click("playlist-3");
+    stand.click("menu: Pin");
+    stand.wait_for("playlist-pinned-0");
+    assert!(!stand.has("playlist-pinned-3"));
+    stand.right_click("playlist-0");
+    stand.click("menu: Unpin");
+    stand.wait_until("it goes back among the others", |stand| !stand.has("playlist-pinned-0"));
 
     // The dialog offers the user's own playlists only, and the one chosen gets the song.
     stand.open(Page::Songs);

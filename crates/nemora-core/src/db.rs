@@ -506,6 +506,44 @@ mod tests {
         assert_eq!(of, [None, Some(2)]);
     }
 
+    /// The sidebar of a desktop was synced as the pins of every device: the pins it had from there stay
+    /// pinned, the phone's own newer ones are not lost, and what was never synced stays in the sidebar.
+    #[test]
+    fn pins_that_were_synced_with_the_sidebar_stay_pinned() {
+        // The sidebar, the pins of all devices here, and as the storage has them.
+        let after = |sidebar: Option<&str>, own: Option<&str>, stored: Option<&str>| {
+            let conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            for sql in &MIGRATIONS[..5] {
+                conn.execute_batch(sql).unwrap();
+            }
+            let put = |key: &str, value: String| {
+                conn.execute("INSERT INTO settings_shared VALUES (?1, ?2, 5, 'a')", [key, &value]).unwrap();
+            };
+            if let Some(ids) = sidebar {
+                put("preferences", format!(r#"{{"pinnedPlaylists":{ids},"isBarHidden":false}}"#));
+            }
+            if let Some(ids) = own {
+                put("playlists.pinned", ids.to_owned());
+            }
+            if let Some(ids) = stored {
+                let body = format!(r#"{{"at":1,"by":"b","value":{ids}}}"#);
+                conn.execute("INSERT INTO sync_docs VALUES ('docs/settings/pinned-playlists.json', ?1)", [body])
+                    .unwrap();
+            }
+            conn.execute_batch(MIGRATIONS[5]).unwrap();
+            let sql = "SELECT value FROM settings_shared WHERE key = 'playlists.pinned'";
+            conn.query_row(sql, [], |row| row.get::<_, String>(0)).optional().unwrap()
+        };
+        let (old, new) = (r#"["x"]"#, r#"["x","y"]"#);
+        let kept = |ids: &str| Some(ids.to_owned());
+        assert_eq!(after(Some(old), None, Some(old)), kept(old), "it was the desktop's list alone");
+        assert_eq!(after(Some(new), Some(old), Some(old)), kept(new), "pinned since the last sync");
+        assert_eq!(after(Some(old), Some(new), Some(old)), kept(new), "the phone's own is the newer");
+        assert_eq!(after(None, Some(new), Some(old)), kept(new), "a phone");
+        assert_eq!(after(Some(old), None, None), None, "never synced");
+    }
+
     #[test]
     fn a_new_file_walks_the_same_path_as_a_migrated_one() {
         let fresh = Db::open_in_memory().unwrap();

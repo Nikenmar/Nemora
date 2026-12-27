@@ -94,6 +94,8 @@ pub struct Thing {
     pub glow: Option<Rgba>,
     /// Of an artist.
     pub is_liked: bool,
+    /// Of a playlist: it stands before the others.
+    pub is_pinned: bool,
     /// Of a playlist, in milliseconds since the epoch.
     pub created_at: i64,
 }
@@ -112,6 +114,7 @@ impl Thing {
             mosaic: Vec::new(),
             glow: None,
             is_liked: false,
+            is_pinned: false,
             created_at: 0,
         }
     }
@@ -221,13 +224,18 @@ fn read(reader: &Reader, kind: Kind, ids: Option<&[String]>, sort: &str) -> Resu
                 .collect()
         }
         Kind::Playlists => {
-            let mut raw = reader.db(|db| commands::read_raw_playlists(db, wanted, false))?;
+            let (mut raw, pinned) =
+                reader.db(|db| Ok((commands::read_raw_playlists(db, wanted, false)?, playlists::pinned(db)?)))?;
+            let place = |playlist: &RawPlaylist| pinned.iter().position(|id| *id == playlist.id);
             if ids.is_some() {
                 raw.sort_by_key(|playlist| wanted.iter().position(|id| *id == playlist.id));
             } else {
                 commands::sort_playlists(&mut raw, sort);
+                raw.sort_by_key(|playlist| place(playlist).unwrap_or(usize::MAX));
             }
-            raw.into_iter().map(|playlist| Thing::playlist(playlist, reader)).collect()
+            raw.into_iter()
+                .map(|playlist| Thing { is_pinned: place(&playlist).is_some(), ..Thing::playlist(playlist, reader) })
+                .collect()
         }
         Kind::Songs | Kind::Folders => Vec::new(),
     })

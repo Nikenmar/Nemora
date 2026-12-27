@@ -268,7 +268,9 @@
     "deletePlaylist_one": "Playlist löschen",
     "deletePlaylist_other": "Playlists löschen",
     "selectedPlaylistCount": "{{count}} ausgewählt: $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "Diese Playlist scheint leer zu sein."
+    "empty": "Diese Playlist scheint leer zu sein.",
+    "pin": "Anheften",
+    "unpin": "Lösen"
   },
   "album": {
     "selectedAlbumCount": "{{count}} ausgewählt: $t(common.album, {\"count\":{{count}}})"

@@ -288,7 +288,9 @@
     "deletePlaylist_many": "Eliminar listas",
     "deletePlaylist_other": "Eliminar listas",
     "selectedPlaylistCount": "{{count}} seleccionadas: $t(common.playlist, {\"count\":{{count}}})",
-    "empty": "Parece que esta lista está vacía."
+    "empty": "Parece que esta lista está vacía.",
+    "pin": "Fijar",
+    "unpin": "Desfijar"
   },
   "album": {
     "selectedAlbumCount": "{{count}} seleccionados: $t(common.album, {\"count\":{{count}}})"

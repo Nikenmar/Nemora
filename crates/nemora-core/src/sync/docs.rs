@@ -32,16 +32,13 @@ enum Setting {
     Shared(&'static str),
     /// A row of `settings_device`.
     Device(&'static str),
-    /// The pinned playlists: the phone's own key, and a preference of the desktop's view.
-    Pinned,
 }
 const SHARED: [(&str, Setting); 4] = [
     ("liked-artists", Setting::Shared("artists.liked")),
     ("tournament", Setting::Shared("elo.tournament")),
     ("dismissed-suggestions", Setting::Device("tierSuggestions.dismissed")),
-    ("pinned-playlists", Setting::Pinned),
+    ("pinned-playlists", Setting::Shared(crate::playlists::PINNED)),
 ];
-const PINNED_KEY: &str = "playlists.pinned";
 
 pub(crate) fn is_doc(path: &str) -> bool {
     path.starts_with("docs/")
@@ -138,7 +135,7 @@ pub(crate) fn local(conn: &Connection, names: &Names, bases: &Docs) -> Result<Do
     let mut out = Docs::new();
     playlists(conn, names, bases, &mut out)?;
     tierlists(conn, names, &mut out)?;
-    settings(conn, names, bases, &mut out)?;
+    settings(conn, names, &mut out)?;
     if let Some(ratings) = ratings(conn)? {
         out.insert(RATINGS.into(), ratings);
     }
@@ -276,7 +273,7 @@ fn shared(conn: &Connection, key: &str) -> Result<Option<(Value, i64, String)>> 
     Ok(row.and_then(|(value, at, by)| Some((serde_json::from_str(&value).ok()?, at, by))))
 }
 
-fn settings(conn: &Connection, names: &Names, bases: &Docs, out: &mut Docs) -> Result<()> {
+fn settings(conn: &Connection, names: &Names, out: &mut Docs) -> Result<()> {
     let names = to_names(names);
     for (name, setting) in SHARED {
         let path = path(SETTINGS, name);
@@ -286,16 +283,6 @@ fn settings(conn: &Connection, names: &Names, bases: &Docs, out: &mut Docs) -> R
                 .query_row("SELECT value FROM settings_device WHERE key = ?1", [key], |r| r.get::<_, String>(0))
                 .optional()?
                 .and_then(|v| Some((serde_json::from_str(&v).ok()?, 0, String::new()))),
-            Setting::Pinned => {
-                let base = bases.get(&path).map(|b| &b["value"]);
-                let view = shared(conn, "preferences")?
-                    .and_then(|(mut p, at, by)| Some((p.get_mut("pinnedPlaylists")?.take(), at, by)));
-                // Each app writes its own key: the one that moved away from what both had is new.
-                match (view, shared(conn, PINNED_KEY)?) {
-                    (Some(view), Some(own)) => Some(if base == Some(&view.0) { own } else { view }),
-                    (view, own) => view.or(own),
-                }
-            }
         };
         if let Some((value, at, by)) = found.filter(|(v, ..)| !v.is_null()) {
             out.insert(path, json!({ "value": replace_strings(&value, &names), "at": at, "by": by }));
@@ -579,13 +566,6 @@ fn write(conn: &Connection, path: &str, doc: Option<&Value>, names: &Names, me: 
             params![key, value.to_string()],
         )?,
         (Setting::Device(key), None) => conn.execute("DELETE FROM settings_device WHERE key = ?1", [key])?,
-        (Setting::Pinned, value) => {
-            let value = value.unwrap_or_else(|| json!([]));
-            put(PINNED_KEY, &value)?;
-            let mut preferences = shared(conn, "preferences")?.map_or_else(|| json!({}), |(p, ..)| p);
-            preferences["pinnedPlaylists"] = value;
-            put("preferences", &preferences)?
-        }
     };
     Ok(())
 }

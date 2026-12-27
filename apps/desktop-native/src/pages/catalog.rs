@@ -56,6 +56,13 @@ impl CatalogPage {
         })
         .detach();
         cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
+        if kind == Kind::Playlists {
+            cx.observe(&parts.pins, |page, _, cx| {
+                page.is_stale = true;
+                cx.notify();
+            })
+            .detach();
+        }
         Self {
             kind,
             cards: cx.new(|cx| Cards::new(parts, kind, cx)),

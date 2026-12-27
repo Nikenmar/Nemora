@@ -555,6 +555,9 @@ fn playlists_made_apart_by_one_name_are_one() {
         Some(json!([on_a, "Favorites"])),
         "pinned by its new id"
     );
+    // What a desktop has in its sidebar is its own.
+    let preferences = playlists::shared_setting(&p.a, "preferences").unwrap();
+    assert!(preferences.is_none_or(|p| p.get("pinnedPlaylists").is_none()));
 }
 
 /// An M3U8 brought into the phone notes the tags of every song, a playlist of 1.x has none.
@@ -583,7 +586,7 @@ fn a_song_whose_entries_differ_in_the_noted_tags_alone_is_one() {
     assert_eq!(songs(&p.a).iter().filter(|s| **s == song_id(5)).count(), 1);
 }
 
-const PINNED: &str = "playlists.pinned";
+use crate::playlists::PINNED;
 
 #[test]
 fn a_playlist_deleted_here_and_changed_there_stays() {
