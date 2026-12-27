@@ -29,8 +29,12 @@ pub struct Dragged {
     pub cover: Option<PathBuf>,
 }
 
+/// A pinned playlist on its way to another place among the pinned ones.
+pub struct HeldPin(pub SharedString);
+
 /// What follows the mouse: the song's name, or how many songs there are.
 pub struct Chip {
+    pub icon: &'static str,
     pub words: SharedString,
     /// Where on the row the mouse holds it.
     pub held: Point<Pixels>,
@@ -52,7 +56,7 @@ impl Render for Chip {
                 .rounded(css(8.0))
                 .bg(t.surface_2)
                 .shadow(vec![shadow_float(t)])
-                .child(icon("music_note", 16.0, false, t.ink_dim))
+                .child(icon(self.icon, 16.0, false, t.ink_dim))
                 .child(cut(text(self.words.clone(), 12.5, 18.0, 500.0, t.ink))),
         )
     }

@@ -10,6 +10,7 @@ use gpui_kit::*;
 
 use crate::covers::MosaicSize;
 use crate::css::{css, css_line, tw};
+use crate::drag::{Chip, HeldPin};
 use crate::layers::{Menus, Tip, shadow_float};
 use crate::motion::{self, Curve, Timing, ms};
 use crate::parts::Parts;
@@ -194,6 +195,21 @@ impl Cards {
                     cards.show_menu(at, event.position, window, cx);
                 }),
             );
+        // The pinned ones stand as the user puts them.
+        let card = card.when(thing.is_pinned && self.placing == Placing::Grid && check.is_none(), |card| {
+            let (parts, onto, name) = (self.parts.clone(), thing.id.clone(), thing.title.clone());
+            let ring = cx.global::<Tokens>().accent;
+            card.on_drag(HeldPin(thing.id.clone()), move |_, held, _, cx| {
+                cx.new(|_| Chip { icon: "keep", words: name.clone(), held })
+            })
+            .drag_over::<HeldPin>(move |style, _, _, _| {
+                let ring = BoxShadow::new(px(0.0), px(0.0), ring.into()).spread_radius(css(3.0));
+                style.rounded(css(COVER)).shadow(vec![ring])
+            })
+            .on_drop(move |held: &HeldPin, _, cx| {
+                parts.pins.update(cx, |pins, cx| pins.put_first(&held.0, &onto, cx));
+            })
+        });
         let touched = (id, *touch.read(cx));
         let blank = Blank { at, card, touched, is_chosen, check, cover, t: cx.global::<Tokens>().clone() };
         match kind {

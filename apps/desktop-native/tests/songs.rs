@@ -137,9 +137,27 @@ fn songs_go_to_playlists_by_the_dialog_and_by_the_mouse(cx: &mut TestAppContext)
     stand.click("menu: Pin");
     stand.wait_for("playlist-pinned-0");
     assert!(!stand.has("playlist-pinned-3"));
-    stand.right_click("playlist-0");
-    stand.click("menu: Unpin");
-    stand.wait_until("it goes back among the others", |stand| !stand.has("playlist-pinned-0"));
+    // Two pinned ones change places by the mouse.
+    stand.right_click("playlist-1");
+    stand.click("menu: Pin");
+    stand.wait_for("playlist-pinned-1");
+    let is_own = |stand: &mut Stand, card: &'static str| {
+        stand.right_click(card);
+        let is_own = stand.has("menu: Rename playlist");
+        stand.cx.simulate_keystrokes("escape");
+        is_own
+    };
+    assert!(is_own(&mut stand, "playlist-1"));
+    stand.drag_onto("playlist-1", "playlist-0");
+    stand.wait_until("it takes the other's place", |stand| is_own(stand, "playlist-0"));
+    stand.drag_onto("playlist-0", "playlist-1");
+    stand.wait_until("and goes back", |stand| is_own(stand, "playlist-1"));
+    for _ in 0..2 {
+        stand.right_click("playlist-0");
+        stand.click("menu: Unpin");
+        stand.cx.run_until_parked();
+    }
+    stand.wait_until("they go back among the others", |stand| !stand.has("playlist-pinned-0"));
 
     // The dialog offers the user's own playlists only, and the one chosen gets the song.
     stand.open(Page::Songs);

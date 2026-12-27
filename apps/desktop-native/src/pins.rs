@@ -75,6 +75,21 @@ impl Pins {
         self.read(cx);
     }
 
+    /// One at the top of their page takes the place of another.
+    pub fn put_first(&mut self, held: &str, onto: &str, cx: &mut Context<Self>) {
+        let place = |id: &str| self.first.iter().position(|pinned| pinned == id);
+        let (Some(from), Some(to)) = (place(held), place(onto)) else { return };
+        if from == to {
+            return;
+        }
+        let id = self.first.remove(from);
+        self.first.insert(to, id);
+        if let Some(live) = self.deck.read(cx).live() {
+            live.pin_first(&self.first);
+        }
+        self.read(cx);
+    }
+
     /// Pins the playlist to the sidebar after the others, or unpins it.
     pub fn toggle(&mut self, playlist: &str, cx: &mut Context<Self>) {
         if let Some(live) = self.deck.read(cx).live() {

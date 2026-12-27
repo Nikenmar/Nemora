@@ -592,7 +592,7 @@ impl SongList {
                 1 => title.clone(),
                 count => cx.global::<Words>().count("common.songWithCount", count),
             };
-            cx.new(|_| Chip { words, held })
+            cx.new(|_| Chip { icon: "music_note", words, held })
         })
     }
 
