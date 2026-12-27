@@ -479,7 +479,22 @@
       "isPaused": "La musica è in pausa.",
       "waits": "La musica aspetta il Wi-Fi.",
       "byHand": "La sincronizzazione automatica è disattivata: la musica parte con «Sincronizza ora».",
-      "failed": "Non riusciti: {{what}}"
+      "failed": "Non riusciti: {{what}}",
+      "stored": "Nel repository: {{what}}",
+      "alone": "Su nessun dispositivo: {{what}}",
+      "aloneHint": "Questi brani sono rimasti solo nel repository. Restano lì finché non li elimini.",
+      "bin": "Eliminato ovunque: {{what}}",
+      "binHint": "Questi brani si possono ripristinare per 30 giorni. Poi spariscono per sempre.",
+      "show": "Mostra",
+      "hide": "Nascondi",
+      "andMore": "e altri: {{what}}",
+      "delete": "Elimina",
+      "restore": "Ripristina",
+      "restoreAll": "Ripristina tutto",
+      "empty": "Svuota il cestino",
+      "forGood": "Eliminare per sempre?",
+      "forGoodHint": "Questi brani verranno tolti dal repository e non si potranno ripristinare: {{what}}.",
+      "isLeft": "ancora {{time}}"
     }
   },
   "privacySettings": {
@@ -1410,7 +1425,9 @@
     "modificationNotice": "Questa azione interesserà questi file:",
     "deleteSong": "Elimina brano",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) rimossi dal sistema.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) spostati nel cestino."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) spostati nel cestino.",
+    "everywhere": "Anche dagli altri dispositivi e da Cloud Sync",
+    "everywhereHint": "Si può ripristinare per 30 giorni nelle impostazioni di Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Seleziona le cartelle da aggiungere",

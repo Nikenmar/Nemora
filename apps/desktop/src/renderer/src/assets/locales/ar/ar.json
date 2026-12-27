@@ -548,7 +548,22 @@
       "isPaused": "الموسيقى متوقفة مؤقتًا.",
       "waits": "الموسيقى تنتظر شبكة Wi-Fi.",
       "byHand": "المزامنة التلقائية متوقفة، لذلك تنتقل الموسيقى عند الضغط على «المزامنة الآن».",
-      "failed": "لم ينجح: {{what}}"
+      "failed": "لم ينجح: {{what}}",
+      "stored": "في المستودع: {{what}}",
+      "alone": "ليست على أي جهاز: {{what}}",
+      "aloneHint": "لم تبقَ هذه الأغاني إلا في المستودع. ستبقى فيه إلى أن تحذفها.",
+      "bin": "محذوفة من كل مكان: {{what}}",
+      "binHint": "يمكن استعادة هذه الأغاني خلال 30 يومًا، ثم تختفي نهائيًا.",
+      "show": "عرض",
+      "hide": "إخفاء",
+      "andMore": "و{{what}} أخرى",
+      "delete": "حذف",
+      "restore": "استعادة",
+      "restoreAll": "استعادة الكل",
+      "empty": "إفراغ السلة",
+      "forGood": "حذف نهائي؟",
+      "forGoodHint": "ستُزال هذه الأغاني من المستودع ولن يمكن استعادتها: {{what}}.",
+      "isLeft": "متبقٍ {{time}}"
     }
   },
   "privacySettings": {
@@ -1605,7 +1620,9 @@
     "modificationNotice": "سيؤثر هذا الإجراء في هذه الملفات:",
     "deleteSong": "حذف الأغنية",
     "songPermanentlyDeleted": "تمت إزالة $t(common.songWithCount, {\"count\":{{count}}}) من النظام.",
-    "songMovedToBin": "تم نقل $t(common.songWithCount, {\"count\":{{count}}}) إلى سلة المحذوفات."
+    "songMovedToBin": "تم نقل $t(common.songWithCount, {\"count\":{{count}}}) إلى سلة المحذوفات.",
+    "everywhere": "أيضًا من الأجهزة الأخرى ومن Cloud Sync",
+    "everywhereHint": "يمكن الاستعادة خلال 30 يومًا من إعدادات Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "حدد المجلدات لإضافتها",

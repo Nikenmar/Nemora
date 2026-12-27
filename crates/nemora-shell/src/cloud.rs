@@ -96,6 +96,16 @@ impl<H: Host> Home for Desktop<H> {
         notify(&self.0, &kinds(report));
     }
 
+    /// Into the recycle bin; the library sees by itself that they are gone. One that is open somewhere
+    /// goes another time.
+    fn delete_files(&self, files: &[PathBuf]) {
+        for file in files {
+            if let Err(error) = crate::shellops::trash_item(file.to_string_lossy().into_owned()) {
+                log::warn!("cloud sync: {} was deleted elsewhere and is still here: {error}", file.display());
+            }
+        }
+    }
+
     /// A folder the library looks into, so what comes is seen by itself ([`crate::watch`]).
     fn music_folder(&self, chosen: Option<&Path>) -> Option<(PathBuf, Box<dyn Folder>)> {
         let folders = settings::music_folders(&self.0.app().read()).unwrap_or_default();

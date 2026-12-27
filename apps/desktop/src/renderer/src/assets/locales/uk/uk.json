@@ -502,7 +502,22 @@
       "isPaused": "Музику призупинено.",
       "waits": "Музика чекає на Wi-Fi.",
       "byHand": "Автоматичну синхронізацію вимкнено, тому музика піде за кнопкою «Синхронізувати».",
-      "failed": "Не вийшло: {{what}}"
+      "failed": "Не вийшло: {{what}}",
+      "stored": "У репозиторії: {{what}}",
+      "alone": "Немає на жодному пристрої: {{what}}",
+      "aloneHint": "Ці пісні лишилися тільки в репозиторії. Вони лежать там, доки ви їх не видалите.",
+      "bin": "Видалено всюди: {{what}}",
+      "binHint": "Ці пісні можна повернути протягом 30 днів. Потім вони зникнуть назавжди.",
+      "show": "Показати",
+      "hide": "Сховати",
+      "andMore": "і ще {{what}}",
+      "delete": "Видалити",
+      "restore": "Повернути",
+      "restoreAll": "Повернути всі",
+      "empty": "Очистити кошик",
+      "forGood": "Видалити назавжди?",
+      "forGoodHint": "Ці пісні буде прибрано з репозиторію, повернути їх не можна буде: {{what}}.",
+      "isLeft": "залишилося {{time}}"
     }
   },
   "privacySettings": {
@@ -1475,7 +1490,9 @@
     "modificationNotice": "Ця дія торкнеться таких файлів:",
     "deleteSong": "Видалити пісню",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}): видалено із системи.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}): переміщено до кошика."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}): переміщено до кошика.",
+    "everywhere": "Також з інших пристроїв і з Cloud Sync",
+    "everywhereHint": "Повернути можна протягом 30 днів, у налаштуваннях Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Виберіть теки для додавання",

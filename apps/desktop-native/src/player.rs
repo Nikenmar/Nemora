@@ -429,6 +429,11 @@ impl Live {
         self.cloud.as_ref().map(|last| &last.cloud)
     }
 
+    /// Whether the storage of Cloud Sync has the file of one of these songs.
+    pub fn is_in_cloud(&self, songs: &[String]) -> bool {
+        nemora_core::sync::music::is_there(&self.host.app().read(), songs).unwrap_or_default()
+    }
+
     /// Whether anything is asked of the internet.
     pub fn is_offline(&self) -> bool {
         self.is_offline

@@ -10,14 +10,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::TestAppContext;
-use nemora_app::cloud::Stage;
+use nemora_app::cloud::music::Music;
+use nemora_app::cloud::{Order, Stage};
 use nemora_core::playlists;
 use nemora_desktop_native::navigation::Page;
+use nemora_desktop_native::prompts::delete_songs;
 use serde_json::json;
 
 mod stand;
 
-use stand::{Place, Stand};
+use stand::{Place, Stand, ids};
 
 /// One account with one private repository. Whoever asks for a code has typed it already.
 fn github(folder: &Path) -> String {
@@ -51,7 +53,7 @@ fn git(folder: &Path) -> Command {
 
 fn answer(mut stream: TcpStream, own: &str, folder: &Path) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
-    let (mut first, mut length) = (String::new(), 0);
+    let (mut first, mut length, mut is_in_chunks) = (String::new(), 0, false);
     reader.read_line(&mut first)?;
     loop {
         let mut header = String::new();
@@ -60,9 +62,19 @@ fn answer(mut stream: TcpStream, own: &str, folder: &Path) -> std::io::Result<()
         if name.eq_ignore_ascii_case("content-length") {
             length = value.parse().unwrap();
         }
+        is_in_chunks |= name.eq_ignore_ascii_case("transfer-encoding");
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
+    while is_in_chunks {
+        let mut size = String::new();
+        reader.read_line(&mut size)?;
+        let Ok(size) = usize::from_str_radix(size.trim_end(), 16) else { return Ok(()) };
+        let mut chunk = vec![0; size + 2];
+        reader.read_exact(&mut chunk)?;
+        is_in_chunks = size > 0;
+        body.extend_from_slice(&chunk[..size]);
+    }
     let path = first.split(' ').nth(1).unwrap().split('?').next().unwrap();
     let said = match path {
         "/login/device/code" => json!({
@@ -119,6 +131,36 @@ fn names(stand: &mut Stand) -> Vec<String> {
     names
 }
 
+fn music(stand: &mut Stand) -> Music {
+    let cloud = stand.shell.read_with(stand.cx, |shell, _| shell.parts().cloud.clone());
+    cloud.read_with(stand.cx, |cloud, _| cloud.status().unwrap().music.clone())
+}
+
+/// A song goes from here and from the repository by the user's word, and comes back from its bin.
+fn deleted_everywhere_and_back(stand: &mut Stand) {
+    let cloud = stand.shell.read_with(stand.cx, |shell, _| shell.parts().cloud.clone());
+    cloud.update(stand.cx, |cloud, cx| cloud.order(Order::SendMusic(true), cx));
+    stand.wait_until("the music is in the repository", |stand| {
+        let weighed = music(stand).weighed;
+        weighed.is_some_and(|weighed| weighed.same == 3 && weighed.to_send.songs == 0)
+    });
+    let song = stand.with_app(ids)[0].clone();
+    let parts = stand.shell.read_with(stand.cx, |shell, _| shell.parts().clone());
+    let file = parts
+        .deck
+        .read_with(stand.cx, |deck, _| deck.live().unwrap().files(std::slice::from_ref(&song))[0].path.clone());
+    stand.cx.update(|window, cx| delete_songs::ask(vec![song], &parts, window, cx));
+    for id in ["delete-everywhere", "delete-for-good", "delete-songs"] {
+        stand.wait_for(id);
+        stand.click(id);
+    }
+    stand.wait_until("it is in the bin", |stand| music(stand).bin.len() == 1);
+    assert!(!file.exists() && music(stand).stored.songs == 2);
+    stand.wait_for("cloud-bin-restore-all");
+    stand.click("cloud-bin-restore-all");
+    stand.wait_until("it is back", |stand| music(stand).bin.is_empty() && file.exists());
+}
+
 #[gpui_kit::test]
 fn a_playlist_made_in_one_window_is_in_the_other(cx: &mut TestAppContext) {
     let (one, other, over) = (Place::new(), Place::new(), Arc::new(AtomicBool::new(false)));
@@ -139,6 +181,7 @@ fn a_playlist_made_in_one_window_is_in_the_other(cx: &mut TestAppContext) {
         assert_eq!(names(&mut stand), Vec::<String>::new());
         join(&mut stand);
         assert_eq!(names(&mut stand), ["Road", "Sea"]);
+        deleted_everywhere_and_back(&mut stand);
         stand.stop();
     }
     {

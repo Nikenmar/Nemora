@@ -456,7 +456,22 @@
       "isPaused": "Die Musik ist angehalten.",
       "waits": "Die Musik wartet auf WLAN.",
       "byHand": "Die automatische Synchronisierung ist aus, also geht die Musik erst mit „Jetzt synchronisieren“.",
-      "failed": "Nicht geklappt: {{what}}"
+      "failed": "Nicht geklappt: {{what}}",
+      "stored": "Im Repository: {{what}}",
+      "alone": "Auf keinem Gerät: {{what}}",
+      "aloneHint": "Diese Songs gibt es nur noch im Repository. Sie bleiben dort, bis du sie löschst.",
+      "bin": "Überall gelöscht: {{what}}",
+      "binHint": "Diese Songs lassen sich 30 Tage lang wiederherstellen. Danach sind sie endgültig weg.",
+      "show": "Anzeigen",
+      "hide": "Ausblenden",
+      "andMore": "und {{what}} mehr",
+      "delete": "Löschen",
+      "restore": "Wiederherstellen",
+      "restoreAll": "Alle wiederherstellen",
+      "empty": "Papierkorb leeren",
+      "forGood": "Endgültig löschen?",
+      "forGoodHint": "Diese Songs werden aus dem Repository entfernt und lassen sich nicht wiederherstellen: {{what}}.",
+      "isLeft": "noch {{time}}"
     }
   },
   "privacySettings": {
@@ -1345,7 +1360,9 @@
     "modificationNotice": "Diese Aktion betrifft folgende Dateien:",
     "deleteSong": "Song löschen",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) vom System entfernt.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) in den Papierkorb verschoben."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) in den Papierkorb verschoben.",
+    "everywhere": "Auch von den anderen Geräten und aus Cloud Sync",
+    "everywhereHint": "In den Einstellungen von Cloud Sync 30 Tage lang wiederherstellbar."
   },
   "addMusicFoldersPrompt": {
     "title": "Ordner zum Hinzufügen wählen",

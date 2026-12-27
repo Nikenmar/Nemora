@@ -456,7 +456,22 @@
       "isPaused": "संगीत रुका हुआ है।",
       "waits": "संगीत Wi-Fi का इंतज़ार कर रहा है।",
       "byHand": "अपने आप सिंक बंद है, इसलिए संगीत “अभी सिंक करें” दबाने पर जाएगा।",
-      "failed": "नहीं हो पाया: {{what}}"
+      "failed": "नहीं हो पाया: {{what}}",
+      "stored": "रिपॉज़िटरी में: {{what}}",
+      "alone": "किसी डिवाइस पर नहीं: {{what}}",
+      "aloneHint": "ये गाने अब सिर्फ़ रिपॉज़िटरी में हैं। जब तक आप इन्हें न हटाएँ, ये वहीं रहेंगे।",
+      "bin": "हर जगह से हटाए गए: {{what}}",
+      "binHint": "ये गाने 30 दिनों तक वापस लाए जा सकते हैं। उसके बाद ये हमेशा के लिए चले जाएँगे।",
+      "show": "दिखाएँ",
+      "hide": "छिपाएँ",
+      "andMore": "और {{what}}",
+      "delete": "हटाएँ",
+      "restore": "वापस लाएँ",
+      "restoreAll": "सभी वापस लाएँ",
+      "empty": "बिन खाली करें",
+      "forGood": "हमेशा के लिए हटाएँ?",
+      "forGoodHint": "ये गाने रिपॉज़िटरी से हटा दिए जाएँगे और वापस नहीं लाए जा सकेंगे: {{what}}.",
+      "isLeft": "{{time}} बाकी"
     }
   },
   "privacySettings": {
@@ -1345,7 +1360,9 @@
     "modificationNotice": "इस क्रिया से ये फ़ाइलें प्रभावित होंगी:",
     "deleteSong": "गाना हटाएँ",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) सिस्टम से हटाया गया।",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) रीसायकल बिन में ले जाया गया।"
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) रीसायकल बिन में ले जाया गया।",
+    "everywhere": "दूसरे डिवाइस और Cloud Sync से भी",
+    "everywhereHint": "Cloud Sync की सेटिंग में 30 दिनों तक वापस लाया जा सकता है।"
   },
   "addMusicFoldersPrompt": {
     "title": "जोड़ने के लिए फ़ोल्डर चुनें",

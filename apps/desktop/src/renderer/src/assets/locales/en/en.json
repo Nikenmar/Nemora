@@ -455,7 +455,22 @@
       "isPaused": "The music is on pause.",
       "waits": "The music waits for Wi-Fi.",
       "byHand": "Syncing by itself is off, so the music goes when you press “Sync now”.",
-      "failed": "Did not go: {{what}}"
+      "failed": "Did not go: {{what}}",
+      "stored": "In the repository: {{what}}",
+      "alone": "On no device: {{what}}",
+      "aloneHint": "Only the repository still has these songs. They stay there until you delete them.",
+      "bin": "Deleted everywhere: {{what}}",
+      "binHint": "These songs can be restored for 30 days. After that they are gone for good.",
+      "show": "Show",
+      "hide": "Hide",
+      "andMore": "and {{what}} more",
+      "delete": "Delete",
+      "restore": "Restore",
+      "restoreAll": "Restore all",
+      "empty": "Empty the bin",
+      "forGood": "Delete for good?",
+      "forGoodHint": "These songs are taken out of the repository and cannot be restored: {{what}}.",
+      "isLeft": "{{time}} left"
     }
   },
   "privacySettings": {
@@ -1343,7 +1358,9 @@
     "modificationNotice": "Proceeding this action affects these files :",
     "deleteSong": "Delete song",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) removed from the system.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) moved to the recycle Bin."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) moved to the recycle Bin.",
+    "everywhere": "Also from the other devices and from Cloud Sync",
+    "everywhereHint": "There they can be restored for 30 days, in the settings of Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Select folders to add",

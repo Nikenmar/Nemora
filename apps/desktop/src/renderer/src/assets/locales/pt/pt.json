@@ -479,7 +479,22 @@
       "isPaused": "A música está em pausa.",
       "waits": "A música espera o Wi-Fi.",
       "byHand": "A sincronização automática está desligada: a música vai quando você tocar em “Sincronizar agora”.",
-      "failed": "Não deu certo: {{what}}"
+      "failed": "Não deu certo: {{what}}",
+      "stored": "No repositório: {{what}}",
+      "alone": "Em nenhum dispositivo: {{what}}",
+      "aloneHint": "Estas músicas só existem no repositório. Ficam lá até você excluí-las.",
+      "bin": "Excluído em todos os lugares: {{what}}",
+      "binHint": "Estas músicas podem ser restauradas por 30 dias. Depois disso, somem para sempre.",
+      "show": "Mostrar",
+      "hide": "Ocultar",
+      "andMore": "e mais {{what}}",
+      "delete": "Excluir",
+      "restore": "Restaurar",
+      "restoreAll": "Restaurar tudo",
+      "empty": "Esvaziar a lixeira",
+      "forGood": "Excluir para sempre?",
+      "forGoodHint": "Estas músicas serão retiradas do repositório e não poderão ser restauradas: {{what}}.",
+      "isLeft": "restam {{time}}"
     }
   },
   "privacySettings": {
@@ -1410,7 +1425,9 @@
     "modificationNotice": "Esta ação afetará estes arquivos:",
     "deleteSong": "Excluir música",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) removidas do sistema.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) movidas para a lixeira."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) movidas para a lixeira.",
+    "everywhere": "Também dos outros dispositivos e do Cloud Sync",
+    "everywhereHint": "Dá para restaurar por 30 dias nas configurações do Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Selecione pastas para adicionar",

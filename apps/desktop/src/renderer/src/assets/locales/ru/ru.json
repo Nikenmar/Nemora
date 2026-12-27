@@ -502,7 +502,22 @@
       "isPaused": "Музыка на паузе.",
       "waits": "Музыка ждёт Wi-Fi.",
       "byHand": "Автоматическая синхронизация выключена, поэтому музыка пойдёт по кнопке «Синхронизировать».",
-      "failed": "Не получилось: {{what}}"
+      "failed": "Не получилось: {{what}}",
+      "stored": "В репозитории: {{what}}",
+      "alone": "Нет ни на одном устройстве: {{what}}",
+      "aloneHint": "Эти песни остались только в репозитории. Они лежат там, пока вы их не удалите.",
+      "bin": "Удалено везде: {{what}}",
+      "binHint": "Эти песни можно вернуть в течение 30 дней. Потом они исчезнут навсегда.",
+      "show": "Показать",
+      "hide": "Скрыть",
+      "andMore": "и ещё {{what}}",
+      "delete": "Удалить",
+      "restore": "Вернуть",
+      "restoreAll": "Вернуть все",
+      "empty": "Очистить корзину",
+      "forGood": "Удалить навсегда?",
+      "forGoodHint": "Эти песни будут убраны из репозитория, вернуть их будет нельзя: {{what}}.",
+      "isLeft": "осталось {{time}}"
     }
   },
   "privacySettings": {
@@ -1475,7 +1490,9 @@
     "modificationNotice": "Это действие затронет следующие файлы:",
     "deleteSong": "Удалить песню",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}): удалено из системы.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}): перемещено в корзину."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}): перемещено в корзину.",
+    "everywhere": "Также с других устройств и из Cloud Sync",
+    "everywhereHint": "Вернуть можно в течение 30 дней, в настройках Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Выберите папки для добавления",

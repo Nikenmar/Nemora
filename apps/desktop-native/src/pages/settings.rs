@@ -11,6 +11,7 @@ mod about;
 mod agents;
 mod appearance;
 mod cloud;
+mod cloud_bin;
 mod cloud_music;
 mod equalizer;
 mod headphones;

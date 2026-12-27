@@ -433,7 +433,22 @@
       "isPaused": "音乐已暂停。",
       "waits": "音乐正在等待 Wi-Fi。",
       "byHand": "自动同步已关闭，按“立即同步”时才会传输音乐。",
-      "failed": "未成功：{{what}}"
+      "failed": "未成功：{{what}}",
+      "stored": "存储库中：{{what}}",
+      "alone": "不在任何设备上：{{what}}",
+      "aloneHint": "这些歌曲只剩存储库里有。在您删除之前会一直保留。",
+      "bin": "已从所有设备删除：{{what}}",
+      "binHint": "这些歌曲可在 30 天内恢复，之后将永久消失。",
+      "show": "显示",
+      "hide": "隐藏",
+      "andMore": "还有 {{what}}",
+      "delete": "删除",
+      "restore": "恢复",
+      "restoreAll": "全部恢复",
+      "empty": "清空回收站",
+      "forGood": "永久删除？",
+      "forGoodHint": "这些歌曲将从存储库中移除，无法恢复：{{what}}。",
+      "isLeft": "剩余 {{time}}"
     }
   },
   "privacySettings": {
@@ -1280,7 +1295,9 @@
     "modificationNotice": "继续此操作将影响以下文件：",
     "deleteSong": "删除歌曲",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) 已从系统中移除。",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) 已移到回收站。"
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) 已移到回收站。",
+    "everywhere": "同时从其他设备和 Cloud Sync 中删除",
+    "everywhereHint": "30 天内可在 Cloud Sync 设置中恢复。"
   },
   "addMusicFoldersPrompt": {
     "title": "选择要添加的文件夹",

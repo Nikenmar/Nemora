@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use nemora_app::cloud::{Order, Stage};
 use nemora_app::notices::Notice;
 use nemora_i18n::{Options, Value};
 
@@ -12,7 +14,7 @@ use crate::css::tw;
 use crate::layers::{Prompt, Prompts};
 use crate::parts::Parts;
 use crate::player::SongFile;
-use crate::primitives::Checkbox;
+use crate::primitives::{Checkbox, text};
 use crate::theme::Tokens;
 use crate::words::Words;
 
@@ -28,8 +30,23 @@ pub fn ask(songs: Vec<String>, parts: &Parts, window: &mut Window, cx: &mut App)
 
 pub fn prompt(files: Vec<SongFile>, parts: &Parts, cx: &mut App) -> Prompt {
     let parts = parts.clone();
-    let view = cx.new(|_| DeleteSongs { files, parts, is_for_good: false, is_under_way: false });
+    let is_synced = parts.cloud.read(cx).status().is_some_and(|status| status.stage == Stage::On);
+    let songs = songs_of(&files);
+    let is_stored = is_synced && parts.live(cx).is_some_and(|live| live.is_in_cloud(&songs));
+    let view = cx.new(|_| DeleteSongs {
+        files,
+        parts,
+        is_for_good: false,
+        is_stored,
+        is_everywhere: false,
+        is_under_way: false,
+    });
     Prompt::new(move |_, _| view.clone())
+}
+
+/// The songs, whatever version or file of them was meant.
+fn songs_of(files: &[SongFile]) -> Vec<String> {
+    files.iter().map(|file| nemora_shell::view::parse_view_id(&file.song).0.to_owned()).collect()
 }
 
 struct DeleteSongs {
@@ -37,6 +54,9 @@ struct DeleteSongs {
     parts: Parts,
     /// Past the recycle bin.
     is_for_good: bool,
+    /// Cloud Sync has some of them.
+    is_stored: bool,
+    is_everywhere: bool,
     is_under_way: bool,
 }
 
@@ -50,9 +70,13 @@ impl DeleteSongs {
         self.is_under_way = true;
         cx.notify();
         let (count, is_for_good) = (self.files.len(), self.is_for_good);
+        let everywhere = self.is_everywhere.then(|| songs_of(&self.files));
         let prompt = cx.weak_entity();
         let window = window.window_handle();
         self.parts.after(deleted, cx, move |deleted, parts, cx| {
+            if let Some(songs) = everywhere.filter(|_| deleted.is_ok()) {
+                parts.cloud.update(cx, |cloud, cx| cloud.order(Order::DeleteEverywhere(songs), cx));
+            }
             let words = cx.global::<Words>();
             let (id, said, icon) = match &deleted {
                 Ok(()) => {
@@ -102,6 +126,17 @@ impl Render for DeleteSongs {
                         })),
                 ),
             )
+            .when(self.is_stored, |prompt| {
+                let everywhere = Checkbox::new("delete-everywhere", self.is_everywhere)
+                    .label(say("everywhere"))
+                    .disabled(self.is_under_way)
+                    .on_change(cx.listener(|prompt, is_everywhere, _, cx| {
+                        prompt.is_everywhere = *is_everywhere;
+                        cx.notify();
+                    }));
+                let hint = text(say("everywhereHint"), 12.0, 16.0, 400.0, t.ink_dim).whitespace_normal();
+                prompt.child(div().mt(tw(3.0)).flex().child(everywhere)).child(hint.mt(tw(1.0)).ml(tw(7.0)))
+            })
             .child(
                 buttons().mt(tw(6.0)).child(
                     red_button("delete-songs", say("deleteSong"))

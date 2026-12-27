@@ -479,7 +479,22 @@
       "isPaused": "La musique est en pause.",
       "waits": "La musique attend le Wi-Fi.",
       "byHand": "La synchronisation automatique est désactivée : la musique partira avec « Synchroniser ».",
-      "failed": "Échec : {{what}}"
+      "failed": "Échec : {{what}}",
+      "stored": "Dans le dépôt : {{what}}",
+      "alone": "Sur aucun appareil : {{what}}",
+      "aloneHint": "Ces titres ne sont plus que dans le dépôt. Ils y restent jusqu’à ce que vous les supprimiez.",
+      "bin": "Supprimé partout : {{what}}",
+      "binHint": "Ces titres peuvent être restaurés pendant 30 jours. Ensuite, ils disparaissent pour de bon.",
+      "show": "Afficher",
+      "hide": "Masquer",
+      "andMore": "et encore {{what}}",
+      "delete": "Supprimer",
+      "restore": "Restaurer",
+      "restoreAll": "Tout restaurer",
+      "empty": "Vider la corbeille",
+      "forGood": "Supprimer définitivement ?",
+      "forGoodHint": "Ces titres seront retirés du dépôt et ne pourront pas être restaurés : {{what}}.",
+      "isLeft": "encore {{time}}"
     }
   },
   "privacySettings": {
@@ -1410,7 +1425,9 @@
     "modificationNotice": "Cette action affectera ces fichiers :",
     "deleteSong": "Supprimer le morceau",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) supprimés du système.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) déplacés vers la corbeille."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) déplacés vers la corbeille.",
+    "everywhere": "Aussi des autres appareils et de Cloud Sync",
+    "everywhereHint": "Restauration possible pendant 30 jours, dans les réglages de Cloud Sync."
   },
   "addMusicFoldersPrompt": {
     "title": "Sélectionner les dossiers à ajouter",

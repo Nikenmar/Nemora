@@ -10,6 +10,7 @@ use nemora_core::{playlists, settings};
 use nemora_i18n::Options;
 
 use super::cloud::{Cloud, row, said, small, title, wrong};
+use super::cloud_bin::stored;
 use super::placed;
 use super::storage::size_words;
 use crate::css::{css, tw};
@@ -68,16 +69,17 @@ impl Cloud {
 }
 
 /// `24 songs · 1.2 GB`.
-fn weight(load: Load, words: &Words) -> String {
+pub(super) fn weight(load: Load, words: &Words) -> String {
     let songs = words.count("common.songWithCount", load.songs);
     match load.bytes {
         0 => songs.to_string(),
+        bytes if load.songs == 0 => size_words(bytes as f64, words),
         bytes => format!("{songs} · {}", size_words(bytes as f64, words)),
     }
 }
 
 /// A line of `cloudSync.music` that tells how much of something there is.
-fn told(key: &str, what: String, words: &Words, t: &Tokens) -> Div {
+pub(super) fn told(key: &str, what: String, words: &Words, t: &Tokens) -> Div {
     small(words.with(&format!("cloudSync.music.{key}"), &Options::new().text("what", what)), t)
 }
 
@@ -93,7 +95,7 @@ fn time_left(seconds: u64, words: &Words) -> String {
     }
 }
 
-pub fn music(cloud: &Cloud, status: &Status, t: &Tokens, cx: &App) -> Div {
+pub fn music(cloud: &Cloud, status: &Status, t: &Tokens, cx: &Context<Cloud>) -> Div {
     let (music, words) = (&status.music, cx.global::<Words>());
     let weighed = music.weighed.clone().unwrap_or_default();
     let by_hand = (!status.is_automatic && (music.sends || music.wish != Wish::Nothing))
@@ -112,6 +114,7 @@ pub fn music(cloud: &Cloud, status: &Status, t: &Tokens, cx: &App) -> Div {
         .children((weighed.different > 0 || is_told_of_edits(music, &weighed)).then(|| different(cloud, music, t, cx)))
         .child(giving(cloud, music, &weighed, words, t))
         .child(taking(cloud, music, &weighed, words, t))
+        .children(stored(cloud, music, t, cx))
 }
 
 /// Files that are here have other tags elsewhere, and nothing is taken here by itself.

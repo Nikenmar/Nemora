@@ -63,7 +63,7 @@ impl CloudSync {
 #[cfg(feature = "parity")]
 mod pretended {
     use nemora_app::cloud::github::Repository;
-    use nemora_app::cloud::music::{Load, Moving, Music, Way, Weighed};
+    use nemora_app::cloud::music::{Load, Moving, Music, Stored, Way, Weighed};
     use nemora_app::cloud::{Counts, Doing, Member, Past, Problem, Seen, Stage, Status, Wish};
 
     /// 27 December 2026, 14:05 in London.
@@ -159,6 +159,19 @@ mod pretended {
                 Status { music: Music { is_paused: true, failed, ..takes }, is_automatic: false, ..on }
             }
             "music-full" => Status { music: Music { problem: Some(Problem::NoRoom(3 << 30)), ..takes }, ..on },
+            "music-bin" => {
+                let song = |name: &str, megabytes: u64, days: i64| Stored {
+                    song: name.into(),
+                    name: name.into(),
+                    size: megabytes << 20,
+                    at: nemora_core::time::now_ms() - days * 24 * HOUR,
+                };
+                let weighed = Some(Weighed { same: 1797, ..Weighed::default() });
+                let alone = vec![song("Artist - Only in the repository", 31, 90)].into();
+                let bin = vec![song("Artist - Deleted today", 28, 0), song("Artist - Deleted long ago", 9, 27)].into();
+                let stored = load(1798, 36_500);
+                Status { music: Music { weighed, wish: Wish::All, stored, alone, bin, ..sends }, ..on }
+            }
             "music-done" => {
                 let weighed = Some(Weighed { same: 1799, ..Weighed::default() });
                 Status { music: Music { weighed, wish: Wish::All, ..sends }, ..on }

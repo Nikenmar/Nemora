@@ -623,7 +623,9 @@ impl Carrier {
         self.lacking.clear();
         self.weigh()?;
         // By then the library has looked at what came.
-        self.due = (!self.came.is_empty()).then_some((self.now)() + MINUTE);
+        if !self.came.is_empty() {
+            self.due = Some((self.now)() + MINUTE);
+        }
         Ok(())
     }
 
@@ -653,7 +655,7 @@ impl Carrier {
     }
 
     /// Deletes what the user has deleted everywhere; what waits for a word to the system.
-    fn delete(&self, files: &[Mine]) -> Vec<PathBuf> {
+    fn delete(&mut self, files: &[Mine]) -> Vec<PathBuf> {
         let files: Vec<PathBuf> = files.iter().map(|mine| mine.file.clone()).filter(|file| file.exists()).collect();
         if files.is_empty() {
             return files;
@@ -664,6 +666,10 @@ impl Carrier {
         if !free.is_empty() {
             self.home.delete_files(&free);
             self.home.music_came();
+            // One that is open somewhere cannot go yet.
+            if free.iter().any(|file| file.exists()) {
+                self.due = Some((self.now)() + AGAIN[2]);
+            }
         }
         locked
     }

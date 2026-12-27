@@ -6,6 +6,7 @@ use nemora_app::cloud::github::Repository;
 use nemora_app::cloud::{Counts, Doing, Member, Order, Past, Problem, Seen, Stage, Status, named};
 use nemora_i18n::Options;
 
+use super::cloud_bin::List;
 use super::cloud_music::{Lists, music};
 use super::storage::size_words;
 use super::{Saved, placed};
@@ -25,6 +26,8 @@ pub struct Cloud {
     pub(super) parts: Parts,
     /// What the music can be chosen by.
     pub(super) lists: Lists,
+    /// Whose songs are shown by name.
+    pub(super) open_list: Option<List>,
     pub(super) _reading: Task<()>,
 }
 
@@ -44,7 +47,7 @@ impl Cloud {
             }
         })
         .detach();
-        let mut cloud = Self { parts, lists: Lists::default(), _reading: Task::ready(()) };
+        let mut cloud = Self { parts, lists: Lists::default(), open_list: None, _reading: Task::ready(()) };
         cloud.read_lists(cx);
         cloud
     }
@@ -162,7 +165,7 @@ impl Cloud {
             .child(row().child(join.pending(status.doing.is_some())).child(self.cancel(cx)))
     }
 
-    fn on(&self, status: &Status, t: &Tokens, cx: &App) -> Div {
+    fn on(&self, status: &Status, t: &Tokens, cx: &Context<Self>) -> Div {
         let words = cx.global::<Words>();
         let state = match (status.doing, &status.problem, status.synced_at) {
             (Some(Doing::Looking), ..) => at_work("cloudSync.looking", t, cx),

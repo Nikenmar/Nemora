@@ -433,7 +433,22 @@
       "isPaused": "음악이 일시정지되었습니다.",
       "waits": "Wi-Fi를 기다리는 중입니다.",
       "byHand": "자동 동기화가 꺼져 있어 “지금 동기화”를 누르면 음악이 전송됩니다.",
-      "failed": "실패: {{what}}"
+      "failed": "실패: {{what}}",
+      "stored": "저장소에 있음: {{what}}",
+      "alone": "어느 기기에도 없음: {{what}}",
+      "aloneHint": "이 노래들은 저장소에만 남아 있습니다. 삭제할 때까지 그대로 보관됩니다.",
+      "bin": "모든 곳에서 삭제됨: {{what}}",
+      "binHint": "이 노래들은 30일 동안 복원할 수 있습니다. 그 뒤에는 영구히 사라집니다.",
+      "show": "보기",
+      "hide": "숨기기",
+      "andMore": "외 {{what}}",
+      "delete": "삭제",
+      "restore": "복원",
+      "restoreAll": "모두 복원",
+      "empty": "휴지통 비우기",
+      "forGood": "영구히 삭제할까요?",
+      "forGoodHint": "이 노래들은 저장소에서 제거되며 복원할 수 없습니다: {{what}}.",
+      "isLeft": "{{time}} 남음"
     }
   },
   "privacySettings": {
@@ -1280,7 +1295,9 @@
     "modificationNotice": "이 작업은 다음 파일에 영향을 줍니다:",
     "deleteSong": "노래 삭제",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) 시스템에서 제거됨.",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) 휴지통으로 이동됨."
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) 휴지통으로 이동됨.",
+    "everywhere": "다른 기기와 Cloud Sync에서도 삭제",
+    "everywhereHint": "30일 동안 Cloud Sync 설정에서 복원할 수 있습니다."
   },
   "addMusicFoldersPrompt": {
     "title": "추가할 폴더 선택",

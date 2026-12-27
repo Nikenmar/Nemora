@@ -433,7 +433,22 @@
       "isPaused": "音楽は一時停止中です。",
       "waits": "Wi-Fi を待っています。",
       "byHand": "自動の同期がオフなので、音楽は「今すぐ同期」で送られます。",
-      "failed": "できなかったもの: {{what}}"
+      "failed": "できなかったもの: {{what}}",
+      "stored": "リポジトリ内: {{what}}",
+      "alone": "どのデバイスにもない曲: {{what}}",
+      "aloneHint": "これらの曲はリポジトリにだけ残っています。削除するまでそのまま残ります。",
+      "bin": "すべての場所から削除: {{what}}",
+      "binHint": "これらの曲は30日間は元に戻せます。その後は完全に消えます。",
+      "show": "表示",
+      "hide": "隠す",
+      "andMore": "ほか {{what}}",
+      "delete": "削除",
+      "restore": "元に戻す",
+      "restoreAll": "すべて元に戻す",
+      "empty": "ごみ箱を空にする",
+      "forGood": "完全に削除しますか？",
+      "forGoodHint": "これらの曲はリポジトリから取り除かれ、元に戻せません: {{what}}",
+      "isLeft": "残り {{time}}"
     }
   },
   "privacySettings": {
@@ -1280,7 +1295,9 @@
     "modificationNotice": "この操作は次のファイルに影響します:",
     "deleteSong": "曲を削除",
     "songPermanentlyDeleted": "$t(common.songWithCount, {\"count\":{{count}}}) をシステムから削除しました。",
-    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) をごみ箱に移動しました。"
+    "songMovedToBin": "$t(common.songWithCount, {\"count\":{{count}}}) をごみ箱に移動しました。",
+    "everywhere": "ほかのデバイスと Cloud Sync からも削除する",
+    "everywhereHint": "30日間は Cloud Sync の設定から元に戻せます。"
   },
   "addMusicFoldersPrompt": {
     "title": "追加するフォルダーを選択",
