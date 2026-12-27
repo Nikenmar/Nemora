@@ -221,7 +221,10 @@ impl Home for House {
         Some((path.clone(), Box::new(music::Drive(path, *self.room.lock().unwrap()))))
     }
     fn music_came(&self) {
-        music::scan(&mut self.db.lock().unwrap(), &self.root);
+        // With this file beside its music the library takes its time, as that of a phone does.
+        if !self.root.join("scans later").exists() {
+            music::scan(&mut self.db.lock().unwrap(), &self.root);
+        }
     }
     fn may_carry(&self) -> bool {
         *self.has_wifi.lock().unwrap()

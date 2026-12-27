@@ -189,6 +189,18 @@ fn music_goes_when_the_user_says_so_and_comes_where_it_is_wanted() {
     b.ask(Order::Sync);
     b.ask(Order::TakeMusic(Wish::All));
     assert_eq!(b.files().len(), 4, "chosen anew it comes again");
+    // The library sees it for the first time when it is about to go.
+    std::fs::write(b.root.join("scans later"), "").unwrap();
+    for _ in 0..2 {
+        b.scan();
+        std::fs::remove_file(b.root.join("Music/2.wav")).unwrap();
+        b.scan();
+        wait(1);
+        b.ask(Order::TakeMusic(Wish::All));
+        assert_eq!(b.files().len(), 4, "also when it was deleted as soon as it came");
+    }
+    std::fs::remove_file(b.root.join("scans later")).unwrap();
+    b.scan();
 
     b.ask(Order::Leave);
     b.run(MINUTE);

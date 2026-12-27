@@ -432,7 +432,11 @@ impl Carrier {
         match errand {
             Errand::Order(order) => match order {
                 Order::SendMusic(sends) => self.choose(|kept| kept.sends = sends),
-                Order::TakeMusic(wish) => self.choose(|kept| (kept.wish, kept.chosen_at) = (wish, now)),
+                Order::TakeMusic(wish) => {
+                    // One that came a moment ago may be deleted already; one that is there is not fetched twice.
+                    self.came.clear();
+                    self.choose(|kept| (kept.wish, kept.chosen_at) = (wish, now));
+                }
                 Order::MusicInto(folder) => self.choose(|kept| kept.folder = Some(folder)),
                 Order::PauseMusic(is_paused) => self.choose(|kept| kept.is_paused = is_paused),
                 Order::Settle { is_mine } => (self.settled, self.due) = (Some(is_mine), Some(now)),
