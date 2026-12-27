@@ -47,6 +47,10 @@ pub trait Home: Send + 'static {
     fn secret(&self) -> Option<String>;
     fn keep_secret(&self, secret: Option<&str>) -> Result<(), String>;
     fn device(&self) -> Device;
+    /// For how long after the start, in ms, everything else goes first.
+    fn settles_in(&self) -> i64 {
+        5_000
+    }
     /// The status is another one.
     fn told(&self);
     /// Something came: what is on the screen is to be read again.
@@ -411,7 +415,7 @@ impl Worker {
             devices,
             is_possible: github.is_known(),
         };
-        let rhythm = Rhythm::new(now_ms(), home.revision());
+        let rhythm = Rhythm::new(now_ms(), home.revision(), home.settles_in());
         Self {
             home,
             github,
@@ -559,7 +563,7 @@ impl Worker {
             Order::SetAutomatic(is_automatic) => {
                 self.kept.is_automatic = is_automatic;
                 self.keep();
-                self.rhythm = Rhythm::new((self.now)(), self.home.revision());
+                self.rhythm = Rhythm::new((self.now)(), self.home.revision(), 0);
             }
             Order::Leave => {
                 self.keep_token(None);
@@ -574,7 +578,10 @@ impl Worker {
                 (self.is_hidden, self.is_resting) = (false, false);
                 match self.choosing {
                     Some(_) => self.choose(),
-                    None => self.rhythm.wake((self.now)()),
+                    None => {
+                        self.rhythm.wake((self.now)());
+                        self.step();
+                    }
                 }
             }
             Order::Hidden => (self.is_hidden, self.is_resting) = (true, false),

@@ -232,7 +232,7 @@ impl Pc {
         let mut worker = Worker::new(Box::new(house), github, open);
         page.set(Arc::clone(&worker.status)).unwrap();
         worker.now = || CLOCK.get();
-        worker.rhythm = Rhythm::new(CLOCK.get(), 0);
+        worker.rhythm = Rhythm::new(CLOCK.get(), 0, 5_000);
         Self { name, db, secret, told, worker }
     }
 
@@ -490,7 +490,6 @@ fn a_phone_in_a_pocket_only_sends_and_one_that_is_put_down_asks_for_nothing() {
     a.worker.obey(Order::Sync);
     wait(MINUTE);
     b.worker.obey(Order::Woke);
-    b.run(5_000);
     assert!(b.playlists().contains(&"Rain".to_owned()), "back at the screen it asks at once");
 
     // Only the user can mend this, so nothing waits for a better moment.

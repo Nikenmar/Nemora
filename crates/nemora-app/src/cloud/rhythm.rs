@@ -12,10 +12,9 @@
 /// Milliseconds.
 const SECOND: i64 = 1000;
 const MINUTE: i64 = 60 * SECOND;
-const START: i64 = 5 * SECOND;
 const ASK: i64 = 5 * MINUTE;
 /// Asked again when the user comes back to the window, unless it was only now.
-const LOOK_BACK: i64 = MINUTE;
+const LOOK_BACK: i64 = 15 * SECOND;
 const QUIET: i64 = MINUTE;
 const PAUSE: i64 = 5 * MINUTE;
 const LONGEST: i64 = 15 * MINUTE;
@@ -47,15 +46,15 @@ pub struct Rhythm {
 }
 
 impl Rhythm {
-    /// A first sync soon after the start.
-    pub fn new(now: i64, revision: u64) -> Self {
+    /// A first sync as soon as the start is over, in `settles_in`.
+    pub fn new(now: i64, revision: u64, settles_in: i64) -> Self {
         Self {
             asked: now,
             revision,
             since: None,
             has_edits: None,
             failures: 0,
-            again: Some(now + START),
+            again: Some(now + settles_in),
             is_stuck: false,
         }
     }
@@ -109,7 +108,7 @@ impl Rhythm {
     /// Everything is on both sides; `revision` is the library's before it, so what changed meanwhile
     /// is looked at again.
     pub fn synced(&mut self, now: i64, revision: u64) {
-        *self = Self { again: None, asked: now, ..Self::new(now, revision) };
+        *self = Self { again: None, asked: now, ..Self::new(now, revision, 0) };
     }
 
     /// It will pass, or only the user can mend it.
@@ -122,7 +121,10 @@ impl Rhythm {
     /// The user is back at the window, or the network is.
     pub fn wake(&mut self, now: i64) {
         if self.again.is_some() {
-            self.again = Some(now);
+            // Not while everything else starts.
+            if self.failures > 0 {
+                self.again = Some(now);
+            }
         } else if now - self.asked >= LOOK_BACK {
             self.asked = now - ASK;
         }
@@ -136,7 +138,7 @@ mod tests {
     /// The turns of so many minutes, a step of five seconds, with the library changing at `changes`
     /// (seconds) and holding edits or not.
     fn turns(minutes: i64, changes: &[i64], has_edits: bool) -> Vec<(i64, Turn)> {
-        let mut rhythm = Rhythm::new(0, 0);
+        let mut rhythm = Rhythm::new(0, 0, 5 * SECOND);
         rhythm.synced(0, 0);
         let mut out = Vec::new();
         for now in (0..minutes * 60).step_by(5) {
@@ -174,7 +176,7 @@ mod tests {
 
     #[test]
     fn it_begins_with_a_sync_and_waits_longer_after_every_failure() {
-        let mut rhythm = Rhythm::new(0, 0);
+        let mut rhythm = Rhythm::new(0, 0, 5 * SECOND);
         assert_eq!(rhythm.turn(0, 0), Turn::Rest);
         let mut tries = Vec::new();
         for now in (0..100 * 60).step_by(5) {
@@ -191,12 +193,25 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_asks_at_once_but_not_in_the_middle_of_a_start() {
+        let mut rhythm = Rhythm::new(0, 0, 5 * SECOND);
+        rhythm.wake(SECOND);
+        assert_eq!(rhythm.turn(SECOND, 0), Turn::Rest);
+        assert_eq!(rhythm.turn(5 * SECOND, 0), Turn::Sync);
+        rhythm.synced(6 * SECOND, 0);
+        rhythm.wake(20 * SECOND);
+        assert_eq!(rhythm.turn(20 * SECOND, 0), Turn::Rest, "it was asked only now");
+        rhythm.wake(21 * SECOND);
+        assert_eq!(rhythm.turn(21 * SECOND, 0), Turn::Ask);
+    }
+
+    #[test]
     fn a_clock_set_back_does_not_stop_it() {
-        let mut rhythm = Rhythm::new(0, 0);
+        let mut rhythm = Rhythm::new(0, 0, 5 * SECOND);
         rhythm.synced(1_000_000 * SECOND, 0);
         assert_eq!(rhythm.turn(0, 0), Turn::Rest);
         assert_eq!(rhythm.turn(ASK, 0), Turn::Ask);
-        let mut rhythm = Rhythm::new(1_000_000 * SECOND, 0);
+        let mut rhythm = Rhythm::new(1_000_000 * SECOND, 0, 5 * SECOND);
         assert_eq!(rhythm.turn(0, 0), Turn::Sync);
     }
 }
