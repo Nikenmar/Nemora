@@ -574,7 +574,8 @@
     "rediscoverThreshold30": "30 天",
     "rediscoverThreshold60": "60 天",
     "rediscoverThreshold90": "90 天",
-    "rediscoverRefreshSuccess": "“重新发现”已刷新：{{count}} 首曲目。"
+    "rediscoverRefreshSuccess": "“重新发现”已刷新：{{count}} 首曲目。",
+    "system": "系统"
   },
   "albumsPage": {
     "empty": "这里什么都没有..."

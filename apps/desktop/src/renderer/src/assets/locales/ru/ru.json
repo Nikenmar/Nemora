@@ -661,7 +661,8 @@
     "rediscoverThreshold30": "30 дней",
     "rediscoverThreshold60": "60 дней",
     "rediscoverThreshold90": "90 дней",
-    "rediscoverRefreshSuccess": "«Вспомнить забытое» обновлено, треков: {{count}}."
+    "rediscoverRefreshSuccess": "«Вспомнить забытое» обновлено, треков: {{count}}.",
+    "system": "Системные"
   },
   "albumsPage": {
     "empty": "Здесь ничего нет..."

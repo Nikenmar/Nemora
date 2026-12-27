@@ -17,7 +17,7 @@ use crate::player::{Press, Source};
 use crate::primitives::focus::{focus, outline};
 use crate::primitives::link::{cut, link};
 use crate::primitives::touch::{Over, Touch, Touched, closer, lifted, touch};
-use crate::primitives::{Checkbox, glyph, label, text, windowed};
+use crate::primitives::{Checkbox, SectionTitle, glyph, label, text, windowed};
 use crate::selection::Kind;
 use crate::shell::placed;
 use crate::song_list::artist;
@@ -43,6 +43,8 @@ pub struct Cards {
     kind: Kind,
     things: Rc<Vec<Thing>>,
     placing: Placing,
+    /// In a grid: how many come before those under a title of their own, and that title.
+    apart: Option<(usize, SharedString)>,
     /// The cards rise in, one after another, when they are first drawn.
     rises: Option<motion::Rising>,
 }
@@ -70,7 +72,7 @@ impl Cards {
 
     pub fn new(parts: &Parts, kind: Kind, cx: &mut Context<Self>) -> Self {
         cx.observe(&parts.selection, |_, _, cx| cx.notify()).detach();
-        Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid, rises: None }
+        Self { parts: parts.clone(), kind, things: Rc::default(), placing: Placing::Grid, apart: None, rises: None }
     }
 
     pub fn things(&self) -> &Rc<Vec<Thing>> {
@@ -80,6 +82,11 @@ impl Cards {
     pub fn show(&mut self, things: Vec<Thing>, cx: &mut Context<Self>) {
         self.things = Rc::new(things);
         cx.notify();
+    }
+
+    /// Of a grid: those after the first `count` stand below them, under this title.
+    pub fn set_apart(&mut self, count: usize, title: SharedString) {
+        self.apart = Some((count, title));
     }
 
     /// The cards rise in, one after another, when they are first drawn (the first Home of a session).
@@ -515,11 +522,26 @@ impl Render for Cards {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.placing {
             Placing::Grid => {
-                let cards = cx.entity();
-                let grid = windowed::grid("cards", self.things.len(), self.cell(), move |range, window, cx| {
-                    cards.update(cx, |cards, cx| cards.cards(range, window, cx))
-                });
-                placed(div(), &Self::outer_box()).child(grid)
+                let (cards, cell) = (cx.entity(), self.cell());
+                let grid = |id: &'static str, of: Range<usize>| {
+                    let cards = cards.clone();
+                    windowed::grid(id, of.len(), cell, move |range, window, cx| {
+                        let range = of.start + range.start..of.start + range.end;
+                        cards.update(cx, |cards, cx| cards.cards(range, window, cx))
+                    })
+                };
+                let count = self.things.len();
+                let page = placed(div(), &Self::outer_box());
+                // With nothing above them there is nothing to be apart from.
+                match self.apart.clone().filter(|(first, _)| (1..count).contains(first)) {
+                    Some((first, title)) => page
+                        .child(grid("cards", 0..first))
+                        .child(
+                            div().debug_selector(|| "cards-apart".into()).pt(tw(2.0)).child(SectionTitle::new(title)),
+                        )
+                        .child(grid("cards-below", first..count)),
+                    None => page.child(grid("cards", 0..count)),
+                }
             }
             Placing::Lines(most) => {
                 let count = self.things.len().min(most);

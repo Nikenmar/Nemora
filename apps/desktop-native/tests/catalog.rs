@@ -93,6 +93,7 @@ fn playlists_are_made_renamed_written_and_deleted(cx: &mut TestAppContext) {
     stand.open(Page::Playlists);
     stand.wait_for("playlist-2");
     assert!(!stand.has("playlist-3"));
+    assert!(!stand.has("cards-apart"), "nothing of the user's to be apart from");
 
     // The three the application keeps are not to be renamed or deleted.
     stand.right_click("playlist-0");
@@ -111,14 +112,17 @@ fn playlists_are_made_renamed_written_and_deleted(cx: &mut TestAppContext) {
     stand.wait_for("playlist-3");
     assert!(!stand.has("playlist-save"));
 
-    // From A to Z it is the first.
+    // The user's own come first, the application's below them under a title.
+    stand.wait_for("cards-apart");
+    assert!(stand.place("cards-apart", 0.5).y > stand.place("playlist-0", 0.5).y);
+    assert!(stand.place("cards-apart", 0.5).y < stand.place("playlist-1", 0.5).y);
     stand.right_click("playlist-0");
     stand.click("menu: Rename playlist");
     stand.wait_for("playlist-save");
     stand.cx.simulate_input("Zenith");
     stand.click("playlist-save");
-    stand.wait_until("the new name sorts it last", |stand| {
-        stand.right_click("playlist-3");
+    stand.wait_until("under any name it stays before them", |stand| {
+        stand.right_click("playlist-0");
         let is_there = stand.has("menu: Rename playlist");
         stand.cx.simulate_keystrokes("escape");
         is_there

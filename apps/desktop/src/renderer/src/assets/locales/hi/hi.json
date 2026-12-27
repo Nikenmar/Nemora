@@ -603,7 +603,8 @@
     "rediscoverThreshold30": "30 दिन",
     "rediscoverThreshold60": "60 दिन",
     "rediscoverThreshold90": "90 दिन",
-    "rediscoverRefreshSuccess": "फिर से खोजें ताज़ा: {{count}} ट्रैक।"
+    "rediscoverRefreshSuccess": "फिर से खोजें ताज़ा: {{count}} ट्रैक।",
+    "system": "सिस्टम"
   },
   "albumsPage": {
     "empty": "यहाँ कुछ नहीं है..."

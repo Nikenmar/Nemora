@@ -574,7 +574,8 @@
     "rediscoverThreshold30": "30 日",
     "rediscoverThreshold60": "60 日",
     "rediscoverThreshold90": "90 日",
-    "rediscoverRefreshSuccess": "再発見を更新しました: {{count}} 曲。"
+    "rediscoverRefreshSuccess": "再発見を更新しました: {{count}} 曲。",
+    "system": "システム"
   },
   "albumsPage": {
     "empty": "ここには何もありません..."

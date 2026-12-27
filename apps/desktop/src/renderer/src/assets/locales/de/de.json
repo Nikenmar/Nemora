@@ -603,7 +603,8 @@
     "rediscoverThreshold30": "30 Tage",
     "rediscoverThreshold60": "60 Tage",
     "rediscoverThreshold90": "90 Tage",
-    "rediscoverRefreshSuccess": "Wiederentdecken aktualisiert: {{count}} Titel."
+    "rediscoverRefreshSuccess": "Wiederentdecken aktualisiert: {{count}} Titel.",
+    "system": "System"
   },
   "albumsPage": {
     "empty": "Hier ist nichts..."

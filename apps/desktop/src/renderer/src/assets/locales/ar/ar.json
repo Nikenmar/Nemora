@@ -719,7 +719,8 @@
     "rediscoverThreshold30": "30 يومًا",
     "rediscoverThreshold60": "60 يومًا",
     "rediscoverThreshold90": "90 يومًا",
-    "rediscoverRefreshSuccess": "تم تحديث إعادة الاكتشاف: {{count}} مقطوعة."
+    "rediscoverRefreshSuccess": "تم تحديث إعادة الاكتشاف: {{count}} مقطوعة.",
+    "system": "النظام"
   },
   "albumsPage": {
     "empty": "لا يوجد شيء هنا..."

@@ -661,7 +661,8 @@
     "rediscoverThreshold30": "30 днів",
     "rediscoverThreshold60": "60 днів",
     "rediscoverThreshold90": "90 днів",
-    "rediscoverRefreshSuccess": "«Згадати забуте» оновлено, треків: {{count}}."
+    "rediscoverRefreshSuccess": "«Згадати забуте» оновлено, треків: {{count}}.",
+    "system": "Системні"
   },
   "albumsPage": {
     "empty": "Тут нічого немає..."

@@ -19,7 +19,7 @@ use crate::primitives::{Button, Dropdown, EmptyState, TitleContainer, Variant};
 use crate::prompts::{name_playlist, spotify_import};
 use crate::selection::Kind;
 use crate::shelf::{self, Changed};
-use crate::things;
+use crate::things::{self, Thing};
 use crate::words::Words;
 
 const EVERYTHING: &str = "notSelected";
@@ -95,6 +95,10 @@ impl CatalogPage {
                 }
                 let mut things = things::all(reader, kind, &sort)?;
                 things.retain(|thing| !is_liked || thing.is_liked);
+                if kind == Kind::Playlists {
+                    // A pinned one stands where the user put it.
+                    things.sort_by_key(is_apart);
+                }
                 if let Some(order) = mosaics {
                     things::lay_mosaics(reader, &mut things, order)?;
                 }
@@ -102,7 +106,17 @@ impl CatalogPage {
             },
             |page, things, cx| {
                 match things {
-                    Ok(things) => page.cards.update(cx, |cards, cx| cards.show(things, cx)),
+                    Ok(things) => {
+                        let first = things.iter().take_while(|thing| !is_apart(thing)).count();
+                        let title = cx.global::<Words>().t("playlistsPage.system");
+                        let is_split = page.kind == Kind::Playlists;
+                        page.cards.update(cx, |cards, cx| {
+                            if is_split {
+                                cards.set_apart(first, title);
+                            }
+                            cards.show(things, cx);
+                        });
+                    }
                     Err(error) => log::warn!("the {}s: {error}", page.kind.noun()),
                 }
                 page.is_read = true;
@@ -243,6 +257,11 @@ fn sort_name(kind: Kind) -> &'static str {
         Kind::Playlists => "playlistsPage",
         _ => "albumsPage",
     }
+}
+
+/// Whether it is a playlist of the application's own, which stand below the user's.
+fn is_apart(playlist: &Thing) -> bool {
+    things::is_system(&playlist.id) && !playlist.is_pinned
 }
 
 fn is_changed(kind: Kind, batch: &Batch) -> bool {

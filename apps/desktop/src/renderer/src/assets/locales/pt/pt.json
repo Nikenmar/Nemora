@@ -632,7 +632,8 @@
     "rediscoverThreshold30": "30 dias",
     "rediscoverThreshold60": "60 dias",
     "rediscoverThreshold90": "90 dias",
-    "rediscoverRefreshSuccess": "Redescobrir atualizado: {{count}} faixas."
+    "rediscoverRefreshSuccess": "Redescobrir atualizado: {{count}} faixas.",
+    "system": "Do sistema"
   },
   "albumsPage": {
     "empty": "Não há nada aqui..."

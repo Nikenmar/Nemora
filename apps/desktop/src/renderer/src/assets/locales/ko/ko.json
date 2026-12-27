@@ -574,7 +574,8 @@
     "rediscoverThreshold30": "30일",
     "rediscoverThreshold60": "60일",
     "rediscoverThreshold90": "90일",
-    "rediscoverRefreshSuccess": "다시 발견 새로 고침: 트랙 {{count}}개."
+    "rediscoverRefreshSuccess": "다시 발견 새로 고침: 트랙 {{count}}개.",
+    "system": "시스템"
   },
   "albumsPage": {
     "empty": "여기에는 아무것도 없습니다..."
