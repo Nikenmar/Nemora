@@ -12,8 +12,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use nemora_core::db::Db;
 use nemora_core::settings;
 use nemora_core::sync::SyncError;
+pub use nemora_core::sync::music::Kept as Stored;
 use nemora_core::sync::music::{self, Away, Carried, Mine, Pace, Pieces, Wish};
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +39,8 @@ const FAILED: i64 = 60 * MINUTE;
 const FIRST: u64 = 48 << 20;
 /// At the end of a round the line is not full, and a new token begins one anew.
 const ROUND: u64 = 16 << 30;
+/// What nobody needs in the storage is looked for this often.
+const TIDY: i64 = 24 * 60 * MINUTE;
 /// Stays free on the disk.
 const SPARE: u64 = 1 << 30;
 /// How many of the songs that did not go are named.
@@ -71,6 +75,9 @@ impl Errand {
                 | Order::Settle { .. }
                 | Order::Carry
                 | Order::PauseMusic(_)
+                | Order::DeleteEverywhere(_)
+                | Order::Restore(_)
+                | Order::EmptyBin(_)
                 | Order::Leave => true,
                 Order::SetAutomatic(is_automatic) => !is_automatic,
                 _ => false,
@@ -156,6 +163,14 @@ pub struct Music {
     pub failed: Vec<(String, String)>,
     /// Files that would get other tags if the user allowed it ([`Order::Carry`]).
     pub locked: Arc<[PathBuf]>,
+    /// Files of songs that were deleted everywhere, which go when the user allows it to the system.
+    pub to_delete: Arc<[PathBuf]>,
+    /// All songs in the storage.
+    pub stored: Load,
+    /// Those of them that are on no device.
+    pub alone: Arc<[Stored]>,
+    /// Deleted everywhere, and still to be had.
+    pub bin: Arc<[Stored]>,
 }
 
 /// What the user chose, between the starts.
@@ -170,6 +185,8 @@ struct Kept {
     is_paused: bool,
     /// The user took the others' tags, though nothing else is taken here, and not all are here yet.
     takes_tags: bool,
+    /// When what nobody needs was last taken out of the storage.
+    tidied_at: i64,
 }
 
 /// The way under way: what is told of it, and whether somebody wants it to stop.
@@ -283,6 +300,8 @@ pub(super) struct Carrier {
     is_resting: bool,
     /// The user's word on the songs that are different, to be done.
     settled: Option<bool>,
+    /// Songs that are not whole in the storage.
+    lacking: HashSet<String>,
     /// Songs that came and that the library has not seen yet.
     came: HashSet<String>,
     failed: HashMap<String, i64>,
@@ -359,6 +378,7 @@ impl Carrier {
             is_asked: false,
             is_resting: false,
             settled: None,
+            lacking: HashSet::new(),
             came: HashSet::new(),
             failed: HashMap::new(),
             failures: 0,
@@ -441,6 +461,17 @@ impl Carrier {
                 Order::PauseMusic(is_paused) => self.choose(|kept| kept.is_paused = is_paused),
                 Order::Settle { is_mine } => (self.settled, self.due) = (Some(is_mine), Some(now)),
                 Order::Carry => (self.is_asked, self.waits_to_hear, self.due) = (true, false, Some(now)),
+                Order::DeleteEverywhere(songs) => self.change_bin(|db| music::discard(db, &songs)),
+                Order::Restore(songs) => {
+                    self.is_asked = true;
+                    self.change_bin(|db| music::restore(db, &songs));
+                }
+                Order::EmptyBin(songs) => {
+                    self.change_bin(|db| music::empty(db, &songs));
+                    // The pieces go when the others can know of it.
+                    self.waits_to_hear = true;
+                    self.keep(|kept| kept.tidied_at = 0);
+                }
                 Order::SetAutomatic(_) => self.due = Some(now),
                 Order::Woke => {
                     self.is_resting = false;
@@ -464,11 +495,23 @@ impl Carrier {
             Errand::Left => {
                 self.choose(|kept| *kept = Kept::default());
                 (self.storage, self.due, self.heard, self.settled) = (None, None, None, None);
+                self.lacking.clear();
                 self.came.clear();
                 self.say(|music| *music = Music::default());
             }
             Errand::Rest => self.is_resting = true,
             Errand::Finish(_) => {}
+        }
+    }
+
+    /// The user's word on what is in the storage; the others hear of it at once.
+    fn change_bin(&mut self, change: impl Fn(&mut Db) -> Result<(), SyncError>) {
+        match self.home.library(&mut |db| change(db)) {
+            Ok(()) => {
+                self.due = Some((self.now)());
+                let _ = self.data.send(Message::Carried);
+            }
+            Err(error) => self.say(|music| music.problem = Some(error.into())),
         }
     }
 
@@ -548,6 +591,9 @@ impl Carrier {
         }
         let todo = self.weigh()?;
         let is_asked = std::mem::take(&mut self.is_asked);
+        if todo.is_empty() && !self.kept.is_paused && (is_automatic || is_asked) {
+            self.tidy()?;
+        }
         if todo.is_empty() || self.kept.is_paused || !(is_automatic || is_asked) {
             self.say(|music| music.waits = false);
             return Ok(());
@@ -574,10 +620,52 @@ impl Carrier {
             self.is_asked = is_asked;
         }
         done?;
+        self.lacking.clear();
         self.weigh()?;
         // By then the library has looked at what came.
         self.due = (!self.came.is_empty()).then_some((self.now)() + MINUTE);
         Ok(())
+    }
+
+    /// Once a day, when nothing else is to do: takes out of the storage what nobody needs, and looks
+    /// whether everything else is there.
+    fn tidy(&mut self) -> Result<(), End> {
+        let now = (self.now)();
+        let is_heard = self.heard.is_some_and(|heard| (0..=FRESH).contains(&(now - heard)));
+        if !is_heard || (0..TIDY).contains(&(now - self.kept.tidied_at)) {
+            return Ok(());
+        }
+        let place = self.access.place().ok_or(End::Stopped)?;
+        let home = Arc::clone(&self.home);
+        let library = |work: &mut dyn FnMut(&mut _) -> _| home.library(work);
+        let (gone, lacking) = with_open(&self.access, now, &place, &mut self.storage, self.open.as_ref(), |storage| {
+            Ok((music::clean(&library, storage.as_mut())?, music::lacking(&library, storage.as_mut())?))
+        })?;
+        if gone + lacking.len() > 0 {
+            log::info!("cloud music: {gone} pieces nobody needs are gone, {} songs are not whole", lacking.len());
+        }
+        self.keep(|kept| kept.tidied_at = now);
+        if !lacking.is_empty() {
+            self.due = Some(now);
+        }
+        self.lacking = lacking;
+        Ok(())
+    }
+
+    /// Deletes what the user has deleted everywhere; what waits for a word to the system.
+    fn delete(&self, files: &[Mine]) -> Vec<PathBuf> {
+        let files: Vec<PathBuf> = files.iter().map(|mine| mine.file.clone()).filter(|file| file.exists()).collect();
+        if files.is_empty() {
+            return files;
+        }
+        let locked = self.home.locked(&files);
+        let is_locked: HashSet<&PathBuf> = locked.iter().collect();
+        let free: Vec<PathBuf> = files.into_iter().filter(|file| !is_locked.contains(file)).collect();
+        if !free.is_empty() {
+            self.home.delete_files(&free);
+            self.home.music_came();
+        }
+        locked
     }
 
     fn weigh(&mut self) -> Result<Todo, End> {
@@ -586,17 +674,21 @@ impl Carrier {
         let home = Arc::clone(&self.home);
         music::look_at_files(&|work| home.library(work), &mut |more| road.goes_on(more))?;
         let settled = self.settled.take();
-        let (mut standing, mut wanted) = Default::default();
+        let (mut standing, mut wanted): (music::Standing, Vec<Away>) = Default::default();
+        let (mut stored, mut alone, mut bin) = Default::default();
         self.home.library(&mut |db| {
-            standing = music::standing(db)?;
+            standing = music::standing(db, &self.lacking)?;
             if let Some(is_mine) = settled {
                 let songs = [&standing.different[..], &standing.to_change[..]].concat();
                 music::settle(db, &songs, is_mine)?;
-                standing = music::standing(db)?;
+                standing = music::standing(db, &self.lacking)?;
             }
             wanted = music::wanted(db, standing.away.clone(), &self.kept.wish, self.kept.chosen_at)?;
+            stored = music::stored(db)?;
+            (alone, bin) = (music::on_no_device(db)?, music::in_bin(db)?);
             Ok(())
         })?;
+        let to_delete = self.delete(&standing.to_delete);
         let takes_tags = settled.map_or(self.kept.takes_tags, |is_mine| !is_mine) && !standing.to_change.is_empty();
         if takes_tags != self.kept.takes_tags {
             self.keep(|kept| kept.takes_tags = takes_tags);
@@ -621,7 +713,11 @@ impl Carrier {
             wanted: Load::away(&wanted),
         };
         self.show_choice();
-        self.say(|music| (music.weighed, music.moving, music.locked) = (Some(weighed), None, locked.into()));
+        self.say(|music| {
+            (music.weighed, music.moving, music.locked) = (Some(weighed), None, locked.into());
+            (music.to_delete, music.alone, music.bin) = (to_delete.into(), alone.into(), bin.into());
+            music.stored = Load { songs: stored.0, bytes: stored.1 };
+        });
         let now = (self.now)();
         self.failed.retain(|_, at| (0..FAILED).contains(&(now - *at)));
         let goes = |song: &String| self.is_asked || !self.failed.contains_key(song);

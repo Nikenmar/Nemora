@@ -55,6 +55,13 @@ impl Pieces for Shelf {
         vec![self]
     }
 
+    fn drop(&mut self, pieces: &dyn Fn(&str, i64) -> bool, _: &str) -> Result<usize, SyncError> {
+        let mut hub = self.0.hub()?;
+        let before = hub.pieces.len();
+        hub.pieces.retain(|name, _| !pieces(name, i64::MAX));
+        Ok(before - hub.pieces.len())
+    }
+
     fn small(&mut self, ids: &[&str]) -> Result<HashMap<String, Vec<u8>>, SyncError> {
         let hub = self.0.hub()?;
         Ok(ids.iter().map(|id| ((*id).to_owned(), hub.pieces[*id][16..].to_vec())).collect())
@@ -475,4 +482,70 @@ fn real_music_goes_through_a_real_repository() {
     a.finish(Duration::from_secs(10));
     b.finish(Duration::from_secs(10));
     println!("closed in {:.1} s", began.elapsed().as_secs_f64());
+}
+
+#[test]
+fn a_song_deleted_everywhere_goes_from_all_devices_and_from_the_storage() {
+    let (hub, mut a, mut b) = two(3);
+    a.ask(Order::SendMusic(true));
+    b.ask(Order::TakeMusic(Wish::All));
+    b.ask(Order::Sync);
+    b.run(2 * MINUTE);
+    a.run(6 * MINUTE);
+    assert_eq!((a.music().stored, b.music().stored), (load(3), load(3)));
+    // 1, 2 and 3, as the storage names them.
+    let songs = {
+        use nemora_core::library::{SongScope, SongSort, songs};
+        let rows = songs(&a.db.lock().unwrap(), &SongScope::All, &SongSort::TitleAsc, 0, 10).unwrap().rows;
+        let mut rows: Vec<_> = rows.into_iter().map(|row| (row.title, row.song_id)).collect();
+        rows.sort();
+        rows.into_iter().map(|(_, song)| song).collect::<Vec<_>>()
+    };
+
+    // The system of B asks its user first about one of the two.
+    b.locked.lock().unwrap().push("2.wav");
+    a.ask(Order::DeleteEverywhere(songs[..2].to_vec()));
+    assert_eq!((a.files(), a.music().bin.len(), a.music().stored), (vec!["3.wav".to_owned()], 2, load(1)));
+    b.run(6 * MINUTE);
+    assert_eq!((b.files().len(), b.music().to_delete.len(), b.music().bin.len()), (2, 1, 2));
+    b.locked.lock().unwrap().clear();
+    b.ask(Order::Carry);
+    assert_eq!((b.files().len(), b.music().to_delete.len()), (1, 0));
+
+    // One of them was a mistake; A takes no music, but this is its own.
+    let pieces = hub.lock().unwrap().pieces.len();
+    b.ask(Order::Restore(songs[..1].to_vec()));
+    a.run(6 * MINUTE);
+    assert_eq!((a.files().len(), b.files().len(), hub.lock().unwrap().pieces.len()), (2, 2, pieces));
+
+    // The other goes for good.
+    a.ask(Order::EmptyBin(songs[1..2].to_vec()));
+    assert_eq!((a.music().bin.len(), hub.lock().unwrap().pieces.len()), (0, pieces - 1));
+    b.run(6 * MINUTE);
+    assert_eq!((b.music().bin.len(), b.music().stored, b.music().problem), (0, load(2), None));
+
+    // A piece is lost: who has the song sends it again within a day.
+    let lost = hub.lock().unwrap().pieces.keys().find(|name| name.starts_with("audio")).unwrap().clone();
+    hub.lock().unwrap().pieces.remove(&lost);
+    wait(25 * 60 * MINUTE);
+    a.ask(Order::Sync);
+    a.run(MINUTE);
+    assert!(hub.lock().unwrap().pieces.contains_key(&lost));
+}
+
+#[test]
+fn songs_that_are_on_no_device_are_told_of_and_stay() {
+    let (hub, mut a, mut b) = two(2);
+    a.ask(Order::SendMusic(true));
+    std::fs::remove_file(a.root.join("Music/1.wav")).unwrap();
+    a.scan();
+    a.ask(Order::Sync);
+    b.run(6 * MINUTE);
+    for pc in [&a, &b] {
+        assert_eq!((pc.music().alone.len(), pc.music().stored), (1, load(2)));
+    }
+    let pieces = hub.lock().unwrap().pieces.len();
+    wait(40 * 24 * 60 * MINUTE);
+    a.ask(Order::Sync);
+    assert_eq!((a.music().alone.len(), hub.lock().unwrap().pieces.len()), (1, pieces));
 }

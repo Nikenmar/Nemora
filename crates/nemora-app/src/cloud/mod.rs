@@ -77,6 +77,9 @@ pub trait Home: Send + Sync + 'static {
     fn replace_file(&self, file: &Path, make: &mut MakeFile) -> nemora_core::Result<()> {
         nemora_core::safe_file::change(file, make)
     }
+    /// Deletes music files, to where the user can find them again if there is such a place. What did not
+    /// go is still there and is asked for another time.
+    fn delete_files(&self, files: &[PathBuf]);
     /// Whether the connection is one for gigabytes.
     fn may_carry(&self) -> bool {
         true
@@ -123,6 +126,12 @@ pub enum Order {
     /// [`Music::locked`] to be changed, or the system gives its time for what the user began.
     Carry,
     PauseMusic(bool),
+    /// Deletes songs on every device and in the storage, where they are kept in a bin for a while.
+    DeleteEverywhere(Vec<String>),
+    /// Takes songs out of that bin: they come back to the devices that had them.
+    Restore(Vec<String>),
+    /// Gives up songs of the bin for good.
+    EmptyBin(Vec<String>),
 }
 
 enum Message {
@@ -666,7 +675,10 @@ impl Worker {
             | Order::MusicInto(_)
             | Order::Settle { .. }
             | Order::Carry
-            | Order::PauseMusic(_) => {}
+            | Order::PauseMusic(_)
+            | Order::DeleteEverywhere(_)
+            | Order::Restore(_)
+            | Order::EmptyBin(_) => {}
         }
     }
 

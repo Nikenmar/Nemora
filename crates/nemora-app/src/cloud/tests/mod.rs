@@ -226,6 +226,9 @@ impl Home for House {
             music::scan(&mut self.db.lock().unwrap(), &self.root);
         }
     }
+    fn delete_files(&self, files: &[PathBuf]) {
+        files.iter().for_each(|file| std::fs::remove_file(file).unwrap());
+    }
     fn may_carry(&self) -> bool {
         *self.has_wifi.lock().unwrap()
     }
