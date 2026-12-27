@@ -527,7 +527,7 @@
       },
       "sync": {
         "name": "Cloud Sync",
-        "what": "GitHub, only after you sign in for it (Settings, Nemora Cloud Sync): your listens, playlists, tierlists, favorites, duels, lyrics and the list of your songs go to a private repository of your own. The music files do not."
+        "what": "GitHub, only after you sign in for it (Settings, Nemora Cloud Sync): your listens, playlists, tierlists, favorites, duels, lyrics and the list of your songs go to a private repository of your own. The music files go only if you turn that on there."
       }
     },
     "localTitle": "Stays on this computer",

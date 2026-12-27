@@ -551,7 +551,7 @@
       },
       "sync": {
         "name": "Cloud Sync",
-        "what": "GitHub, solo después de iniciar sesión para ello (Ajustes, Nemora Cloud Sync): tus escuchas, listas, tierlists, favoritos, duelos, letras y la lista de tus canciones van a un repositorio privado tuyo. Los archivos de música no."
+        "what": "GitHub, solo después de iniciar sesión para ello (Ajustes, Nemora Cloud Sync): tus escuchas, listas, tierlists, favoritos, duelos, letras y la lista de tus canciones van a un repositorio privado tuyo. Los archivos de música solo si lo activas allí."
       }
     },
     "localTitle": "Se queda en este ordenador",

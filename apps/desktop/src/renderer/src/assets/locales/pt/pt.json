@@ -551,7 +551,7 @@
       },
       "sync": {
         "name": "Cloud Sync",
-        "what": "GitHub, só depois que você entra para isso (Configurações, Nemora Cloud Sync): suas audições, playlists, tierlists, favoritas, duelos, letras e a lista das suas músicas vão para um repositório privado seu. Os arquivos de música não."
+        "what": "GitHub, só depois que você entra para isso (Configurações, Nemora Cloud Sync): suas audições, playlists, tierlists, favoritas, duelos, letras e a lista das suas músicas vão para um repositório privado seu. Os arquivos de música só vão se você ativar isso lá."
       }
     },
     "localTitle": "Fica neste computador",

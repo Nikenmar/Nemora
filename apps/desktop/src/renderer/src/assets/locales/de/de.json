@@ -528,7 +528,7 @@
       },
       "sync": {
         "name": "Cloud Sync",
-        "what": "GitHub, erst nachdem du dich dafür anmeldest (Einstellungen, Nemora Cloud Sync): Wiedergaben, Playlists, Tierlists, Favoriten, Duelle, Songtexte und die Liste deiner Songs gehen in dein eigenes privates Repository. Die Musikdateien nicht."
+        "what": "GitHub, erst nachdem du dich dafür anmeldest (Einstellungen, Nemora Cloud Sync): Wiedergaben, Playlists, Tierlists, Favoriten, Duelle, Songtexte und die Liste deiner Songs gehen in dein eigenes privates Repository. Die Musikdateien nur, wenn du das dort einschaltest."
       }
     },
     "localTitle": "Bleibt auf diesem Computer",

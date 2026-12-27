@@ -551,7 +551,7 @@
       },
       "sync": {
         "name": "Cloud Sync",
-        "what": "GitHub, seulement après vous y être connecté (Réglages, Nemora Cloud Sync) : vos écoutes, playlists, tierlists, favoris, duels, paroles et la liste de vos morceaux vont dans un dépôt privé à vous. Pas les fichiers de musique."
+        "what": "GitHub, seulement après vous y être connecté (Réglages, Nemora Cloud Sync) : vos écoutes, playlists, tierlists, favoris, duels, paroles et la liste de vos morceaux vont dans un dépôt privé à vous. Les fichiers de musique seulement si vous l’activez là."
       }
     },
     "localTitle": "Reste sur cet ordinateur",
