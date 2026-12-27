@@ -12,6 +12,8 @@ build that knows only format 1 leaves the storage alone and asks to be updated.
   storage moved on meanwhile, nothing is written and the device starts again. History is one line.
 - Names hold on every device: a song by its audio (`identity-v1.md`), a version by `uid`, a song not
   found yet by `<source>:<the id it had there>`. Row numbers and file paths never leave a device.
+- What is read is not trusted: a line whose id, time, number or path no device would write is left out
+  alone, and the rest of its file is taken (`Record::is_sane` in `sync/record.rs`).
 - What can be computed is not sent: roll-ups, ratings, Smart Shuffle's signals.
 - A library that never synced, or whose `sync_*` tables were emptied, compares everything again and
   loses nothing.
@@ -96,6 +98,10 @@ use that are gone for good; those no song speaks of a week after anything was la
 for its device may not have told of them yet, and only while they are less than a fifth of all. A branch
 something goes from begins anew with one commit without a parent, by compare-and-swap; one with nothing
 left is deleted. A device that finds a piece of a `file` fact missing and has the song sends it again.
+
+A file gets its name on a device only when it is music: the ending and the first bytes of a known format,
+sound that is read to the end, little else inside, and the song it was told to be. The same is checked
+before it is sent. A `file` fact with other sound than the song here never changes the file here.
 
 A picture in `pictures/` no playlist names goes along with another push.
 
