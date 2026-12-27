@@ -19,7 +19,7 @@ const APP: &str = "nemora-cloud-sync";
 /// What a new repository is called unless the user says otherwise.
 const REPOSITORY: &str = "nemora-vault";
 
-type Ask = Box<dyn Fn(&HttpRequest) -> std::result::Result<HttpResponse, TransportError> + Send>;
+type Ask = Box<dyn Fn(&HttpRequest) -> std::result::Result<HttpResponse, TransportError> + Send + Sync>;
 
 pub struct GitHub {
     ask: Ask,
@@ -77,7 +77,7 @@ type Result<T> = std::result::Result<T, Trouble>;
 
 impl GitHub {
     pub fn new(
-        ask: impl Fn(&HttpRequest) -> std::result::Result<HttpResponse, TransportError> + Send + 'static,
+        ask: impl Fn(&HttpRequest) -> std::result::Result<HttpResponse, TransportError> + Send + Sync + 'static,
     ) -> Self {
         Self {
             ask: Box::new(ask),

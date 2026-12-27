@@ -72,7 +72,7 @@ fn size_of(path: &Path) -> u64 {
 }
 
 #[cfg(windows)]
-fn disk(path: &Path) -> (u64, u64) {
+pub(crate) fn disk(path: &Path) -> (u64, u64) {
     use std::os::windows::ffi::OsStrExt;
     use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::PCWSTR};
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -83,7 +83,7 @@ fn disk(path: &Path) -> (u64, u64) {
 }
 
 #[cfg(not(windows))]
-fn disk(_path: &Path) -> (u64, u64) {
+pub(crate) fn disk(_path: &Path) -> (u64, u64) {
     (0, 0)
 }
 

@@ -14,7 +14,9 @@ pub use carry::{Carried, Coming, Folder, PlainFolder, Replace, change, safe_path
 pub use pieces::Piece;
 pub(crate) use pieces::{HEAD, Recipe, content_len, path_of, piece_at};
 pub use standing::{Away, Mine, Standing, Wish, look_at_files, name_of, settle, standing, wanted};
-pub(crate) use standing::{keep, note_sent};
+pub(crate) use standing::keep;
+#[cfg(test)]
+pub(crate) use standing::note_sent;
 
 use super::Result;
 use crate::db::Db;

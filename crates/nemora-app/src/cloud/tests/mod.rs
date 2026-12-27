@@ -1,7 +1,10 @@
 //! The service from the first click on, with a GitHub and a storage of the test's own and a clock
 //! that it moves.
 
+mod music;
+
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use nemora_core::playlists;
@@ -36,6 +39,11 @@ struct Hub {
     asked: Vec<String>,
     /// Every state of the only storage there is.
     states: Vec<BTreeMap<String, Vec<u8>>>,
+    /// The pieces of music in it, and how many times some were put there.
+    pieces: HashMap<String, Vec<u8>>,
+    puts: usize,
+    /// Happens in the middle of the next piece that is fetched.
+    in_the_middle: Option<Box<dyn FnOnce() + Send>>,
 }
 
 type Shared<T> = Arc<Mutex<T>>;
@@ -163,6 +171,10 @@ impl Storage for Shelf {
 
 struct House {
     name: &'static str,
+    /// Where its music is, made when it is first needed.
+    root: PathBuf,
+    room: Arc<Mutex<Option<u64>>>,
+    has_wifi: Arc<Mutex<bool>>,
     db: Shared<Db>,
     secret: Shared<Option<String>>,
     /// Copies made aside, and times something came.
@@ -199,6 +211,16 @@ impl Home for House {
     fn came(&self, _: &Report) {
         self.told.lock().unwrap().1 += 1;
     }
+    fn music_folder(&self, chosen: Option<&Path>) -> Option<(PathBuf, Box<dyn Folder>)> {
+        let path = chosen.map_or_else(|| self.root.join("Music"), Path::to_owned);
+        Some((path.clone(), Box::new(music::Drive(path, *self.room.lock().unwrap()))))
+    }
+    fn music_came(&self) {
+        music::scan(&mut self.db.lock().unwrap(), &self.root);
+    }
+    fn may_carry(&self) -> bool {
+        *self.has_wifi.lock().unwrap()
+    }
 }
 
 struct Pc {
@@ -206,20 +228,48 @@ struct Pc {
     db: Shared<Db>,
     secret: Shared<Option<String>>,
     told: Shared<(usize, usize)>,
+    root: Root,
+    room: Arc<Mutex<Option<u64>>>,
+    has_wifi: Arc<Mutex<bool>>,
     worker: Worker,
+    /// What the thread of the music asks of the other.
+    orders: Receiver<Message>,
+    errands: Sender<Errand>,
+    carrier: Carrier,
+}
+
+/// A folder that is gone with the test.
+struct Root(PathBuf);
+
+impl std::ops::Deref for Root {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl Pc {
     fn new(name: &'static str, hub: &Shared<Hub>) -> Self {
         let db = Arc::new(Mutex::new(Db::open_in_memory().unwrap()));
-        Self::with(name, hub, db, Arc::default())
+        let root = std::env::temp_dir().join(format!("nemora-service-{}", nemora_core::ids::random()));
+        Self::with(name, hub, db, Arc::default(), Root(root))
     }
 
     /// Nemora started on a library that is there already.
-    fn with(name: &'static str, hub: &Shared<Hub>, db: Shared<Db>, secret: Shared<Option<String>>) -> Self {
+    fn with(name: &'static str, hub: &Shared<Hub>, db: Shared<Db>, secret: Shared<Option<String>>, root: Root) -> Self {
         let (told, page) = (Arc::default(), Arc::new(OnceLock::new()));
+        let (room, has_wifi) = (Arc::default(), Arc::new(Mutex::new(true)));
         let house = House {
             name,
+            root: root.to_path_buf(),
+            room: Arc::clone(&room),
+            has_wifi: Arc::clone(&has_wifi),
             db: Arc::clone(&db),
             secret: Arc::clone(&secret),
             told: Arc::clone(&told),
@@ -229,15 +279,23 @@ impl Pc {
         let github = GitHub::new(move |request| asked.lock().unwrap().answer(request));
         let open: Open =
             Box::new(move |_, token| Box::new(Shelf { hub: Arc::clone(&stored), token: token.to_owned(), seen: None }));
-        let mut worker = Worker::new(Box::new(house), github, open);
+        let ((asks, orders), (errands, sent)) = (channel(), channel());
+        let mut worker = Worker::new(Arc::new(house), github, open, errands.clone());
+        let pieces = Arc::clone(hub);
+        let open: OpenMusic = Box::new(move |_, token| {
+            Box::new(music::Shelf(Shelf { hub: Arc::clone(&pieces), token: token.to_owned(), seen: None }))
+        });
+        let mut carrier = Carrier::new(&worker, open, asks, sent);
+        carrier.now = || CLOCK.get();
+        carrier.begin_at(CLOCK.get());
         page.set(Arc::clone(&worker.status)).unwrap();
         worker.now = || CLOCK.get();
         worker.rhythm = Rhythm::new(CLOCK.get(), 0, 5_000);
-        Self { name, db, secret, told, worker }
+        Self { name, db, secret, told, root, room, has_wifi, worker, orders, errands, carrier }
     }
 
     fn again(self, hub: &Shared<Hub>) -> Self {
-        Self::with(self.name, hub, self.db, self.secret)
+        Self::with(self.name, hub, self.db, self.secret, self.root)
     }
 
     fn status(&self) -> Status {
@@ -249,7 +307,32 @@ impl Pc {
         for _ in 0..ms / 5_000 {
             wait(5_000);
             self.worker.step();
+            self.carry();
         }
+    }
+
+    /// Both threads until neither has a word for the other.
+    fn carry(&mut self) {
+        loop {
+            self.carrier.hear();
+            self.carrier.step();
+            let mut is_asked = false;
+            while let Ok(message) = self.orders.try_recv() {
+                assert!(matches!(message, Message::Carried));
+                self.worker.carried();
+                is_asked = true;
+            }
+            if !is_asked {
+                return;
+            }
+        }
+    }
+
+    /// As the page asks for it.
+    fn ask(&mut self, order: Order) {
+        self.errands.send(Errand::Order(order.clone())).unwrap();
+        self.worker.obey(order);
+        self.carry();
     }
 
     fn join(&mut self) {
@@ -513,10 +596,12 @@ fn the_last_sync_goes_out_before_the_application() {
     a.create("Road");
     let (orders, asked) = channel();
     let status = Arc::clone(&a.worker.status);
-    let cloud = Cloud { orders, status };
-    let worker = a.worker;
-    let thread = std::thread::spawn(move || worker.run(&asked));
+    let cloud = Cloud { orders, errands: a.errands.clone(), status };
+    let (worker, carrier) = (a.worker, a.carrier);
+    let threads = [std::thread::spawn(move || worker.run(&asked)), std::thread::spawn(move || carrier.run())];
     cloud.finish(Duration::from_secs(10));
-    thread.join().unwrap();
+    for thread in threads {
+        thread.join().unwrap();
+    }
     assert_eq!(hub.lock().unwrap().states.len(), 2);
 }

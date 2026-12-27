@@ -1,10 +1,13 @@
 //! Nemora Cloud Sync on the desktop: `nemora_app::cloud` at home in the open profile.
 
+use std::path::{Path, PathBuf};
+
 use nemora_app::cloud::github::GitHub;
 use nemora_app::cloud::{Cloud, Home};
 use nemora_app::net::NetClient;
 use nemora_core::db::Db;
 use nemora_core::settings;
+use nemora_core::sync::music::{Coming, Folder, PlainFolder};
 use nemora_core::sync::{Device, Report, SyncError};
 use serde_json::Value;
 
@@ -87,6 +90,33 @@ impl<H: Host> Home for Desktop<H> {
     fn came(&self, report: &Report) {
         notify(&self.0, &kinds(report));
     }
+
+    /// A folder the library looks into, so what comes is seen by itself ([`crate::watch`]).
+    fn music_folder(&self, chosen: Option<&Path>) -> Option<(PathBuf, Box<dyn Folder>)> {
+        let folders = settings::music_folders(&self.0.app().read()).unwrap_or_default();
+        let paths: Vec<PathBuf> = folders.into_iter().map(|folder| folder.path).collect();
+        let found = paths.iter().find(|path| Some(path.as_path()) == chosen).or(paths.first())?.clone();
+        Some((found.clone(), Box::new(OnDisk(PlainFolder(found)))))
+    }
+}
+
+/// A folder that knows how much room there is.
+struct OnDisk(PlainFolder);
+
+impl Folder for OnDisk {
+    fn begin(&self, path: &str, size: u64) -> std::io::Result<Box<dyn Coming>> {
+        self.0.begin(path, size)
+    }
+
+    fn has(&self, path: &str, song: &str) -> bool {
+        self.0.has(path, song)
+    }
+
+    fn room(&self) -> Option<u64> {
+        // Nobody can say what a network folder has left: it is found out on the way.
+        let (free, all) = crate::appdata::disk(&self.0.0);
+        (all > 0).then_some(free)
+    }
 }
 
 /// What the pages are to read again after a sync.
@@ -101,6 +131,8 @@ fn kinds(report: &Report) -> Vec<&'static str> {
                 &["songs/listeningData", "playlists/history", "playlists/rediscover", "userData/recentlyPlayedSongs"]
             }
             "lyrics" => &["songs/lyrics"],
+            // Nothing on the pages tells of them.
+            "file" | "have" => &[],
             _ => &["songs"],
         });
     }
@@ -197,6 +229,23 @@ mod tests {
         home.back_up().unwrap();
         assert_eq!(std::fs::read_dir(folder.join("one/backups")).unwrap().count(), 2);
         drop((home, other));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn music_is_put_into_a_folder_of_the_library_or_nowhere() {
+        let folder = std::env::temp_dir().join(format!("nemora-cloud-{}", nemora_core::ids::random()));
+        let home = Desktop(Native::new(App::open(&folder.join("profile")).unwrap(), |_, _| {}));
+        let into = |chosen: Option<&Path>| home.music_folder(chosen).map(|(path, _)| path);
+        assert_eq!(into(Some(&folder)), None);
+        let (one, two) = (folder.join("one"), folder.join("two"));
+        for path in [&one, &two] {
+            std::fs::create_dir_all(path).unwrap();
+            settings::add_music_folder(&home.0.app().read(), path).unwrap();
+        }
+        assert_eq!((into(None), into(Some(&two)), into(Some(&folder))), (Some(one.clone()), Some(two), Some(one)));
+        assert!(cfg!(not(windows)) || home.music_folder(None).unwrap().1.room().is_some());
+        drop(home);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

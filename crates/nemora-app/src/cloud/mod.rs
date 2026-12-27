@@ -1,26 +1,32 @@
 //! Nemora Cloud Sync as an application has it: signing in, the repository, the first meeting, and
 //! from then on a sync now and again. What the libraries do with each other is `nemora_core::sync`.
 //!
-//! All of it happens on one thread of its own. The application gives it a [`Home`] (the library, a
-//! place for the token, ears) and [`Order`]s, and shows its [`Status`].
+//! All of it happens on two threads of its own: one for what is known of the music, which is little
+//! and urgent, and one for the [`music`] itself. The application gives them a [`Home`] (the library, a
+//! place for the token, ears) and [`Order`]s, and shows their [`Status`].
 
+mod access;
 pub mod github;
+pub mod music;
 pub mod rhythm;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use nemora_core::db::Db;
 use nemora_core::settings;
-use nemora_core::sync::{self, Device, Git, Report, Storage, SyncError, Trouble};
+use nemora_core::sync::music::{Folder, Pieces, Wish};
+use nemora_core::sync::{self, Device, Git, GitMusic, Report, Storage, SyncError, Trouble};
 use serde::{Deserialize, Serialize};
 
-use github::{Answer, Code, GitHub, Repository, Token};
+use access::Access;
+use github::{Answer, Code, GitHub, Repository};
+use music::{Carrier, Errand, Music};
 use rhythm::{Rhythm, Turn};
 
 /// `settings_device` key of what is kept between the starts. The token is not in it.
@@ -29,14 +35,12 @@ const KEPT: &str = "cloud";
 const PAST: usize = 20;
 /// The library's changes are looked at this often.
 const STEP: Duration = Duration::from_secs(5);
-/// A token is renewed this long before it ends.
-const RENEWED_BEFORE: i64 = 10 * 60_000;
 /// While the user makes a repository and gives access to it, GitHub is asked about it this often, and
 /// not longer than this.
 const CHOOSING: (i64, i64) = (5_000, 30 * 60_000);
 
 /// What the application is for the cloud.
-pub trait Home: Send + 'static {
+pub trait Home: Send + Sync + 'static {
     /// Lends the library for writing.
     fn library(&self, work: &mut dyn FnMut(&mut Db) -> Result<(), SyncError>) -> Result<(), SyncError>;
     /// Grows with every change of the library that somebody could notice.
@@ -55,7 +59,24 @@ pub trait Home: Send + 'static {
     fn told(&self);
     /// Something came: what is on the screen is to be read again.
     fn came(&self, report: &Report);
+    /// Where the music that comes is put: into this folder, or into the usual one when none was chosen
+    /// or it is no folder of the library any more. `None`: there is no place for it.
+    fn music_folder(&self, chosen: Option<&Path>) -> Option<(PathBuf, Box<dyn Folder>)>;
+    /// Files of songs came or have other tags: the library is to look at its folders, if it does not
+    /// by itself.
+    fn music_came(&self) {}
+    /// Puts in the place of a music file what a function writes beside it.
+    fn replace_file(&self, file: &Path, make: &mut MakeFile) -> nemora_core::Result<()> {
+        nemora_core::safe_file::change(file, make)
+    }
+    /// Whether the connection is one for gigabytes.
+    fn may_carry(&self) -> bool {
+        true
+    }
 }
+
+/// Writes a file at the path it is given.
+pub type MakeFile<'a> = dyn FnMut(&Path) -> nemora_core::Result<()> + 'a;
 
 /// What the user asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,10 +101,23 @@ pub enum Order {
     /// The screens are gone, but music goes on: what is played goes out, what is new elsewhere can
     /// wait until somebody looks.
     Hidden,
+    /// Whether the music of this device goes into the storage.
+    SendMusic(bool),
+    /// What comes from there. What was deleted here before comes again.
+    TakeMusic(Wish),
+    /// The folder it is put into.
+    MusicInto(PathBuf),
+    /// About songs whose tags were never the same: these of this device are right, or the others.
+    Settle {
+        is_mine: bool,
+    },
+    PauseMusic(bool),
 }
 
 enum Message {
     Order(Order),
+    /// Music has gone or come: the others are to know of it, and it is to know of the others.
+    Carried,
     /// Nobody looks and nothing plays; answered with whether something still waits to go out.
     Rest(Sender<bool>),
     /// The last sync before the application goes.
@@ -140,6 +174,12 @@ pub enum Problem {
     /// The user said no on GitHub, or the code has ended.
     Denied,
     TooLate,
+    /// The library has no folder the music could be put into.
+    NoFolder,
+    /// So many bytes are missing on the disk.
+    NoRoom(u64),
+    /// Somebody wanted it to stop: nothing is wrong, and nobody is told.
+    Stopped,
 }
 
 impl Problem {
@@ -158,6 +198,9 @@ impl Problem {
             Self::Library(_) => "library",
             Self::Denied => "denied",
             Self::TooLate => "tooLate",
+            Self::NoFolder => "noFolder",
+            Self::NoRoom(_) => "noRoom",
+            Self::Stopped => "away",
         }
     }
 
@@ -173,7 +216,7 @@ impl Problem {
 
     /// Whether it may be gone the next time, without the user.
     pub fn will_pass(&self) -> bool {
-        matches!(self, Self::Away(_) | Self::Odd(_) | Self::Behind | Self::Busy | Self::Library(_))
+        matches!(self, Self::Away(_) | Self::Odd(_) | Self::Behind | Self::Busy | Self::Library(_) | Self::NoRoom(_))
     }
 }
 
@@ -199,7 +242,7 @@ impl From<SyncError> for Problem {
             broken @ SyncError::Broken { .. } => Self::Broken(broken.to_string()),
             SyncError::Behind => Self::Behind,
             SyncError::Busy => Self::Busy,
-            SyncError::Stopped => Self::Away(String::new()),
+            SyncError::Stopped => Self::Stopped,
         }
     }
 }
@@ -209,7 +252,7 @@ pub type Counts = BTreeMap<String, usize>;
 
 /// What the user knows these kinds as, in the order they are told (`cloudSync.kinds` of the
 /// catalogues), each with those of the storage.
-const NAMED: [(&str, &[&str]); 9] = [
+const NAMED: [(&str, &[&str]); 10] = [
     ("plays", &["play", "day"]),
     ("edits", &["doc"]),
     ("favorites", &["heart"]),
@@ -219,6 +262,7 @@ const NAMED: [(&str, &[&str]); 9] = [
     ("duels", &["duel"]),
     ("rounds", &["guess"]),
     ("songs", &["song", "lost", "found"]),
+    ("music", &["file"]),
 ];
 
 /// The counts by the names the user knows, without those that are nothing.
@@ -286,6 +330,7 @@ pub struct Status {
     pub devices: Vec<Member>,
     /// This build can sign in.
     pub is_possible: bool,
+    pub music: Music,
 }
 
 /// What is kept between the starts.
@@ -307,23 +352,26 @@ impl Default for Kept {
 
 /// Opens the storage at an address with a token.
 type Open = Box<dyn Fn(&str, &str) -> Box<dyn Storage + Send> + Send>;
+/// Opens the music of the storage.
+type OpenMusic = Box<dyn Fn(&str, &str) -> Box<dyn Pieces + Send> + Send>;
 
 pub struct Cloud {
     orders: Sender<Message>,
+    errands: Sender<Errand>,
     status: Arc<Mutex<Status>>,
 }
 
 impl Cloud {
     pub fn start(home: impl Home, github: GitHub) -> std::io::Result<Self> {
-        Self::start_with(home, github, Box::new(|url, token| Box::new(Git::new(url, token))))
-    }
-
-    fn start_with(home: impl Home, github: GitHub, open: Open) -> std::io::Result<Self> {
-        let (orders, asked) = channel();
-        let worker = Worker::new(Box::new(home), github, open);
+        let open = Box::new(|url: &str, token: &str| Box::new(Git::new(url, token)) as Box<dyn Storage + Send>);
+        let music = Box::new(|url: &str, token: &str| Box::new(GitMusic::new(url, token)) as Box<dyn Pieces + Send>);
+        let ((orders, asked), (errands, sent)) = (channel(), channel());
+        let worker = Worker::new(Arc::new(home), github, open, errands.clone());
+        let carrier = Carrier::new(&worker, music, orders.clone(), sent);
         let status = Arc::clone(&worker.status);
         std::thread::Builder::new().name("cloud-sync".into()).spawn(move || worker.run(&asked))?;
-        Ok(Self { orders, status })
+        std::thread::Builder::new().name("cloud-music".into()).spawn(move || carrier.run())?;
+        Ok(Self { orders, errands, status })
     }
 
     pub fn status(&self) -> Status {
@@ -331,6 +379,8 @@ impl Cloud {
     }
 
     pub fn order(&self, order: Order) {
+        // The music is told first: it may have to stop before the other thread changes something.
+        let _ = self.errands.send(Errand::Order(order.clone()));
         let _ = self.orders.send(Message::Order(order));
     }
 
@@ -338,15 +388,22 @@ impl Cloud {
     /// Waits no longer than this. Whether something still waits, and would go at a better moment.
     pub fn rest(&self, within: Duration) -> bool {
         let (done, is_done) = channel();
+        let _ = self.errands.send(Errand::Rest);
         self.orders.send(Message::Rest(done)).is_ok() && is_done.recv_timeout(within).unwrap_or(true)
     }
 
     /// Sends what is left, if there is anything, and waits no longer than this. What does not make it
     /// goes with the next start.
     pub fn finish(&self, within: Duration) {
-        let (done, is_done) = channel();
+        /// For a file that is half here to be taken away; it is a few milliseconds.
+        const STOPS_IN: Duration = Duration::from_millis(500);
+        let ((stop, is_stopped), (done, is_done)) = (channel(), channel());
+        let is_told = self.errands.send(Errand::Finish(stop)).is_ok();
         if self.orders.send(Message::Finish(done)).is_ok() {
             let _ = is_done.recv_timeout(within);
+        }
+        if is_told {
+            let _ = is_stopped.recv_timeout(STOPS_IN);
         }
     }
 }
@@ -359,12 +416,13 @@ struct Waiting {
 }
 
 struct Worker {
-    home: Box<dyn Home>,
-    github: GitHub,
+    home: Arc<dyn Home>,
+    access: Arc<Access>,
     open: Open,
     status: Arc<Mutex<Status>>,
+    /// To the thread of the music.
+    errands: Sender<Errand>,
     kept: Kept,
-    token: Option<Token>,
     waiting: Option<Waiting>,
     /// Since when a repository is being chosen, and when GitHub was last asked about them.
     choosing: Option<(i64, i64)>,
@@ -389,7 +447,7 @@ fn now_ms() -> i64 {
 }
 
 impl Worker {
-    fn new(home: Box<dyn Home>, github: GitHub, open: Open) -> Self {
+    fn new(home: Arc<dyn Home>, github: GitHub, open: Open, errands: Sender<Errand>) -> Self {
         let mut kept = Kept::default();
         let mut devices = Vec::new();
         let read = home.library(&mut |db| {
@@ -401,12 +459,14 @@ impl Worker {
         if let Err(error) = read {
             log::warn!("cloud sync: what was kept: {error}");
         }
-        let token: Option<Token> = home.secret().and_then(|s| serde_json::from_str(&s).ok());
+        let is_possible = github.is_known();
+        let place = kept.repository.as_ref().map(|repository| repository.url.clone());
+        let access = Access::new(github, Arc::clone(&home), place);
         let is_on = kept.repository.is_some();
         let status = Status {
             stage: if is_on { Stage::On } else { Stage::Off },
             doing: None,
-            problem: (is_on && token.is_none()).then_some(Problem::SignIn),
+            problem: (is_on && !access.is_signed_in()).then_some(Problem::SignIn),
             login: is_on.then(|| kept.login.clone()),
             repository: kept.repository.clone(),
             is_automatic: kept.is_automatic,
@@ -414,16 +474,17 @@ impl Worker {
             past: kept.past.clone(),
             seen: None,
             devices,
-            is_possible: github.is_known(),
+            is_possible,
+            music: Music::default(),
         };
         let rhythm = Rhythm::new(now_ms(), home.revision(), home.settles_in());
         Self {
             home,
-            github,
+            access: Arc::new(access),
             open,
             status: Arc::new(Mutex::new(status)),
+            errands,
             kept,
-            token,
             waiting: None,
             choosing: None,
             meeting: None,
@@ -449,6 +510,7 @@ impl Worker {
             };
             match next {
                 Ok(Message::Order(order)) => self.obey(order),
+                Ok(Message::Carried) => self.carried(),
                 Ok(Message::Rest(done)) => {
                     let _ = done.send(self.rest());
                 }
@@ -477,19 +539,11 @@ impl Worker {
 
     /// It syncs by itself.
     fn is_running(&self) -> bool {
-        self.is_on() && self.kept.is_automatic && self.token.is_some()
+        self.is_on() && self.kept.is_automatic && self.access.is_signed_in()
     }
 
     fn say(&self, change: impl FnOnce(&mut Status)) {
-        {
-            let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
-            let before = status.clone();
-            change(&mut status);
-            if *status == before {
-                return;
-            }
-        }
-        self.home.told();
+        say(&self.status, self.home.as_ref(), change);
     }
 
     /// Goes to a stage, with whatever was wrong before forgotten.
@@ -531,15 +585,6 @@ impl Worker {
         });
     }
 
-    fn keep_token(&mut self, token: Option<Token>) {
-        let secret = token.as_ref().and_then(|t| serde_json::to_string(t).ok());
-        if let Err(error) = self.home.keep_secret(secret.as_deref()) {
-            // It holds until Nemora is closed.
-            log::warn!("cloud sync: the sign-in was not kept: {error}");
-        }
-        self.token = token;
-    }
-
     // ----- what the user asks --------------------------------------------------------------------
 
     fn obey(&mut self, order: Order) {
@@ -567,7 +612,9 @@ impl Worker {
                 self.rhythm = Rhythm::new((self.now)(), self.home.revision(), 0);
             }
             Order::Leave => {
-                self.keep_token(None);
+                self.access.set_place(None);
+                self.access.keep(None);
+                let _ = self.errands.send(Errand::Left);
                 self.storage = None;
                 self.kept = Kept::default();
                 self.brought = Report::default();
@@ -587,6 +634,12 @@ impl Worker {
             }
             Order::Hidden => (self.is_hidden, self.is_resting) = (true, false),
             Order::Sync | Order::Look => {}
+            // The other thread's.
+            Order::SendMusic(_)
+            | Order::TakeMusic(_)
+            | Order::MusicInto(_)
+            | Order::Settle { .. }
+            | Order::PauseMusic(_) => {}
         }
     }
 
@@ -595,18 +648,18 @@ impl Worker {
         self.not_ours.clear();
         if self.is_on() {
             self.go(Stage::On);
-            if self.token.is_none() {
+            if !self.access.is_signed_in() {
                 self.say(|status| status.problem = Some(Problem::SignIn));
             }
         } else {
-            self.keep_token(None);
+            self.access.keep(None);
             self.go(Stage::Off);
         }
     }
 
     fn sign_in(&mut self) {
         self.begin(Doing::Asking);
-        match self.github.code() {
+        match self.access.github.code() {
             Ok(code) => {
                 let now = (self.now)();
                 self.go(Stage::Code { code: code.user.clone(), page: code.page.clone() });
@@ -625,7 +678,7 @@ impl Worker {
             worker.cancel();
             worker.fail(problem);
         };
-        match self.github.answer(&waiting.code, now) {
+        match self.access.github.answer(&waiting.code, now) {
             Ok(Answer::NotYet(_)) if now >= waiting.ends => ended(self, Problem::TooLate),
             Ok(Answer::NotYet(seconds)) => waiting.ask_at = now + seconds * 1000,
             // The network may come back before the code ends.
@@ -635,7 +688,7 @@ impl Worker {
                 // The code goes first: the library may be busy for long, with a scan of new music.
                 self.go(if self.is_on() { Stage::On } else { self.choice(Vec::new()) });
                 self.begin(Doing::Asking);
-                self.keep_token(Some(token));
+                self.access.keep(Some(token));
                 self.signed_in();
             }
             Ok(Answer::No) => ended(self, Problem::Denied),
@@ -665,7 +718,7 @@ impl Worker {
     }
 
     fn choice(&self, repositories: Vec<Repository>) -> Stage {
-        let (new_repository, give_access) = (self.github.new_repository(), self.github.give_access());
+        let (new_repository, give_access) = (self.access.github.new_repository(), self.access.github.give_access());
         Stage::Choosing { repositories, new_repository, give_access }
     }
 
@@ -718,6 +771,7 @@ impl Worker {
         if let Err(error) = self.home.back_up() {
             return self.fail(Problem::Library(error));
         }
+        self.access.set_place(Some(repository.url.clone()));
         self.kept.repository = Some(repository);
         self.meeting = None;
         self.keep();
@@ -759,7 +813,10 @@ impl Worker {
             Turn::Ask => {
                 let known = self.storage.as_ref().and_then(|(_, s)| s.seen_at()).map(str::to_owned);
                 match self.with_storage(|storage, _, _| storage.snapshot()) {
-                    Ok(at) if Some(&at.revision) == known.as_ref() => self.rhythm.asked(now),
+                    Ok(at) if Some(&at.revision) == known.as_ref() => {
+                        self.rhythm.asked(now);
+                        self.tell_music(false, false);
+                    }
                     Ok(_) => self.sync(false),
                     Err(problem) => self.missed(problem),
                 }
@@ -790,13 +847,26 @@ impl Worker {
         if let Err(error) = counted {
             log::warn!("cloud sync: what is unsent: {error}");
         }
-        let is_slow = |kind: &String| ["play", "song", "sound", "day", "lost", "found"].contains(&kind.as_str());
+        let is_slow =
+            |kind: &String| ["play", "song", "sound", "day", "lost", "found", "file", "have"].contains(&kind.as_str());
         (!unsent.is_empty()).then(|| !unsent.keys().all(is_slow))
+    }
+
+    /// The music has moved, or is about to.
+    fn carried(&mut self) {
+        if self.is_on() {
+            self.sync(false);
+        }
     }
 
     fn missed(&mut self, problem: Problem) {
         self.rhythm.failed((self.now)(), problem.will_pass());
         self.fail(problem);
+    }
+
+    /// Everything the others said is known here now.
+    fn tell_music(&self, has_new: bool, is_asked: bool) {
+        let _ = self.errands.send(Errand::Synced { has_new, is_asked });
     }
 
     /// `is_asked`: the user wants to see that it was done, even when there was nothing to do.
@@ -814,6 +884,7 @@ impl Worker {
             return self.missed(problem);
         }
         let report = std::mem::take(&mut self.brought);
+        self.tell_music(report.came.contains_key("file"), is_asked);
         let now = (self.now)();
         self.rhythm.synced(now, revision);
         self.kept.synced_at = Some(now);
@@ -847,37 +918,14 @@ impl Worker {
 
     // ----- the way to GitHub ---------------------------------------------------------------------
 
-    /// A token that holds, a new one if it is about to end or `is_refused`.
-    fn token(&mut self, is_refused: bool) -> Result<String, Problem> {
-        let now = (self.now)();
-        let token = self.token.clone().ok_or(Problem::SignIn)?;
-        let ends = token.until.is_some_and(|until| until - now < RENEWED_BEFORE);
-        if !ends && !is_refused {
-            return Ok(token.access);
-        }
-        let renewal = token.renewal.ok_or(Problem::SignIn)?;
-        match self.github.renew(&renewal, now) {
-            Ok(token) => {
-                let access = token.access.clone();
-                self.keep_token(Some(token));
-                Ok(access)
-            }
-            Err(trouble) => {
-                if trouble == Trouble::SignIn {
-                    self.keep_token(None);
-                }
-                Err(trouble.into())
-            }
-        }
-    }
-
     /// Does `work` with a token, and once more with a new one if it was refused.
-    fn with_token<T>(&mut self, work: impl Fn(&GitHub, &str) -> Result<T, Trouble>) -> Result<T, Problem> {
-        let token = self.token(false)?;
-        match work(&self.github, &token) {
+    fn with_token<T>(&self, work: impl Fn(&GitHub, &str) -> Result<T, Trouble>) -> Result<T, Problem> {
+        let now = (self.now)();
+        let token = self.access.token(now, None)?;
+        match work(&self.access.github, &token) {
             Err(Trouble::SignIn) => {
-                let token = self.token(true)?;
-                Ok(work(&self.github, &token)?)
+                let token = self.access.token(now, Some(&token))?;
+                Ok(work(&self.access.github, &token)?)
             }
             done => Ok(done?),
         }
@@ -890,19 +938,46 @@ impl Worker {
         let repository = self.meeting.as_ref().or(self.kept.repository.as_ref());
         let repository = repository.ok_or_else(|| Problem::NoAccess("no repository is chosen".into()))?;
         let (url, this) = (repository.url.clone(), self.home.device());
-        let mut is_refused = false;
-        loop {
-            let with = (url.clone(), self.token(is_refused)?);
-            if self.storage.as_ref().is_none_or(|(was, _)| *was != with) {
-                self.storage = Some((with.clone(), (self.open)(&with.0, &with.1)));
-            }
-            let Some((_, storage)) = &mut self.storage else { return Err(Problem::SignIn) };
-            match work(storage.as_mut(), self.home.as_ref(), &this) {
-                Err(SyncError::Storage(Trouble::SignIn)) if !is_refused => is_refused = true,
-                done => return Ok(done?),
-            }
+        let (storage, open) = (&mut self.storage, &self.open);
+        let home = self.home.as_ref();
+        with_open(&self.access, (self.now)(), &url, storage, open, |storage| work(storage.as_mut(), home, &this))
+    }
+}
+
+/// Does `work` with a storage that was opened with a token that holds, and once more with a new token
+/// if that one was refused.
+fn with_open<S, T>(
+    access: &Access,
+    now: i64,
+    url: &str,
+    opened: &mut Option<((String, String), S)>,
+    open: &dyn Fn(&str, &str) -> S,
+    mut work: impl FnMut(&mut S) -> Result<T, SyncError>,
+) -> Result<T, Problem> {
+    let mut refused: Option<String> = None;
+    loop {
+        let with = (url.to_owned(), access.token(now, refused.as_deref())?);
+        if opened.as_ref().is_none_or(|(was, _)| *was != with) {
+            *opened = Some((with.clone(), open(&with.0, &with.1)));
+        }
+        let Some((_, storage)) = opened else { return Err(Problem::SignIn) };
+        match work(storage) {
+            Err(SyncError::Storage(Trouble::SignIn)) if refused.is_none() => refused = Some(with.1),
+            done => return Ok(done?),
         }
     }
+}
+
+fn say(status: &Mutex<Status>, home: &dyn Home, change: impl FnOnce(&mut Status)) {
+    {
+        let mut status = status.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = status.clone();
+        change(&mut status);
+        if *status == before {
+            return;
+        }
+    }
+    home.told();
 }
 
 fn members(devices: Vec<(String, String, i64)>) -> Vec<Member> {
