@@ -116,10 +116,15 @@ impl GitHub {
     pub fn code(&self) -> Result<Code> {
         let said = self.sign("login/device/code", &[])?;
         let text = |key: &str| said[key].as_str().map(str::to_owned).ok_or_else(|| odd(&said));
+        // It is opened in the browser.
+        let page = text("verification_uri")?;
+        if !self.is_here(&page) && !page.starts_with("https://github.com/") {
+            return Err(Trouble::Odd("the page for the code is somewhere else".into()));
+        }
         Ok(Code {
             device: text("device_code")?,
             user: text("user_code")?,
-            page: text("verification_uri")?,
+            page,
             seconds: said["expires_in"].as_i64().unwrap_or(900),
             interval: said["interval"].as_i64().unwrap_or(5),
         })
@@ -164,6 +169,8 @@ impl GitHub {
             for one in self.all(&path, "repositories", token)? {
                 let can_write = one["permissions"]["push"].as_bool().unwrap_or(true) && one["archived"] != true;
                 if let (true, Some(name), Some(url)) = (can_write, one["full_name"].as_str(), one["clone_url"].as_str())
+                    // The token goes there.
+                    && self.is_here(url)
                 {
                     let is_private = one["private"].as_bool().unwrap_or(false);
                     found.push(Repository { name: name.into(), url: url.into(), is_private });
@@ -174,6 +181,11 @@ impl GitHub {
         found.sort_by_cached_key(|r| (!is_ours(r), r.name.to_lowercase()));
         found.dedup();
         Ok(found)
+    }
+
+    /// Whether an address that was told is GitHub's own.
+    fn is_here(&self, url: &str) -> bool {
+        url.strip_prefix(&self.site).is_some_and(|path| path.starts_with('/'))
     }
 
     /// Every page of a list.
